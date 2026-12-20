@@ -12,3 +12,4 @@
 
 - 2026-12-20：`MetaOf`（实体元数据）、`translate`（节点树 → Plan：列、导航 LEFT JOIN、LIKE、参数、orderby/分页，`query/translate.bsl`）、PG 和 MySQL 的方言做了；下一步编译器那边把检查完的 query 序列化成这棵树（basalt 仓库 `selfhost/front/sema/query.bsl`）。
 - 2026-12-20：LINQ 在 SQL 数据源上跑通（`query.Source(E)`：编译器把 from/where/orderby/select 翻成节点树，`run_query` 收，`sqlite.fetch` 跑，结果类型从 select 推）；迁移的文件解析、校验和、执行计划、`migrate.up/status`、SQLite 的 Migrator 做了（子包依赖名是 `migrate`，带点的包名没法当模块路径导入）。
+- 2026-12-20：SQLite、PostgreSQL、MySQL 三个数据库的执行适配（`all` / `run` / `fetch`）都对着真数据库跑通了 LINQ 查询、参数、`take` / `skip`；`Query.take / skip`、字段名编译期检查（basalt 的 `query_sql.bsl`）做了。PG / MySQL 的迁移 Backend、`verify`、CI 还没做。
