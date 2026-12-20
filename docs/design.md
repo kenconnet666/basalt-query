@@ -37,33 +37,40 @@
 
 库本身只依赖 `std.db`；驱动是使用的人自己加的依赖。本仓库的测试用 `package.jsonc` 里的三个驱动（开发时 `path` 指向并排的本机仓库，发布时换成 `url` + `hash`，`basalt pack` 打的包）。真数据库的测试（SQLite 的 `:memory:`、WSL / CI 里的 PostgreSQL 和 MySQL 容器）和内存查询做差分：同一批查询在内存里和在库里结果必须一样。
 
-## 5. 实体怎么声明（建议，待用户确认）
+## 5. 实体怎么声明（照 easy-query-ts 的做法改写；建议，待用户确认）
 
-实体就是普通结构体，元数据用属性（`#fields` / `#attrs` 在编译期读，和 `Row` 解码、json 用同一套反射）；**关系不存进结构体**，单独声明。
+easy-query-ts 的做法（`C:\Users\lionheart\IdeaProjects\easy-query-ts`，docs/decisions/0002-ts-design.md、docs/features/）：
+`entity('t_user', { id: col.bigint().primaryKey().generated(), age: col.int().nullable(), … })` 声明列（表名在前、列是链式的修饰器），
+关系**另写**在 `defineSchema({ User, Post }, { User: r => ({ company: r.one('Company', { from, to }), posts: r.many(…) }) })`
+（原因是 TS 的“在自身初始化中被引用”循环推导错误，Drizzle 也这样分开）；拦截器（逻辑删除、乐观锁、加密、租户）是**列修饰器**；
+可复用的条件是 `defineScope`；值对象是 `embed({…}, { prefix })`；品牌类型是 `.$type<Brand>()`；导航结果的可空看外键列可不可空。
 
-```zig
-import query.{pk, auto, column, table, belongs_to, has_many};
+basalt 里每一样对应的写法：
 
-@table("users")                                  // 不写：结构体名的蛇形复数（User → users）
-pub const User = struct {
-    @pk @auto id: i64,                           // 主键；auto 是数据库生成（自增 / identity）
-    name: []const u8,
-    @column(.name = "birth_year") born: ?i32,    // 列名不同；?T 就是可空
-    company_id: ?i64,
-    created_at: Instant,                         // 类型映射见 basalt 仓库 docs/db.md 第 3 节
+| easy-query-ts | basalt-query |
+|---|---|
+| `entity('t_user', {…})` | `@table("t_user") pub const User = struct {…}`（结构体就是实体；不写表名：蛇形复数） |
+| `col.bigint().primaryKey().generated()` | `@pk @auto id: i64`（`@pk` 可以标多个字段 = 复合主键） |
+| `.nullable()` | 类型写 `?T`（语言本身有，不要属性） |
+| `col.string().named('USER_NAME')` | `@column(.name = "USER_NAME") name: []const u8`（默认字段名就是列名，basalt 的字段本来就是蛇形） |
+| `col.enum([...])`、原生枚举 | basalt 的 `enum`：默认存成员名（文本），`@column(.as = .int)` 存整数，`@column(.native = "task_state")` 用库的原生枚举 |
+| `.$type<Brand>()` 品牌类型 | `distinct` 类型：`const UserId = distinct i64;`，不同表的 id 不会混用 |
+| `col.json<T>(schema)`（读写都校验） | 字段类型是任何能 `json` 解析的类型，`@column(.json)`；读出的 JSON 不合 T 是解码错误 |
+| `embed({…}, { prefix })` 值对象 | 字段类型是嵌套的结构体，`@embed(.prefix = "geo_")`（展开成多列，列名带前缀；全可空的值对象可整个为 null） |
+| `.$default(fn)` / `.$onUpdate(fn)` | `@default(fn)` / `@on_update(fn)`：函数在插入 / 更新时没给值就调（编译期登记，不是运行时闭包） |
+| `.softDelete()` / `.version()` / `.insertOnly()` / `.encrypted(…)` | `@soft_delete(.active = false, .deleted = true)` / `@version` / `@insert_only` / `@encrypted(codec)`（`@convert(read, write)` 对应 `sqlConvert`：读写时在 SQL 里转换） |
+| `defineSchema` 里的 `r.one / r.many / r.manyToMany` | 结构体里的 `pub const relations = .{ .company = belongs_to(Company, .from = "company_id", .to = "id"), … }`；`has_many`、`many_to_many(through, .through_from, .through_to)`、复合外键 `.from = .{ "tenant_id", "id" }`、直达 `path(Menu, .{ .roles, .menus })` |
+| 关系不写在实体里（TS 循环推导） | **写在实体里**：basalt 的类型是惰性解析的，两个结构体互相在 `relations` 里引用没有循环问题；一个实体一个文件，列和关系在一起 |
+| 导航结果的可空 = 外键列可空 | 一样：`company_id: ?i64` → `u.company` 是 `?Company`；查询里对它取字段按 query.md 第 6.3 节传播 null |
+| `defineScope`（可复用条件，只声明依赖哪些列） | 普通函数 + 编译期约束：`fn of_tenant(row: $R, id: i64) bool` 里 `#has_field(R, "tenant_id")`，缺列是编译错误；全局自动带的条件（租户）用实体上的 `@scope(of_tenant)` |
+| `Row<typeof User>` | 结构体自己；DTO 是 `select .{…}` 推出来的匿名结构体或自己写的结构体 |
+| 列类型（decimal.js、`@internationalized/date`、uuid、bytes、数组） | `d64…d512`、`Date` / `DateTime` / `Instant`、`Uuid`、`[]const u8` 配 `@column(.bytes)`、PG 的 `[]T`（别的库编译错误）；`db_type` / `db_encode` / `db_decode` 三个钩子加自己的（db.md 第 3 节） |
 
-    pub const relations = .{
-        .company = belongs_to(Company, .fk = "company_id"),     // u.company.name → LEFT JOIN（外键可空）
-        .posts = has_many(Post, .fk = "user_id"),               // 查询里 from p in u.posts …
-    };
-};
-```
-
-- **列**：字段 ↔ 列，字段名就是列名（蛇形），不同的用 `@column`；类型不支持的字段在**用到它的查询处**编译错误（不是声明处：实体里可以放暂时不查的字段）。
-- **关系**：`belongs_to` / `has_one` / `has_many` / `many_to_many(中间表)`；在查询里用导航 `u.company.name`、`from p in u.posts`，编译成 `JOIN`（basalt 仓库 `docs/query.md` 第 4 节）。关系的固定条件（逻辑删除、租户）写在关系上，进 `ON`。
-- **导航的字段不在结构体里存值**：要拿关联的数据，在查询里 `select` 成 DTO（`.{ .name = u.name, .company = u.company.name }`），不做懒加载（懒加载要“对象记得连接”，和 basalt 的显式风格冲突）。
-- **DTO** 是另一个普通结构体，`select .{…}` 的结果按位置解码进去，类型由 `select` 的表达式推出（query.md 第 6.1 节）。
-- **不用代码生成**：反射在编译期读，不需要 `basalt-query gen`。
+几条取舍：
+1. **关系放进实体**（和 easy-query-ts 不同）：它们分开是 TS 推导的限制，不是设计上要分；放一起读起来是一个整体。
+2. **修饰器全用字段属性**，在编译期反射里读出来（`#attrs`）：不需要运行时的元数据对象，也不需要代码生成。
+3. **拦截器（逻辑删除、租户、乐观锁）是列 / 实体属性**，查询、写入、导航的 `JOIN`、一对多的子查询都自动带上（同 easy-query-ts 的做法：逻辑删除时 `delete` 改写成 `update`、乐观锁在 `update` 里加版本条件、没更新到行报错）；单条查询用 `noInterceptor(.soft_delete)` 绕开。
+4. **不做 easy-query-ts 的 `planSync` / `eqts pull`**（从实体算出 DDL 或从库反向生成实体）——用户定迁移手写 SQL；只留只读的对照检查 `verify`。
 
 ## 6. 迁移（建议：手写 SQL，Flyway 式，和 ORM 无关，不做 code-first）
 
