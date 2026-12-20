@@ -1,0 +1,11 @@
+# basalt-query 计划
+
+| 步 | 内容 | 状态 |
+|---|---|---|
+| 0 | 仓库、设计（分层、方言怎么分） | ✅（2026-12-20） |
+| 1 | `Plan`（和方言无关的 SQL 语法树）和渲染器的骨架；SQLite 方言：`select … from … where … order by … limit`，参数收集 | ⬜ |
+| 2 | 语言侧的口子：`#QueryExpr` + `translate`（basalt 仓库）；`from / where / select` 翻成 `Plan` | ⬜ |
+| 3 | 实体和导航（`LEFT JOIN`）、`left join` / `join`、`group by`、聚合 | ⬜ |
+| 4 | PostgreSQL、MySQL 方言（占位符、引号、分页、函数映射、能力表）；不够的写法编译错误 | ⬜ |
+| 5 | 写入：`insert` / `update` / `delete`、`RETURNING`、upsert | ⬜ |
+| 6 | 内存查询和真数据库的差分测试 | ⬜ |
