@@ -37,7 +37,54 @@
 
 库本身只依赖 `std.db`；驱动是使用的人自己加的依赖。本仓库的测试用 `package.jsonc` 里的三个驱动（开发时 `path` 指向并排的本机仓库，发布时换成 `url` + `hash`，`basalt pack` 打的包）。真数据库的测试（SQLite 的 `:memory:`、WSL / CI 里的 PostgreSQL 和 MySQL 容器）和内存查询做差分：同一批查询在内存里和在库里结果必须一样。
 
-## 5. 待定（要用户定的）
+## 5. 实体怎么声明（建议，待用户确认）
 
-1. 实体怎么声明：结构体加属性（`@entity`、`@column(.name = "…")`）还是单独的 schema 块（basalt 仓库 `docs/query.md` 第 4 节讨论过导航和关系种类）；
-2. 迁移（建表、改表）要不要放这个仓库（建议第一版不做，只做查询和写入）。
+实体就是普通结构体，元数据用属性（`#fields` / `#attrs` 在编译期读，和 `Row` 解码、json 用同一套反射）；**关系不存进结构体**，单独声明。
+
+```zig
+import query.{pk, auto, column, table, belongs_to, has_many};
+
+@table("users")                                  // 不写：结构体名的蛇形复数（User → users）
+pub const User = struct {
+    @pk @auto id: i64,                           // 主键；auto 是数据库生成（自增 / identity）
+    name: []const u8,
+    @column(.name = "birth_year") born: ?i32,    // 列名不同；?T 就是可空
+    company_id: ?i64,
+    created_at: Instant,                         // 类型映射见 basalt 仓库 docs/db.md 第 3 节
+
+    pub const relations = .{
+        .company = belongs_to(Company, .fk = "company_id"),     // u.company.name → LEFT JOIN（外键可空）
+        .posts = has_many(Post, .fk = "user_id"),               // 查询里 from p in u.posts …
+    };
+};
+```
+
+- **列**：字段 ↔ 列，字段名就是列名（蛇形），不同的用 `@column`；类型不支持的字段在**用到它的查询处**编译错误（不是声明处：实体里可以放暂时不查的字段）。
+- **关系**：`belongs_to` / `has_one` / `has_many` / `many_to_many(中间表)`；在查询里用导航 `u.company.name`、`from p in u.posts`，编译成 `JOIN`（basalt 仓库 `docs/query.md` 第 4 节）。关系的固定条件（逻辑删除、租户）写在关系上，进 `ON`。
+- **导航的字段不在结构体里存值**：要拿关联的数据，在查询里 `select` 成 DTO（`.{ .name = u.name, .company = u.company.name }`），不做懒加载（懒加载要“对象记得连接”，和 basalt 的显式风格冲突）。
+- **DTO** 是另一个普通结构体，`select .{…}` 的结果按位置解码进去，类型由 `select` 的表达式推出（query.md 第 6.1 节）。
+- **不用代码生成**：反射在编译期读，不需要 `basalt-query gen`。
+
+## 6. 迁移（建议：手写 SQL，Flyway 式，和 ORM 无关，不做 code-first）
+
+**可行，而且合适**——理由：DDL 是各数据库方言差异最大的地方（类型、索引、约束、触发器、分区），code-first 要把这些都抽象一遍，抽象不全就得逃生口；手写 SQL 对数据库的能力一点不打折，迁移文件本身就是审计记录。ORM 只管查询和写入，两边没有耦合。
+
+做成**独立的包 `basalt-migrate`**（单独仓库，只依赖驱动，不依赖 `basalt-query`；ORM 的项目和不用 ORM 的项目都能用），做法照 Flyway：
+
+| | |
+|---|---|
+| 文件 | `migrations/V001__create_users.sql`（版本号 + 两个下划线 + 描述）；可重复的 `R__views.sql`（内容变了就重跑）；按方言覆盖 `V003__x.postgres.sql` / `.sqlite.sql` / `.mysql.sql`（有就用它，没有用通用的 `.sql`） |
+| 历史表 | `schema_history(version, description, checksum, applied_at, duration_ms, success)`；表名可配 |
+| 执行 | 按版本号升序、只跑没跑过的；**校验和**（SHA-256）对不上已执行的文件 → 报错停（防改历史）；缺了中间版本（后补的低版本）默认报错、可选 `out_of_order` |
+| 并发 | 跑之前取库级锁：PG `pg_advisory_lock`、MySQL `GET_LOCK`、SQLite 用 `BEGIN EXCLUSIVE`；多个实例同时启动不会重复跑 |
+| 事务 | 每个文件一个事务（PG、SQLite 的 DDL 可回滚）；**MySQL 的 DDL 会隐式提交**，那里文件只能整个成功或留下 `success = false` 的记录要人处理（文档里写明，不假装能回滚） |
+| 回滚 | 不做自动回滚（Flyway 社区版也没有）；要回退就写一个新的向前的版本 |
+| 嵌入 | 默认用 `#embed_file` 把 sql 编进程序（部署一个文件），也可以运行时读目录 |
+| 命令 | `basalt-migrate up / status / validate / baseline`（已有数据库从某个版本起算） |
+
+**和 ORM 配合的一个小补充**：不做 code-first，但可以做**只读的对照检查**（可选、放测试里）：`query.verify(Db, entities)` 读 `information_schema` / `PRAGMA table_info`，核对实体的表、列、可空、类型有没有对不上，对不上报哪个实体哪个字段。这样实体和迁移不一致能在测试里发现，又不用 ORM 去改表。
+
+## 7. 待定（要用户定的）
+
+1. 实体声明的写法（第 5 节）是否照这样：结构体 + 属性，关系单独写在 `relations`；
+2. 迁移是否按第 6 节做成独立仓库 `basalt-migrate`（我建议是，要建的话我来建）。
