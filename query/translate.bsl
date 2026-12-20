@@ -8,7 +8,7 @@
 
 import std.core.collections.{List};
 import std.core.mem;
-import .plan.{Value, Expr, Select, SelectItem, Order, Join, BinOp, Func, col_of, bin, not_, is_null, is_not_null, call, contains, starts_with, ends_with};
+import .plan.{Value, Expr, Select, SelectItem, Order, Join, BinOp, Func, col_of, int, bin, not_, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery};
 import .meta.{Meta, RelMeta};
 
 pub const NodeKind = enum {
@@ -28,6 +28,8 @@ pub const NodeKind = enum {
     contains, // a，s（要找的字面文本）
     starts_with,
     ends_with,
+    exists, // 一对多的关系里有没有满足条件的：n = 内层范围变量号，a = 关系的基（实体），s = 关系名，b = 条件的节点号 + 1（0 是没有条件）
+    count, // 同上，数一数有几个（标量子查询）
 };
 
 pub const Node = struct {
@@ -72,12 +74,16 @@ const Tr = struct {
     joins: List(Join),
     // 已经展开过的关系：基的别名 + 关系名 → 目标的别名（同一条导航只连一次）
     seen: List(Seen),
+    bound: List(Bound), // 子查询里绑定的内层范围变量
     next_alias: usize,
 
     fn place(self: *Tr, n: u32) !Place {
         const node = self.tree.nodes[n];
         switch (node.kind) {
             .var_ => {
+                for bd in self.bound.items {
+                    if (bd.var_ == node.n as u32) return .{ .entity = bd.ent };
+                }
                 const i = node.n as usize;
                 return .{ .entity = .{ .alias = alias_name(self.a, i), .meta = self.tree.vars[i].meta() } };
             },
@@ -117,6 +123,42 @@ const Tr = struct {
         return .{ .alias = alias, .meta = target };
     }
 
+    // 一对多关系的 any / count：相关子查询（EXISTS (select 1 …) / (select count(*) …)），关联条件是 目标.to = 基.from（from 空就是基的主键）
+    fn sub(self: *Tr, n: u32, count: bool) !Expr {
+        const node = self.tree.nodes[n];
+        const base = switch (try self.place(node.a)) {
+            .entity => |e| e,
+            .column => return error.not_an_entity,
+        };
+        const r = base.meta.rel(node.s) ?? return error.unknown_member;
+        if (r.kind != .has_many) return error.unsupported_navigation;
+        const target = r.target();
+        const alias = alias_name(self.a, self.next_alias);
+        self.next_alias += 1;
+        self.bound.push(.{ .var_ = node.n as u32, .ent = .{ .alias = alias, .meta = target } });
+        const joins_at = self.joins.items.len; // 子查询里的导航连的表放进子查询自己的 FROM，出来时从外层的列表里拿走
+        const seen_at = self.seen.items.len;
+        var cond: ?Expr = null;
+        var i: usize = 0;
+        while (i < r.to.len) {
+            const l = col_of(alias, column_of(target, r.to[i]));
+            const rr = col_of(base.alias, column_of(base.meta, if (r.from.len > i) r.from[i] else base.meta.pk[i]));
+            const eq = bin(self.a, .eq, l, rr);
+            cond = if (cond) |c| bin(self.a, .and_, c, eq) else eq;
+            i += 1;
+        }
+        if (node.b != 0) {
+            const extra = try self.expr(node.b - 1);
+            cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
+        }
+        const item: Expr = if (count) .count_star else int(1);
+        const sel = Select{ .items = &.{.{ .expr = item }}, .from = .{ .name = target.table, .alias = alias }, .joins = mem.dupe(self.a, Join, self.joins.items[joins_at..]), .where = cond };
+        self.joins.items = self.joins.items[0..joins_at];
+        self.seen.items = self.seen.items[0..seen_at];
+        self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
+        return if (count) subquery(self.a, sel) else exists(self.a, sel, false);
+    }
+
     fn expr(self: *Tr, n: u32) !Expr {
         const node = self.tree.nodes[n];
         const a = self.a;
@@ -140,9 +182,13 @@ const Tr = struct {
             .contains => contains(a, try self.expr(node.a), node.s),
             .starts_with => starts_with(a, try self.expr(node.a), node.s),
             .ends_with => ends_with(a, try self.expr(node.a), node.s),
+            .exists => try self.sub(n, false),
+            .count => try self.sub(n, true),
         };
     }
 };
+
+const Bound = struct { var_: u32, ent: Entity };
 
 const Seen = struct { base: []const u8, rel: []const u8, alias: []const u8 };
 
@@ -169,7 +215,7 @@ fn alias_name(a: mem.Allocator, i: usize) []const u8 {
 }
 
 pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Select {
-    var t = Tr{ .a = a, .tree = tree, .params = params, .joins = List(Join).init(a), .seen = List(Seen).init(a), .next_alias = tree.vars.len };
+    var t = Tr{ .a = a, .tree = tree, .params = params, .joins = List(Join).init(a), .seen = List(Seen).init(a), .bound = List(Bound).init(a), .next_alias = tree.vars.len };
     // 变量的别名是 t0、t1 …；变量里第 1 个起是显式 join 的表（它们的 on 另行处理，这一步只有 from + 导航）
     const root = tree.vars[0].meta();
     var items = List(SelectItem).init(a);

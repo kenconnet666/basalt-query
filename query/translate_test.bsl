@@ -78,3 +78,43 @@ test "不认识的成员是错误" {
     _ = translate(a, &tree, &.{}) catch return; // 报错才对
     try #expect(false);
 }
+
+const Post = struct {
+    id: i64,
+    user_id: i64,
+    title: []const u8,
+};
+
+const Author = struct {
+    @Pk id: i64,
+    name: []const u8,
+
+    pub const relations = comptime .{
+        .posts = has_many(Post, .{ .to = &.{"user_id"} }),
+    };
+};
+
+fn author_meta() *const Meta { return MetaOf(Author).get(); }
+
+test "has_many 的 any / count：相关子查询" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    // from u in authors where u.posts.any(|p| => p.title == "x") and u.posts.count() > 1 select u.name
+    const nodes = [_]Node{
+        .{ .kind = .var_, .n = 0 }, // 0 u
+        .{ .kind = .var_, .n = 1 }, // 1 p
+        .{ .kind = .field, .a = 1, .s = "title" }, // 2
+        .{ .kind = .text, .s = "x" }, // 3
+        .{ .kind = .bin, .op = .eq, .a = 2, .b = 3 }, // 4
+        .{ .kind = .exists, .n = 1, .a = 0, .s = "posts", .b = 5 }, // 5 （条件在 4，+1）
+        .{ .kind = .count, .n = 2, .a = 0, .s = "posts" }, // 6
+        .{ .kind = .int, .n = 1 }, // 7
+        .{ .kind = .bin, .op = .gt, .a = 6, .b = 7 }, // 8
+        .{ .kind = .bin, .op = .and_, .a = 5, .b = 8 }, // 9
+        .{ .kind = .field, .a = 0, .s = "name" }, // 10
+    };
+    const tree = Tree{ .nodes = nodes[0..], .vars = &.{.{ .name = "u", .meta = author_meta }}, .wheres = &.{9}, .select = &.{10} };
+    const x = try select(a, ansi, try translate(a, &tree, &.{}));
+    try #expect(x.sql == "SELECT t0.\"name\" AS \"c0\" FROM \"authors\" t0 WHERE EXISTS (SELECT 1 FROM \"posts\" t1 WHERE t1.\"user_id\" = t0.\"id\" AND t1.\"title\" = ?) AND (SELECT COUNT(*) AS \"v\" FROM \"posts\" t2 WHERE t2.\"user_id\" = t0.\"id\") > ?");
+}

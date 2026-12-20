@@ -3,7 +3,7 @@ import std.core.testing;
 import std.core.mem;
 import sqlite;
 import query;
-import query.{Select, col, int, text, bin};
+import query.{Select, col, int, text, bin, Pk, has_many};
 import .dialect.{sqlite_dialect};
 
 const Row = struct { name: []const u8, age: ?i64 };
@@ -80,4 +80,35 @@ test "LINQ：take / skip 分页" {
     const q = from p in persons orderby p.name select .{ .name = p.name };
     const page = try fetch(a, &db, q.skip(1).take(2));
     try #expect(page.len == 2 and page[0].name == "bob" and page[1].name == "cy");
+}
+
+const Post = struct { id: i64, author_id: i64, title: []const u8 };
+
+const Author = struct {
+    @Pk id: i64,
+    name: []const u8,
+
+    pub const relations = comptime .{
+        .posts = has_many(Post, .{ .to = &.{"author_id"} }),
+    };
+};
+
+test "LINQ：has_many 的 any / count（相关子查询）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table authors(id integer primary key, name text)");
+    try db.exec("create table posts(id integer primary key, author_id integer, title text)");
+    try db.exec("insert into authors(name) values ('ada'), ('bob'), ('cy')");
+    try db.exec("insert into posts(author_id, title) values (1, 'x'), (1, 'y'), (2, 'x'), (3, 'z')");
+    const authors = query.Source(Author){};
+    const title = "x";
+    const q1 = from u in authors where u.posts.any(|p| => p.title == title) orderby u.name select .{ .name = u.name };
+    const r1 = try fetch(a, &db, q1);
+    try #expect(r1.len == 2 and r1[0].name == "ada" and r1[1].name == "bob");
+    const q2 = from u in authors where u.posts.count() > 1 select .{ .name = u.name };
+    const r2 = try fetch(a, &db, q2);
+    try #expect(r2.len == 1 and r2[0].name == "ada");
 }
