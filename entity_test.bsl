@@ -39,3 +39,22 @@ test "读属性" {
     const t = #attr(User, Table).!;
     try #expect(t.name == "users");
 }
+
+fn now() i64 {
+    return 1234;
+}
+
+const Event = struct {
+    id: i64,
+    @Default(.{ .by = now }) created_at: i64,
+    @OnUpdate(.{ .by = now }) updated_at: i64,
+};
+
+test "属性里放函数" {
+    var calls: i64 = 0;
+    for f in #fields(Event) {
+        if (#attr(f, Default)) |d| calls += d.by();
+        if (#attr(f, OnUpdate)) |d| calls += d.by();
+    }
+    try #expect(calls == 2468);
+}

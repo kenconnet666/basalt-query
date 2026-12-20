@@ -31,3 +31,9 @@ pub const Version = struct {};
 
 /// insert 以后不能改的列
 pub const InsertOnly = struct {};
+
+/// 插入时没给值就调这个函数（by 是函数：属性的值在编译期登记）
+pub const Default = struct { by: *const fn () i64 };
+
+/// 更新时没给值就调这个函数
+pub const OnUpdate = struct { by: *const fn () i64 };

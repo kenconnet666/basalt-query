@@ -92,22 +92,47 @@ const Doc = struct {
 ```zig
 const User = struct {
     @Pk @Auto id: i64,
-    company_id: ?i64,
+    company_id: ?i64,                                   // 外键列：就是一个普通的列
 
-    pub const relations = .{
-        .company = belongs_to(Company, .{ .from = "company_id" }),          // to 默认是对方的主键
-        .posts = has_many(Post, .{ .to = "user_id" }),                      // from 默认是自己的主键
-        .roles = many_to_many(Role, .{ .through = UserRole, .from = "user_id", .to = "role_id" }),
-        .menus = path(Menu, .{ .roles, .menus }),                           // 直达：沿着已有的导航走
+    pub const relations = comptime .{                   // comptime：初始化里调函数要写它（试过：没有它是 S019）
+        .company = belongs_to(Company, .{ .from = &.{"company_id"} }),
+        .posts   = has_many(Post, .{ .to = &.{"user_id"} }),
+        .roles   = many_to_many(Role, .{ .through = UserRole, .through_from = &.{"user_id"}, .through_to = &.{"role_id"} }),
     };
 };
 ```
 
-- 导航结果可不可空看外键列：`company_id: ?i64` → `u.company` 是 `?Company`；查询里对它取字段按 null 传播（query.md 第 6.3 节）。
-- 关系上可以带固定条件（`.where = big_posts`：逻辑删除之外的“只看大帖子”），进 `ON`，`LEFT JOIN` 因此不会丢主表的行。
-- 复合外键：`.from = .{ "tenant_id", "id" }`、`.to = .{ "tenant_id", "member_id" }`，个数必须一样（编译期检查）。
-- **关系写在实体里**（easy-query-ts 另写，是 TS 的循环推导限制；basalt 的类型惰性解析，两个结构体在 `relations` 里互相引用没有问题）。
-- 导航字段**不在结构体里存值**，不做懒加载：要关联的数据就在查询里 `select` 成 DTO（`.{ .name = u.name, .company = u.company.name }`）。
+**每一种关系**（`relations.bsl` 里已经写了，`relations_test.bsl` 验证了：两个实体互相引用、编译期读得到种类和列、目标实体能反射）：
+
+| 写法 | 意思 | 外键在哪 | 默认 | 导航的类型 |
+|---|---|---|---|---|
+| `belongs_to(Company, .{ .from = &.{"company_id"} })` | 多对一：我有个外键指向它 | 我这边（`from`） | `to` = 对方的主键 | `?Company`（`company_id` 是 `?i64`）或 `Company`（`company_id: i64`） |
+| `has_one(Profile, .{ .to = &.{"user_id"} })` | 一对一：它有个外键指向我 | 对方（`to`） | `from` = 我的主键 | `?Profile` |
+| `has_many(Post, .{ .to = &.{"user_id"} })` | 一对多 | 对方（`to`） | `from` = 我的主键 | 一串 `Post`（查询里 `from p in u.posts`、`u.posts.count()`） |
+| `many_to_many(Role, .{ .through = UserRole, .through_from = &.{"user_id"}, .through_to = &.{"role_id"} })` | 多对多，经中间表（它也是个实体，常常是复合主键） | 中间表 | `from` / `to` = 两边的主键 | 一串 `Role` |
+| `path(Menu, .{ .roles, .menus })`（后做） | 直达：沿着已有的导航一路走到目标 | — | — | 同最后一段；经过一对多就去重（DISTINCT 的桥） |
+
+- **复合外键**：`.from = &.{ "tenant_id", "id" }`、`.to = &.{ "tenant_id", "member_id" }`，两边个数必须一样（编译期检查，不一样是编译错误），按位置一一对应。
+- **带固定条件**：`has_many(Post, .{ .to = &.{"user_id"}, .where = big_posts })`，条件是个函数（和 5.3 的可复用条件同一种），进 `ON`（`LEFT JOIN` 因此不会丢主表的行）；
+  实体上的 `@SoftDelete` 这类拦截器对目标表也自动生效，条件同样进 `ON`。
+- **名字**：关系的名字就是导航的名字（`.company` → `u.company`），不能和字段重名（编译错误）。
+- **两个实体互相引用没有问题**（`Company.relations.users` 引用 `User`，`User.relations.company` 引用 `Company`）：类型是惰性解析的。
+- **`comptime` 要写**：全局的初始值是编译期算的，里面调函数（`belongs_to(…)`）要写 `comptime .{ … }`。
+- **读关系**（ORM 内部用，用户不用写）：`E.relations.company` 是一个 `Relation` 值（种类、目标类型、列名），只存在于编译期；
+  取目标实体用类型函数（`fn TargetOf(E: type, comptime name: []const u8) type { return #field(E.relations, name).target; }`），因为“类型”不能存进变量。
+
+**导航怎么用**（语言侧，查询的写法见 basalt 仓库 `docs/query.md`）：
+
+```zig
+from u in users where u.company.name == "acme" select u.name              // belongs_to：LEFT JOIN company（外键可空）；外键不可空时 INNER JOIN
+from u in users where u.posts.any(p => p.amount > 5) select u            // has_many：EXISTS 子查询
+from u in users select .{ .name = u.name, .n = u.posts.count() }         // 聚合：每行一个关联子查询（量大时可改成分组 join）
+from u in users select .{ .name = u.name, .roles = u.roles.orderby(r => r.name).list() }   // 一对多 / 多对多的嵌套结果：第二条查询按 IN 拼装
+```
+
+- 导航结果可空时（`belongs_to` 的外键是 `?i64`）对它取字段按 null 传播（query.md 第 6.3 节：`u.company.name` 是 `?[]const u8`）。
+- **不做懒加载**：导航字段不存在结构体里，没有“访问时偷偷发一条查询”。要关联的数据就在 `select` 里写出来。
+- 显式 `join`（没声明关系的两张表、自连接）仍然可用（query.md 第 6.3 节）。
 
 ### 5.3 可复用的条件
 
@@ -132,17 +157,18 @@ from o in orders where of_tenant(o, 7) select o                 // 到处能用
 | `defineScope` / 拦截器 | 带约束的函数 / `@Scope` |
 | `planSync`、`eqts pull`（code-first、反向生成） | **不做**（迁移手写 SQL，第 6 节）；只留只读的 `verify` |
 
-### 5.5 待验证的实现细节
+### 5.5 验证过的实现细节（2026-12-20）
 
-- `@Default(.{ .by = now })` 里要放一个函数：属性的值要编译期算得出，函数值能不能当编译期常量放进去要试（不行就改成属性只记名字、由实体上的一个 `pub const hooks = .{…}` 给函数）；
-- `@Scope` 里同理；
+- 属性读得出来：`#attr(User, Table)`、`#attr(field, Pk)`、`Column` 的值；
+- **属性里可以放函数**：`@Default(.{ .by = now })`、`@OnUpdate(.{ .by = now })`，`Default = struct { by: *const fn () i64 }`，编译期读出来、运行时调（`entity_test.bsl`）；
+- 关系：`pub const relations = comptime .{ … }` 里调 `belongs_to(…)` 这类函数，互相引用没问题（`relations_test.bsl`）；
 - 属性读出来、拼 SQL 全在编译期（`#fields` / `#attr`），列清单、占位符个数、`Row` 的解码都是常量，运行时只剩绑定和执行。
 
 ## 6. 迁移（建议：手写 SQL，Flyway 式，和 ORM 无关，不做 code-first）
 
 **可行，而且合适**——理由：DDL 是各数据库方言差异最大的地方（类型、索引、约束、触发器、分区），code-first 要把这些都抽象一遍，抽象不全就得逃生口；手写 SQL 对数据库的能力一点不打折，迁移文件本身就是审计记录。ORM 只管查询和写入，两边没有耦合。
 
-做成**独立的包 `basalt-migrate`**（单独仓库，只依赖驱动，不依赖 `basalt-query`；ORM 的项目和不用 ORM 的项目都能用），做法照 Flyway：
+**放在 basalt-query 仓库里**（用户 2026-12-20 定：不拆单独的仓库），做成一个子包 `migrate/`（`query.migrate`）：只依赖驱动，不依赖 ORM 的别的部分，所以不用 ORM 的项目也能单独用它。做法照 Flyway：
 
 | | |
 |---|---|
@@ -157,7 +183,10 @@ from o in orders where of_tenant(o, 7) select o                 // 到处能用
 
 **和 ORM 配合的一个小补充**：不做 code-first，但可以做**只读的对照检查**（可选、放测试里）：`query.verify(Db, entities)` 读 `information_schema` / `PRAGMA table_info`，核对实体的表、列、可空、类型有没有对不上，对不上报哪个实体哪个字段。这样实体和迁移不一致能在测试里发现，又不用 ORM 去改表。
 
-## 7. 待定（要用户定的）
+## 7. 已定和待定
 
-1. 实体声明的写法（第 5 节）是否照这样：结构体 + 属性，关系单独写在 `relations`；
-2. 迁移是否按第 6 节做成独立仓库 `basalt-migrate`（我建议是，要建的话我来建）。
+已定（用户 2026-12-20）：
+1. 实体声明就第 5 节这样（结构体 + 属性、三档写法、关系写在实体里）；
+2. 迁移放在 basalt-query 里（子包 `migrate/`），不拆仓库；
+3. 属性里放函数：试过了，可以（第 5.5 节）；
+4. 第一个里程碑两条并行：SQLite 端到端（Plan + SQLite 方言 + `from / where / select / orderby / limit`，对真 SQLite 跑通，再加 PG、MySQL 方言）；语言侧的 `#QueryExpr` / `translate`（在 basalt 仓库）。
