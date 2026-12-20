@@ -348,17 +348,21 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     const owner = tree.nodes[term.owner];
     if (owner.kind != .var_ or owner.n != 0) return error.unsupported_nested_owner;
     const r = root.rel(term.rel) ?? return error.unknown_member;
-    if (r.kind != .has_many) return error.unsupported_navigation;
-    if (r.to.len != 1) return error.nested_needs_single_pk;
+    if (r.kind != .has_many and r.kind != .many_to_many) return error.unsupported_navigation;
+    const m2m = r.kind == .many_to_many;
+    // 外键列：一对多是目标表里的 to；多对多是中间表里指向父键的 through_from
+    if ((if (m2m) r.through_from.len else r.to.len) != 1) return error.nested_needs_single_pk;
     const target = r.target();
-    const alias = alias_name(a, t.next_alias);
-    t.next_alias += 1;
+    const mid = if (m2m) r.through.!() else target;
+    const mid_alias = alias_name(a, t.next_alias);
+    const alias = if (m2m) alias_name(a, t.next_alias + 1) else mid_alias; // 目标表的别名
+    t.next_alias += if (m2m) 2 else 1;
     t.bound.push(.{ .var_ = term.var_, .ent = .{ .alias = alias, .meta = target } });
     var items = List(SelectItem).init(a);
     for n in term.select {
         items.push(.{ .expr = try t.expr(n) });
     }
-    const fk = col_of(alias, column_of(target, r.to[0]));
+    const fk = if (m2m) col_of(mid_alias, column_of(mid, r.through_from[0])) else col_of(alias, column_of(target, r.to[0]));
     items.push(.{ .expr = fk });
     const key_exprs = mem.alloc(a, Expr, keys.len);
     for k, i in keys, [0..) {
@@ -372,10 +376,20 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for o in term.orders {
         order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });
     }
+    // 多对多：从中间表出发、连上目标表（on 目标.to = 中间.through_to）；条件里的导航连的表跟在后面
+    var all_joins = List(Join).init(a);
+    if (m2m) {
+        if (r.through_to.len != 1) return error.nested_needs_single_pk;
+        const on = bin(a, .eq, col_of(alias, column_of(target, if (r.to.len > 0) r.to[0] else target.pk[0])), col_of(mid_alias, column_of(mid, r.through_to[0])));
+        all_joins.push(.{ .kind = .inner, .table = .{ .name = target.table, .alias = alias }, .on = on });
+    }
+    for j in t.joins.items {
+        all_joins.push(j);
+    }
     return .{
         .items = items.to_owned_slice(),
-        .from = .{ .name = target.table, .alias = alias },
-        .joins = t.joins.to_owned_slice(),
+        .from = .{ .name = mid.table, .alias = mid_alias },
+        .joins = all_joins.to_owned_slice(),
         .where = where,
         .order = order.to_owned_slice(),
         .auto_alias = true,
@@ -431,7 +445,7 @@ pub fn check_tree(tree: *const Tree) u8 {
             if (owner.code != 0) return owner.code;
             const m = owner.meta ?? return 2;
             const r = m.rel(term.rel) ?? return 1;
-            if (r.kind != .has_many) return 4;
+            if (r.kind != .has_many and r.kind != .many_to_many) return 4;
             if (term.var_ < 8) bound[term.var_ as usize] = r.target();
         }
         for node in tree.nodes {

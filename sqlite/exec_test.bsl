@@ -354,3 +354,24 @@ test "LINQ：join 以后 group（聚合的 lambda 收两个范围变量）" {
     try #expect(rows[0].name == "ada" and rows[0].n == 2 and rows[0].total.! == 30);
     try #expect(rows[1].name == "bob" and rows[1].n == 1 and rows[1].total.! == 5);
 }
+
+test "LINQ：多对多的嵌套投影（中间表出发连目标表，一条 IN 查询）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table articles(id integer primary key, title text)");
+    try db.exec("create table tags(id integer primary key, label text)");
+    try db.exec("create table post_tags(post_id integer, tag_id integer)");
+    try db.exec("insert into articles(title) values ('a1'), ('a2'), ('a3')");
+    try db.exec("insert into tags(label) values ('x'), ('y'), ('z')");
+    try db.exec("insert into post_tags values (1, 1), (1, 2), (2, 2), (9, 3)");
+    const articles = query.Source(Article){};
+    const q = from r in articles orderby r.title select .{ .title = r.title, .tags = from t in r.tags orderby t.label select .{ .label = t.label } };
+    const rows = try fetch(a, &db, q);
+    try #expect(rows.len == 3);
+    try #expect(rows[0].title == "a1" and rows[0].tags.items.len == 2 and rows[0].tags.items[0].label == "x" and rows[0].tags.items[1].label == "y");
+    try #expect(rows[1].title == "a2" and rows[1].tags.items.len == 1 and rows[1].tags.items[0].label == "y");
+    try #expect(rows[2].tags.items.len == 0);
+}

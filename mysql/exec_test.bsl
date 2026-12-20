@@ -6,7 +6,7 @@ import std.core.bytes;
 import std.io;
 import mysql;
 import query;
-import query.{Table, Pk, has_many};
+import query.{Table, Pk, has_many, many_to_many};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -162,4 +162,39 @@ test "LINQ：group … into g（GROUP BY、HAVING、g.key、聚合）" {
     try #expect(rows.len == 2);
     try #expect(rows[0].user == 3 and rows[0].n == 2 and rows[0].sum.! == 51 and rows[0].biggest.! == 50);
     try #expect(rows[1].user == 1 and rows[1].n == 3 and rows[1].sum.! == 35 and rows[1].biggest.! == 20);
+}
+
+@Table(.{ .name = "tags_n" })
+const TagN = struct { @Pk id: i64, label: []const u8 };
+
+@Table(.{ .name = "post_tags_n" })
+const PostTagN = struct { post_id: i64, tag_id: i64 };
+
+@Table(.{ .name = "articles_n" })
+const ArticleN = struct {
+    @Pk id: i64,
+    title: []const u8,
+
+    pub const relations = comptime .{
+        .tags = many_to_many(TagN, .{ .through = PostTagN, .through_from = &.{"post_id"}, .through_to = &.{"tag_id"} }),
+    };
+};
+
+test "LINQ：多对多的嵌套投影" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const setup = [_][]const u8{ "drop table if exists post_tags_n", "drop table if exists tags_n", "drop table if exists articles_n", "create table articles_n(id bigint primary key, title varchar(40))", "create table tags_n(id bigint primary key, label varchar(40))", "create table post_tags_n(post_id bigint, tag_id bigint)", "insert into articles_n values (1, 'a1'), (2, 'a2'), (3, 'a3')", "insert into tags_n values (1, 'x'), (2, 'y'), (3, 'z')", "insert into post_tags_n values (1, 1), (1, 2), (2, 2), (9, 3)" };
+    for sql in setup {
+        var r = try conn.query(sql);
+        r.deinit();
+    }
+    const articles = query.Source(ArticleN){};
+    const q = from r in articles orderby r.title select .{ .title = r.title, .tags = from t in r.tags orderby t.label select .{ .label = t.label } };
+    const rows = try fetch(a, &conn, q);
+    try #expect(rows.len == 3);
+    try #expect(rows[0].tags.items.len == 2 and rows[0].tags.items[0].label == "x" and rows[0].tags.items[1].label == "y");
+    try #expect(rows[1].tags.items.len == 1 and rows[1].tags.items[0].label == "y" and rows[2].tags.items.len == 0);
 }
