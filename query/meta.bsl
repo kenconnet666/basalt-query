@@ -5,7 +5,7 @@
 *//
 
 import .attrs.{Table, Pk, Column};
-import .relations.{Kind, Relation};
+import .relations.{Kind};
 
 pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool };
 
@@ -64,10 +64,10 @@ pub fn MetaOf(E: type) type {
                 rels_store[i] = .{
                     .name = f.name,
                     .kind = #field(E.relations, f.name).kind,
-                    .target = getter(rel_target(E, f.name)),
+                    .target = getter(RelTarget(E, f.name)),
                     .from = #field(E.relations, f.name).from,
                     .to = #field(E.relations, f.name).to,
-                    .through = if (#field(E.relations, f.name).kind == .many_to_many) getter(rel_through(E, f.name)) else null,
+                    .through = if (#field(E.relations, f.name).kind == .many_to_many) getter(RelThrough(E, f.name)) else null,
                     .through_from = #field(E.relations, f.name).through_from,
                     .through_to = #field(E.relations, f.name).through_to,
                 };
@@ -172,11 +172,11 @@ fn rel_count(E: type) usize {
 }
 
 // 关系里的类型（Relation 只存在于编译期，取类型要走类型函数）
-fn rel_target(E: type, comptime name: []const u8) type {
+fn RelTarget(E: type, comptime name: []const u8) type {
     return #field(E.relations, name).target;
 }
 
-fn rel_through(E: type, comptime name: []const u8) type {
+fn RelThrough(E: type, comptime name: []const u8) type {
     return #field(E.relations, name).through.!;
 }
 
