@@ -12,44 +12,87 @@ import std.core.mem;
 import std.core.time;
 import std.core.bytes;
 import .plan.{Value, Select};
-import .meta.{Meta, MetaOf};
-import .translate.{translate, check_tree, Tree, Var};
+import .meta.{Meta, MetaOf, RelTarget, PkType};
+import .translate.{translate, plan_nested, check_tree, Tree, Var};
 
 const MetaFn = *const fn () *const Meta;
 
 /// 一个编译好的查询：树是常量，参数的值是运行时的；渲染成 SQL 之前先 plan 成 Select
-pub fn Query(R: type) type {
+pub fn Query(R: type, K: type) type {
     return struct {
         pub const Row = R;
+        pub const Key = K; // 嵌套投影的父键 / 外键列的类型（实体的主键类型）
+        pub const has_nested = comptime has_nested_field(R); // 结果行里有没有嵌套投影的占位字段（Nested）
         tree: Tree,
         params: []const Value,
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
         nmetas: usize,
 
         /// 最多 n 行（LIMIT）
-        pub fn take(self: Query(R), n: u64) Query(R) {
+        pub fn take(self: Query(R, K), n: u64) Query(R, K) {
             var q = self;
             q.tree.limit = n;
             return q;
         }
 
         /// 跳过前 n 行（OFFSET）
-        pub fn skip(self: Query(R), n: u64) Query(R) {
+        pub fn skip(self: Query(R, K), n: u64) Query(R, K) {
             var q = self;
             q.tree.offset = n;
             return q;
         }
 
-        pub fn plan(self: *const Query(R), a: mem.Allocator) !Select {
+        fn with_vars(self: *const Query(R, K), a: mem.Allocator) Tree {
             var t = self.tree;
             const vars = mem.alloc(a, Var, self.nmetas);
             for i in [0..self.nmetas) {
                 vars[i] = .{ .name = "", .meta = self.metas[i] };
             }
             t.vars = vars;
+            return t;
+        }
+
+        pub fn plan(self: *const Query(R, K), a: mem.Allocator) !Select {
+            const t = self.with_vars(a);
             return translate(a, &t, self.params);
         }
+
+        /// 结果行里字段 name 对应的嵌套投影是树里的第几项
+        pub fn nested_index(self: *const Query(R, K), name: []const u8) ?usize {
+            for t, i in self.tree.nested, [0..) {
+                if (t.field == name) return i;
+            }
+            return null;
+        }
+
+        /// 第 ti 个嵌套投影的子查询（keys 是主查询读到的父键）
+        pub fn plan_nested(self: *const Query(R, K), a: mem.Allocator, ti: usize, keys: []const Value) !Select {
+            const t = self.with_vars(a);
+            return plan_nested(a, &t, ti, keys, self.params);
+        }
     };
+}
+
+/// 嵌套投影的占位类型（select 里 `.posts = from p in u.posts select …` 在结果行里的字段）：items 是子查询的结果
+pub fn Nested(R: type) type {
+    return struct {
+        pub const Item = R;
+        pub const is_nested = true;
+        items: []const R = &.{},
+    };
+}
+
+/// Nested(R) 的 R（类型函数：循环里的 f.type 不能直接点出里面的类型）
+pub fn ItemOf(N: type) type {
+    return N.Item;
+}
+
+fn has_nested_field(R: type) bool {
+    if (#type_kind(R) != .struct_) return false;
+    for f in #fields(R) {
+        if (#has_decl(f.type, "is_nested")) return true;
+    }
+    return false;
 }
 
 pub fn Source(E: type) type {
@@ -72,13 +115,26 @@ fn Src(E: type, comptime opt: bool) type {
             return .{};
         }
 
+        /// 一对多的关系当子查询的数据源（select 里的嵌套投影用）：rel("posts") 是 posts 的目标实体的源
+        pub fn rel(self: Src(E, opt), comptime name: []const u8) Src(RelTarget(E, name), false) {
+            _ = self;
+            return .{};
+        }
+
+        /// 嵌套投影的占位：结果行里这个字段的类型是 Nested(子查询每行的类型)，值由适配器的第二条查询填
+        pub fn nest(self: Src(E, opt), f: Fn(Entity) $R) Nested(R) {
+            _ = self;
+            _ = f;
+            return .{};
+        }
+
         /// 参数转 Value：整数、浮点、布尔、文本，可选的 null 是 SQL 的 NULL
         pub fn param(self: Src(E, opt), v: $T) Value {
             _ = self;
             return value_of(v);
         }
 
-        pub fn run_query(self: Src(E, opt), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Query(R) {
+        pub fn run_query(self: Src(E, opt), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Query(R, PkType(E)) {
             _ = self;
             _ = f;
             comptime {
@@ -89,7 +145,7 @@ fn Src(E: type, comptime opt: bool) type {
         }
 
         /// from … join o in 另一个源 on … equals …：lambda 的两个参数是两个实体（可空的源里是 ?实体）
-        pub fn run_join(self: Src(E, opt), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R) Query(R) {
+        pub fn run_join(self: Src(E, opt), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R) Query(R, PkType(E)) {
             _ = self;
             _ = o1;
             _ = f;
@@ -101,7 +157,7 @@ fn Src(E: type, comptime opt: bool) type {
         }
 
         /// 两个 join
-        pub fn run_join3(self: Src(E, opt), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R) Query(R) {
+        pub fn run_join3(self: Src(E, opt), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R) Query(R, PkType(E)) {
             _ = self;
             _ = o1;
             _ = o2;

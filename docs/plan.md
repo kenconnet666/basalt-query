@@ -25,3 +25,4 @@
 - 2026-12-20：SQL 数据源的 `left join`（`run_left_join`，连接变量 `?Entity`，SQLite 真库测过；只能单独一个 join）。
 - 2026-12-20：实体字段和查询参数能用 `Date` / `DateTime` / `Uuid`（std.core 的类型）：`Value` 多了三个变体，三个数据库适配都按各自的写法绑（SQLite 是 ISO 文本，PG / MySQL 走文本协议），读回来按 `parse` 解；三个库真库测过。
 - 2026-12-20：SQL 数据源里 `join` / `left join` / `right join` 可以混着写（最多两个别的源）：可空的变量用 `源.left()`（`Entity` 是 `?实体`）。
+- 2026-12-20：嵌套投影做了（`.posts = from p in u.posts … select …`：主查询多选父键、一条 IN 子查询拼回；`query.Nested` 占位类型、`fetch_nested`、`std.db.decode_keyed`；SQLite / PG / MySQL 真库测过）。

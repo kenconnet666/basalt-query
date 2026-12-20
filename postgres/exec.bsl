@@ -7,6 +7,7 @@
 import std.core.mem;
 import std.core.fmt;
 import postgres;
+import std.db;
 import query;
 import query.{Value, Rendered};
 import .dialect.{postgres_dialect};
@@ -46,8 +47,25 @@ pub fn run(a: mem.Allocator, conn: *postgres.Conn, r: Rendered) !void {
     res.deinit();
 }
 
-/// 跑一个 LINQ 写出来的查询（query.Query(R)）
+/// 嵌套投影要的（query.fetch_nested）：方言，和“每行解码成 Row 再读后面的键列”
+pub const Ops = struct {
+    pub const dialect = postgres_dialect;
+
+    pub fn rows(a: mem.Allocator, conn: *postgres.Conn, r: Rendered, Row: type, Key: type) ![]db.Keyed(Row, Key) {
+        var res = try conn.query_params(r.sql, param_texts(a, r.params));
+        defer res.deinit();
+        const out = mem.alloc(a, db.Keyed(Row, Key), res.rows());
+        for i in [0..res.rows()) {
+            const kr = try res.decode_keyed(Row, Key, i);
+            out[i] = .{ .row = query.own_row(a, Row, kr.row), .key = query.own_key(a, Key, kr.key) };
+        }
+        return out;
+    }
+};
+
+/// 跑一个 LINQ 写出来的查询（query.Query(R, K)；有嵌套投影的再发子查询拼回）
 pub fn fetch(a: mem.Allocator, conn: *postgres.Conn, q: $Q) ![]Q.Row {
+    if (Q.has_nested) return query.fetch_nested(Ops, a, conn, q);
     const sel = try q.plan(a);
     return all(a, conn, try query.select(a, postgres_dialect, sel), Q.Row);
 }

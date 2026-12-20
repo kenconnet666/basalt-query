@@ -271,3 +271,22 @@ test "LINQ：join 和 left join 组合" {
     const rows = try fetch(a, &db, q);
     try #expect(rows.len == 2 and rows[0].name == "ada" and rows[0].label.! == "gift" and rows[1].name == "bob" and rows[1].label == null);
 }
+
+test "LINQ：嵌套投影（一对多的子列表，两条查询）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table authors(id integer primary key, name text)");
+    try db.exec("create table posts(id integer primary key, author_id integer, title text)");
+    try db.exec("insert into authors(name) values ('ada'), ('bob'), ('cy')");
+    try db.exec("insert into posts(author_id, title) values (1, 'z-first'), (1, 'a-second'), (2, 'only'), (9, 'orphan')");
+    const authors = query.Source(Author){};
+    const q = from u in authors orderby u.name select .{ .name = u.name, .posts = from p in u.posts orderby p.title select .{ .title = p.title } };
+    const rows = try fetch(a, &db, q);
+    try #expect(rows.len == 3);
+    try #expect(rows[0].name == "ada" and rows[0].posts.items.len == 2 and rows[0].posts.items[0].title == "a-second" and rows[0].posts.items[1].title == "z-first");
+    try #expect(rows[1].name == "bob" and rows[1].posts.items.len == 1 and rows[1].posts.items[0].title == "only");
+    try #expect(rows[2].name == "cy" and rows[2].posts.items.len == 0);
+}

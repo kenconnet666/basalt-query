@@ -6,7 +6,7 @@ import std.core.bytes;
 import std.io;
 import mysql;
 import query;
-import query.{Table, Pk};
+import query.{Table, Pk, has_many};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -80,4 +80,36 @@ test "LINQ：Date / DateTime / Uuid 字段和参数" {
     const q2 = from e in events where e.id == target select .{ .title = e.title, .day = e.day, .at = e.at };
     const r3 = try fetch(a, &conn, q2);
     try #expect(r3.len == 1 and r3[0].title == "launch" and r3[0].day.day == 20 and r3[0].at.!.hour == 10);
+}
+
+@Table(.{ .name = "posts_n" })
+const PostN = struct { id: i64, author_id: i64, title: []const u8 };
+
+@Table(.{ .name = "authors_n" })
+const AuthorN = struct {
+    @Pk id: i64,
+    name: []const u8,
+
+    pub const relations = comptime .{
+        .posts = has_many(PostN, .{ .to = &.{"author_id"} }),
+    };
+};
+
+test "LINQ：嵌套投影（一对多的子列表，两条查询）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const setup = [_][]const u8{ "drop table if exists posts_n", "drop table if exists authors_n", "create table authors_n(id bigint primary key, name varchar(40))", "create table posts_n(id bigint primary key, author_id bigint, title varchar(40))", "insert into authors_n values (1, 'ada'), (2, 'bob'), (3, 'cy')", "insert into posts_n values (1, 1, 'z-first'), (2, 1, 'a-second'), (3, 2, 'only'), (4, 9, 'orphan')" };
+    for sql in setup {
+        var r = try conn.query(sql);
+        r.deinit();
+    }
+    const authors = query.Source(AuthorN){};
+    const q = from u in authors orderby u.name select .{ .name = u.name, .posts = from p in u.posts orderby p.title select .{ .title = p.title } };
+    const rows = try fetch(a, &conn, q);
+    try #expect(rows.len == 3);
+    try #expect(rows[0].name == "ada" and rows[0].posts.items.len == 2 and rows[0].posts.items[0].title == "a-second" and rows[0].posts.items[1].title == "z-first");
+    try #expect(rows[1].posts.items.len == 1 and rows[1].posts.items[0].title == "only" and rows[2].posts.items.len == 0);
 }

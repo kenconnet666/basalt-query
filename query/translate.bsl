@@ -8,7 +8,7 @@
 
 import std.core.collections.{List};
 import std.core.mem;
-import .plan.{Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not_, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery};
+import .plan.{Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not_, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
 import .meta.{Meta, RelMeta};
 
 pub const NodeKind = enum {
@@ -51,10 +51,22 @@ pub const OrderTerm = struct { node: u32, desc: bool = false };
 /// 显式 join：var_ 是新的范围变量号（第 1 个起），on 是条件的节点号
 pub const JoinTerm = struct { var_: u32, kind: JoinKind = .inner, on: u32 };
 
+/// 嵌套投影（select 里的子查询，`.posts = from p in u.posts select …`）：主查询只多选父键，这一项另发一条按外键 IN (父键…) 的子查询，再拼回 field 这个字段
+pub const NestedTerm = struct {
+    field: []const u8, // 结果行里的字段名
+    owner: u32, // 关系的基（实体）的节点号：现在只认第 0 个范围变量
+    rel: []const u8, // 一对多的关系名
+    var_: u32, // 子查询的范围变量号
+    select: []const u32,
+    wheres: []const u32 = &.{},
+    orders: []const OrderTerm = &.{},
+};
+
 pub const Tree = struct {
     nodes: []const Node,
     vars: []const Var = &.{}, // 字面量里不写：run_query 用数据源的实体填
     joins: []const JoinTerm = &.{},
+    nested: []const NestedTerm = &.{},
     wheres: []const u32 = &.{},
     orders: []const OrderTerm = &.{},
     /// 选的列；空就是第 0 个变量的全部列
@@ -264,6 +276,10 @@ pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Se
             items.push(.{ .expr = try t.expr(n) });
         }
     }
+    if (tree.nested.len > 0) { // 嵌套投影要的父键：紧跟在选的列后面（解码时读成 Key）
+        if (root.pk.len != 1) return error.nested_needs_single_pk;
+        items.push(.{ .expr = col_of("t0", column_of(root, root.pk[0])) });
+    }
     var where: ?Expr = null;
     for n in tree.wheres {
         const e = try t.expr(n);
@@ -281,6 +297,48 @@ pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Se
         .order = order.to_owned_slice(),
         .limit = tree.limit,
         .offset = tree.offset,
+        .auto_alias = true,
+    };
+}
+
+/// 第 ti 个嵌套投影的子查询：select 子查询的列 + 外键（解码时读成 Key），where 外键 IN (keys) 再加子查询自己的条件
+pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const Value, params: []const Value) !Select {
+    const term = tree.nested[ti];
+    var t = Tr{ .a = a, .tree = tree, .params = params, .joins = List(Join).init(a), .seen = List(Seen).init(a), .bound = List(Bound).init(a), .next_alias = tree.vars.len };
+    const root = tree.vars[0].meta();
+    const owner = tree.nodes[term.owner];
+    if (owner.kind != .var_ or owner.n != 0) return error.unsupported_nested_owner;
+    const r = root.rel(term.rel) ?? return error.unknown_member;
+    if (r.kind != .has_many) return error.unsupported_navigation;
+    if (r.to.len != 1) return error.nested_needs_single_pk;
+    const target = r.target();
+    const alias = alias_name(a, t.next_alias);
+    t.next_alias += 1;
+    t.bound.push(.{ .var_ = term.var_, .ent = .{ .alias = alias, .meta = target } });
+    var items = List(SelectItem).init(a);
+    for n in term.select {
+        items.push(.{ .expr = try t.expr(n) });
+    }
+    const fk = col_of(alias, column_of(target, r.to[0]));
+    items.push(.{ .expr = fk });
+    const key_exprs = mem.alloc(a, Expr, keys.len);
+    for k, i in keys, [0..) {
+        key_exprs[i] = .{ .value = k };
+    }
+    var where: Expr = in_list(a, fk, key_exprs, false);
+    for n in term.wheres {
+        where = bin(a, .and_, where, try t.expr(n));
+    }
+    var order = List(Order).init(a);
+    for o in term.orders {
+        order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });
+    }
+    return .{
+        .items = items.to_owned_slice(),
+        .from = .{ .name = target.table, .alias = alias },
+        .joins = t.joins.to_owned_slice(),
+        .where = where,
+        .order = order.to_owned_slice(),
         .auto_alias = true,
     };
 }
@@ -328,6 +386,15 @@ pub fn check_tree(tree: *const Tree) u8 {
     }
     // any / count 的内层变量绑到关系的目标上；内层的节点排在外层前面，嵌套时要多走几遍
     for _ in [0..4) {
+        for term in tree.nested {
+            const owner = resolve(tree, &bound, term.owner);
+            if (owner.code == 6) continue;
+            if (owner.code != 0) return owner.code;
+            const m = owner.meta ?? return 2;
+            const r = m.rel(term.rel) ?? return 1;
+            if (r.kind != .has_many) return 4;
+            if (term.var_ < 8) bound[term.var_ as usize] = r.target();
+        }
         for node in tree.nodes {
             if (node.kind != .exists and node.kind != .count) continue;
             const owner = resolve(tree, &bound, node.a);

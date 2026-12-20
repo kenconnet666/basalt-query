@@ -7,6 +7,7 @@ import std.core.collections.{List};
 import std.core.mem;
 import std.core.c;
 import sqlite;
+import std.db;
 import query;
 import query.{Value, Rendered};
 
@@ -32,9 +33,9 @@ fn bind_values(st: *sqlite.Stmt, params: []const Value) !void {
 }
 
 /// 全部结果行（文本字段拷进 a）
-pub fn all(a: mem.Allocator, db: *sqlite.Db, r: Rendered, Row: type) ![]Row {
+pub fn all(a: mem.Allocator, conn: *sqlite.Db, r: Rendered, Row: type) ![]Row {
     const sql = c.dupe_z(a, r.sql);
-    var st = try db.prepare(sql);
+    var st = try conn.prepare(sql);
     defer st.finalize();
     try bind_values(&st, r.params);
     var out = List(Row).init(a); // 放在调用的人给的分配器（一般是 arena）里，整个放掉
@@ -45,16 +46,35 @@ pub fn all(a: mem.Allocator, db: *sqlite.Db, r: Rendered, Row: type) ![]Row {
 }
 
 /// 没有结果的语句（insert / update / delete）
-pub fn run(a: mem.Allocator, db: *sqlite.Db, r: Rendered) !void {
+pub fn run(a: mem.Allocator, conn: *sqlite.Db, r: Rendered) !void {
     const sql = c.dupe_z(a, r.sql);
-    var st = try db.prepare(sql);
+    var st = try conn.prepare(sql);
     defer st.finalize();
     try bind_values(&st, r.params);
     _ = try st.step();
 }
 
-/// 跑一个 LINQ 写出来的查询（query.Query(R)）：plan → 渲染成 SQLite 的 SQL → 跑 → 解码成 R
-pub fn fetch(a: mem.Allocator, db: *sqlite.Db, q: $Q) ![]Q.Row {
+/// 嵌套投影要的（query.fetch_nested）：方言，和“每行解码成 Row 再读后面的键列”
+pub const Ops = struct {
+    pub const dialect = sqlite_dialect;
+
+    pub fn rows(a: mem.Allocator, d: *sqlite.Db, r: Rendered, Row: type, Key: type) ![]db.Keyed(Row, Key) {
+        const sql = c.dupe_z(a, r.sql);
+        var st = try d.prepare(sql);
+        defer st.finalize();
+        try bind_values(&st, r.params);
+        var out = List(db.Keyed(Row, Key)).init(a);
+        while (try st.step()) {
+            const kr = try db.decode_keyed(Row, Key, &st);
+            out.push(.{ .row = query.own_row(a, Row, kr.row), .key = query.own_key(a, Key, kr.key) });
+        }
+        return out.to_owned_slice();
+    }
+};
+
+/// 跑一个 LINQ 写出来的查询（query.Query(R, K)）：plan → 渲染成 SQLite 的 SQL → 跑 → 解码成 R（有嵌套投影的再发子查询拼回）
+pub fn fetch(a: mem.Allocator, conn: *sqlite.Db, q: $Q) ![]Q.Row {
+    if (Q.has_nested) return query.fetch_nested(Ops, a, conn, q);
     const sel = try q.plan(a);
-    return all(a, db, try query.select(a, sqlite_dialect, sel), Q.Row);
+    return all(a, conn, try query.select(a, sqlite_dialect, sel), Q.Row);
 }

@@ -150,7 +150,7 @@ fn rel_count(E: type) usize {
 }
 
 // 关系里的类型（Relation 只存在于编译期，取类型要走类型函数）
-fn RelTarget(E: type, comptime name: []const u8) type {
+pub fn RelTarget(E: type, comptime name: []const u8) type {
     return #field(E.relations, name).target;
 }
 
@@ -189,4 +189,15 @@ fn build_rels(E: type) [comptime rel_count(E)]RelMeta {
         }
     }
     return out;
+}
+
+/// 实体的主键字段的类型（第一个 @Pk，没标的话叫 id 的，再没有就 i64）：嵌套投影的父键列读成它
+pub fn PkType(E: type) type {
+    for f in #fields(E) {
+        if (#attr(f, Pk)) |_| return f.type;
+    }
+    for f in #fields(E) {
+        if (f.name == "id") return f.type;
+    }
+    return i64;
 }
