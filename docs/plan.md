@@ -17,3 +17,4 @@
 - CI 的卡点：测试要带 SQL 数据源改写的编译器（basalt master，2026-12-20 合进），而 basalt 只发布过种子（旧版）。做法二选一：basalt 发一个带它的种子 / 编译器包，或者 CI 里先取 basalt master 现编。要数据库的测试带 `db` 标签、连不上就跳过，CI 用 services 起 PG / MySQL。
 - 2026-12-20：SQL 数据源里 has_many 的 `any(|p| => 条件)` / `count()` 做了（translate 的 exists / count 节点 → 相关子查询，SQLite 真库测过）。还没做：many_to_many、显式 join、select 里的嵌套投影。
 - 2026-12-20：`verify`（实体对照表结构，只读）做了：核心 `compare_columns` + 三个库各读自己的列清单（SQLite 的 PRAGMA、PG / MySQL 的 information_schema），真库测过。
+- 2026-12-20：`migrate.load_dir`（读目录、方言覆盖、重复版本报错）和命令行 `cli/`（`basalt-migrate up|status --db <网址> --dir <目录>`；SQLite / PG / MySQL 都跑过，退出码 0 / 1 迁移有问题 / 2 用法 / 3 连不上或执行出错）。网址的主机只认 IP 和 localhost（`Address.parse` 不解析主机名）。

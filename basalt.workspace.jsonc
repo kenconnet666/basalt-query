@@ -3,5 +3,5 @@
 //   query（核心：实体属性、关系、Plan、方言、渲染）、query.migrate（迁移）→ query.sqlite / query.postgres / query.mysql（各数据库的方言实例化 + 驱动适配）→ 使用的人
 // 驱动（basalt-sqlite / -postgres / -mysql）是各适配包的依赖：开发时 "path" 指向并排放着的本机仓库，发布时换成 url + hash。
 {
-  "members": ["query", "migrate", "sqlite", "postgres", "mysql"],
+  "members": ["query", "migrate", "sqlite", "postgres", "mysql", "cli"],
 }

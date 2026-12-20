@@ -1,0 +1,14 @@
+// basalt-migrate：迁移的命令行（up / status），一个程序认 SQLite、PostgreSQL、MySQL（按 --db 的网址）
+{
+  "name": "query.cli",
+  "version": "0.1.0",
+  "deps": {
+    "migrate": { "path": "../migrate" },
+    "query_sqlite": { "path": "../sqlite" },
+    "query_postgres": { "path": "../postgres" },
+    "query_mysql": { "path": "../mysql" },
+    "sqlite": { "path": "../../basalt-sqlite" },
+    "postgres": { "path": "../../basalt-postgres" },
+    "mysql": { "path": "../../basalt-mysql" },
+  },
+}
