@@ -21,3 +21,8 @@ ORM for the [basalt](https://github.com/kenconnet666/basalt) language: translate
 ## 许可证
 
 Apache-2.0（同 basalt）。
+
+## CI
+
+`.github/workflows/ci.yml`：现编 basalt 的 master（查询写法的翻译要最新的编译器），起 PostgreSQL 和 MySQL 的服务容器，在工作区根目录 `basalt test`。
+本机跑同样的东西：并排放着 `basalt`（编好的）、`basalt-sqlite`、`basalt-postgres`、`basalt-mysql` 和本仓库，起两个容器（见 docs/design.md 第 7 节），`basalt test`。
