@@ -5,3 +5,4 @@ query.postgres：PostgreSQL 的方言（dialect.bsl）+ 经 basalt-postgres 跑 
 pub import .dialect.{postgres_dialect};
 pub import .exec.{all, run, fetch};
 pub import .migrator.{Migrator};
+pub import .verify.{verify};

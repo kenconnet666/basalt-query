@@ -112,3 +112,18 @@ test "LINQ：has_many 的 any / count（相关子查询）" {
     const r2 = try fetch(a, &db, q2);
     try #expect(r2.len == 1 and r2[0].name == "ada");
 }
+
+test "verify：实体和表结构对照" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    // Person.name 是 []const u8（NOT NULL），库里的 name 可空：对不上；age ?i32 对得上；id 是主键不比
+    try db.exec("create table persons(id integer primary key, name text, age integer)");
+    const issues = try verify(a, &db, Person);
+    try #expect(issues.len == 1 and issues[0].field == "name" and issues[0].what == .nullable_mismatch);
+    // 没有 authors 表
+    const none = try verify(a, &db, Author);
+    try #expect(none.len == 1 and none[0].what == .missing_table);
+}

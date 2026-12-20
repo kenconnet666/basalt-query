@@ -4,7 +4,7 @@ import std.core.mem;
 import std.io;
 import postgres;
 import query;
-import query.{Table};
+import query.{Table, Pk};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -31,4 +31,22 @@ test "端到端：建表、插入、LINQ 查（参数 $1 $2）" {
     // take / skip
     const page = try fetch(a, &conn, (from p in persons orderby p.name select .{ .name = p.name }).skip(1).take(2));
     try #expect(page.len == 2 and page[0].name == "bob" and page[1].name == "cy");
+}
+
+@Table(.{ .name = "ver_t" })
+const VerRow = struct { @Pk id: i64, name: []const u8, age: ?i32 };
+
+test "verify：实体和表结构对照" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists ver_t");
+    r0.deinit();
+    var r1 = try conn.query("create table ver_t(id bigint primary key, name text, age integer)");
+    r1.deinit();
+    // name 是 []const u8（NOT NULL），库里的 name 可空：对不上；age ?i32 对得上
+    const issues = try verify(a, &conn, VerRow);
+    try #expect(issues.len == 1 and issues[0].field == "name" and issues[0].what == .nullable_mismatch);
 }

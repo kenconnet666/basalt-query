@@ -8,3 +8,4 @@ query.sqlite：SQLite 的方言（dialect.bsl）+ 经 basalt-sqlite 跑 Plan（e
 pub import .dialect.{sqlite_dialect};
 pub import .exec.{all, run, fetch};
 pub import .migrator.{Migrator};
+pub import .verify.{verify};

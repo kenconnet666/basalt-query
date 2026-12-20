@@ -16,3 +16,4 @@
 - 2026-12-20：迁移三个数据库的 Backend 都做了并对真库测过（SQLite：事务；PG：咨询锁 + 事务；MySQL：`GET_LOCK`、DDL 不回滚、失败留 success = false）；`migrate.split_statements`（MySQL 一次只收一条）；历史表名可配。还没做：`verify`、`basalt-migrate` 命令行、CI、`tools/bump.py`。
 - CI 的卡点：测试要带 SQL 数据源改写的编译器（basalt master，2026-12-20 合进），而 basalt 只发布过种子（旧版）。做法二选一：basalt 发一个带它的种子 / 编译器包，或者 CI 里先取 basalt master 现编。要数据库的测试带 `db` 标签、连不上就跳过，CI 用 services 起 PG / MySQL。
 - 2026-12-20：SQL 数据源里 has_many 的 `any(|p| => 条件)` / `count()` 做了（translate 的 exists / count 节点 → 相关子查询，SQLite 真库测过）。还没做：many_to_many、显式 join、select 里的嵌套投影。
+- 2026-12-20：`verify`（实体对照表结构，只读）做了：核心 `compare_columns` + 三个库各读自己的列清单（SQLite 的 PRAGMA、PG / MySQL 的 information_schema），真库测过。
