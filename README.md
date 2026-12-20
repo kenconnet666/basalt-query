@@ -6,6 +6,18 @@ ORM for the [basalt](https://github.com/kenconnet666/basalt) language: translate
 
 内存里的查询（对数组、列表）在 basalt 仓库里（`left join`、`group … into` 等已做），这个仓库只做“翻成 SQL”。**翻译不了的写法是编译错误**（用户 2026-12-20 定），不留到运行时。
 
+## 包
+
+| 包 | 目录 | 放什么 |
+|---|---|---|
+| `query` | `query/` | 核心：实体属性、关系、SQL 语法树（Plan）、方言接口、渲染器；只依赖 std |
+| `query.migrate` | `migrate/` | 迁移（手写 SQL、版本号执行）；只依赖 std |
+| `query.sqlite` | `sqlite/` | SQLite 的方言 + 驱动适配（依赖 [basalt-sqlite](https://github.com/kenconnet666/basalt-sqlite)） |
+| `query.postgres` | `postgres/` | PostgreSQL（还没做） |
+| `query.mysql` | `mysql/` | MySQL / MariaDB（还没做） |
+
+用法、版本和发布见 [docs/design.md](docs/design.md) 第 8 节。
+
 ## 许可证
 
 Apache-2.0（同 basalt）。

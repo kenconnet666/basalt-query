@@ -1,0 +1,7 @@
+// query.migrate：迁移（手写 SQL，版本号执行，Flyway 式；docs/design.md 第 6 节）。只依赖 std：对数据库的操作经一个编译期的 Backend 接口，
+// 各数据库的适配包（query.sqlite 等）实现它。不用 ORM 的项目也能单独依赖这个包。
+{
+  "name": "query.migrate",
+  "version": "0.1.0",
+  "deps": {},
+}

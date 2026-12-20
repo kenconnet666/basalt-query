@@ -183,6 +183,63 @@ from o in orders where of_tenant(o, 7) select o                 // 到处能用
 
 **和 ORM 配合的一个小补充**：不做 code-first，但可以做**只读的对照检查**（可选、放测试里）：`query.verify(Db, entities)` 读 `information_schema` / `PRAGMA table_info`，核对实体的表、列、可空、类型有没有对不上，对不上报哪个实体哪个字段。这样实体和迁移不一致能在测试里发现，又不用 ORM 去改表。
 
+## 8. 工作区和多包（2026-12-20）
+
+一个仓库、一个工作区（`basalt.workspace.jsonc`）、几个包；`basalt test` / `check` 在仓库根对全部成员各起一个子进程并行跑（docs/build.md 第 2 节“工作区”）。
+
+```
+basalt-query/
+  basalt.workspace.jsonc        "members": ["query", "migrate", "sqlite", "postgres", "mysql"]
+  query/      包 query            核心：属性（attrs）、关系（relations）、Plan（plan）、方言接口和 ansi（dialect）、渲染器（render）；只依赖 std
+  migrate/    包 query.migrate    迁移：版本文件、历史表、校验和、锁；对数据库的操作经一个编译期的 Backend 接口；只依赖 std
+  sqlite/     包 query.sqlite     SQLite 的方言实例（sqlite_dialect）+ 经 basalt-sqlite 跑 Plan（all / run）+ 迁移的 Backend；依赖 query、query.migrate、驱动 sqlite
+  postgres/   包 query.postgres   同上，PostgreSQL（依赖驱动 postgres）
+  mysql/      包 query.mysql      同上，MySQL / MariaDB（依赖驱动 mysql）
+  docs/  README.md  LICENSE
+```
+
+**依赖只能往下**（工作区检查，成员之间用 `"path"`）：
+
+```
+query.sqlite / query.postgres / query.mysql  ──→  query  ──→  std
+        │                                          ↑
+        ├──→ query.migrate ────────────────────────┘（migrate 不依赖 query：只依赖 std，不用 ORM 的项目能单独用）
+        └──→ 驱动：sqlite / postgres / mysql（各自的仓库）
+```
+
+- **为什么按数据库拆适配包，不是按功能拆**：用户只依赖自己用的数据库（`query` + `query.postgres`），不会编进别的驱动；方言和执行放一起（方言只有它的驱动用得上，一起改一起发）；核心包不认识任何一个具体数据库，所以加一个数据库不用动核心。
+- **核心里留一个 `ansi` 方言**（双引号、`?`）：核心自己的渲染测试用，也是写新方言时的参照。
+- **加一个数据库**：新建目录和包 `query.<db>`（`dialect.bsl` 方言实例、`exec.bsl` 执行、迁移的 Backend），加进 `members`；核心不动。
+
+**版本**：所有包同一个版本号（lockstep：一个 tag 打出全部，不做版本矩阵），写在每个包的 `package.jsonc` 的 `"version"`；`"basalt": "0.1"` 写要的最低工具链版本。改版本号用一个脚本（`tools/bump.py`，一次改全部成员），不手改。
+
+**发布和使用**：整个仓库打一个源码包（GitHub 的 tag 源码包 `…/archive/v0.1.0.tar.gz`，或者 `basalt pack` 打的），使用的人依赖里写同一个链接 + 哈希、用 `"dir"` 选包（docs/build.md：monorepo 里的一个包）：
+
+```jsonc
+"query":          { "url": "https://github.com/kenconnet666/basalt-query/archive/v0.1.0.tar.gz", "hash": "…", "dir": "query" },
+"query.postgres": { "url": "…同一个链接…", "hash": "…同一个哈希…", "dir": "postgres" },
+```
+
+整仓库解开在全机器一份的仓库里，所以成员之间的 `"path": "../query"` 在使用的人那里照样成立（不用发布时改写成链接）。
+
+**驱动的依赖**（驱动在别的仓库）：适配包的 `package.jsonc` 里写驱动的 release 链接 + 哈希（驱动打了 release 以后）；**开发时**在工作区文件里用 `"overrides"` 换成并排放着的本机仓库：
+
+```jsonc
+// basalt.workspace.jsonc
+{ "members": […],
+  "overrides": { "sqlite": { "path": "../basalt-sqlite" }, "postgres": { "path": "../basalt-postgres" }, "mysql": { "path": "../basalt-mysql" } } }
+```
+
+（现在驱动还没有 release，适配包里暂时直接写 `"path": "../../basalt-sqlite"`；打了第一个 release 以后换成链接 + 哈希、开发用 `overrides`。）
+
+**测试**：
+- 不连数据库的（核心的渲染、属性、关系、迁移的文件解析和校验和、SQLite 的 `:memory:`）在哪都能跑，CI 的每个平台都跑；
+- 连真数据库的（PostgreSQL、MySQL 的适配包）：连不上就跳过并打一行 `skip:`（现在三个驱动的测试都是这样）；地址用环境变量给（`BASALT_TEST_PG=127.0.0.1:55432`、`BASALT_TEST_MYSQL=127.0.0.1:53306`，没设就用这两个默认值），打 `db` 标签；
+- CI：`unit` 任务（三个平台，不连库）；`db` 任务（Linux，GitHub 的 services 起 PostgreSQL 的最新版和上一个大版本、MySQL 的 LTS 和最新创新版，跑带 `db` 标签的）；
+- 差分测试（内存查询对真数据库，第 4 节）放一个不发布的成员 `tests/`（依赖全部适配包），也打 `db` 标签。
+
+**文档**：设计和计划在 `docs/`；每个包的 `index.bsl` 开头的 `//* *//` 说明这个包放什么、怎么用（`basalt doc` 出 API 文档）。
+
 ## 7. 已定和待定
 
 已定（用户 2026-12-20）：

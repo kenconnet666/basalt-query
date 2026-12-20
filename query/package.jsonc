@@ -1,0 +1,6 @@
+// query：核心——实体的属性、关系、和方言无关的 Plan、方言的接口和渲染器；只依赖 std，不依赖任何驱动（docs/design.md 第 8 节）
+{
+  "name": "query",
+  "version": "0.1.0",
+  "deps": {},
+}

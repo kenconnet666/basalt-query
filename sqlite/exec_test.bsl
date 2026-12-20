@@ -1,0 +1,50 @@
+// Plan → SQL → 真 SQLite（:memory:）→ 结构体：端到端
+import std.core.testing;
+import std.core.mem;
+import sqlite;
+import query;
+import query.{Select, col, int, text, bin};
+import .dialect.{sqlite_dialect};
+
+const Row = struct { name: []const u8, age: ?i64 };
+
+test "端到端：建表、插入、按条件查" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table users(id integer primary key, name text, age integer)");
+    try db.exec("insert into users(name, age) values ('ada', 36), ('bob', null), ('cy', 20), ('dee', 52)");
+
+    const age = col("age");
+    const sel = Select{
+        .items = &.{ .{ .expr = col("name") }, .{ .expr = age } },
+        .from = "users",
+        .where = bin(a, .and_, bin(a, .gt, age, int(18)), bin(a, .ne, col("name"), text("dee"))),
+        .order = &.{.{ .expr = age, .desc = true }},
+    };
+    const rows = try all(a, &db, try query.select(a, sqlite_dialect, sel), Row);
+    try #expect(rows.len == 2);
+    try #expect(rows[0].name == "ada" and rows[0].age.! == 36);
+    try #expect(rows[1].name == "cy" and rows[1].age.! == 20);
+}
+
+test "分页和空值" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table users(id integer primary key, name text, age integer)");
+    try db.exec("insert into users(name, age) values ('ada', 36), ('bob', null), ('cy', 20), ('dee', 52)");
+    const sel = Select{
+        .items = &.{ .{ .expr = col("name") }, .{ .expr = col("age") } },
+        .from = "users",
+        .order = &.{.{ .expr = col("name") }},
+        .limit = 2,
+        .offset = 1,
+    };
+    const rows = try all(a, &db, try query.select(a, sqlite_dialect, sel), Row);
+    try #expect(rows.len == 2 and rows[0].name == "bob" and rows[0].age == null and rows[1].name == "cy");
+}

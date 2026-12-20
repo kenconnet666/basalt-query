@@ -1,0 +1,11 @@
+// query.mysql：mysql 的方言 + 驱动适配（把 Plan 渲染成 mysql 的 SQL、经 basalt-mysql 跑、按位置解码）+ 迁移的 Backend
+{
+  "name": "query.mysql",
+  "version": "0.1.0",
+  "deps": {
+    "query": { "path": "../query" },
+    "query.migrate": { "path": "../migrate" },
+    // 驱动：开发时指向并排放着的本机仓库；发布时换成 release 的 url + hash（basalt pack）
+    "mysql": { "path": "../../basalt-mysql" },
+  },
+}

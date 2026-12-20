@@ -1,0 +1,54 @@
+//*
+方言（docs/design.md 第 2 节）：每个数据库一份编译期的常量表 + 几个钩子。渲染器（render.bsl）对任何方言写一份，差异都在这里。
+*//
+
+import .plan.{Func};
+
+pub const Placeholder = enum { question, dollar_n, question_n }; // ? / $1 / ?1
+
+/// 能力表：用到没有的写法是错误（渲染时报 error.unsupported，带名字）
+pub const Caps = struct {
+    full_join: bool = false,
+    right_join: bool = false,
+    returning: bool = false,
+    window: bool = false,
+    cte: bool = true,
+};
+
+pub const Dialect = struct {
+    name: []const u8,
+    placeholder: Placeholder,
+    quote_open: u8,
+    quote_close: u8,
+    caps: Caps,
+    /// 中性函数在这个方言里的名字；null 是没有（渲染报错）
+    func_name: *const fn (Func) ?[]const u8,
+    /// LIMIT / OFFSET 要不要在没有 LIMIT 时补一个很大的数（SQLite、MySQL 的 OFFSET 前面必须有 LIMIT）
+    offset_needs_limit: bool,
+};
+
+fn ansi_func(f: Func) ?[]const u8 {
+    return switch (f) {
+        .lower => "lower",
+        .upper => "upper",
+        .length => "length",
+        .coalesce => "coalesce",
+        .abs => "abs",
+        .count => "count",
+        .sum => "sum",
+        .min => "min",
+        .max => "max",
+        .avg => "avg",
+    };
+}
+
+/// 通用的 ANSI 风格（双引号、? 占位符）：核心自己的测试用；各数据库的方言在各自的适配包里（query.sqlite 的 sqlite_dialect 等）
+pub const ansi = Dialect{
+    .name = "ansi",
+    .placeholder = .question,
+    .quote_open = '"',
+    .quote_close = '"',
+    .caps = .{},
+    .func_name = ansi_func,
+    .offset_needs_limit = false,
+};
