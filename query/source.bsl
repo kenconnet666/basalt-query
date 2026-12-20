@@ -21,6 +21,20 @@ pub fn Query(R: type) type {
         params: []const Value,
         meta: *const fn () *const Meta,
 
+        /// 最多 n 行（LIMIT）
+        pub fn take(self: Query(R), n: u64) Query(R) {
+            var q = self;
+            q.tree.limit = n;
+            return q;
+        }
+
+        /// 跳过前 n 行（OFFSET）
+        pub fn skip(self: Query(R), n: u64) Query(R) {
+            var q = self;
+            q.tree.offset = n;
+            return q;
+        }
+
         pub fn plan(self: *const Query(R), a: mem.Allocator) !Select {
             var t = self.tree;
             t.vars = mem.dupe(a, Var, &.{.{ .name = "", .meta = self.meta }});
