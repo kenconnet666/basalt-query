@@ -17,3 +17,4 @@ pub import .translate.{translate, Tree, Node, NodeKind, Var, OrderTerm};
 pub import .source.{Source, Query, value_of};
 pub import .rows.{own_row};
 pub import .verify.{DbColumn, Problem, Issue, compare_columns};
+pub import .pool.{Pool};

@@ -50,3 +50,22 @@ test "verify：实体和表结构对照" {
     const issues = try verify(a, &conn, VerRow);
     try #expect(issues.len == 1 and issues[0].field == "name" and issues[0].what == .nullable_mismatch);
 }
+
+const PgOpts = struct { port: u16 };
+
+fn pg_connect(a: mem.Allocator, o: PgOpts) !postgres.Conn {
+    return postgres.Conn.connect(a, io.blocking(), io.Address.localhost(o.port), .{ .user = "basalt", .password = "basalt", .database = "basalt" });
+}
+
+test "连接池：真 PostgreSQL 连接借出去用、还回来再用" {
+    var pool = query.Pool(postgres.Conn, PgOpts).init(testing.allocator(), 2, .{ .port = 55432 }, pg_connect);
+    defer pool.deinit();
+    var h = pool.acquire() catch return; // 没有容器就跳过
+    var r = try h.conn().query("select 41 + 1");
+    try #expect(r.get(0, 0).! == "42");
+    r.deinit();
+    h.release();
+    var h2 = try pool.acquire();
+    try #expect(pool.size() == 1); // 还回去的被重用，没有再连
+    h2.release();
+}
