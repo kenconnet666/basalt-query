@@ -9,6 +9,8 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
+import std.core.time;
+import std.core.bytes;
 import .plan.{Value, Select};
 import .meta.{Meta, MetaOf};
 import .translate.{translate, check_tree, Tree, Var};
@@ -147,5 +149,8 @@ pub fn value_of(v: $T) Value {
     if (k == .int) return .{ .int = v as i64 };
     if (k == .float) return .{ .float = v as f64 };
     if (k == .bool) return .{ .boolean = v };
+    if (T == time.Date) return .{ .date = v };
+    if (T == time.DateTime) return .{ .datetime = v };
+    if (T == bytes.Uuid) return .{ .uuid = v };
     return .{ .text = v };
 }

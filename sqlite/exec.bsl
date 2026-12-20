@@ -24,6 +24,9 @@ fn bind_values(st: *sqlite.Stmt, params: []const Value) !void {
             .float => |x| try st.bind(at, x),
             .text => |x| try st.bind(at, x),
             .boolean => |x| try st.bind(at, x),
+            .date => |x| try st.bind(at, x),
+            .datetime => |x| try st.bind(at, x),
+            .uuid => |x| try st.bind(at, x),
         }
     }
 }

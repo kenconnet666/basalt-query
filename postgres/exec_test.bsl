@@ -1,6 +1,8 @@
 // Plan / LINQ → SQL → 真 PostgreSQL（WSL 里的容器 127.0.0.1:55432；没有就跳过）→ 结构体
 import std.core.testing;
 import std.core.mem;
+import std.core.time;
+import std.core.bytes;
 import std.io;
 import postgres;
 import query;
@@ -68,4 +70,31 @@ test "连接池：真 PostgreSQL 连接借出去用、还回来再用" {
     var h2 = try pool.acquire();
     try #expect(pool.size() == 1); // 还回去的被重用，没有再连
     h2.release();
+}
+
+
+@Table(.{ .name = "events_t" })
+const Event = struct { @Pk id: bytes.Uuid, title: []const u8, day: time.Date, at: ?time.DateTime };
+
+test "LINQ：Date / DateTime / Uuid 字段和参数" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists events_t");
+    r0.deinit();
+    var r1 = try conn.query("create table events_t(id uuid primary key, title text, day date, at timestamptz)");
+    r1.deinit();
+    var r2 = try conn.query("insert into events_t values ('550e8400-e29b-41d4-a716-446655440000', 'launch', '2026-12-20', '2026-12-20T10:00:00Z'), ('11111111-1111-4111-8111-111111111111', 'review', '2026-12-25', null)");
+    r2.deinit();
+    const events = query.Source(Event){};
+    const since = time.Date{ .year = 2026, .month = 12, .day = 22 };
+    const q = from e in events where e.day >= since select .{ .id = e.id, .title = e.title, .at = e.at };
+    const rows = try fetch(a, &conn, q);
+    try #expect(rows.len == 1 and rows[0].title == "review" and rows[0].at == null and rows[0].id.version() == 4);
+    const target = try bytes.Uuid.parse("550e8400-e29b-41d4-a716-446655440000");
+    const q2 = from e in events where e.id == target select .{ .title = e.title, .day = e.day, .at = e.at };
+    const r3 = try fetch(a, &conn, q2);
+    try #expect(r3.len == 1 and r3[0].title == "launch" and r3[0].day.day == 20 and r3[0].at.!.hour == 10);
 }

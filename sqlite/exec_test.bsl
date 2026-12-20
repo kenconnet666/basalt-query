@@ -1,6 +1,8 @@
 // Plan → SQL → 真 SQLite（:memory:）→ 结构体：端到端
 import std.core.testing;
 import std.core.mem;
+import std.core.time;
+import std.core.bytes;
 import sqlite;
 import query;
 import query.{Select, col, int, text, bin, Pk, has_many, many_to_many, Table};
@@ -206,4 +208,26 @@ test "LINQ：left join 到 SQL 源，没配上的是 null（select 里 o.x 照 o
     try #expect(rows[0].name == "ada" and rows[0].total.! == 10);
     try #expect(rows[2].name == "bob" and rows[2].total.! == 5);
     try #expect(rows[3].name == "cy" and rows[3].total == null);
+}
+
+@Table(.{ .name = "events" })
+const Event = struct { @Pk id: bytes.Uuid, title: []const u8, day: time.Date, at: ?time.DateTime };
+
+test "LINQ：Date / DateTime / Uuid 字段和参数" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table events(id text primary key, title text, day text, at text)");
+    try db.exec("insert into events values ('550e8400-e29b-41d4-a716-446655440000', 'launch', '2026-12-20', '2026-12-20T10:00:00Z'), ('11111111-1111-4111-8111-111111111111', 'review', '2026-12-25', null)");
+    const events = query.Source(Event){};
+    const since = time.Date{ .year = 2026, .month = 12, .day = 22 };
+    const q = from e in events where e.day >= since select .{ .id = e.id, .title = e.title, .at = e.at };
+    const rows = try fetch(a, &db, q);
+    try #expect(rows.len == 1 and rows[0].title == "review" and rows[0].at == null and rows[0].id.version() == 4);
+    const target = try bytes.Uuid.parse("550e8400-e29b-41d4-a716-446655440000");
+    const q2 = from e in events where e.id == target select .{ .title = e.title, .day = e.day, .at = e.at };
+    const r2 = try fetch(a, &db, q2);
+    try #expect(r2.len == 1 and r2[0].title == "launch" and r2[0].day.day == 20 and r2[0].at.!.hour == 10);
 }

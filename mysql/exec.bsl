@@ -21,6 +21,9 @@ fn param_texts(a: mem.Allocator, params: []const Value) []const ?[]const u8 {
             .float => |x| fmt.alloc_print(a, $"{x}"),
             .text => |x| mem.dupe(a, u8, x),
             .boolean => |x| mem.dupe(a, u8, if (x) "1" else "0"),
+            .date => |x| fmt.alloc_print(a, $"{x}"),
+            .datetime => |x| fmt.alloc_print(a, $"{x}"),
+            .uuid => |x| fmt.alloc_print(a, $"{x}"),
         };
     }
     return out;

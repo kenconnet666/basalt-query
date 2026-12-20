@@ -1,6 +1,8 @@
 // Plan / LINQ → SQL → 真 MySQL（WSL 里的容器 127.0.0.1:53306；没有就跳过）→ 结构体
 import std.core.testing;
 import std.core.mem;
+import std.core.time;
+import std.core.bytes;
 import std.io;
 import mysql;
 import query;
@@ -51,4 +53,31 @@ test "verify：实体和表结构对照" {
     // name 是 []const u8（NOT NULL），库里的 name 可空：对不上；age ?i32 对得上
     const issues = try verify(a, &conn, VerRow);
     try #expect(issues.len == 1 and issues[0].field == "name" and issues[0].what == .nullable_mismatch);
+}
+
+
+@Table(.{ .name = "events_t" })
+const Event = struct { @Pk id: bytes.Uuid, title: []const u8, day: time.Date, at: ?time.DateTime };
+
+test "LINQ：Date / DateTime / Uuid 字段和参数" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists events_t");
+    r0.deinit();
+    var r1 = try conn.query("create table events_t(id char(36) primary key, title varchar(40), day date, at datetime null)");
+    r1.deinit();
+    var r2 = try conn.query("insert into events_t values ('550e8400-e29b-41d4-a716-446655440000', 'launch', '2026-12-20', '2026-12-20 10:00:00'), ('11111111-1111-4111-8111-111111111111', 'review', '2026-12-25', null)");
+    r2.deinit();
+    const events = query.Source(Event){};
+    const since = time.Date{ .year = 2026, .month = 12, .day = 22 };
+    const q = from e in events where e.day >= since select .{ .id = e.id, .title = e.title, .at = e.at };
+    const rows = try fetch(a, &conn, q);
+    try #expect(rows.len == 1 and rows[0].title == "review" and rows[0].at == null and rows[0].id.version() == 4);
+    const target = try bytes.Uuid.parse("550e8400-e29b-41d4-a716-446655440000");
+    const q2 = from e in events where e.id == target select .{ .title = e.title, .day = e.day, .at = e.at };
+    const r3 = try fetch(a, &conn, q2);
+    try #expect(r3.len == 1 and r3[0].title == "launch" and r3[0].day.day == 20 and r3[0].at.!.hour == 10);
 }
