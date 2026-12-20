@@ -1,12 +1,13 @@
 //*
 把 Plan 渲染成 SQL 文本 + 参数（方言给引号、占位符、函数名、分页的写法）。
-    var r = try render.select(a, dialect.sqlite, sel);     // r.sql、r.params
+    var r = try render.select(a, dialect, sel);     // r.sql、r.params
+写法照 easy-query-ts（它的 SQL 文本是移植用例的期望值，docs/tests.md）：表 "t_user" t0、列 t0."id"、select 的列 AS "c0"……
 *//
 
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Value, Expr, Select};
+import .plan.{Value, Expr, Select, TableRef, BinOp};
 import .dialect.{Dialect};
 
 pub const Rendered = struct { sql: []const u8, params: []const Value };
@@ -45,11 +46,19 @@ const Printer = struct {
         if (self.failed == null) self.failed = what;
     }
 
+    fn table(self: *Printer, t: TableRef) void {
+        self.ident(t.name);
+        if (t.alias.len != 0) {
+            self.put(" ");
+            self.put(t.alias);
+        }
+    }
+
     fn expr(self: *Printer, e: Expr) void {
         switch (e) {
             .col => |c| {
                 if (c.table.len != 0) {
-                    self.ident(c.table);
+                    self.put(c.table);
                     self.put(".");
                 }
                 self.ident(c.name);
@@ -58,40 +67,41 @@ const Printer = struct {
                 if (v == .null_) self.put("NULL") else self.param(v);
             },
             .bin => |b| {
-                self.put("(");
-                self.expr(b.lhs);
-                self.put(switch (b.op) {
-                    .eq => " = ",
-                    .ne => " <> ",
-                    .lt => " < ",
-                    .le => " <= ",
-                    .gt => " > ",
-                    .ge => " >= ",
-                    .and_ => " AND ",
-                    .or_ => " OR ",
-                    .add => " + ",
-                    .sub => " - ",
-                    .mul => " * ",
-                    .div => " / ",
-                    .like => " LIKE ",
-                });
-                self.expr(b.rhs);
-                self.put(")");
+                // 同一种 AND / OR 连着的不加括号（照 easy-query-ts）；别的二元运算整体加括号
+                if (b.op == .and_ or b.op == .or_) {
+                    self.operand(b.lhs, b.op);
+                    self.put(if (b.op == .and_) " AND " else " OR ");
+                    self.operand(b.rhs, b.op);
+                } else {
+                    self.expr(b.lhs);
+                    self.put(switch (b.op) {
+                        .eq => " = ",
+                        .ne => " <> ",
+                        .lt => " < ",
+                        .le => " <= ",
+                        .gt => " > ",
+                        .ge => " >= ",
+                        .add => " + ",
+                        .sub => " - ",
+                        .mul => " * ",
+                        .div => " / ",
+                        else => " ? ",
+                    });
+                    self.expr(b.rhs);
+                }
             },
             .not => |x| {
-                self.put("(NOT ");
+                self.put("NOT (");
                 self.expr(x.*);
                 self.put(")");
             },
             .is_null => |x| {
-                self.put("(");
                 self.expr(x.*);
-                self.put(" IS NULL)");
+                self.put(" IS NULL");
             },
             .is_not_null => |x| {
-                self.put("(");
                 self.expr(x.*);
-                self.put(" IS NOT NULL)");
+                self.put(" IS NOT NULL");
             },
             .call => |c| {
                 const name = self.d.func_name(c.func) ?? {
@@ -106,9 +116,122 @@ const Printer = struct {
                 }
                 self.put(")");
             },
+            .in_list => |l| {
+                if (l.items.len == 0) { // 空列表：常量条件
+                    self.put(if (l.negate) "1 = 1" else "1 = 0");
+                    return;
+                }
+                self.expr(l.expr);
+                self.put(if (l.negate) " NOT IN (" else " IN (");
+                for it, i in l.items, [0..) {
+                    if (i != 0) self.put(", ");
+                    self.expr(it);
+                }
+                self.put(")");
+            },
+            .like => |l| {
+                self.expr(l.expr);
+                self.put(if (l.negate) " NOT LIKE " else " LIKE ");
+                self.param(.{ .text = l.pattern });
+                self.put(" ESCAPE '\\'");
+            },
+            .exists => |x| {
+                self.put(if (x.negate) "NOT EXISTS (" else "EXISTS (");
+                self.select_body(x.sel, true);
+                self.put(")");
+            },
+            .subquery => |s| {
+                self.put("(");
+                self.select_body(s.*, false);
+                self.put(")");
+            },
+            .count_star => self.put("COUNT(*)"),
         }
     }
+
+    // AND / OR 的操作数：是另一种 AND / OR 就加括号
+    fn operand(self: *Printer, e: Expr, parent: BinOp) void {
+        switch (e) {
+            .bin => |b| {
+                if ((b.op == .and_ or b.op == .or_) and b.op != parent) {
+                    self.put("(");
+                    self.expr(e);
+                    self.put(")");
+                    return;
+                }
+            },
+            else => {},
+        }
+        self.expr(e);
+    }
+
+    // EXISTS 里的子查询：select 的列是常量 1；标量子查询：列照常渲染（COUNT(*) 加上 AS "v"）
+    fn select_body(self: *Printer, sel: Select, exists_form: bool) void {
+        self.put("SELECT ");
+        if (exists_form) {
+            self.put("1");
+        } else {
+            for it, i in sel.items, [0..) {
+                if (i != 0) self.put(", ");
+                self.expr(it.expr);
+                if (it.alias.len != 0) {
+                    self.put(" AS ");
+                    self.ident(it.alias);
+                } else if (sel.items.len == 1) {
+                    self.put(" AS ");
+                    self.ident("v");
+                }
+            }
+        }
+        self.from_tail(sel);
+    }
+
+    fn from_tail(self: *Printer, sel: Select) void {
+        self.put(" FROM ");
+        self.table(sel.from);
+        for j in sel.joins {
+            self.put(switch (j.kind) {
+                .inner => " INNER JOIN ",
+                .left => " LEFT JOIN ",
+                .right => " RIGHT JOIN ",
+                .full => " FULL JOIN ",
+            });
+            self.table(j.table);
+            self.put(" ON ");
+            self.expr(j.on);
+        }
+        if (sel.where) |w| {
+            self.put(" WHERE ");
+            self.expr(w);
+        }
+        if (sel.group.len != 0) {
+            self.put(" GROUP BY ");
+            for g, i in sel.group, [0..) {
+                if (i != 0) self.put(", ");
+                self.expr(g);
+            }
+        }
+        if (sel.having) |h| {
+            self.put(" HAVING ");
+            self.expr(h);
+        }
+        if (sel.order.len != 0) {
+            self.put(" ORDER BY ");
+            for o, i in sel.order, [0..) {
+                if (i != 0) self.put(", ");
+                self.expr(o.expr);
+                self.put(if (o.desc) " DESC" else " ASC");
+            }
+        }
+        if (sel.limit) |n| {
+            self.put(fmt.alloc_print(self.a, $" LIMIT {n}"));
+        } else if (sel.offset != null and self.d.offset_needs_limit) {
+            self.put(" LIMIT -1");
+        }
+        if (sel.offset) |n| self.put(fmt.alloc_print(self.a, $" OFFSET {n}"));
+    }
 };
+
 
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
     var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
@@ -119,28 +242,12 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
         if (it.alias.len != 0) {
             p.put(" AS ");
             p.ident(it.alias);
+        } else if (sel.auto_alias) {
+            p.put(" AS ");
+            p.ident(fmt.alloc_print(a, $"c{i}"));
         }
     }
-    p.put(" FROM ");
-    p.ident(sel.from);
-    if (sel.where) |w| {
-        p.put(" WHERE ");
-        p.expr(w);
-    }
-    if (sel.order.len != 0) {
-        p.put(" ORDER BY ");
-        for o, i in sel.order, [0..) {
-            if (i != 0) p.put(", ");
-            p.expr(o.expr);
-            if (o.desc) p.put(" DESC");
-        }
-    }
-    if (sel.limit) |n| {
-        p.put(fmt.alloc_print(a, $" LIMIT {n}"));
-    } else if (sel.offset != null and d.offset_needs_limit) {
-        p.put(" LIMIT -1");
-    }
-    if (sel.offset) |n| p.put(fmt.alloc_print(a, $" OFFSET {n}"));
+    p.from_tail(sel);
     if (p.failed) |why| {
         _ = why;
         return error.unsupported;

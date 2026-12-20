@@ -1,6 +1,7 @@
 //*
 和方言无关的 SQL 语法树 Plan（docs/design.md 第 1 节）：查询（语言侧的 #QueryExpr，或者直接手写这些节点）先变成它，方言再把它渲染成 SQL 文本 + 参数。
 节点都放在调用的人给的分配器里（一般是每个查询一个 arena，用完整个放掉）。
+别名（t0、t1 …）由造 Plan 的一方定（语言侧翻译时按出现的先后编号）；select 的列不写别名时按 c0、c1 … 自动加（auto_alias）。
 *//
 
 import std.core.mem;
@@ -14,9 +15,12 @@ pub const Value = union(enum) {
     boolean: bool,
 };
 
+pub const TableRef = struct { name: []const u8, alias: []const u8 = "" };
+
+/// 列：table 是表的别名（没有别名的单表查询留空）
 pub const Col = struct { table: []const u8 = "", name: []const u8 };
 
-pub const BinOp = enum { eq, ne, lt, le, gt, ge, and_, or_, add, sub, mul, div, like };
+pub const BinOp = enum { eq, ne, lt, le, gt, ge, and_, or_, add, sub, mul, div };
 
 pub const Expr = union(enum) {
     col: Col,
@@ -26,6 +30,11 @@ pub const Expr = union(enum) {
     is_null: *const Expr,
     is_not_null: *const Expr,
     call: *const Call, // 中性函数（白名单，方言映射）
+    in_list: *const InList,
+    like: *const Like,
+    exists: *const Exists,
+    subquery: *const Select, // 标量子查询
+    count_star, // COUNT(*)
 };
 
 pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
@@ -35,22 +44,43 @@ pub const Func = enum { lower, upper, length, coalesce, abs, count, sum, min, ma
 
 pub const Call = struct { func: Func, args: []const Expr };
 
+/// x IN (…)：items 空时渲染成常量（IN → 1 = 0，NOT IN → 1 = 1）
+pub const InList = struct { expr: Expr, items: []const Expr, negate: bool = false };
+
+/// x LIKE ? ESCAPE '\'：pattern 是已经转义好的文本（用 like_pattern / starts_with 这些造）
+pub const Like = struct { expr: Expr, pattern: []const u8, negate: bool = false };
+
+pub const Exists = struct { sel: Select, negate: bool = false };
+
+pub const JoinKind = enum { inner, left, right, full };
+
+pub const Join = struct { kind: JoinKind, table: TableRef, on: Expr };
+
 pub const SelectItem = struct { expr: Expr, alias: []const u8 = "" };
 
 pub const Order = struct { expr: Expr, desc: bool = false };
 
 pub const Select = struct {
     items: []const SelectItem,
-    from: []const u8,
+    from: TableRef,
+    joins: []const Join = &.{},
     where: ?Expr = null,
+    group: []const Expr = &.{},
+    having: ?Expr = null,
     order: []const Order = &.{},
     limit: ?u64 = null,
     offset: ?u64 = null,
+    auto_alias: bool = false, // 没写别名的列按 c0、c1 … 加
 };
 
-// 构造的小帮手（节点放在分配器里）
+// ---------------------------------------------------------------- 构造的小帮手（节点放在分配器里）
+
 pub fn col(name: []const u8) Expr {
     return .{ .col = .{ .name = name } };
+}
+
+pub fn col_of(table: []const u8, name: []const u8) Expr {
+    return .{ .col = .{ .table = table, .name = name } };
 }
 
 pub fn int(v: i64) Expr {
@@ -67,8 +97,87 @@ pub fn bin(a: mem.Allocator, op: BinOp, lhs: Expr, rhs: Expr) Expr {
     return .{ .bin = n };
 }
 
+pub fn not_(a: mem.Allocator, x: Expr) Expr {
+    const n = mem.create(a, Expr);
+    n.* = x;
+    return .{ .not = n };
+}
+
+pub fn is_null(a: mem.Allocator, x: Expr) Expr {
+    const n = mem.create(a, Expr);
+    n.* = x;
+    return .{ .is_null = n };
+}
+
+pub fn is_not_null(a: mem.Allocator, x: Expr) Expr {
+    const n = mem.create(a, Expr);
+    n.* = x;
+    return .{ .is_not_null = n };
+}
+
 pub fn call(a: mem.Allocator, f: Func, args: []const Expr) Expr {
     const n = mem.create(a, Call);
     n.* = .{ .func = f, .args = mem.dupe(a, Expr, args) };
     return .{ .call = n };
+}
+
+pub fn in_list(a: mem.Allocator, x: Expr, items: []const Expr, negate: bool) Expr {
+    const n = mem.create(a, InList);
+    n.* = .{ .expr = x, .items = mem.dupe(a, Expr, items), .negate = negate };
+    return .{ .in_list = n };
+}
+
+pub fn exists(a: mem.Allocator, sel: Select, negate: bool) Expr {
+    const n = mem.create(a, Exists);
+    n.* = .{ .sel = sel, .negate = negate };
+    return .{ .exists = n };
+}
+
+pub fn subquery(a: mem.Allocator, sel: Select) Expr {
+    const n = mem.create(a, Select);
+    n.* = sel;
+    return .{ .subquery = n };
+}
+
+/// LIKE 的模式里 \ % _ 是特殊字符：要字面匹配就先转义（ESCAPE '\'）
+pub fn escape_like(a: mem.Allocator, s: []const u8) []const u8 {
+    var n: usize = 0;
+    for ch in s {
+        n += if (ch == '\\' or ch == '%' or ch == '_') 2 else 1;
+    }
+    const out = mem.alloc(a, u8, n);
+    var i: usize = 0;
+    for ch in s {
+        if (ch == '\\' or ch == '%' or ch == '_') {
+            out[i] = '\\';
+            i += 1;
+        }
+        out[i] = ch;
+        i += 1;
+    }
+    return out;
+}
+
+fn like_with(a: mem.Allocator, x: Expr, pre: []const u8, s: []const u8, post: []const u8, negate: bool) Expr {
+    const esc = escape_like(a, s);
+    const pat = mem.alloc(a, u8, pre.len + esc.len + post.len);
+    mem.copy(pat[0..pre.len], pre);
+    mem.copy(pat[pre.len .. pre.len + esc.len], esc);
+    mem.copy(pat[pre.len + esc.len ..], post);
+    const n = mem.create(a, Like);
+    n.* = .{ .expr = x, .pattern = pat, .negate = negate };
+    return .{ .like = n };
+}
+
+/// 包含（%s%）、以……开头（s%）、以……结尾（%s）：s 里的 \ % _ 字面匹配
+pub fn contains(a: mem.Allocator, x: Expr, s: []const u8) Expr {
+    return like_with(a, x, "%", s, "%", false);
+}
+
+pub fn starts_with(a: mem.Allocator, x: Expr, s: []const u8) Expr {
+    return like_with(a, x, "", s, "%", false);
+}
+
+pub fn ends_with(a: mem.Allocator, x: Expr, s: []const u8) Expr {
+    return like_with(a, x, "%", s, "", false);
 }

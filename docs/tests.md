@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 308 |
+| 待移植 | 305 |
 | 重写 | 31 |
 | 暂缓 | 80 |
 | 不适合 | 11 |
-| 已移植 | 0 |
+| 已移植 | 3 |
 
 ## 按区域
 
@@ -42,7 +42,8 @@
 | 方言：PostgreSQL（SQL 文本） | 待移植 | 10 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：PostgreSQL（真库） | 待移植 | 4 | 真 PostgreSQL；连不上就跳过 |
 | 方言：SQL Server | 暂缓 | 9 | 以后做 SQL Server 方言时移植 |
-| 方言：SQLite（SQL 文本） | 待移植 | 19 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：SQLite（SQL 文本） | 已移植 | 3 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
+| 方言：SQLite（SQL 文本） | 待移植 | 16 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：SQLite（真库） | 待移植 | 1 |  |
 | 方言：TDengine | 暂缓 | 5 | 时序库，以后再说 |
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
@@ -794,11 +795,11 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: SQL text / renders conditions, skipping falsy entries | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: SQL text / joins a many-to-one navigation once and renders many-navigations as correlated subqueries | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / renders conditions, skipping falsy entries | 已移植 | query/render_test.bsl 条件、排序、分页 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
+| sqlite: SQL text / joins a many-to-one navigation once and renders many-navigations as correlated subqueries | 已移植 | query/render_test.bsl 导航：LEFT JOIN 和相关子查询 | Plan 层；导航展开（u.company.name → JOIN）在翻译层 |
 | sqlite: SQL text / encodes parameters with the column codec | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / renders raw fragments with bound parameters | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: SQL text / treats empty in-lists as constant conditions | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / treats empty in-lists as constant conditions | 已移植 | query/render_test.bsl 空的 IN 是常量条件 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / rejects comparing with null | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / inserts rows grouped by the columns they set | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / renders updates with expressions | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
