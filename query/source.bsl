@@ -13,13 +13,16 @@ import .plan.{Value, Select};
 import .meta.{Meta, MetaOf};
 import .translate.{translate, Tree, Var};
 
+const MetaFn = *const fn () *const Meta;
+
 /// 一个编译好的查询：树是常量，参数的值是运行时的；渲染成 SQL 之前先 plan 成 Select
 pub fn Query(R: type) type {
     return struct {
         pub const Row = R;
         tree: Tree,
         params: []const Value,
-        meta: *const fn () *const Meta,
+        metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
+        nmetas: usize,
 
         /// 最多 n 行（LIMIT）
         pub fn take(self: Query(R), n: u64) Query(R) {
@@ -37,7 +40,11 @@ pub fn Query(R: type) type {
 
         pub fn plan(self: *const Query(R), a: mem.Allocator) !Select {
             var t = self.tree;
-            t.vars = mem.dupe(a, Var, &.{.{ .name = "", .meta = self.meta }});
+            const vars = mem.alloc(a, Var, self.nmetas);
+            for i in [0..self.nmetas) {
+                vars[i] = .{ .name = "", .meta = self.metas[i] };
+            }
+            t.vars = vars;
             return translate(a, &t, self.params);
         }
     };
@@ -61,7 +68,24 @@ pub fn Source(E: type) type {
         pub fn run_query(self: *const Source(E), tree: Tree, params: []const Value, f: Fn(E) $R) Query(R) {
             _ = self;
             _ = f;
-            return .{ .tree = tree, .params = params, .meta = Source(E).meta };
+            return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, Source(E).meta, Source(E).meta }, .nmetas = 1 };
+        }
+
+        /// from … join o in 另一个源 on … equals …：lambda 的两个参数是两个实体
+        pub fn run_join(self: *const Source(E), tree: Tree, params: []const Value, o1: $O1, f: Fn(E, O1.Entity) $R) Query(R) {
+            _ = self;
+            _ = o1;
+            _ = f;
+            return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, O1.meta, O1.meta }, .nmetas = 2 };
+        }
+
+        /// 两个 join
+        pub fn run_join3(self: *const Source(E), tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(E, O1.Entity, O2.Entity) $R) Query(R) {
+            _ = self;
+            _ = o1;
+            _ = o2;
+            _ = f;
+            return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, O1.meta, O2.meta }, .nmetas = 3 };
         }
     };
 }

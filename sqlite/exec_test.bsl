@@ -163,3 +163,27 @@ test "LINQ：many_to_many 的 any / count" {
     const r2 = try fetch(a, &db, q2);
     try #expect(r2.len == 2 and r2[0].title == "a1" and r2[1].title == "a2");
 }
+
+@Table(.{ .name = "orders" })
+const Order = struct { id: i64, user_id: i64, total: i64 };
+
+@Table(.{ .name = "buyers" })
+const Buyer = struct { @Pk id: i64, name: []const u8 };
+
+test "LINQ：显式 join（内连接），两个实体的列一起选" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table buyers(id integer primary key, name text)");
+    try db.exec("create table orders(id integer primary key, user_id integer, total integer)");
+    try db.exec("insert into buyers(name) values ('ada'), ('bob')");
+    try db.exec("insert into orders(user_id, total) values (1, 10), (1, 20), (2, 5), (9, 99)");
+    const buyers = query.Source(Buyer){};
+    const orders = query.Source(Order){};
+    const min_total: i64 = 6;
+    const q = from b in buyers join o in orders on b.id equals o.user_id where o.total >= min_total orderby o.total select .{ .name = b.name, .total = o.total };
+    const rows = try fetch(a, &db, q);
+    try #expect(rows.len == 2 and rows[0].name == "ada" and rows[0].total == 10 and rows[1].total == 20);
+}

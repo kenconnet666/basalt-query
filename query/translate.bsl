@@ -8,7 +8,7 @@
 
 import std.core.collections.{List};
 import std.core.mem;
-import .plan.{Value, Expr, Select, SelectItem, TableRef, Order, Join, BinOp, Func, col_of, int, bin, not_, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery};
+import .plan.{Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not_, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery};
 import .meta.{Meta, RelMeta};
 
 pub const NodeKind = enum {
@@ -48,9 +48,13 @@ pub const Var = struct { name: []const u8, meta: *const fn () *const Meta };
 
 pub const OrderTerm = struct { node: u32, desc: bool = false };
 
+/// 显式 join：var_ 是新的范围变量号（第 1 个起），on 是条件的节点号
+pub const JoinTerm = struct { var_: u32, kind: JoinKind = .inner, on: u32 };
+
 pub const Tree = struct {
     nodes: []const Node,
     vars: []const Var = &.{}, // 字面量里不写：run_query 用数据源的实体填
+    joins: []const JoinTerm = &.{},
     wheres: []const u32 = &.{},
     orders: []const OrderTerm = &.{},
     /// 选的列；空就是第 0 个变量的全部列
@@ -245,6 +249,11 @@ pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Se
     var t = Tr{ .a = a, .tree = tree, .params = params, .joins = List(Join).init(a), .seen = List(Seen).init(a), .bound = List(Bound).init(a), .next_alias = tree.vars.len };
     // 变量的别名是 t0、t1 …；变量里第 1 个起是显式 join 的表（它们的 on 另行处理，这一步只有 from + 导航）
     const root = tree.vars[0].meta();
+    // 显式 join 先连：后面的条件、排序、导航都可能用到它们的列；别名是 t{变量号}
+    for jt in tree.joins {
+        const m = tree.vars[jt.var_ as usize].meta();
+        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = try t.expr(jt.on) });
+    }
     var items = List(SelectItem).init(a);
     if (tree.select.len == 0) {
         for *f in root.fields {
