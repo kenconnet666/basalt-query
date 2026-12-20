@@ -53,80 +53,74 @@ pub fn Query(R: type) type {
 }
 
 pub fn Source(E: type) type {
+    return Src(E, false);
+}
+
+// opt：这个范围变量可空（left join 的右边、right join 的左边）：lambda 里它是 ?Entity，用 `源.left()` 得到
+fn Src(E: type, comptime opt: bool) type {
     return struct {
-        pub const Entity = E;
+        pub const Entity = if (opt) ?E else E;
 
         /// 实体的元数据
         pub fn meta() *const Meta {
             return MetaOf(E).get();
         }
 
+        /// 同一个源，但在 lambda 里是 ?实体（left join 的连接变量、right join 前面的变量）
+        pub fn left(self: Src(E, opt)) Src(E, true) {
+            _ = self;
+            return .{};
+        }
+
         /// 参数转 Value：整数、浮点、布尔、文本，可选的 null 是 SQL 的 NULL
-        pub fn param(self: *const Source(E), v: $T) Value {
+        pub fn param(self: Src(E, opt), v: $T) Value {
             _ = self;
             return value_of(v);
         }
 
-        pub fn run_query(self: *const Source(E), comptime tree: Tree, params: []const Value, f: Fn(E) $R) Query(R) {
+        pub fn run_query(self: Src(E, opt), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Query(R) {
             _ = self;
             _ = f;
             comptime {
-                const code = tree_problem(tree, &.{Source(E).meta});
-                if (code == 1) #compile_error("this query names a field or relation its entity doesn't have");
-                if (code == 2) #compile_error("this query takes a field of something that is not an entity");
-                if (code == 3) #compile_error("this query uses an entity where a value is needed (write a field)");
-                if (code == 4) #compile_error("this query navigates a relation in a way SQL can't (use any / count for one-to-many and many-to-many)");
-                if (code != 0) #compile_error("this query doesn't match its entities");
+                const code = tree_problem(tree, &.{Src(E, opt).meta});
+                if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, Source(E).meta, Source(E).meta }, .nmetas = 1 };
+            return .{ .tree = tree, .params = params, .metas = .{ Src(E, opt).meta, Src(E, opt).meta, Src(E, opt).meta }, .nmetas = 1 };
         }
 
-        /// from … join o in 另一个源 on … equals …：lambda 的两个参数是两个实体
-        pub fn run_join(self: *const Source(E), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(E, O1.Entity) $R) Query(R) {
+        /// from … join o in 另一个源 on … equals …：lambda 的两个参数是两个实体（可空的源里是 ?实体）
+        pub fn run_join(self: Src(E, opt), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R) Query(R) {
             _ = self;
             _ = o1;
             _ = f;
             comptime {
-                const code = tree_problem(tree, &.{ Source(E).meta, O1.meta });
-                if (code == 1) #compile_error("this query names a field or relation its entity doesn't have");
-                if (code == 2) #compile_error("this query takes a field of something that is not an entity");
-                if (code == 3) #compile_error("this query uses an entity where a value is needed (write a field)");
-                if (code == 4) #compile_error("this query navigates a relation in a way SQL can't (use any / count for one-to-many and many-to-many)");
-                if (code != 0) #compile_error("this query doesn't match its entities");
+                const code = tree_problem(tree, &.{ Src(E, opt).meta, O1.meta });
+                if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, O1.meta, O1.meta }, .nmetas = 2 };
-        }
-
-        /// from … left join o in 另一个源 on …：lambda 的第二个参数是 ?实体（没配上是 null）
-        pub fn run_left_join(self: *const Source(E), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(E, ?O1.Entity) $R) Query(R) {
-            _ = self;
-            _ = o1;
-            _ = f;
-            comptime {
-                const code = tree_problem(tree, &.{ Source(E).meta, O1.meta });
-                if (code == 1) #compile_error("this query names a field or relation its entity doesn't have");
-                if (code != 0) #compile_error("this query doesn't match its entities");
-            }
-            return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, O1.meta, O1.meta }, .nmetas = 2 };
+            return .{ .tree = tree, .params = params, .metas = .{ Src(E, opt).meta, O1.meta, O1.meta }, .nmetas = 2 };
         }
 
         /// 两个 join
-        pub fn run_join3(self: *const Source(E), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(E, O1.Entity, O2.Entity) $R) Query(R) {
+        pub fn run_join3(self: Src(E, opt), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R) Query(R) {
             _ = self;
             _ = o1;
             _ = o2;
             _ = f;
             comptime {
-                const code = tree_problem(tree, &.{ Source(E).meta, O1.meta, O2.meta });
-                if (code == 1) #compile_error("this query names a field or relation its entity doesn't have");
-                if (code == 2) #compile_error("this query takes a field of something that is not an entity");
-                if (code == 3) #compile_error("this query uses an entity where a value is needed (write a field)");
-                if (code == 4) #compile_error("this query navigates a relation in a way SQL can't (use any / count for one-to-many and many-to-many)");
-                if (code != 0) #compile_error("this query doesn't match its entities");
+                const code = tree_problem(tree, &.{ Src(E, opt).meta, O1.meta, O2.meta });
+                if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, O1.meta, O2.meta }, .nmetas = 3 };
+            return .{ .tree = tree, .params = params, .metas = .{ Src(E, opt).meta, O1.meta, O2.meta }, .nmetas = 3 };
         }
     };
+}
+
+// 编译期校验出错时的消息（tree_problem 给的码）；#compile_error 放在调用处的 comptime 块里：写在普通函数里一分析就会触发
+fn problem_message(code: u8) []const u8 {
+    if (code == 1) return "this query names a field or relation its entity doesn't have";
+    if (code == 2) return "this query takes a field of something that is not an entity";
+    if (code == 4) return "this query navigates a relation in a way SQL can't (use any / count for one-to-many and many-to-many)";
+    return "this query doesn't match its entities";
 }
 
 /// 编译期校验一棵树：对着实体的元数据查字段名、关系名（translate.check_tree，不分配）；给 0 是对得上，别的是哪一类对不上（调用处的 comptime 块按它报编译错误）

@@ -231,3 +231,43 @@ test "LINQ：Date / DateTime / Uuid 字段和参数" {
     const r2 = try fetch(a, &db, q2);
     try #expect(r2.len == 1 and r2[0].title == "launch" and r2[0].day.day == 20 and r2[0].at.!.hour == 10);
 }
+
+@Table(.{ .name = "order_tags" })
+const OrderTag = struct { order_id: i64, label: []const u8 };
+
+test "LINQ：right join 到 SQL 源，左边没配上的是 null" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table buyers(id integer primary key, name text)");
+    try db.exec("create table orders(id integer primary key, user_id integer, total integer)");
+    try db.exec("insert into buyers(name) values ('ada'), ('bob')");
+    try db.exec("insert into orders(user_id, total) values (1, 10), (9, 99)");
+    const buyers = query.Source(Buyer){};
+    const orders = query.Source(Order){};
+    const q = from b in buyers right join o in orders on b.id equals o.user_id orderby o.total select .{ .name = b.name, .total = o.total };
+    const rows = try fetch(a, &db, q);
+    try #expect(rows.len == 2 and rows[0].name.! == "ada" and rows[0].total == 10 and rows[1].name == null and rows[1].total == 99);
+}
+
+test "LINQ：join 和 left join 组合" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table buyers(id integer primary key, name text)");
+    try db.exec("create table orders(id integer primary key, user_id integer, total integer)");
+    try db.exec("create table order_tags(order_id integer, label text)");
+    try db.exec("insert into buyers(name) values ('ada'), ('bob')");
+    try db.exec("insert into orders(user_id, total) values (1, 10), (2, 5)");
+    try db.exec("insert into order_tags values (1, 'gift')");
+    const buyers = query.Source(Buyer){};
+    const orders = query.Source(Order){};
+    const tags = query.Source(OrderTag){};
+    const q = from b in buyers join o in orders on b.id equals o.user_id left join t in tags on o.id equals t.order_id orderby b.name select .{ .name = b.name, .label = t.label };
+    const rows = try fetch(a, &db, q);
+    try #expect(rows.len == 2 and rows[0].name == "ada" and rows[0].label.! == "gift" and rows[1].name == "bob" and rows[1].label == null);
+}

@@ -24,3 +24,4 @@
 - 2026-12-20：实体元数据改回纯编译期常量（编译期能调函数指针了）；`run_query` / `run_join` 的树是 comptime 参数，里面跑不分配的 `check_tree`：字段名、关系名拼错、对一对多关系直接导航都是编译错误。完整的编译期翻译（translate 生成 Plan）还差编译期能用分配器（解释器不支持接口调用）。
 - 2026-12-20：SQL 数据源的 `left join`（`run_left_join`，连接变量 `?Entity`，SQLite 真库测过；只能单独一个 join）。
 - 2026-12-20：实体字段和查询参数能用 `Date` / `DateTime` / `Uuid`（std.core 的类型）：`Value` 多了三个变体，三个数据库适配都按各自的写法绑（SQLite 是 ISO 文本，PG / MySQL 走文本协议），读回来按 `parse` 解；三个库真库测过。
+- 2026-12-20：SQL 数据源里 `join` / `left join` / `right join` 可以混着写（最多两个别的源）：可空的变量用 `源.left()`（`Entity` 是 `?实体`）。
