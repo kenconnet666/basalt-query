@@ -94,3 +94,76 @@ test "IN 列表的参数" {
     try #expect(x.sql == "SELECT \"id\" FROM \"t\" WHERE \"id\" IN (?, ?, ?)");
     try #expect(x.params.len == 3 and x.params[2].int == 3);
 }
+
+// 对应 easy-query-ts: renders updates with expressions
+test "UPDATE 带表达式" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const u = Update{
+        .table = user("t0"),
+        .sets = &.{ .{ .column = "age", .value = bin(a, .add, col_of("t0", "age"), int(1)) }, .{ .column = "name", .value = text("x") } },
+        .where = bin(a, .eq, col_of("t0", "name"), text("alice")),
+    };
+    const x = try update(a, ansi, u);
+    try #expect(x.sql == "UPDATE \"t_user\" AS t0 SET \"age\" = t0.\"age\" + ?, \"name\" = ? WHERE t0.\"name\" = ?");
+}
+
+// 对应 easy-query-ts: inserts rows grouped by the columns they set（分组是语言侧的事：每组一条 Insert）
+test "INSERT 多行" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const ins = Insert{ .table = "t_user", .columns = &.{ "name", "created_at" }, .rows = &.{ &.{ text("a"), int(0) }, &.{ text("c"), int(0) } } };
+    const xs = try insert(a, ansi, ins);
+    try #expect(xs.len == 1 and xs[0].sql == "INSERT INTO \"t_user\" (\"name\", \"created_at\") VALUES (?, ?), (?, ?)");
+}
+
+// 对应 easy-query-ts: splits big inserts into statements that stay below the bind-parameter limit（每行 2 个参数、上限 32766：40000 行是 3 条）
+test "大 INSERT 按参数上限拆" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const rows = mem.alloc(a, []const Expr, 40000);
+    for *row in rows {
+        row.* = &.{ text("u"), int(0) };
+    }
+    const xs = try insert(a, ansi, .{ .table = "t_user", .columns = &.{ "name", "created_at" }, .rows = rows });
+    try #expect(xs.len == 3);
+    try #expect(xs[0].params.len == 32766 and xs[1].params.len == 32766 and xs[2].params.len == 14468);
+}
+
+// 对应 easy-query-ts: reports an over-long in-list before it reaches the database
+test "太长的 IN 在发出去之前报错" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const items = mem.alloc(a, Expr, 40000);
+    for *x in items {
+        x.* = int(1);
+    }
+    const sel = Select{ .items = &.{.{ .expr = col("id") }}, .from = .{ .name = "t" }, .where = in_list(a, col("id"), items, false) };
+    _ = select(a, ansi, sel) catch |e| {
+        try #expect(e == error.too_many_params);
+        return;
+    };
+    try #expect(false);
+}
+
+// 对应 easy-query-ts: renders explicit joins in call order with their ON conditions
+test "显式 join 按调用的先后" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const sel = Select{
+        .items = &.{ .{ .expr = col_of("t0", "name") }, .{ .expr = col_of("t1", "title") }, .{ .expr = col_of("t2", "body") } },
+        .from = user("t0"),
+        .joins = &.{
+            .{ .kind = .inner, .table = .{ .name = "t_post", .alias = "t1" }, .on = bin(a, .eq, col_of("t1", "user_id"), col_of("t0", "id")) },
+            .{ .kind = .left, .table = .{ .name = "t_comment", .alias = "t2" }, .on = bin(a, .eq, col_of("t2", "post_id"), col_of("t1", "id")) },
+        },
+        .auto_alias = true,
+    };
+    const x = try r(a, sel);
+    try #expect(x.sql == "SELECT t0.\"name\" AS \"c0\", t1.\"title\" AS \"c1\", t2.\"body\" AS \"c2\" FROM \"t_user\" t0 INNER JOIN \"t_post\" t1 ON t1.\"user_id\" = t0.\"id\" LEFT JOIN \"t_comment\" t2 ON t2.\"post_id\" = t1.\"id\"");
+}

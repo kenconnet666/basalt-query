@@ -3,4 +3,12 @@
   "packages/test/test/sqlite.sql.test.ts::renders conditions, skipping falsy entries": { "status": "ported", "ours": "query/render_test.bsl 条件、排序、分页", "note": "Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事" },
   "packages/test/test/sqlite.sql.test.ts::joins a many-to-one navigation once and renders many-navigations as correlated subqueries": { "status": "ported", "ours": "query/render_test.bsl 导航：LEFT JOIN 和相关子查询", "note": "Plan 层；导航展开（u.company.name → JOIN）在翻译层" },
   "packages/test/test/sqlite.sql.test.ts::treats empty in-lists as constant conditions": { "status": "ported", "ours": "query/render_test.bsl 空的 IN 是常量条件" },
+  "packages/test/test/sqlite.sql.test.ts::renders updates with expressions": { "status": "ported", "ours": "query/render_test.bsl UPDATE 带表达式" },
+  "packages/test/test/sqlite.sql.test.ts::inserts rows grouped by the columns they set": { "status": "ported", "ours": "query/render_test.bsl INSERT 多行", "note": "分组（按设了哪些列）是翻译层的事；这里是每组一条 Insert 的渲染" },
+  "packages/test/test/sqlite.sql.test.ts::splits big inserts into statements that stay below the bind-parameter limit": { "status": "ported", "ours": "query/render_test.bsl 大 INSERT 按参数上限拆" },
+  "packages/test/test/sqlite.sql.test.ts::reports an over-long in-list before it reaches the database": { "status": "ported", "ours": "query/render_test.bsl 太长的 IN 在发出去之前报错" },
+  "packages/test/test/sqlite.sql.test.ts::renders explicit joins in call order with their ON conditions": { "status": "ported", "ours": "query/render_test.bsl 显式 join 按调用的先后" },
+  "packages/test/test/sqlite.sql.test.ts::renders CREATE TABLE from the entity definition": { "status": "na", "note": "code-first 建表（我们不做，迁移手写 SQL）" },
+  "packages/test/test/sqlite.sql.test.ts::refuses to create derived tables": { "status": "na", "note": "code-first 建表" },
+  "packages/test/test/sqlite.sql.test.ts::renders every statement in order": { "status": "na", "note": "code-first 建表" }
 }

@@ -7,7 +7,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Value, Expr, Select, TableRef, BinOp};
+import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete};
 import .dialect.{Dialect};
 
 pub const Rendered = struct { sql: []const u8, params: []const Value };
@@ -186,10 +186,8 @@ const Printer = struct {
         self.from_tail(sel);
     }
 
-    fn from_tail(self: *Printer, sel: Select) void {
-        self.put(" FROM ");
-        self.table(sel.from);
-        for j in sel.joins {
+    fn joins(self: *Printer, js: []const Join) void {
+        for j in js {
             self.put(switch (j.kind) {
                 .inner => " INNER JOIN ",
                 .left => " LEFT JOIN ",
@@ -200,6 +198,12 @@ const Printer = struct {
             self.put(" ON ");
             self.expr(j.on);
         }
+    }
+
+    fn from_tail(self: *Printer, sel: Select) void {
+        self.put(" FROM ");
+        self.table(sel.from);
+        self.joins(sel.joins);
         if (sel.where) |w| {
             self.put(" WHERE ");
             self.expr(w);
@@ -248,9 +252,92 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
         }
     }
     p.from_tail(sel);
+    return finish(&p);
+}
+
+fn finish(p: *Printer) !Rendered {
     if (p.failed) |why| {
         _ = why;
         return error.unsupported;
     }
+    if (p.params.items.len > p.d.max_params) return error.too_many_params;
     return .{ .sql = p.out.items, .params = p.params.items };
+}
+
+/// UPDATE "t" AS t0 SET "a" = <表达式>, … [FROM …] [WHERE …]
+pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
+    p.put("UPDATE ");
+    p.ident(u.table.name);
+    if (u.table.alias.len != 0) {
+        p.put(" AS ");
+        p.put(u.table.alias);
+    }
+    p.put(" SET ");
+    for s, i in u.sets, [0..) {
+        if (i != 0) p.put(", ");
+        p.ident(s.column);
+        p.put(" = ");
+        p.expr(s.value);
+    }
+    if (u.from) |f| {
+        p.put(" FROM ");
+        p.table(f.table);
+        p.joins(f.joins);
+    }
+    if (u.where) |w| {
+        p.put(" WHERE ");
+        p.expr(w);
+    }
+    return finish(&p);
+}
+
+/// DELETE FROM "t" AS t0 [WHERE …]
+pub fn delete(a: mem.Allocator, d: Dialect, x: Delete) !Rendered {
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
+    p.put("DELETE FROM ");
+    p.ident(x.table.name);
+    if (x.table.alias.len != 0) {
+        p.put(" AS ");
+        p.put(x.table.alias);
+    }
+    if (x.where) |w| {
+        p.put(" WHERE ");
+        p.expr(w);
+    }
+    return finish(&p);
+}
+
+/// INSERT INTO "t" ("a", "b") VALUES (?, ?), (?, ?)；一条语句的参数不超过方言的 max_params，多出来的行拆成后面的语句
+pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
+    var out = List(Rendered).init(a);
+    const per_row = ins.columns.len;
+    if (per_row == 0 or ins.rows.len == 0) return out.items;
+    var rows_per: usize = d.max_params as usize / per_row;
+    if (rows_per == 0) rows_per = 1;
+    var at: usize = 0;
+    while (at < ins.rows.len) {
+        const end = #min(at + rows_per, ins.rows.len);
+        var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
+        p.put("INSERT INTO ");
+        p.ident(ins.table);
+        p.put(" (");
+        for c, i in ins.columns, [0..) {
+            if (i != 0) p.put(", ");
+            p.ident(c);
+        }
+        p.put(") VALUES ");
+        for row, k in ins.rows[at..end], [0..) {
+            if (k != 0) p.put(", ");
+            p.put("(");
+            for v, i in row, [0..) {
+                if (i != 0) p.put(", ");
+                p.expr(v);
+            }
+            p.put(")");
+        }
+        out.push(try finish(&p));
+        at = end;
+    }
+    return out.items;
 }

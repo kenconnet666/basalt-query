@@ -73,6 +73,18 @@ pub const Select = struct {
     auto_alias: bool = false, // 没写别名的列按 c0、c1 … 加
 };
 
+/// 写入：INSERT 一条语句多行（行里每个值是 Expr：参数、函数、默认值……）
+pub const Insert = struct { table: []const u8, columns: []const []const u8, rows: []const []const Expr };
+
+pub const Assign = struct { column: []const u8, value: Expr };
+
+/// UPDATE … FROM（改的条件要连别的表时）：from 的表和它的连接
+pub const FromClause = struct { table: TableRef, joins: []const Join = &.{} };
+
+pub const Update = struct { table: TableRef, sets: []const Assign, from: ?FromClause = null, where: ?Expr = null };
+
+pub const Delete = struct { table: TableRef, where: ?Expr = null };
+
 // ---------------------------------------------------------------- 构造的小帮手（节点放在分配器里）
 
 pub fn col(name: []const u8) Expr {

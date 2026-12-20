@@ -25,6 +25,8 @@ pub const Dialect = struct {
     func_name: *const fn (Func) ?[]const u8,
     /// LIMIT / OFFSET 要不要在没有 LIMIT 时补一个很大的数（SQLite、MySQL 的 OFFSET 前面必须有 LIMIT）
     offset_needs_limit: bool,
+    /// 一条语句最多几个绑定参数（超过要拆：INSERT 按行拆，IN 列表太长是错误）
+    max_params: u32 = 32766,
 };
 
 fn ansi_func(f: Func) ?[]const u8 {
