@@ -15,3 +15,4 @@ pub import .render.{Rendered, select, insert, update, delete};
 pub import .meta.{MetaOf, Meta, FieldMeta, RelMeta};
 pub import .translate.{translate, Tree, Node, NodeKind, Var, OrderTerm};
 pub import .source.{Source, Query, value_of};
+pub import .rows.{own_row};

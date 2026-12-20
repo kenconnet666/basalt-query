@@ -36,7 +36,7 @@ pub fn all(a: mem.Allocator, db: *sqlite.Db, r: Rendered, Row: type) ![]Row {
     try bind_values(&st, r.params);
     var out = List(Row).init(a); // 放在调用的人给的分配器（一般是 arena）里，整个放掉
     while (try st.next(Row)) |row| {
-        out.push(own(a, Row, row));
+        out.push(query.own_row(a, Row, row));
     }
     return out.to_owned_slice();
 }
@@ -48,19 +48,6 @@ pub fn run(a: mem.Allocator, db: *sqlite.Db, r: Rendered) !void {
     defer st.finalize();
     try bind_values(&st, r.params);
     _ = try st.step();
-}
-
-// 把行里指着 SQLite 缓冲的文本拷进 a
-fn own(a: mem.Allocator, Row: type, row: Row) Row {
-    var out = row;
-    for f in #fields(Row) {
-        if (f.type == []const u8) {
-            #field(out, f.name) = mem.dupe(a, u8, #field(row, f.name));
-        } else if (f.type == ?[]const u8) {
-            if (#field(row, f.name)) |s| #field(out, f.name) = mem.dupe(a, u8, s);
-        }
-    }
-    return out;
 }
 
 /// 跑一个 LINQ 写出来的查询（query.Query(R)）：plan → 渲染成 SQLite 的 SQL → 跑 → 解码成 R

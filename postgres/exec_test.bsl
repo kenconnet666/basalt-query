@@ -1,0 +1,34 @@
+// Plan / LINQ → SQL → 真 PostgreSQL（WSL 里的容器 127.0.0.1:55432；没有就跳过）→ 结构体
+import std.core.testing;
+import std.core.mem;
+import std.io;
+import postgres;
+import query;
+import query.{Table};
+
+@Table(.{ .name = "persons_t" })
+const Person = struct { id: i64, name: []const u8, age: ?i32 };
+
+fn open(a: mem.Allocator) ?postgres.Conn {
+    return postgres.Conn.connect(a, io.blocking(), io.Address.localhost(55432), .{ .user = "basalt", .password = "basalt", .database = "basalt" }) catch null;
+}
+
+test "端到端：建表、插入、LINQ 查（参数 $1 $2）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists persons_t; create table persons_t(id bigserial primary key, name text, age integer)");
+    r0.deinit();
+    var r1 = try conn.query("insert into persons_t(name, age) values ('ada', 36), ('bob', null), ('cy', 20), ('dee', 52)");
+    r1.deinit();
+    const persons = query.Source(Person){};
+    const min_age: i32 = 21;
+    const q = from p in persons where p.age >= min_age and p.name != "dee" orderby p.name descending select .{ .name = p.name, .age = p.age };
+    const rows = try fetch(a, &conn, q);
+    try #expect(rows.len == 1 and rows[0].name == "ada" and rows[0].age.! == 36);
+    // take / skip
+    const page = try fetch(a, &conn, (from p in persons orderby p.name select .{ .name = p.name }).skip(1).take(2));
+    try #expect(page.len == 2 and page[0].name == "bob" and page[1].name == "cy");
+}
