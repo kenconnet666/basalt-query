@@ -7,3 +7,4 @@ query.migrate：迁移（手写 SQL，版本号执行，Flyway 式；docs/design
 pub import .files.{Kind, Parsed, Migration, parse_name, checksum_of, load};
 pub import .plan.{Applied, Options, PlanError, Problem, Plan, plan};
 pub import .run.{Report, up, status};
+pub import .split.{split_statements};

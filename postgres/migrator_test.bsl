@@ -5,7 +5,7 @@ import postgres;
 import migrate;
 import .migrator.{Migrator};
 
-fn open_pg(a: mem.Allocator) ?postgres.Conn {
+fn open_conn(a: mem.Allocator) ?postgres.Conn {
     return postgres.Conn.connect(a, io.blocking(), io.Address.localhost(55432), .{ .user = "basalt", .password = "basalt", .database = "basalt" }) catch null;
 }
 
@@ -18,7 +18,7 @@ test "迁移：按版本跑、重跑不重复、改了历史报错" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    var db = open_pg(testing.allocator()) ?? return;
+    var db = open_conn(testing.allocator()) ?? return;
     defer db.close();
     try reset(&db, "drop table if exists sh_a; drop table if exists users");
     var m = Migrator{ .a = a, .conn = &db, .history = "sh_a" };
@@ -42,7 +42,7 @@ test "迁移：出错的文件整个回滚、没有历史记录" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    var db = open_pg(testing.allocator()) ?? return;
+    var db = open_conn(testing.allocator()) ?? return;
     defer db.close();
     try reset(&db, "drop table if exists sh_b; drop table if exists t; drop table if exists u");
     var m = Migrator{ .a = a, .conn = &db, .history = "sh_b" };
