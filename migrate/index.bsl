@@ -8,3 +8,4 @@ pub import .files.{Kind, Parsed, Migration, parse_name, checksum_of, load};
 pub import .plan.{Applied, Options, PlanError, Problem, Plan, plan};
 pub import .run.{Report, up, status};
 pub import .split.{split_statements};
+pub import .dir.{load_dir};
