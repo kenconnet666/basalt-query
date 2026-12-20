@@ -20,7 +20,7 @@ test "端到端：建表、插入、按条件查" {
     const age = col("age");
     const sel = Select{
         .items = &.{ .{ .expr = col("name") }, .{ .expr = age } },
-        .from = "users",
+        .from = .{ .name = "users" },
         .where = bin(a, .and_, bin(a, .gt, age, int(18)), bin(a, .ne, col("name"), text("dee"))),
         .order = &.{.{ .expr = age, .desc = true }},
     };
@@ -40,7 +40,7 @@ test "分页和空值" {
     try db.exec("insert into users(name, age) values ('ada', 36), ('bob', null), ('cy', 20), ('dee', 52)");
     const sel = Select{
         .items = &.{ .{ .expr = col("name") }, .{ .expr = col("age") } },
-        .from = "users",
+        .from = .{ .name = "users" },
         .order = &.{.{ .expr = col("name") }},
         .limit = 2,
         .offset = 1,
