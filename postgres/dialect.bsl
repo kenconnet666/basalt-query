@@ -1,0 +1,32 @@
+//*
+PostgreSQL 的方言：双引号、占位符 $1、length 用 char_length（按字符数）、全套 JOIN、RETURNING、窗口函数；OFFSET 前面不需要 LIMIT。
+一条语句最多 65535 个绑定参数（协议里是 u16）。
+*//
+
+import query.{Dialect, Func};
+
+fn func_name(f: Func) ?[]const u8 {
+    return switch (f) {
+        .lower => "lower",
+        .upper => "upper",
+        .length => "char_length",
+        .coalesce => "coalesce",
+        .abs => "abs",
+        .count => "count",
+        .sum => "sum",
+        .min => "min",
+        .max => "max",
+        .avg => "avg",
+    };
+}
+
+pub const postgres_dialect = Dialect{
+    .name = "postgres",
+    .placeholder = .dollar_n,
+    .quote_open = '"',
+    .quote_close = '"',
+    .caps = .{ .full_join = true, .right_join = true, .returning = true, .window = true },
+    .func_name = func_name,
+    .offset_needs_limit = false,
+    .max_params = 65535,
+};

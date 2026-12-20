@@ -1,0 +1,194 @@
+//*
+实体的元数据（表名、列、主键、关系）：在编译期读属性和 relations，造成一份放在只读段里的常量表，运行时的翻译（translate）按名字查它。
+    const m = MetaOf(User).meta;       // m.table、m.fields、m.pk、m.rels
+关系的目标实体用函数取（`rel.target()`）：两个实体互相引用时常量表不会无限展开。
+*//
+
+import .attrs.{Table, Pk, Column};
+import .relations.{Kind, Relation};
+
+pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool };
+
+pub const RelMeta = struct {
+    name: []const u8,
+    kind: Kind,
+    /// 目标实体的元数据
+    target: *const fn () *const Meta,
+    from: []const []const u8,
+    to: []const []const u8,
+    through: ?*const fn () *const Meta,
+    through_from: []const []const u8,
+    through_to: []const []const u8,
+};
+
+pub const Meta = struct {
+    table: []const u8,
+    pk: []const []const u8,
+    fields: []const FieldMeta,
+    rels: []const RelMeta,
+
+    pub fn field(self: *const Meta, name: []const u8) ?*const FieldMeta {
+        for *f in self.fields {
+            if (f.name == name) return f;
+        }
+        return null;
+    }
+
+    pub fn rel(self: *const Meta, name: []const u8) ?*const RelMeta {
+        for *r in self.rels {
+            if (r.name == name) return r;
+        }
+        return null;
+    }
+};
+
+pub fn MetaOf(E: type) type {
+    return struct {
+        const n = #fields(E).len;
+        const fields_arr: [n]FieldMeta = comptime build_fields(E);
+        const pk_info: PkInfo(n) = comptime build_pk(E);
+        const table_buf: NameBuf = comptime build_table(E);
+        // 关系里有函数指针（取目标实体元数据的函数），编译期的常量表放不下：第一次取的时候填（填的值每次都一样，多线程同时填也无害）
+        var rels_store: [comptime rel_count(E)]RelMeta = undefined;
+        var store: Meta = undefined;
+        var ready: bool = false;
+
+        pub fn get() *const Meta {
+            if (!ready) fill();
+            return &store;
+        }
+
+        fn fill() void {
+            var i: usize = 0;
+            for f in #fields(RelationsOf(E)) {
+                rels_store[i] = .{
+                    .name = f.name,
+                    .kind = #field(E.relations, f.name).kind,
+                    .target = getter(rel_target(E, f.name)),
+                    .from = #field(E.relations, f.name).from,
+                    .to = #field(E.relations, f.name).to,
+                    .through = if (#field(E.relations, f.name).kind == .many_to_many) getter(rel_through(E, f.name)) else null,
+                    .through_from = #field(E.relations, f.name).through_from,
+                    .through_to = #field(E.relations, f.name).through_to,
+                };
+                i += 1;
+            }
+            store = .{
+                .table = table_buf.bytes[0..table_buf.len],
+                .pk = pk_info.names[0..pk_info.count],
+                .fields = fields_arr[0..],
+                .rels = rels_store[0..],
+            };
+            ready = true;
+        }
+    };
+}
+
+const NameBuf = struct { bytes: [96]u8, len: usize };
+
+fn PkInfo(comptime N: usize) type {
+    return struct { names: [N][]const u8, count: usize };
+}
+
+// 结构体名转蛇形再加 s：User → users、OrderItem → order_items、Category → categorys（要别的写 @Table）
+fn default_table(comptime name: []const u8) NameBuf {
+    comptime var out: NameBuf = undefined;
+    comptime var n: usize = 0;
+    comptime {
+        for ch, i in name, [0..) {
+            if (ch >= 'A' and ch <= 'Z') {
+                if (i != 0) {
+                    out.bytes[n] = '_';
+                    n += 1;
+                }
+                out.bytes[n] = ch + 32;
+            } else {
+                out.bytes[n] = ch;
+            }
+            n += 1;
+        }
+        out.bytes[n] = 's';
+        out.len = n + 1;
+    }
+    return out;
+}
+
+fn build_table(E: type) NameBuf {
+    comptime var out: NameBuf = default_table(#type_name(E));
+    comptime {
+        if (#attr(E, Table)) |t| {
+            if (t.name.len != 0) {
+                for ch, i in t.name, [0..) { out.bytes[i] = ch; }
+                out.len = t.name.len;
+            }
+        }
+    }
+    return out;
+}
+
+fn build_fields(E: type) [#fields(E).len]FieldMeta {
+    comptime var fs: [#fields(E).len]FieldMeta = undefined;
+    comptime {
+        for f, i in #fields(E), [0..) {
+            var column: []const u8 = f.name;
+            if (#attr(f, Column)) |c| {
+                if (c.name.len != 0) column = c.name;
+            }
+            fs[i] = .{ .name = f.name, .column = column, .nullable = #type_kind(f.type) == .optional };
+        }
+    }
+    return fs;
+}
+
+fn build_pk(E: type) PkInfo(#fields(E).len) {
+    comptime var out: PkInfo(#fields(E).len) = undefined;
+    out.count = 0;
+    comptime {
+        for f in #fields(E) {
+            if (#attr(f, Pk)) |_| {
+                out.names[out.count] = f.name;
+                out.count += 1;
+            }
+        }
+        if (out.count == 0) {
+            for f in #fields(E) {
+                if (f.name == "id") {
+                    out.names[0] = "id";
+                    out.count = 1;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+fn RelationsOf(E: type) type {
+    if (!#has_decl(E, "relations")) return struct {};
+    return #TypeOf(E.relations);
+}
+
+fn rel_count(E: type) usize {
+    return #fields(RelationsOf(E)).len;
+}
+
+// 关系里的类型（Relation 只存在于编译期，取类型要走类型函数）
+fn rel_target(E: type, comptime name: []const u8) type {
+    return #field(E.relations, name).target;
+}
+
+fn rel_through(E: type, comptime name: []const u8) type {
+    return #field(E.relations, name).through.!;
+}
+
+// 取 T 的元数据的函数；函数体在用到时才分析，两个实体互相引用时 MetaOf 不会互相等着对方展开
+fn Getter(T: type) type {
+    return struct {
+        fn get() *const Meta {
+            return MetaOf(T).get();
+        }
+    };
+}
+
+fn getter(T: type) *const fn () *const Meta {
+    return Getter(T).get;
+}
