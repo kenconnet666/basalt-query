@@ -35,11 +35,10 @@ pub fn all(a: mem.Allocator, db: *sqlite.Db, r: Rendered, Row: type) ![]Row {
     defer st.finalize();
     try bind_values(&st, r.params);
     var out = List(Row).init(a); // 放在调用的人给的分配器（一般是 arena）里，整个放掉
-    _ = &out;
     while (try st.next(Row)) |row| {
         out.push(own(a, Row, row));
     }
-    return out.items;
+    return out.to_owned_slice();
 }
 
 /// 没有结果的语句（insert / update / delete）
