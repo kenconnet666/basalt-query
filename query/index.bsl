@@ -13,7 +13,7 @@ pub import .plan.{Value, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Li
 pub import .dialect.{Dialect, Caps, Placeholder, ansi};
 pub import .render.{Rendered, select, insert, update, delete};
 pub import .meta.{MetaOf, Meta, FieldMeta, RelMeta};
-pub import .translate.{translate, check_tree, Tree, Node, NodeKind, Var, OrderTerm, JoinTerm};
+pub import .translate.{translate, check_tree, Agg, Tree, Node, NodeKind, Var, OrderTerm, JoinTerm};
 pub import .source.{Source, Query, Nested, value_of};
 pub import .rows.{own_row};
 pub import .verify.{DbColumn, Problem, Issue, compare_columns};

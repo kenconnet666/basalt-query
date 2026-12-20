@@ -113,3 +113,53 @@ test "LINQ：嵌套投影（一对多的子列表，两条查询）" {
     try #expect(rows[0].name == "ada" and rows[0].posts.items.len == 2 and rows[0].posts.items[0].title == "a-second" and rows[0].posts.items[1].title == "z-first");
     try #expect(rows[1].posts.items.len == 1 and rows[1].posts.items[0].title == "only" and rows[2].posts.items.len == 0);
 }
+
+@Table(.{ .name = "persons_a" })
+const PersonA = struct { @Pk id: i64, name: []const u8, age: ?i32 };
+
+test "LINQ：聚合 collect count / sum / min / max / avg / first，和一列的结果" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const setup = [_][]const u8{ "drop table if exists persons_a", "create table persons_a(id bigint primary key, name varchar(40), age int)", "insert into persons_a values (1, 'ada', 36), (2, 'bob', null), (3, 'cy', 20), (4, 'dee', 52)" };
+    for sql in setup {
+        var r = try conn.query(sql);
+        r.deinit();
+    }
+    const persons = query.Source(PersonA){};
+    const min_age: i32 = 21;
+    try #expect((try scalar(a, &conn, from p in persons where p.age >= min_age select p.id collect count)) == 2);
+    try #expect((try scalar(a, &conn, from p in persons select p.age collect sum)).! == 108);
+    try #expect((try scalar(a, &conn, from p in persons select p.age collect max)).! == 52);
+    try #expect((try scalar(a, &conn, from p in persons select p.age collect avg)).! == 36.0);
+    try #expect((try scalar(a, &conn, from p in persons where p.age > 100 select p.age collect sum)) == null);
+    const f = try fetch_one(a, &conn, from p in persons orderby p.name descending select .{ .name = p.name } collect first);
+    try #expect(f.!.name == "dee");
+    const names = try fetch(a, &conn, from p in persons orderby p.name select p.name);
+    try #expect(names.len == 4 and names[0] == "ada" and names[3] == "dee");
+}
+
+@Table(.{ .name = "orders_g" })
+const OrderG = struct { @Pk id: i64, user_id: i64, total: i64 };
+
+test "LINQ：group … into g（GROUP BY、HAVING、g.key、聚合）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const setup = [_][]const u8{ "drop table if exists orders_g", "create table orders_g(id bigint primary key, user_id bigint, total bigint)", "insert into orders_g values (1, 1, 10), (2, 1, 20), (3, 1, 5), (4, 2, 7), (5, 3, 50), (6, 3, 1)" };
+    for sql in setup {
+        var r = try conn.query(sql);
+        r.deinit();
+    }
+    const orders = query.Source(OrderG){};
+    const min_n: i64 = 2;
+    const q = from o in orders where o.total > 0 group o by o.user_id into g where g.count() >= min_n orderby g.key descending select .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total), .biggest = g.max(|x| => x.total) };
+    const rows = try fetch(a, &conn, q);
+    try #expect(rows.len == 2);
+    try #expect(rows[0].user == 3 and rows[0].n == 2 and rows[0].sum.! == 51 and rows[0].biggest.! == 50);
+    try #expect(rows[1].user == 1 and rows[1].n == 3 and rows[1].sum.! == 35 and rows[1].biggest.! == 20);
+}

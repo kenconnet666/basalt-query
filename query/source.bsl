@@ -13,7 +13,7 @@ import std.core.time;
 import std.core.bytes;
 import .plan.{Value, Select};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
-import .translate.{translate, plan_nested, check_tree, Tree, Var};
+import .translate.{translate, plan_nested, check_tree, Tree, Var, Agg};
 
 const MetaFn = *const fn () *const Meta;
 
@@ -52,6 +52,38 @@ pub fn Query(R: type, K: type) type {
             return t;
         }
 
+        /// 聚合（from … select 值 collect count / sum / min / max / avg）：结果只有一行一列。count 是 i64；sum / min / max 是选的值的类型（没有行时是 null，所以是 ?）；avg 是 ?f64
+        pub fn count(self: Query(R, K)) Query(i64, K) {
+            return self.aggregate(i64, .count);
+        }
+
+        pub fn sum(self: Query(R, K)) Query(Opt(R), K) {
+            return self.aggregate(Opt(R), .sum);
+        }
+
+        pub fn min(self: Query(R, K)) Query(Opt(R), K) {
+            return self.aggregate(Opt(R), .min);
+        }
+
+        pub fn max(self: Query(R, K)) Query(Opt(R), K) {
+            return self.aggregate(Opt(R), .max);
+        }
+
+        pub fn avg(self: Query(R, K)) Query(?f64, K) {
+            return self.aggregate(?f64, .avg);
+        }
+
+        /// collect first：只要第一行（LIMIT 1）；用 fetch_one 取
+        pub fn first(self: Query(R, K)) Query(R, K) {
+            return self.take(1);
+        }
+
+        fn aggregate(self: Query(R, K), R2: type, kind: Agg) Query(R2, K) {
+            var t = self.tree;
+            t.agg = kind;
+            return .{ .tree = t, .params = self.params, .metas = self.metas, .nmetas = self.nmetas };
+        }
+
         pub fn plan(self: *const Query(R, K), a: mem.Allocator) !Select {
             const t = self.with_vars(a);
             return translate(a, &t, self.params);
@@ -71,6 +103,12 @@ pub fn Query(R: type, K: type) type {
             return plan_nested(a, &t, ti, keys, self.params);
         }
     };
+}
+
+/// 可空化：已经是 ?T 的不再套一层（sum / min / max 在没有行时是 null）
+pub fn Opt(T: type) type {
+    if (#type_kind(T) == .optional) return T;
+    return ?T;
 }
 
 /// 嵌套投影的占位类型（select 里 `.posts = from p in u.posts select …` 在结果行里的字段）：items 是子查询的结果
@@ -93,6 +131,68 @@ fn has_nested_field(R: type) bool {
         if (#has_decl(f.type, "is_nested")) return true;
     }
     return false;
+}
+
+/// 分组以后的 g（只为了在 lambda 里推类型：key 字段、聚合方法；翻译在 translate 里，这些函数体从不运行）
+pub fn GroupView(E: type, K: type) type {
+    return struct {
+        key: K,
+
+        pub fn count(self: GroupView(E, K)) i64 {
+            _ = self;
+            return 0;
+        }
+
+        pub fn sum(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn min(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn max(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn avg(self: GroupView(E, K), f: Fn(E) $R) ?f64 {
+            _ = self;
+            _ = f;
+            return null;
+        }
+    };
+}
+
+/// group_by 返回的源：Entity 是 GroupView，run_query 收 select 的 lambda（参数是 g）
+fn GroupSrc(E: type, K: type) type {
+    return struct {
+        pub const Entity = GroupView(E, K);
+
+        pub fn meta() *const Meta {
+            return MetaOf(E).get();
+        }
+
+        pub fn param(self: GroupSrc(E, K), v: $T) Value {
+            _ = self;
+            return value_of(v);
+        }
+
+        pub fn run_query(self: GroupSrc(E, K), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Query(R, PkType(E)) {
+            _ = self;
+            _ = f;
+            comptime {
+                const code = tree_problem(tree, &.{GroupSrc(E, K).meta});
+                if (code != 0) #compile_error(problem_message(code));
+            }
+            return .{ .tree = tree, .params = params, .metas = .{ GroupSrc(E, K).meta, GroupSrc(E, K).meta, GroupSrc(E, K).meta }, .nmetas = 1 };
+        }
+    };
 }
 
 pub fn Source(E: type) type {
@@ -123,6 +223,13 @@ fn Src(E: type, comptime opt: bool) type {
 
         /// 嵌套投影的占位：结果行里这个字段的类型是 Nested(子查询每行的类型)，值由适配器的第二条查询填
         pub fn nest(self: Src(E, opt), f: Fn(Entity) $R) Nested(R) {
+            _ = self;
+            _ = f;
+            return .{};
+        }
+
+        /// group o by 键 into g：分组以后的源（lambda 里 g 是 GroupView：g.key、g.count()、g.sum(|x| => …) 的类型从这来；运行时不构造）
+        pub fn group_by(self: Src(E, opt), f: Fn(Entity) $K) GroupSrc(E, K) {
             _ = self;
             _ = f;
             return .{};

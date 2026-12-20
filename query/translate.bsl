@@ -30,6 +30,8 @@ pub const NodeKind = enum {
     ends_with,
     exists, // 一对多的关系里有没有满足条件的：n = 内层范围变量号，a = 关系的基（实体），s = 关系名，b = 条件的节点号 + 1（0 是没有条件）
     count, // 同上，数一数有几个（标量子查询）
+    group_key, // group … into g 以后的 g.key：就是 GROUP BY 的那个键表达式（Tree.group）
+    agg, // group 以后的聚合 g.count() / sum(f) / min(f) / max(f) / avg(f)：func 是 count / sum / min / max / avg，a 是 f 的函数体（count 没有）
 };
 
 pub const Node = struct {
@@ -62,17 +64,24 @@ pub const NestedTerm = struct {
     orders: []const OrderTerm = &.{},
 };
 
+/// 整个查询的聚合（collect count / sum / min / max / avg）：结果只有一行一列；none 是普通查询
+pub const Agg = enum { none, count, sum, min, max, avg };
+
 pub const Tree = struct {
     nodes: []const Node,
     vars: []const Var = &.{}, // 字面量里不写：run_query 用数据源的实体填
     joins: []const JoinTerm = &.{},
     nested: []const NestedTerm = &.{},
+    /// group … by 键 into g：键的节点号 + 1（0 是没分组）；group 以后的 where 是 having，orderby / select 里的 g.key、g.count() 等是 group_key / agg 节点
+    group: u32 = 0,
+    having: []const u32 = &.{},
     wheres: []const u32 = &.{},
     orders: []const OrderTerm = &.{},
     /// 选的列；空就是第 0 个变量的全部列
     select: []const u32 = &.{},
     limit: ?u64 = null,
     offset: ?u64 = null,
+    agg: Agg = .none,
 };
 
 // 一条链解出来的东西：一列，或者一个实体（还能接着取字段）
@@ -195,7 +204,7 @@ const Tr = struct {
             all_joins.push(j);
         }
         const from_table: TableRef = if (r.kind == .many_to_many) .{ .name = r.through.!().table, .alias = mid_alias } else .{ .name = target.table, .alias = alias };
-        const sel = Select{ .items = &.{.{ .expr = item }}, .from = from_table, .joins = all_joins.to_owned_slice(), .where = cond };
+        const sel = Select{ .items = mem.dupe(self.a, SelectItem, &.{.{ .expr = item }}), .from = from_table, .joins = all_joins.to_owned_slice(), .where = cond };
         self.joins.items = self.joins.items[0..joins_at];
         self.seen.items = self.seen.items[0..seen_at];
         self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
@@ -225,6 +234,8 @@ const Tr = struct {
             .contains => contains(a, try self.expr(node.a), node.s),
             .starts_with => starts_with(a, try self.expr(node.a), node.s),
             .ends_with => ends_with(a, try self.expr(node.a), node.s),
+            .group_key => try self.expr(self.tree.group - 1),
+            .agg => if (node.func == .count) .count_star else call(a, node.func, &.{try self.expr(node.a)}),
             .exists => try self.sub(n, false),
             .count => try self.sub(n, true),
         };
@@ -276,6 +287,21 @@ pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Se
             items.push(.{ .expr = try t.expr(n) });
         }
     }
+    if (tree.agg != .none) { // 聚合：只剩一列（count 是 COUNT(*)，别的包在选的那个值外面），排序和分页不要
+        var e: Expr = .count_star;
+        if (tree.agg != .count) {
+            if (tree.select.len == 0) return error.aggregate_needs_a_value;
+            const f: Func = switch (tree.agg) {
+                .sum => .sum,
+                .min => .min,
+                .max => .max,
+                else => .avg,
+            };
+            e = call(a, f, &.{items.items[0].expr});
+        }
+        items = List(SelectItem).init(a);
+        items.push(.{ .expr = e });
+    }
     if (tree.nested.len > 0) { // 嵌套投影要的父键：紧跟在选的列后面（解码时读成 Key）
         if (root.pk.len != 1) return error.nested_needs_single_pk;
         items.push(.{ .expr = col_of("t0", column_of(root, root.pk[0])) });
@@ -285,18 +311,31 @@ pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Se
         const e = try t.expr(n);
         where = if (where) |w| bin(a, .and_, w, e) else e;
     }
+    var group = List(Expr).init(a);
+    var having: ?Expr = null;
+    if (tree.group != 0) {
+        group.push(try t.expr(tree.group - 1));
+        for n in tree.having {
+            const e = try t.expr(n);
+            having = if (having) |h| bin(a, .and_, h, e) else e;
+        }
+    }
     var order = List(Order).init(a);
-    for o in tree.orders {
-        order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });
+    if (tree.agg == .none) {
+        for o in tree.orders {
+            order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });
+        }
     }
     return .{
         .items = items.to_owned_slice(),
         .from = .{ .name = root.table, .alias = "t0" },
         .joins = t.joins.to_owned_slice(),
         .where = where,
+        .group = group.to_owned_slice(),
+        .having = having,
         .order = order.to_owned_slice(),
-        .limit = tree.limit,
-        .offset = tree.offset,
+        .limit = if (tree.agg == .none) tree.limit else null,
+        .offset = if (tree.agg == .none) tree.offset else null,
         .auto_alias = true,
     };
 }

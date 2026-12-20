@@ -3,6 +3,6 @@ query.mysql：MySQL 的方言（dialect.bsl）+ 经 basalt-mysql 跑 Plan + 迁�
 *//
 
 pub import .dialect.{mysql_dialect};
-pub import .exec.{all, run, fetch};
+pub import .exec.{all, run, fetch, scalar, fetch_one};
 pub import .migrator.{Migrator};
 pub import .verify.{verify};

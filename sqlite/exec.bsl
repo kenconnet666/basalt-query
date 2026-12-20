@@ -39,8 +39,8 @@ pub fn all(a: mem.Allocator, conn: *sqlite.Db, r: Rendered, Row: type) ![]Row {
     defer st.finalize();
     try bind_values(&st, r.params);
     var out = List(Row).init(a); // 放在调用的人给的分配器（一般是 arena）里，整个放掉
-    while (try st.next(Row)) |row| {
-        out.push(query.own_row(a, Row, row));
+    while (try st.step()) { // 不用 next：行类型是 ?T（一列可空的结果）时它的 ?Row 是 ??T
+        out.push(query.own_row(a, Row, try st.row(Row)));
     }
     return out.to_owned_slice();
 }
@@ -77,4 +77,16 @@ pub fn fetch(a: mem.Allocator, conn: *sqlite.Db, q: $Q) ![]Q.Row {
     if (Q.has_nested) return query.fetch_nested(Ops, a, conn, q);
     const sel = try q.plan(a);
     return all(a, conn, try query.select(a, sqlite_dialect, sel), Q.Row);
+}
+
+/// 聚合查询（collect count / sum / min / max / avg）的值：结果就一行一列
+pub fn scalar(a: mem.Allocator, conn: *sqlite.Db, q: $Q) !Q.Row {
+    const rows = try fetch(a, conn, q);
+    return rows[0];
+}
+
+/// collect first 的值：第一行，没有行是 null
+pub fn fetch_one(a: mem.Allocator, conn: *sqlite.Db, q: $Q) !?Q.Row {
+    const rows = try fetch(a, conn, q);
+    return if (rows.len > 0) rows[0] else null;
 }

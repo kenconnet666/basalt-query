@@ -69,3 +69,15 @@ pub fn fetch(a: mem.Allocator, conn: *mysql.Conn, q: $Q) ![]Q.Row {
     const sel = try q.plan(a);
     return all(a, conn, try query.select(a, mysql_dialect, sel), Q.Row);
 }
+
+/// 聚合查询（collect count / sum / min / max / avg）的值：结果就一行一列
+pub fn scalar(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !Q.Row {
+    const rows = try fetch(a, conn, q);
+    return rows[0];
+}
+
+/// collect first 的值：第一行，没有行是 null
+pub fn fetch_one(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !?Q.Row {
+    const rows = try fetch(a, conn, q);
+    return if (rows.len > 0) rows[0] else null;
+}

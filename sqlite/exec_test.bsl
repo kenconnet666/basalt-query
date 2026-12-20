@@ -290,3 +290,48 @@ test "LINQ：嵌套投影（一对多的子列表，两条查询）" {
     try #expect(rows[1].name == "bob" and rows[1].posts.items.len == 1 and rows[1].posts.items[0].title == "only");
     try #expect(rows[2].name == "cy" and rows[2].posts.items.len == 0);
 }
+
+test "LINQ：聚合 collect count / sum / min / max / avg / first，和一列的结果（select p.name）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table persons(id integer primary key, name text, age integer)");
+    try db.exec("insert into persons(name, age) values ('ada', 36), ('bob', null), ('cy', 20), ('dee', 52)");
+    const persons = query.Source(Person){};
+    const min_age: i32 = 21;
+    const n = try scalar(a, &db, from p in persons where p.age >= min_age select p.id collect count);
+    try #expect(n == 2);
+    try #expect((try scalar(a, &db, from p in persons select p.age collect sum)).! == 108);
+    try #expect((try scalar(a, &db, from p in persons select p.age collect min)).! == 20);
+    try #expect((try scalar(a, &db, from p in persons select p.age collect max)).! == 52);
+    try #expect((try scalar(a, &db, from p in persons select p.age collect avg)).! == 36.0);
+    // 没有行：sum 是 null，count 是 0
+    try #expect((try scalar(a, &db, from p in persons where p.age > 100 select p.age collect sum)) == null);
+    try #expect((try scalar(a, &db, from p in persons where p.age > 100 select p.id collect count)) == 0);
+    // first：第一行，没有行是 null
+    const f = try fetch_one(a, &db, from p in persons orderby p.name descending select .{ .name = p.name } collect first);
+    try #expect(f.!.name == "dee");
+    try #expect((try fetch_one(a, &db, from p in persons where p.age > 100 select .{ .name = p.name } collect first)) == null);
+    // 一列的结果：行类型就是那一列的类型
+    const names = try fetch(a, &db, from p in persons orderby p.name select p.name);
+    try #expect(names.len == 4 and names[0] == "ada" and names[3] == "dee");
+}
+
+test "LINQ：group … into g（GROUP BY、HAVING、g.key、g.count()、g.sum(|x| => …)）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table orders(id integer primary key, user_id integer, total integer)");
+    try db.exec("insert into orders(user_id, total) values (1, 10), (1, 20), (1, 5), (2, 7), (3, 50), (3, 1)");
+    const orders = query.Source(Order){};
+    const min_n: i64 = 2;
+    const q = from o in orders where o.total > 0 group o by o.user_id into g where g.count() >= min_n orderby g.key descending select .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total), .biggest = g.max(|x| => x.total) };
+    const rows = try fetch(a, &db, q);
+    try #expect(rows.len == 2);
+    try #expect(rows[0].user == 3 and rows[0].n == 2 and rows[0].sum.! == 51 and rows[0].biggest.! == 50);
+    try #expect(rows[1].user == 1 and rows[1].n == 3 and rows[1].sum.! == 35 and rows[1].biggest.! == 20);
+}
