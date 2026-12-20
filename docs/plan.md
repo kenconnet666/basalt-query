@@ -9,3 +9,5 @@
 | 4 | PostgreSQL、MySQL 方言（占位符、引号、分页、函数映射、能力表）；不够的写法编译错误 | ⬜ |
 | 5 | 写入：`insert` / `update` / `delete`、`RETURNING`、upsert | ⬜ |
 | 6 | 内存查询和真数据库的差分测试 | ⬜ |
+
+- 2026-12-20：`MetaOf`（实体元数据）、`translate`（节点树 → Plan：列、导航 LEFT JOIN、LIKE、参数、orderby/分页，`query/translate.bsl`）、PG 和 MySQL 的方言做了；下一步编译器那边把检查完的 query 序列化成这棵树（basalt 仓库 `selfhost/front/sema/query.bsl`）。

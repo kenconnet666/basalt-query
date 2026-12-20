@@ -12,3 +12,5 @@ pub import .relations.{Kind, Relation, Options, belongs_to, has_one, has_many, m
 pub import .plan.{Value, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col, col_of, int, text, bin, not_, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};
 pub import .dialect.{Dialect, Caps, Placeholder, ansi};
 pub import .render.{Rendered, select, insert, update, delete};
+pub import .meta.{MetaOf, Meta, FieldMeta, RelMeta};
+pub import .translate.{translate, Tree, Node, NodeKind, Var, OrderTerm};

@@ -1,0 +1,209 @@
+//*
+查询表达式树 → Plan（docs/design.md 第 3 节）：语言把 from … where … select 检查完以后，按平铺的节点数组交给这里（编译期的常量）；
+这里按实体的元数据（meta.bsl）把 u.name 查成列、u.company.name 按关系展开成 LEFT JOIN，造出 Select。
+参数的值（param 节点）运行时才有，所以 translate 也能在运行时调：节点和变量是常量，只有 params 是现取的。
+
+    const sel = try translate(a, tree, params);     // Plan 的 Select，再交给 render.select
+*//
+
+import std.core.collections.{List};
+import std.core.mem;
+import .plan.{Value, Expr, Select, SelectItem, Order, Join, BinOp, Func, col_of, bin, not_, is_null, is_not_null, call, contains, starts_with, ends_with};
+import .meta.{Meta, RelMeta};
+
+pub const NodeKind = enum {
+    var_, // n = 变量号
+    field, // a = 基（var_ 或 field），s = 名字：列，或者关系（接着再 field）
+    int, // n
+    float_lit, // f
+    text, // s
+    boolean, // n（0 / 1）
+    null_,
+    param, // n = 参数号（运行时的值）
+    bin, // op，a，b
+    not, // a
+    is_null, // a
+    is_not_null, // a
+    call, // func，a（第一个参数），b（第二个参数；没有就 = a）
+    contains, // a，s（要找的字面文本）
+    starts_with,
+    ends_with,
+};
+
+pub const Node = struct {
+    kind: NodeKind,
+    a: u32 = 0,
+    b: u32 = 0,
+    n: i64 = 0,
+    f: f64 = 0,
+    s: []const u8 = "",
+    op: BinOp = .eq,
+    func: Func = .lower,
+};
+
+/// 范围变量（from u in users 的 u）：第 0 个是 from，后面的是 join
+pub const Var = struct { name: []const u8, meta: *const fn () *const Meta };
+
+pub const OrderTerm = struct { node: u32, desc: bool = false };
+
+pub const Tree = struct {
+    nodes: []const Node,
+    vars: []const Var,
+    wheres: []const u32 = &.{},
+    orders: []const OrderTerm = &.{},
+    /// 选的列；空就是第 0 个变量的全部列
+    select: []const u32 = &.{},
+    limit: ?u64 = null,
+    offset: ?u64 = null,
+};
+
+// 一条链解出来的东西：一列，或者一个实体（还能接着取字段）
+const Place = union(enum) {
+    column: Expr,
+    entity: Entity,
+};
+
+const Entity = struct { alias: []const u8, meta: *const Meta };
+
+const Tr = struct {
+    a: mem.Allocator,
+    tree: *const Tree,
+    params: []const Value,
+    joins: List(Join),
+    // 已经展开过的关系：基的别名 + 关系名 → 目标的别名（同一条导航只连一次）
+    seen: List(Seen),
+    next_alias: usize,
+
+    fn place(self: *Tr, n: u32) !Place {
+        const node = self.tree.nodes[n];
+        switch (node.kind) {
+            .var_ => {
+                const i = node.n as usize;
+                return .{ .entity = .{ .alias = alias_name(self.a, i), .meta = self.tree.vars[i].meta() } };
+            },
+            .field => {
+                const base = switch (try self.place(node.a)) {
+                    .entity => |e| e,
+                    .column => return error.not_an_entity,
+                };
+                if (base.meta.field(node.s)) |f| return .{ .column = col_of(base.alias, f.column) };
+                if (base.meta.rel(node.s)) |r| return .{ .entity = try self.navigate(base, r) };
+                return error.unknown_member;
+            },
+            else => return error.not_a_place,
+        }
+    }
+
+    // 沿一个关系走一步：belongs_to / has_one 连一张表（LEFT JOIN，只连一次）；has_many 要用 exists / count，不能这样走
+    fn navigate(self: *Tr, base: Entity, r: *const RelMeta) !Entity {
+        if (r.kind == .has_many or r.kind == .many_to_many or r.kind == .path) return error.unsupported_navigation;
+        for s in self.seen.items {
+            if (s.base == base.alias and s.rel == r.name) return .{ .alias = s.alias, .meta = r.target() };
+        }
+        const target = r.target();
+        const alias = alias_name(self.a, self.next_alias);
+        self.next_alias += 1;
+        var on: ?Expr = null;
+        var i: usize = 0;
+        while (i < r.from.len) {
+            const l = col_of(base.alias, column_of(base.meta, r.from[i]));
+            const rr = col_of(alias, column_of(target, if (r.to.len > i) r.to[i] else target.pk[i]));
+            const eq = bin(self.a, .eq, l, rr);
+            on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
+            i += 1;
+        }
+        self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = on.! });
+        self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
+        return .{ .alias = alias, .meta = target };
+    }
+
+    fn expr(self: *Tr, n: u32) !Expr {
+        const node = self.tree.nodes[n];
+        const a = self.a;
+        return switch (node.kind) {
+            .var_ => error.not_a_value,
+            .field => switch (try self.place(n)) {
+                .column => |c| c,
+                .entity => error.not_a_value,
+            },
+            .int => .{ .value = .{ .int = node.n } },
+            .float_lit => .{ .value = .{ .float = node.f } },
+            .text => .{ .value = .{ .text = node.s } },
+            .boolean => .{ .value = .{ .boolean = node.n != 0 } },
+            .null_ => .{ .value = .null_ },
+            .param => .{ .value = self.params[node.n as usize] },
+            .bin => bin(a, node.op, try self.expr(node.a), try self.expr(node.b)),
+            .not => not_(a, try self.expr(node.a)),
+            .is_null => is_null(a, try self.expr(node.a)),
+            .is_not_null => is_not_null(a, try self.expr(node.a)),
+            .call => call(a, node.func, if (node.a == node.b) &.{try self.expr(node.a)} else &.{ try self.expr(node.a), try self.expr(node.b) }),
+            .contains => contains(a, try self.expr(node.a), node.s),
+            .starts_with => starts_with(a, try self.expr(node.a), node.s),
+            .ends_with => ends_with(a, try self.expr(node.a), node.s),
+        };
+    }
+};
+
+const Seen = struct { base: []const u8, rel: []const u8, alias: []const u8 };
+
+fn alias_name(a: mem.Allocator, i: usize) []const u8 {
+    var buf = List(u8).init(a);
+    buf.push('t');
+    var digits: [20]u8 = undefined;
+    var n: usize = 0;
+    var v = i;
+    if (v == 0) {
+        digits[0] = '0';
+        n = 1;
+    }
+    while (v > 0) {
+        digits[n] = '0' + (v % 10) as u8;
+        n += 1;
+        v /= 10;
+    }
+    while (n > 0) {
+        n -= 1;
+        buf.push(digits[n]);
+    }
+    return buf.to_owned_slice();
+}
+
+pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Select {
+    var t = Tr{ .a = a, .tree = tree, .params = params, .joins = List(Join).init(a), .seen = List(Seen).init(a), .next_alias = tree.vars.len };
+    // 变量的别名是 t0、t1 …；变量里第 1 个起是显式 join 的表（它们的 on 另行处理，这一步只有 from + 导航）
+    const root = tree.vars[0].meta();
+    var items = List(SelectItem).init(a);
+    if (tree.select.len == 0) {
+        for *f in root.fields {
+            items.push(.{ .expr = col_of("t0", f.column) });
+        }
+    } else {
+        for n in tree.select {
+            items.push(.{ .expr = try t.expr(n) });
+        }
+    }
+    var where: ?Expr = null;
+    for n in tree.wheres {
+        const e = try t.expr(n);
+        where = if (where) |w| bin(a, .and_, w, e) else e;
+    }
+    var order = List(Order).init(a);
+    for o in tree.orders {
+        order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });
+    }
+    return .{
+        .items = items.to_owned_slice(),
+        .from = .{ .name = root.table, .alias = "t0" },
+        .joins = t.joins.to_owned_slice(),
+        .where = where,
+        .order = order.to_owned_slice(),
+        .limit = tree.limit,
+        .offset = tree.offset,
+        .auto_alias = true,
+    };
+}
+
+fn column_of(m: *const Meta, name: []const u8) []const u8 {
+    if (m.field(name)) |f| return f.column;
+    return name;
+}
