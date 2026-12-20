@@ -11,7 +11,7 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 import std.core.mem;
 import .plan.{Value, Select};
 import .meta.{Meta, MetaOf};
-import .translate.{translate, Tree, Var};
+import .translate.{translate, check_tree, Tree, Var};
 
 const MetaFn = *const fn () *const Meta;
 
@@ -65,29 +65,64 @@ pub fn Source(E: type) type {
             return value_of(v);
         }
 
-        pub fn run_query(self: *const Source(E), tree: Tree, params: []const Value, f: Fn(E) $R) Query(R) {
+        pub fn run_query(self: *const Source(E), comptime tree: Tree, params: []const Value, f: Fn(E) $R) Query(R) {
             _ = self;
             _ = f;
+            comptime {
+                const code = tree_problem(tree, &.{Source(E).meta});
+                if (code == 1) #compile_error("this query names a field or relation its entity doesn't have");
+                if (code == 2) #compile_error("this query takes a field of something that is not an entity");
+                if (code == 3) #compile_error("this query uses an entity where a value is needed (write a field)");
+                if (code == 4) #compile_error("this query navigates a relation in a way SQL can't (use any / count for one-to-many and many-to-many)");
+                if (code != 0) #compile_error("this query doesn't match its entities");
+            }
             return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, Source(E).meta, Source(E).meta }, .nmetas = 1 };
         }
 
         /// from … join o in 另一个源 on … equals …：lambda 的两个参数是两个实体
-        pub fn run_join(self: *const Source(E), tree: Tree, params: []const Value, o1: $O1, f: Fn(E, O1.Entity) $R) Query(R) {
+        pub fn run_join(self: *const Source(E), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(E, O1.Entity) $R) Query(R) {
             _ = self;
             _ = o1;
             _ = f;
+            comptime {
+                const code = tree_problem(tree, &.{ Source(E).meta, O1.meta });
+                if (code == 1) #compile_error("this query names a field or relation its entity doesn't have");
+                if (code == 2) #compile_error("this query takes a field of something that is not an entity");
+                if (code == 3) #compile_error("this query uses an entity where a value is needed (write a field)");
+                if (code == 4) #compile_error("this query navigates a relation in a way SQL can't (use any / count for one-to-many and many-to-many)");
+                if (code != 0) #compile_error("this query doesn't match its entities");
+            }
             return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, O1.meta, O1.meta }, .nmetas = 2 };
         }
 
         /// 两个 join
-        pub fn run_join3(self: *const Source(E), tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(E, O1.Entity, O2.Entity) $R) Query(R) {
+        pub fn run_join3(self: *const Source(E), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(E, O1.Entity, O2.Entity) $R) Query(R) {
             _ = self;
             _ = o1;
             _ = o2;
             _ = f;
+            comptime {
+                const code = tree_problem(tree, &.{ Source(E).meta, O1.meta, O2.meta });
+                if (code == 1) #compile_error("this query names a field or relation its entity doesn't have");
+                if (code == 2) #compile_error("this query takes a field of something that is not an entity");
+                if (code == 3) #compile_error("this query uses an entity where a value is needed (write a field)");
+                if (code == 4) #compile_error("this query navigates a relation in a way SQL can't (use any / count for one-to-many and many-to-many)");
+                if (code != 0) #compile_error("this query doesn't match its entities");
+            }
             return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, O1.meta, O2.meta }, .nmetas = 3 };
         }
     };
+}
+
+/// 编译期校验一棵树：对着实体的元数据查字段名、关系名（translate.check_tree，不分配）；给 0 是对得上，别的是哪一类对不上（调用处的 comptime 块按它报编译错误）
+fn tree_problem(tree: Tree, metas: []const MetaFn) u8 {
+    var t = tree;
+    var vars: [3]Var = undefined;
+    for m, i in metas, [0..) {
+        vars[i] = .{ .name = "", .meta = m };
+    }
+    t.vars = vars[0..metas.len];
+    return check_tree(&t);
 }
 
 pub fn value_of(v: $T) Value {

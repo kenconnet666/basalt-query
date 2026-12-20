@@ -48,38 +48,16 @@ pub fn MetaOf(E: type) type {
         const fields_arr: [n]FieldMeta = comptime build_fields(E);
         const pk_info: PkInfo(n) = comptime build_pk(E);
         const table_buf: NameBuf = comptime build_table(E);
-        // 关系里有函数指针（取目标实体元数据的函数），编译期的常量表放不下：第一次取的时候填（填的值每次都一样，多线程同时填也无害）
-        var rels_store: [comptime rel_count(E)]RelMeta = undefined;
-        var store: Meta = undefined;
-        var ready: bool = false;
+        const rels_arr: [comptime rel_count(E)]RelMeta = comptime build_rels(E);
+        pub const meta: Meta = .{
+            .table = table_buf.bytes[0..table_buf.len],
+            .pk = pk_info.names[0..pk_info.count],
+            .fields = fields_arr[0..],
+            .rels = rels_arr[0..],
+        };
 
         pub fn get() *const Meta {
-            if (!ready) fill();
-            return &store;
-        }
-
-        fn fill() void {
-            var i: usize = 0;
-            for f in #fields(RelationsOf(E)) {
-                rels_store[i] = .{
-                    .name = f.name,
-                    .kind = #field(E.relations, f.name).kind,
-                    .target = getter(RelTarget(E, f.name)),
-                    .from = #field(E.relations, f.name).from,
-                    .to = #field(E.relations, f.name).to,
-                    .through = if (#field(E.relations, f.name).kind == .many_to_many) getter(RelThrough(E, f.name)) else null,
-                    .through_from = #field(E.relations, f.name).through_from,
-                    .through_to = #field(E.relations, f.name).through_to,
-                };
-                i += 1;
-            }
-            store = .{
-                .table = table_buf.bytes[0..table_buf.len],
-                .pk = pk_info.names[0..pk_info.count],
-                .fields = fields_arr[0..],
-                .rels = rels_store[0..],
-            };
-            ready = true;
+            return &meta;
         }
     };
 }
@@ -191,4 +169,24 @@ fn Getter(T: type) type {
 
 fn getter(T: type) *const fn () *const Meta {
     return Getter(T).get;
+}
+
+fn build_rels(E: type) [comptime rel_count(E)]RelMeta {
+    comptime var out: [comptime rel_count(E)]RelMeta = undefined;
+    if (!#has_decl(E, "relations")) return out;
+    comptime {
+        for f, i in #fields(RelationsOf(E)), [0..) {
+            out[i] = .{
+                .name = f.name,
+                .kind = #field(E.relations, f.name).kind,
+                .target = getter(RelTarget(E, f.name)),
+                .from = #field(E.relations, f.name).from,
+                .to = #field(E.relations, f.name).to,
+                .through = if (#field(E.relations, f.name).kind == .many_to_many) getter(RelThrough(E, f.name)) else null,
+                .through_from = #field(E.relations, f.name).through_from,
+                .through_to = #field(E.relations, f.name).through_to,
+            };
+        }
+    }
+    return out;
 }

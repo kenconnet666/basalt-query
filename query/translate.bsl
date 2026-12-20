@@ -204,7 +204,7 @@ const Tr = struct {
             .text => .{ .value = .{ .text = node.s } },
             .boolean => .{ .value = .{ .boolean = node.n != 0 } },
             .null_ => .{ .value = .null_ },
-            .param => .{ .value = self.params[node.n as usize] },
+            .param => .{ .value = if (self.params.len == 0) .null_ else self.params[node.n as usize] }, // 编译期校验时没有参数的值（params 是空的）：当 null
             .bin => bin(a, node.op, try self.expr(node.a), try self.expr(node.b)),
             .not => not_(a, try self.expr(node.a)),
             .is_null => is_null(a, try self.expr(node.a)),
@@ -288,4 +288,62 @@ pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Se
 fn column_of(m: *const Meta, name: []const u8) []const u8 {
     if (m.field(name)) |f| return f.column;
     return name;
+}
+
+// ---------------------------------------------------------------- 编译期校验（不分配）
+
+// 一个节点解出来的：meta 有值是个实体（可以接着取字段），meta 空且 code 是 0 是一列；code 不是 0 是出错（6 是还没绑定：下一遍再试）
+const Resolved = struct { meta: ?*const Meta, code: u8 };
+
+fn resolve(tree: *const Tree, bound: *[8]?*const Meta, n: u32) Resolved {
+    const node = tree.nodes[n];
+    if (node.kind == .var_) {
+        const v = node.n as usize;
+        if (v < tree.vars.len) return .{ .meta = tree.vars[v].meta(), .code = 0 };
+        if (v < 8) {
+            if (bound[v] != null) return .{ .meta = bound[v], .code = 0 };
+        }
+        return .{ .meta = null, .code = 6 };
+    }
+    if (node.kind == .field) {
+        const base = resolve(tree, bound, node.a);
+        if (base.code != 0) return base;
+        const m = base.meta ?? return .{ .meta = null, .code = 2 };
+        if (m.field(node.s) != null) return .{ .meta = null, .code = 0 };
+        if (m.rel(node.s)) |r| {
+            if (r.kind == .has_many or r.kind == .many_to_many or r.kind == .path) return .{ .meta = null, .code = 4 };
+            return .{ .meta = r.target(), .code = 0 };
+        }
+        return .{ .meta = null, .code = 1 };
+    }
+    return .{ .meta = null, .code = 2 };
+}
+
+/// 编译期校验一棵树（tree.vars 已经填好各范围变量的实体）：字段名、关系名、导航的方式对不对。不分配，编译期能跑。
+/// 0 是对得上；1 字段或关系名不存在；2 在不是实体的东西上取字段；4 一对多 / 多对多的关系不能直接导航（用 any / count）
+pub fn check_tree(tree: *const Tree) u8 {
+    var bound: [8]?*const Meta = undefined;
+    for i in [0..8) {
+        bound[i] = null;
+    }
+    // any / count 的内层变量绑到关系的目标上；内层的节点排在外层前面，嵌套时要多走几遍
+    for _ in [0..4) {
+        for node in tree.nodes {
+            if (node.kind != .exists and node.kind != .count) continue;
+            const owner = resolve(tree, &bound, node.a);
+            if (owner.code == 6) continue;
+            if (owner.code != 0) return owner.code;
+            const m = owner.meta ?? return 2;
+            const r = m.rel(node.s) ?? return 1;
+            if (r.kind != .has_many and r.kind != .many_to_many) return 4;
+            if (node.n < 8) bound[node.n as usize] = r.target();
+        }
+    }
+    for node, i in tree.nodes, [0..) {
+        if (node.kind != .field) continue;
+        const r = resolve(tree, &bound, i as u32);
+        if (r.code != 0 and r.code != 4) return r.code; // 4：先走了一对多的关系当字段用——下面单独报
+        if (r.code == 4) return 4;
+    }
+    return 0;
 }
