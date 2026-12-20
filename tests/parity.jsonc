@@ -1,0 +1,5 @@
+// 逐条覆盖 tools/tests_inventory.py 按文件名给的默认判定（键是 “文件::用例名”）；状态：todo / ported / rewrite / defer / na，见脚本开头
+// 例：
+//   "packages/test/test/embed.test.ts::值对象的列名": { "status": "ported", "ours": "query/embed_test.bsl", "note": "" }
+{
+}
