@@ -195,6 +195,64 @@ fn GroupSrc(E: type, K: type) type {
     };
 }
 
+/// join 以后分组的 g：聚合的 lambda 收两个范围变量（g.sum(|o, b| => o.total)）
+pub fn GroupView2(A: type, B: type, K: type) type {
+    return struct {
+        key: K,
+
+        pub fn count(self: GroupView2(A, B, K)) i64 {
+            _ = self;
+            return 0;
+        }
+
+        pub fn sum(self: GroupView2(A, B, K), f: Fn(A, B) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn min(self: GroupView2(A, B, K), f: Fn(A, B) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn max(self: GroupView2(A, B, K), f: Fn(A, B) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn avg(self: GroupView2(A, B, K), f: Fn(A, B) $R) ?f64 {
+            _ = self;
+            _ = f;
+            return null;
+        }
+    };
+}
+
+/// group_join 返回的源：S0、S1 是两个数据源的类型
+fn GroupSrc2(S0: type, S1: type, K: type) type {
+    return struct {
+        pub const Entity = GroupView2(S0.Entity, S1.Entity, K);
+
+        pub fn param(self: GroupSrc2(S0, S1, K), v: $T) Value {
+            _ = self;
+            return value_of(v);
+        }
+
+        pub fn run_query(self: GroupSrc2(S0, S1, K), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Query(R, PkType(S0.Base)) {
+            _ = self;
+            _ = f;
+            comptime {
+                const code = tree_problem(tree, &.{ S0.meta, S1.meta });
+                if (code != 0) #compile_error(problem_message(code));
+            }
+            return .{ .tree = tree, .params = params, .metas = .{ S0.meta, S1.meta, S1.meta }, .nmetas = 2 };
+        }
+    };
+}
+
 pub fn Source(E: type) type {
     return Src(E, false);
 }
@@ -203,6 +261,7 @@ pub fn Source(E: type) type {
 fn Src(E: type, comptime opt: bool) type {
     return struct {
         pub const Entity = if (opt) ?E else E;
+        pub const Base = E; // 实体本身（Entity 在可空的源里是 ?E）
 
         /// 实体的元数据
         pub fn meta() *const Meta {
@@ -231,6 +290,14 @@ fn Src(E: type, comptime opt: bool) type {
         /// group o by 键 into g：分组以后的源（lambda 里 g 是 GroupView：g.key、g.count()、g.sum(|x| => …) 的类型从这来；运行时不构造）
         pub fn group_by(self: Src(E, opt), f: Fn(Entity) $K) GroupSrc(E, K) {
             _ = self;
+            _ = f;
+            return .{};
+        }
+
+        /// from … join … group by 键 into g：两个范围变量分组（聚合的 lambda 收两个参数）
+        pub fn group_join(self: Src(E, opt), o1: $O1, f: Fn(Entity, O1.Entity) $K) GroupSrc2(Src(E, opt), O1, K) {
+            _ = self;
+            _ = o1;
             _ = f;
             return .{};
         }

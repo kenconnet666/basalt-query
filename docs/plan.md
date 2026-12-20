@@ -27,3 +27,4 @@
 - 2026-12-20：SQL 数据源里 `join` / `left join` / `right join` 可以混着写（最多两个别的源）：可空的变量用 `源.left()`（`Entity` 是 `?实体`）。
 - 2026-12-20：嵌套投影做了（`.posts = from p in u.posts … select …`：主查询多选父键、一条 IN 子查询拼回；`query.Nested` 占位类型、`fetch_nested`、`std.db.decode_keyed`；SQLite / PG / MySQL 真库测过）。
 - 2026-12-20：SQL 数据源的聚合（`collect count / sum / min / max / avg / first`：`Query` 上同名方法改 `Tree.agg`，适配器 `scalar` / `fetch_one`）、一列的结果（`select p.name` 直接得到 `[]const u8`，`std.db.decode` 认标量行类型）、`group … into g`（GROUP BY / HAVING，`g.key`、`g.count()`、`g.sum(|x| => …)`、`min` / `max` / `avg`；`GroupView` 只用来推类型）都做了，三个库真库测过。顺手修了 `translate` 里一处指着栈上临时数组返回的悬空切片。
+- 2026-12-20：`group` 可以接一个 `join`（`GroupView2`，聚合的 lambda 收两个范围变量），SQLite 真库测过。

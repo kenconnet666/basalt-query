@@ -335,3 +335,22 @@ test "LINQ：group … into g（GROUP BY、HAVING、g.key、g.count()、g.sum(|x
     try #expect(rows[0].user == 3 and rows[0].n == 2 and rows[0].sum.! == 51 and rows[0].biggest.! == 50);
     try #expect(rows[1].user == 1 and rows[1].n == 3 and rows[1].sum.! == 35 and rows[1].biggest.! == 20);
 }
+
+test "LINQ：join 以后 group（聚合的 lambda 收两个范围变量）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table buyers(id integer primary key, name text)");
+    try db.exec("create table orders(id integer primary key, user_id integer, total integer)");
+    try db.exec("insert into buyers(name) values ('ada'), ('bob')");
+    try db.exec("insert into orders(user_id, total) values (1, 10), (1, 20), (2, 5), (9, 99)");
+    const buyers = query.Source(Buyer){};
+    const orders = query.Source(Order){};
+    const q = from o in orders join b in buyers on o.user_id equals b.id group o by b.name into g orderby g.key select .{ .name = g.key, .n = g.count(), .total = g.sum(|x, y| => x.total) };
+    const rows = try fetch(a, &db, q);
+    try #expect(rows.len == 2);
+    try #expect(rows[0].name == "ada" and rows[0].n == 2 and rows[0].total.! == 30);
+    try #expect(rows[1].name == "bob" and rows[1].n == 1 and rows[1].total.! == 5);
+}
