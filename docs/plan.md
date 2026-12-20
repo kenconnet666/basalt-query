@@ -14,3 +14,4 @@
 - 2026-12-20：LINQ 在 SQL 数据源上跑通（`query.Source(E)`：编译器把 from/where/orderby/select 翻成节点树，`run_query` 收，`sqlite.fetch` 跑，结果类型从 select 推）；迁移的文件解析、校验和、执行计划、`migrate.up/status`、SQLite 的 Migrator 做了（子包依赖名是 `migrate`，带点的包名没法当模块路径导入）。
 - 2026-12-20：SQLite、PostgreSQL、MySQL 三个数据库的执行适配（`all` / `run` / `fetch`）都对着真数据库跑通了 LINQ 查询、参数、`take` / `skip`；`Query.take / skip`、字段名编译期检查（basalt 的 `query_sql.bsl`）做了。PG / MySQL 的迁移 Backend、`verify`、CI 还没做。
 - 2026-12-20：迁移三个数据库的 Backend 都做了并对真库测过（SQLite：事务；PG：咨询锁 + 事务；MySQL：`GET_LOCK`、DDL 不回滚、失败留 success = false）；`migrate.split_statements`（MySQL 一次只收一条）；历史表名可配。还没做：`verify`、`basalt-migrate` 命令行、CI、`tools/bump.py`。
+- CI 的卡点：测试要带 SQL 数据源改写的编译器（basalt master，2026-12-20 合进），而 basalt 只发布过种子（旧版）。做法二选一：basalt 发一个带它的种子 / 编译器包，或者 CI 里先取 basalt master 现编。要数据库的测试带 `db` 标签、连不上就跳过，CI 用 services 起 PG / MySQL。
