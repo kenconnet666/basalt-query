@@ -19,3 +19,4 @@
 - 2026-12-20：`verify`（实体对照表结构，只读）做了：核心 `compare_columns` + 三个库各读自己的列清单（SQLite 的 PRAGMA、PG / MySQL 的 information_schema），真库测过。
 - 2026-12-20：`migrate.load_dir`（读目录、方言覆盖、重复版本报错）和命令行 `cli/`（`basalt-migrate up|status --db <网址> --dir <目录>`；SQLite / PG / MySQL 都跑过，退出码 0 / 1 迁移有问题 / 2 用法 / 3 连不上或执行出错）。网址的主机只认 IP 和 localhost（`Address.parse` 不解析主机名）。
 - 2026-12-20：连接池 `query.Pool(C, O)`（固定上限、借 / 还 / 坏连接 discard、满了等，多线程测过，PG 真连接测过）；驱动的 index.bsl 里“连接池”不再算驱动自己的活。
+- 2026-12-20：many_to_many 的 `any` / `count` 做了（从中间表出发连目标表的相关子查询，SQLite 真库测过）。

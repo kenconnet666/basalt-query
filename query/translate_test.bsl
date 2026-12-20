@@ -118,3 +118,38 @@ test "has_many 的 any / count：相关子查询" {
     const x = try select(a, ansi, try translate(a, &tree, &.{}));
     try #expect(x.sql == "SELECT t0.\"name\" AS \"c0\" FROM \"authors\" t0 WHERE EXISTS (SELECT 1 FROM \"posts\" t1 WHERE t1.\"user_id\" = t0.\"id\" AND t1.\"title\" = ?) AND (SELECT COUNT(*) AS \"v\" FROM \"posts\" t2 WHERE t2.\"user_id\" = t0.\"id\") > ?");
 }
+
+const Tag = struct { @Pk id: i64, label: []const u8 };
+
+const PostTag = struct { post_id: i64, tag_id: i64 };
+
+@Table(.{ .name = "articles" })
+const Article = struct {
+    @Pk id: i64,
+    title: []const u8,
+
+    pub const relations = comptime .{
+        .tags = many_to_many(Tag, .{ .through = PostTag, .through_from = &.{"post_id"}, .through_to = &.{"tag_id"} }),
+    };
+};
+
+fn article_meta() *const Meta { return MetaOf(Article).get(); }
+
+test "many_to_many 的 any：从中间表出发连目标表的相关子查询" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    // from a in articles where a.tags.any(|t| => t.label == "x") select a.title
+    const nodes = [_]Node{
+        .{ .kind = .var_, .n = 0 }, // 0 a
+        .{ .kind = .var_, .n = 1 }, // 1 t
+        .{ .kind = .field, .a = 1, .s = "label" }, // 2
+        .{ .kind = .text, .s = "x" }, // 3
+        .{ .kind = .bin, .op = .eq, .a = 2, .b = 3 }, // 4
+        .{ .kind = .exists, .n = 1, .a = 0, .s = "tags", .b = 5 }, // 5
+        .{ .kind = .field, .a = 0, .s = "title" }, // 6
+    };
+    const tree = Tree{ .nodes = nodes[0..], .vars = &.{.{ .name = "a", .meta = article_meta }}, .wheres = &.{5}, .select = &.{6} };
+    const x = try select(a, ansi, try translate(a, &tree, &.{}));
+    try #expect(x.sql == "SELECT t0.\"title\" AS \"c0\" FROM \"articles\" t0 WHERE EXISTS (SELECT 1 FROM \"post_tags\" t1 INNER JOIN \"tags\" t2 ON t2.\"id\" = t1.\"tag_id\" WHERE t1.\"post_id\" = t0.\"id\" AND t2.\"label\" = ?)");
+}

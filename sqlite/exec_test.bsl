@@ -3,7 +3,7 @@ import std.core.testing;
 import std.core.mem;
 import sqlite;
 import query;
-import query.{Select, col, int, text, bin, Pk, has_many};
+import query.{Select, col, int, text, bin, Pk, has_many, many_to_many, Table};
 import .dialect.{sqlite_dialect};
 
 const Row = struct { name: []const u8, age: ?i64 };
@@ -126,4 +126,40 @@ test "verify：实体和表结构对照" {
     // 没有 authors 表
     const none = try verify(a, &db, Author);
     try #expect(none.len == 1 and none[0].what == .missing_table);
+}
+
+const Tag = struct { @Pk id: i64, label: []const u8 };
+
+@Table(.{ .name = "post_tags" })
+const PostTag = struct { post_id: i64, tag_id: i64 };
+
+@Table(.{ .name = "articles" })
+const Article = struct {
+    @Pk id: i64,
+    title: []const u8,
+
+    pub const relations = comptime .{
+        .tags = many_to_many(Tag, .{ .through = PostTag, .through_from = &.{"post_id"}, .through_to = &.{"tag_id"} }),
+    };
+};
+
+test "LINQ：many_to_many 的 any / count" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table articles(id integer primary key, title text)");
+    try db.exec("create table tags(id integer primary key, label text)");
+    try db.exec("create table post_tags(post_id integer, tag_id integer)");
+    try db.exec("insert into articles(title) values ('a1'), ('a2'), ('a3')");
+    try db.exec("insert into tags(label) values ('x'), ('y')");
+    try db.exec("insert into post_tags values (1, 1), (1, 2), (2, 2)");
+    const articles = query.Source(Article){};
+    const q1 = from r in articles where r.tags.any(|t| => t.label == "x") select .{ .title = r.title };
+    const r1 = try fetch(a, &db, q1);
+    try #expect(r1.len == 1 and r1[0].title == "a1");
+    const q2 = from r in articles where r.tags.count() >= 1 orderby r.title select .{ .title = r.title };
+    const r2 = try fetch(a, &db, q2);
+    try #expect(r2.len == 2 and r2[0].title == "a1" and r2[1].title == "a2");
 }

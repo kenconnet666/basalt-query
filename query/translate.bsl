@@ -8,7 +8,7 @@
 
 import std.core.collections.{List};
 import std.core.mem;
-import .plan.{Value, Expr, Select, SelectItem, Order, Join, BinOp, Func, col_of, int, bin, not_, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery};
+import .plan.{Value, Expr, Select, SelectItem, TableRef, Order, Join, BinOp, Func, col_of, int, bin, not_, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery};
 import .meta.{Meta, RelMeta};
 
 pub const NodeKind = enum {
@@ -131,28 +131,55 @@ const Tr = struct {
             .column => return error.not_an_entity,
         };
         const r = base.meta.rel(node.s) ?? return error.unknown_member;
-        if (r.kind != .has_many) return error.unsupported_navigation;
+        if (r.kind != .has_many and r.kind != .many_to_many) return error.unsupported_navigation;
         const target = r.target();
-        const alias = alias_name(self.a, self.next_alias);
-        self.next_alias += 1;
+        // many_to_many：子查询从中间表出发，再连上目标表（EXISTS (select 1 from 中间表 t1 join 目标 t2 on … where t1.through_from = 基.from …)）
+        const mid_alias = alias_name(self.a, self.next_alias);
+        const alias = if (r.kind == .many_to_many) alias_name(self.a, self.next_alias + 1) else mid_alias;
+        self.next_alias += if (r.kind == .many_to_many) 2 else 1;
         self.bound.push(.{ .var_ = node.n as u32, .ent = .{ .alias = alias, .meta = target } });
         const joins_at = self.joins.items.len; // 子查询里的导航连的表放进子查询自己的 FROM，出来时从外层的列表里拿走
         const seen_at = self.seen.items.len;
         var cond: ?Expr = null;
+        var mid_join: ?Join = null;
         var i: usize = 0;
-        while (i < r.to.len) {
-            const l = col_of(alias, column_of(target, r.to[i]));
-            const rr = col_of(base.alias, column_of(base.meta, if (r.from.len > i) r.from[i] else base.meta.pk[i]));
-            const eq = bin(self.a, .eq, l, rr);
-            cond = if (cond) |c| bin(self.a, .and_, c, eq) else eq;
-            i += 1;
+        if (r.kind == .many_to_many) {
+            const mid = r.through.!();
+            var on: ?Expr = null;
+            while (i < r.through_to.len) {
+                const eq = bin(self.a, .eq, col_of(alias, column_of(target, if (r.to.len > i) r.to[i] else target.pk[i])), col_of(mid_alias, column_of(mid, r.through_to[i])));
+                on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
+                i += 1;
+            }
+            mid_join = .{ .kind = .inner, .table = .{ .name = target.table, .alias = alias }, .on = on.! };
+            i = 0;
+            while (i < r.through_from.len) {
+                const eq = bin(self.a, .eq, col_of(mid_alias, column_of(mid, r.through_from[i])), col_of(base.alias, column_of(base.meta, if (r.from.len > i) r.from[i] else base.meta.pk[i])));
+                cond = if (cond) |c| bin(self.a, .and_, c, eq) else eq;
+                i += 1;
+            }
+        } else {
+            while (i < r.to.len) {
+                const l = col_of(alias, column_of(target, r.to[i]));
+                const rr = col_of(base.alias, column_of(base.meta, if (r.from.len > i) r.from[i] else base.meta.pk[i]));
+                const eq = bin(self.a, .eq, l, rr);
+                cond = if (cond) |c| bin(self.a, .and_, c, eq) else eq;
+                i += 1;
+            }
         }
         if (node.b != 0) {
             const extra = try self.expr(node.b - 1);
             cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
         }
         const item: Expr = if (count) .count_star else int(1);
-        const sel = Select{ .items = &.{.{ .expr = item }}, .from = .{ .name = target.table, .alias = alias }, .joins = mem.dupe(self.a, Join, self.joins.items[joins_at..]), .where = cond };
+        const nav_joins = self.joins.items[joins_at..]; // 条件里的导航连的表
+        var all_joins = List(Join).init(self.a);
+        if (mid_join) |j| all_joins.push(j);
+        for j in nav_joins {
+            all_joins.push(j);
+        }
+        const from_table: TableRef = if (r.kind == .many_to_many) .{ .name = r.through.!().table, .alias = mid_alias } else .{ .name = target.table, .alias = alias };
+        const sel = Select{ .items = &.{.{ .expr = item }}, .from = from_table, .joins = all_joins.to_owned_slice(), .where = cond };
         self.joins.items = self.joins.items[0..joins_at];
         self.seen.items = self.seen.items[0..seen_at];
         self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
