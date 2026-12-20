@@ -187,3 +187,23 @@ test "LINQ：显式 join（内连接），两个实体的列一起选" {
     const rows = try fetch(a, &db, q);
     try #expect(rows.len == 2 and rows[0].name == "ada" and rows[0].total == 10 and rows[1].total == 20);
 }
+
+test "LINQ：left join 到 SQL 源，没配上的是 null（select 里 o.x 照 o?.x）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table buyers(id integer primary key, name text)");
+    try db.exec("create table orders(id integer primary key, user_id integer, total integer)");
+    try db.exec("insert into buyers(name) values ('ada'), ('bob'), ('cy')");
+    try db.exec("insert into orders(user_id, total) values (1, 10), (1, 20), (2, 5)");
+    const buyers = query.Source(Buyer){};
+    const orders = query.Source(Order){};
+    const q = from b in buyers left join o in orders on b.id equals o.user_id orderby b.name select .{ .name = b.name, .total = o.total };
+    const rows = try fetch(a, &db, q);
+    try #expect(rows.len == 4);
+    try #expect(rows[0].name == "ada" and rows[0].total.! == 10);
+    try #expect(rows[2].name == "bob" and rows[2].total.! == 5);
+    try #expect(rows[3].name == "cy" and rows[3].total == null);
+}

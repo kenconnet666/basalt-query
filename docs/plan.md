@@ -22,3 +22,4 @@
 - 2026-12-20：many_to_many 的 `any` / `count` 做了（从中间表出发连目标表的相关子查询，SQLite 真库测过）。
 - 2026-12-20：SQL 数据源的显式 `join`（内连接，最多连两个别的源：`run_join` / `run_join3`，lambda 参数类型取各源的 `Entity`）做了，SQLite 真库测过；`left join` 到 SQL 源还没做（连接变量要是 `?T`）。
 - 2026-12-20：实体元数据改回纯编译期常量（编译期能调函数指针了）；`run_query` / `run_join` 的树是 comptime 参数，里面跑不分配的 `check_tree`：字段名、关系名拼错、对一对多关系直接导航都是编译错误。完整的编译期翻译（translate 生成 Plan）还差编译期能用分配器（解释器不支持接口调用）。
+- 2026-12-20：SQL 数据源的 `left join`（`run_left_join`，连接变量 `?Entity`，SQLite 真库测过；只能单独一个 join）。

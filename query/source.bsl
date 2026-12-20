@@ -95,6 +95,19 @@ pub fn Source(E: type) type {
             return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, O1.meta, O1.meta }, .nmetas = 2 };
         }
 
+        /// from … left join o in 另一个源 on …：lambda 的第二个参数是 ?实体（没配上是 null）
+        pub fn run_left_join(self: *const Source(E), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(E, ?O1.Entity) $R) Query(R) {
+            _ = self;
+            _ = o1;
+            _ = f;
+            comptime {
+                const code = tree_problem(tree, &.{ Source(E).meta, O1.meta });
+                if (code == 1) #compile_error("this query names a field or relation its entity doesn't have");
+                if (code != 0) #compile_error("this query doesn't match its entities");
+            }
+            return .{ .tree = tree, .params = params, .metas = .{ Source(E).meta, O1.meta, O1.meta }, .nmetas = 2 };
+        }
+
         /// 两个 join
         pub fn run_join3(self: *const Source(E), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(E, O1.Entity, O2.Entity) $R) Query(R) {
             _ = self;
