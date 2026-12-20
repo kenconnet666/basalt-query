@@ -7,6 +7,7 @@ import std.core.collections.{List};
 import std.core.mem;
 import std.core.c;
 import sqlite;
+import query;
 import query.{Value, Rendered};
 
 
@@ -61,4 +62,10 @@ fn own(a: mem.Allocator, Row: type, row: Row) Row {
         }
     }
     return out;
+}
+
+/// 跑一个 LINQ 写出来的查询（query.Query(R)）：plan → 渲染成 SQLite 的 SQL → 跑 → 解码成 R
+pub fn fetch(a: mem.Allocator, db: *sqlite.Db, q: $Q) ![]Q.Row {
+    const sel = try q.plan(a);
+    return all(a, db, try query.select(a, sqlite_dialect, sel), Q.Row);
 }

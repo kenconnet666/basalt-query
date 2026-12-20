@@ -48,7 +48,7 @@ pub const OrderTerm = struct { node: u32, desc: bool = false };
 
 pub const Tree = struct {
     nodes: []const Node,
-    vars: []const Var,
+    vars: []const Var = &.{}, // 字面量里不写：run_query 用数据源的实体填
     wheres: []const u32 = &.{},
     orders: []const OrderTerm = &.{},
     /// 选的列；空就是第 0 个变量的全部列

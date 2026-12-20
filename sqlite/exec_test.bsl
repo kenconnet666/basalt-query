@@ -48,3 +48,22 @@ test "分页和空值" {
     const rows = try all(a, &db, try query.select(a, sqlite_dialect, sel), Row);
     try #expect(rows.len == 2 and rows[0].name == "bob" and rows[0].age == null and rows[1].name == "cy");
 }
+
+// 用 LINQ 写：from … where … orderby … select 在 SQL 数据源上翻成节点树，经 translate / render / SQLite 跑
+const Person = struct { id: i64, name: []const u8, age: ?i32 };
+
+test "LINQ：from where orderby select，参数取外面的变量" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table persons(id integer primary key, name text, age integer)");
+    try db.exec("insert into persons(name, age) values ('ada', 36), ('bob', null), ('cy', 20), ('dee', 52)");
+
+    const persons = query.Source(Person){};
+    const min_age: i32 = 21;
+    const q = from p in persons where p.age >= min_age and p.name != "dee" orderby p.name descending select .{ .name = p.name, .age = p.age };
+    const names = try fetch(a, &db, q);
+    try #expect(names.len == 1 and names[0].name == "ada" and names[0].age.! == 36);
+}
