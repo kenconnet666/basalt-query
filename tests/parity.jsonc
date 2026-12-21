@@ -41,5 +41,9 @@
   "packages/test/test/json-functions.test.ts::条件里用：字段等于、数字比较、数组里的对象": {"status": "ported", "ours": "sqlite/schema_test.bsl JSON 列", "note": "t.extra.items.any(|i| => i.name == \"Rose\")"},
   "packages/test/test/json-functions.test.ts::路径与终点类型在编译期检查": {"status": "ported", "ours": "", "note": "JSON 列的类型是结构体（col.json(T)）：路径写错、类型不对都是编译错误"},
   "packages/test/test/relation-filter.test.ts::一对多：count、any、toList 都只算满足条件的子项；之后的 where 叠加在上面": {"status": "ported", "ours": "sqlite/schema_test.bsl 关系上固定的条件", "note": "query.many(Post, .{ .to = .user_id, .where = published_post })：条件是一句 return 的函数，编译器内联成 SQL"},
-  "packages/test/test/relation-filter.test.ts::多对一：条件写进 JOIN 的 ON，不满足时导航为空（不把主表的行过滤掉）": {"status": "ported", "ours": "sqlite/schema_test.bsl 关系上固定的条件", "note": ""}
+  "packages/test/test/relation-filter.test.ts::多对一：条件写进 JOIN 的 ON，不满足时导航为空（不把主表的行过滤掉）": {"status": "ported", "ours": "sqlite/schema_test.bsl 关系上固定的条件", "note": ""},
+  "packages/test/test/one-of-many.test.ts::where 在取之前过滤，不是把取到的那条再筛掉": {"status": "ported", "ours": "sqlite/schema_test.bsl one_of_many", "note": ".where = 函数 进取那一行的子查询"},
+  "packages/test/test/one-of-many.test.ts::能放进条件、排序，也能接着导航": {"status": "ported", "ours": "sqlite/schema_test.bsl one_of_many", "note": ""},
+  "packages/test/test/one-of-many.test.ts::排序相同时按主键定下一条；已按主键排序时不重复写这一列": {"status": "ported", "ours": "sqlite/schema_test.bsl one_of_many", "note": ""},
+  "packages/test/test/one-of-many.test.ts::不能保存": {"status": "ported", "ours": "", "note": "save 的关系要是 has_many（编译期报错）"}
 }

@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 266 |
+| 待移植 | 262 |
 | 重写 | 31 |
 | 暂缓 | 80 |
 | 不适合 | 15 |
-| 已移植 | 38 |
+| 已移植 | 42 |
 
 ## 按区域
 
@@ -51,8 +51,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 1 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 26 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 75 |  |
+| 核心 | 已移植 | 30 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 71 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -636,12 +636,12 @@
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
 | sqlite: r.oneOfMany / 像一对一一样点列：最新的、最贵的，没有子项时为 null | 已移植 | sqlite/schema_test.bsl、exec_test.bsl 嵌套投影 | query.one_of_many(Post, .{ .to = .user_id, .order_by = .id, .descending = true }) |
-| sqlite: r.oneOfMany / where 在取之前过滤，不是把取到的那条再筛掉 | 待移植 |  |  |
-| sqlite: r.oneOfMany / 能放进条件、排序，也能接着导航 | 待移植 |  |  |
+| sqlite: r.oneOfMany / where 在取之前过滤，不是把取到的那条再筛掉 | 已移植 | sqlite/schema_test.bsl one_of_many | .where = 函数 进取那一行的子查询 |
+| sqlite: r.oneOfMany / 能放进条件、排序，也能接着导航 | 已移植 | sqlite/schema_test.bsl one_of_many |  |
 | sqlite: r.oneOfMany / include 带出整行，一条语句，不把父行乘出好几倍 | 待移植 |  |  |
-| sqlite: r.oneOfMany / 排序相同时按主键定下一条；已按主键排序时不重复写这一列 | 待移植 |  |  |
+| sqlite: r.oneOfMany / 排序相同时按主键定下一条；已按主键排序时不重复写这一列 | 已移植 | sqlite/schema_test.bsl one_of_many |  |
 | sqlite: r.oneOfMany / 定义时就报出写错的导航 | 待移植 |  |  |
-| sqlite: r.oneOfMany / 不能保存 | 待移植 |  |  |
+| sqlite: r.oneOfMany / 不能保存 | 已移植 |  | save 的关系要是 has_many（编译期报错） |
 
 ### `packages/test/test/path.test.ts`（核心）
 

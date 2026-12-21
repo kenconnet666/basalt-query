@@ -261,15 +261,22 @@ const Tr = struct {
                 i += 1;
             }
             cond = and_live(self.a, cond, hook_skipping(self.a, target, pick, r.skip_interceptors));
-            const order = mem.alloc(self.a, Order, r.order_by.len);
+            cond = and_live(self.a, cond, try self.filter_cond(base.meta, r.name, .{ .alias = pick, .meta = target })); // 关系上的条件在取之前过滤（不是取到那条再筛）
+            // 排序一样时按主键（升序）定下一条；已经按主键排的不重复写
+            var tie = true;
+            for f in r.order_by {
+                if (f == target.pk[0]) tie = false;
+            }
+            const order = mem.alloc(self.a, Order, r.order_by.len + (if (tie) 1 else 0));
             for f, k in r.order_by, [0..) {
                 order[k] = .{ .expr = col_of(pick, column_of(target, f)), .desc = r.descending };
             }
+            if (tie) order[r.order_by.len] = .{ .expr = col_of(pick, column_of(target, target.pk[0])) };
             const sel = Select{ .items = mem.dupe(self.a, SelectItem, &.{.{ .expr = col_of(pick, column_of(target, target.pk[0])) }}), .from = .{ .name = target.table, .alias = pick }, .where = cond, .order = order, .limit = 1 };
             const eq = bin(self.a, .eq, col_of(alias, column_of(target, target.pk[0])), subquery(self.a, sel));
             on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
         }
-        on = and_live(self.a, on, try self.filter_cond(base.meta, r.name, .{ .alias = alias, .meta = target })); // 关系上固定的条件进 ON（不满足时导航是空的，不把主表的行滤掉）
+        if (r.kind != .one_of_many) on = and_live(self.a, on, try self.filter_cond(base.meta, r.name, .{ .alias = alias, .meta = target })); // 关系上固定的条件进 ON（不满足时导航是空的，不把主表的行滤掉）；one_of_many 的在取的子查询里
         self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).! });
         self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
         return .{ .alias = alias, .meta = target };
