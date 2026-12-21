@@ -112,5 +112,6 @@
   "packages/test/src/suite.ts::matches composite foreign keys on every column": {"status": "ported", "ours": "三个库的 exec_test.bsl 多对多：复合外键每一列都对上"},
   "packages/test/src/suite.ts::runs math functions": {"status": "ported", "ours": "三个库的 exec_test.bsl abs、least / greatest、%"},
   "packages/test/src/suite.ts::casts and nullIfs": {"status": "ported", "ours": "三个库的 exec_test.bsl x as 类型（cast_int / cast_float / cast_text / cast_decimal）"},
-  "packages/test/src/suite.ts::builds CASE WHEN with literal and expression branches": {"status": "ported", "ours": "三个库的 exec_test.bsl 查询里的 if (c) a else b 翻成 CASE"}
+  "packages/test/src/suite.ts::builds CASE WHEN with literal and expression branches": {"status": "ported", "ours": "三个库的 exec_test.bsl 查询里的 if (c) a else b 翻成 CASE"},
+  "packages/test/src/suite.ts::implicit subqueries: all, at(i), countDistinct (official sub-query/README)": {"status": "ported", "ours": "sqlite/schema_test.bsl 隐式子查询", "note": "u.posts.all(|p| => …)、u.posts.order_by(…).select(…).first() / .at(i)、count_distinct"}
 }

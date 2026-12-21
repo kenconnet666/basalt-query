@@ -488,3 +488,23 @@ test "按条件写：排序 + take 分批改、删；expect_rows 对不上报错
     const left = try db.from(Post).select(|p| => p.id).to_list();
     try #expect(left.len == 1 and left[0] == 3);
 }
+
+test "隐式子查询（对照 sub-query）：all（没有子行也算满足）、排好序取第 i 行、count_distinct" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    _ = try db.insert(User).values(&.{.{ .id = 0, .name = "cy", .company_id = null }}).execute(); // 没有帖子
+    const all_pub = try db.from(User).where(|u| => u.posts.all(|p| => p.published)).order_by(|u| => u.id).select(|u| => u.name).to_list();
+    try #expect(all_pub.len == 2 and all_pub[0] == "bob" and all_pub[1] == "cy");
+    const rows = try db.from(User).order_by(|u| => u.id).select(|u| => .{
+        .latest = u.posts.order_by_desc(|p| => p.id).select(|p| => p.title).first(),
+        .second = u.posts.order_by(|p| => p.id).select(|p| => p.title).at(1),
+        .writers = u.posts.count_distinct(|p| => p.user_id),
+    }).to_list();
+    try #expect(rows[0].latest.! == "a2" and rows[0].second.! == "a2" and rows[0].writers == 1);
+    try #expect(rows[1].second == null and rows[2].latest == null and rows[2].writers == 0);
+}

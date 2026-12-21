@@ -7,19 +7,19 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 195 |
+| 待移植 | 194 |
 | 重写 | 31 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 105 |
+| 已移植 | 106 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 52 | 同一批用例在各方言的真库上跑（suite.ts） |
-| 共用套件 | 待移植 | 72 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 53 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 71 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -387,7 +387,7 @@
 | ${name}: column rules / never updates insert-only columns | 已移植 | 三个库的 exec_test.bsl 行为属性：@InsertOnly | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / encrypts transparently, including in equality conditions | 已移植 | 三个库的 exec_test.bsl @Encrypted、@Encrypted(.{ .deterministic = true }) | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / groupJoin: aggregates over a grouped LEFT JOIN match the correlated subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: subqueries, derived tables, unions and CTEs / implicit subqueries: all, at(i), countDistinct (official sub-query/README) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / implicit subqueries: all, at(i), countDistinct (official sub-query/README) | 已移植 | sqlite/schema_test.bsl 隐式子查询 | u.posts.all(|p| => …)、u.posts.order_by(…).select(…).first() / .at(i)、count_distinct |
 | ${name}: subqueries, derived tables, unions and CTEs / oneOfMany: a to-many navigation picks one row and reads like a to-one | 已移植 | 三个库的 exec_test.bsl one_of_many；sqlite/schema_test.bsl | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / uses a subquery in in(...) and as a scalar | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / rejects subqueries that do not select exactly one column | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
