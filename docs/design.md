@@ -100,6 +100,9 @@ var db = sqlite.session(App, a, &conn);   // 会话从关系图开：db.from(Use
   编译器翻链式查询时从数据源类型的 `Schema` 声明拿图，按 `Schema.graph.<实体>.<关系>.target` 找目标类型（图是编译期的常量，取字段在检查时折掉）。
   `query.NoSchema`（空的图）时照旧读手写结构体上的 `pub const relations`（下面的旧写法，测试换完以后去掉）。
 
+- **合成**（对照 easy-query 的 mergeSchemas / mount）：`query.Merge(Accounts, Content)` 把两组合成一组（各自的、跨组的关系都能用；两组的图里有同一个实体是编译错误）；
+  `db.with_schema(G2)` 换一张图，同一个连接、事务、拦截器——在事务里挂上另一组写的也在这个事务里。
+
 旧写法（手写结构体 + 属性，关系写在实体里）：
 
 ```zig

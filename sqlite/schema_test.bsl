@@ -150,3 +150,51 @@ test "按输入对象筛选：没填的跳过、经过导航、几列任一满�
     try #expect((try search(&db, .{ .ids = &.{ 1, 3 } })).len == 2);
     try #expect((try search(&db, .{ .title = "a", .ids = &.{3} })).len == 0);
 }
+
+// 两组关系图合成一组（对照 mergeSchemas）：各自的关系、跨组的关系（Content 里的 Post.author 指向 Accounts 的 User）都能用
+const Accounts = query.Schema(.{ Company, User }, .{
+    .Company = .{ .users = query.many(User, .{ .to = .company_id }) },
+    .User = .{ .company = query.one(Company, .{ .from = .company_id }) },
+});
+const Content = query.Schema(.{ Post, Role, UserRole }, .{
+    .Post = .{ .author = query.one(User, .{ .from = .user_id }) },
+});
+const Merged = query.Merge(Accounts, Content);
+
+test "两组关系图合成一组：各自的、跨组的导航" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const whole = session(App, a, &conn);
+    try seed(&whole);
+    const db = session(Merged, a, &conn);
+    const acme = try db.from(Post).where(|p| => p.author.company.name == "acme").select(|p| => p.title).to_list();
+    try #expect(acme.len == 2);
+    try #expect(try db.from(Company).where(|c| => c.users.any(|u| => u.name == "ada")).count() == 1);
+}
+
+// 事务里挂上另一组写一行、读一读，不提交（defer 回滚）
+fn draft_in_tx(base: *const A.SessionOf(Accounts), before: i64) !void {
+    var tx = try base.begin(.{});
+    defer tx.rollback();
+    const all = tx.session.with_schema(Merged);
+    _ = try all.insert(Post).values(&.{.{ .id = 0, .user_id = 1, .title = "draft", .published = false }}).execute();
+    try #expect(try all.from(Post).count() == before + 1);
+    try #expect(try all.from(Post).where(|p| => p.author.name == "ada").count() == 3);
+}
+
+test "换一张关系图（对照 mount）：同一个事务" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const base = session(Accounts, a, &conn);
+    const whole = base.with_schema(App);
+    try seed(&whole);
+    const before = try base.from(Post).count();
+    try draft_in_tx(&base, before);
+    try #expect(try base.from(Post).count() == before); // 挂上去的那一组写的也一起回滚了
+}

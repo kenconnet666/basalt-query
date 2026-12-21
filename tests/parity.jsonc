@@ -18,5 +18,8 @@
   "packages/test/test/keys.test.ts::find 之前可以 select、where，按主键再筛一次": { "status": "ported", "ours": "sqlite/schema_test.bsl 主键", "note": "where(…).where_key(k) 再筛：链里的条件和主键一起" },
   "packages/test/test/filter-by.test.ts::按输入对象筛选：没填的跳过、同名列直接写比较方式、多列任一满足、经过导航": { "status": "ported", "ours": "sqlite/schema_test.bsl 按输入对象筛选", "note": "不要 filterBy 的映射表：照写条件 (f.title == null or p.title.starts_with(f.title.!)) and …，只看参数的那一截运行时折掉（空值过滤）；类型都检查" },
   "packages/test/test/filter-by.test.ts::不同名的键必须写 column（编译期检查）": { "status": "na", "ours": "", "note": "没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误" },
-  "packages/test/test/filter-by.test.ts::区间：任一端为空不限": { "status": "ported", "ours": "sqlite/schema_test.bsl 按输入对象筛选", "note": "(f.min == null or u.age >= f.min.!) and (f.max == null or u.age <= f.max.!)：同一个写法" }
+  "packages/test/test/filter-by.test.ts::区间：任一端为空不限": { "status": "ported", "ours": "sqlite/schema_test.bsl 按输入对象筛选", "note": "(f.min == null or u.age >= f.min.!) and (f.max == null or u.age <= f.max.!)：同一个写法" },
+  "packages/test/test/compose.test.ts::mergeSchemas：两组的实体、各自的导航与跨组导航都能用": { "status": "ported", "ours": "sqlite/schema_test.bsl 两组关系图合成一组", "note": "query.Merge(Accounts, Content)" },
+  "packages/test/test/compose.test.ts::mount：在已有的 Db 上挂另一组，共用事务": { "status": "ported", "ours": "sqlite/schema_test.bsl 换一张关系图", "note": "db.with_schema(query.Merge(…))：同一个连接、事务；挂的时候补的关系写进合成的那组（Merge 的第二个参数）" },
+  "packages/test/test/compose.test.ts::重名在调用处就报类型错误，运行时也拦住": { "status": "ported", "ours": "", "note": "两组的图里有同一个实体是编译错误（query.Merge 里 #compile_error）" }
 }

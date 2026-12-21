@@ -79,10 +79,7 @@ fn skips_of(o: $O) []const []const u8 {
 pub fn Schema(comptime entities: $L, comptime graph: $G) type {
     comptime {
         for owner in #fields(G) {
-            var found = false;
-            for e in #fields(L) {
-                if (#type_name(#field(entities, e.name)) == owner.name) found = true;
-            }
+            const found = listed(entities, owner.name);
             if (!found) #compile_error("query.Schema: '" ++ owner.name ++ "' isn't one of the listed entities");
         }
     }
@@ -90,6 +87,52 @@ pub fn Schema(comptime entities: $L, comptime graph: $G) type {
         pub const list = entities;
         pub const graph = graph;
     };
+}
+
+/// 两组关系图合成一组（对照 easy-query 的 mergeSchemas）：两组的实体、各自的关系、跨组的关系（B 里的关系指向 A 的实体）都能用；
+/// 两组的图里有同一个实体是编译错误（同一个实体的关系只写在一处）。`pub const App = query.Merge(Accounts, Billing);`，再合就再套一层
+pub fn Merge(A: type, B: type) type {
+    comptime {
+        for fa in #fields(#TypeOf(A.graph)) {
+            for fb in #fields(#TypeOf(B.graph)) {
+                if (fa.name == fb.name) #compile_error("query.Merge: '" ++ fa.name ++ "' has relations in both schemas; keep them in one");
+            }
+        }
+    }
+    return struct {
+        pub const list = .{ A.list, B.list }; // 套着的：查名字时往里找
+        pub const graph = comptime merged(A, B);
+    };
+}
+
+fn MergedGraph(A: type, B: type) type {
+    const fa = #fields(#TypeOf(A.graph));
+    const fb = #fields(#TypeOf(B.graph));
+    comptime var fs: [fa.len + fb.len]#StructField = undefined;
+    comptime {
+        for f, i in fa, [0..) { fs[i] = .{ .name = f.name, .type = f.type }; }
+        for f, i in fb, [0..) { fs[fa.len + i] = .{ .name = f.name, .type = f.type }; }
+    }
+    return #Struct(&fs);
+}
+
+fn merged(A: type, B: type) MergedGraph(A, B) {
+    var out: MergedGraph(A, B) = undefined;
+    for f in #fields(#TypeOf(A.graph)) { #field(out, f.name) = #field(A.graph, f.name); }
+    for f in #fields(#TypeOf(B.graph)) { #field(out, f.name) = #field(B.graph, f.name); }
+    return out;
+}
+
+// 实体的列表里有没有叫 name 的（Merge 的列表是套着的：往里找）
+fn listed(comptime xs: $X, name: []const u8) bool {
+    for e in #fields(X) {
+        if (e.type == type) {
+            if (#type_name(#field(xs, e.name)) == name) return true;
+        } else if (listed(#field(xs, e.name), name)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// 实体 E 在 G 的图里有没有一项

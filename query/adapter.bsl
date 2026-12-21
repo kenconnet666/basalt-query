@@ -84,6 +84,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return s;
                 }
 
+                /// 换一张关系图（对照 easy-query 的 mount）：同一个连接、事务、拦截器和密钥，关系按 G2 找——
+                /// 在事务里 `tx.session.with_schema(query.Merge(Accounts, Content))` 写的也在这个事务里
+                pub fn with_schema(self: *const Session, G2: type) SessionOf(G2) {
+                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .hooks = self.hooks };
+                }
+
                 /// 链式查询的起点（同 easy-query-ts 的 db.queryable(E)）：`db.from(User).where(|u| => …).order_by(|u| => …).select(|u| => …).to_list()`；
                 /// 子句由编译器拼成查询、编译期翻成 SQL 计划（basalt 的 query_chain.bsl），出口接在链后面（Bound）
                 pub fn from(self: *const Session, E: type) From(Src(Sch, E, false, &.{})) {

@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 289 |
+| 待移植 | 286 |
 | 重写 | 31 |
 | 暂缓 | 80 |
 | 不适合 | 15 |
-| 已移植 | 15 |
+| 已移植 | 18 |
 
 ## 按区域
 
@@ -50,8 +50,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 1 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 7 | 不要 filterBy 的映射表：照写条件 (f.title == null or p.title.starts_with(f.title.!)) and …，只看参数的那一截运行时折掉（空值过滤）；类型都检查 |
-| 核心 | 待移植 | 94 |  |
+| 核心 | 已移植 | 10 | query.Merge(Accounts, Content) |
+| 核心 | 待移植 | 91 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -503,9 +503,9 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| schema 组合 / mergeSchemas：两组的实体、各自的导航与跨组导航都能用 | 待移植 |  |  |
-| schema 组合 / mount：在已有的 Db 上挂另一组，共用事务 | 待移植 |  |  |
-| schema 组合 / 重名在调用处就报类型错误，运行时也拦住 | 待移植 |  |  |
+| schema 组合 / mergeSchemas：两组的实体、各自的导航与跨组导航都能用 | 已移植 | sqlite/schema_test.bsl 两组关系图合成一组 | query.Merge(Accounts, Content) |
+| schema 组合 / mount：在已有的 Db 上挂另一组，共用事务 | 已移植 | sqlite/schema_test.bsl 换一张关系图 | db.with_schema(query.Merge(…))：同一个连接、事务；挂的时候补的关系写进合成的那组（Merge 的第二个参数） |
+| schema 组合 / 重名在调用处就报类型错误，运行时也拦住 | 已移植 |  | 两组的图里有同一个实体是编译错误（query.Merge 里 #compile_error） |
 
 ### `packages/test/test/computed.test.ts`（核心）
 
