@@ -45,5 +45,7 @@
   "packages/test/test/one-of-many.test.ts::where 在取之前过滤，不是把取到的那条再筛掉": {"status": "ported", "ours": "sqlite/schema_test.bsl one_of_many", "note": ".where = 函数 进取那一行的子查询"},
   "packages/test/test/one-of-many.test.ts::能放进条件、排序，也能接着导航": {"status": "ported", "ours": "sqlite/schema_test.bsl one_of_many", "note": ""},
   "packages/test/test/one-of-many.test.ts::排序相同时按主键定下一条；已按主键排序时不重复写这一列": {"status": "ported", "ours": "sqlite/schema_test.bsl one_of_many", "note": ""},
-  "packages/test/test/one-of-many.test.ts::不能保存": {"status": "ported", "ours": "", "note": "save 的关系要是 has_many（编译期报错）"}
+  "packages/test/test/one-of-many.test.ts::不能保存": {"status": "ported", "ours": "", "note": "save 的关系要是 has_many（编译期报错）"},
+  "packages/test/test/relations.test.ts::rejects composite foreign keys whose column counts differ": {"status": "ported", "ours": "", "note": "建元数据时编译期报：a composite key needs as many from columns as to columns"},
+  "packages/test/test/relations.test.ts::rejects unknown columns in any position of a composite key": {"status": "ported", "ours": "", "note": "from / to / through_from / through_to 每一列都对着实体的字段查（编译期）"}
 }

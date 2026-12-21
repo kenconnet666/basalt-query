@@ -350,6 +350,17 @@ fn build_rels(G: type, E: type) [comptime rel_count(G, E)]RelMeta {
                 if (!has_field_named(RelTarget(G, E, f.name), c)) #compile_error("relation '" ++ f.name ++ "': '" ++ c ++ "' isn't a field of its target (to)");
             }
             if (has_field_named(E, f.name)) #compile_error("relation '" ++ f.name ++ "' has the same name as a field");
+            if (r.from.len != 0 and r.to.len != 0 and r.from.len != r.to.len) #compile_error("relation '" ++ f.name ++ "': a composite key needs as many 'from' columns as 'to' columns");
+            if (comptime rel_of(G, E, f.name).kind == .many_to_many) { // 检查时就定：别的关系不展开中间表
+                const Mid = RelThrough(G, E, f.name);
+                for c in r.through_from {
+                    if (!has_field_named(Mid, c)) #compile_error("relation '" ++ f.name ++ "': '" ++ c ++ "' isn't a field of the link entity (through_from)");
+                }
+                for c in r.through_to {
+                    if (!has_field_named(Mid, c)) #compile_error("relation '" ++ f.name ++ "': '" ++ c ++ "' isn't a field of the link entity (through_to)");
+                }
+                if (r.through_from.len == 0 or r.through_to.len == 0) #compile_error("relation '" ++ f.name ++ "': many_to_many needs through_from and through_to");
+            }
             out[i] = .{
                 .name = f.name,
                 .kind = r.kind,
