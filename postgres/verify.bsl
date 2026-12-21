@@ -7,7 +7,7 @@ import std.core.mem;
 import std.core.collections.{List};
 import postgres;
 import query;
-import query.{Rendered, Value, MetaOf, DbColumn, Issue};
+import query.{Rendered, MetaOf, DbColumn, Issue};
 import .exec.{all};
 
 pub fn verify(a: mem.Allocator, conn: *postgres.Conn, E: type) ![]const Issue {

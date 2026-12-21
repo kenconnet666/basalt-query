@@ -59,13 +59,17 @@ fn pg_connect(a: mem.Allocator, o: PgOpts) !postgres.Conn {
     return postgres.Conn.connect(a, io.blocking(), io.Address.localhost(o.port), .{ .user = "basalt", .password = "basalt", .database = "basalt" });
 }
 
+fn expect_42(c: *postgres.Conn) !void {
+    var r = try c.query("select 41 + 1");
+    defer r.deinit();
+    try #expect(r.get(0, 0).! == "42");
+}
+
 test "连接池：真 PostgreSQL 连接借出去用、还回来再用" {
     var pool = query.Pool(postgres.Conn, PgOpts).init(testing.allocator(), 2, .{ .port = 55432 }, pg_connect);
     defer pool.deinit();
     var h = pool.acquire() catch return; // 没有容器就跳过
-    var r = try h.conn().query("select 41 + 1");
-    try #expect(r.get(0, 0).! == "42");
-    r.deinit();
+    try expect_42(h.conn());
     h.release();
     var h2 = try pool.acquire();
     try #expect(pool.size() == 1); // 还回去的被重用，没有再连

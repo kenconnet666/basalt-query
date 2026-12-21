@@ -9,12 +9,13 @@ import std.core.fmt;
 import std.core.collections.{List};
 import std.io;
 import std.io.fs;
-import .files.{Migration, Kind, parse_name, load};
+import .files.{Migration, parse_name, load};
 
 pub fn load_dir(a: mem.Allocator, dir: []const u8, dialect: []const u8) ![]const Migration {
     const entries = try fs.read_dir_path(a, dir);
     var out = List(Migration).init(a);
     var specific = List(bool).init(a); // out[i] 是不是本方言的覆盖版本
+    defer specific.deinit();
     for e in entries {
         if (e.is_dir) continue;
         const p = parse_name(a, e.name) ?? continue;

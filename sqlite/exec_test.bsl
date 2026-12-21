@@ -1,6 +1,5 @@
 // Plan → SQL → 真 SQLite（:memory:）→ 结构体：端到端
 import std.core.testing;
-import std.io;
 import std.core.mem;
 import std.core.time;
 import std.core.bytes;
@@ -349,7 +348,7 @@ test "LINQ：join 以后 group（聚合的 lambda 收两个范围变量）" {
     try db.exec("insert into orders(user_id, total) values (1, 10), (1, 20), (2, 5), (9, 99)");
     const buyers = query.Source(Buyer){};
     const orders = query.Source(Order){};
-    const q = from o in orders join b in buyers on o.user_id equals b.id group o by b.name into g orderby g.key select .{ .name = g.key, .n = g.count(), .total = g.sum(|x, y| => x.total) };
+    const q = from o in orders join b in buyers on o.user_id equals b.id group o by b.name into g orderby g.key select .{ .name = g.key, .n = g.count(), .total = g.sum(|x, _y| => x.total) };
     const rows = try fetch(a, &db, q);
     try #expect(rows.len == 2);
     try #expect(rows[0].name == "ada" and rows[0].n == 2 and rows[0].total.! == 30);

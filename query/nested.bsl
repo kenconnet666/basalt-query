@@ -25,6 +25,7 @@ pub fn fetch_nested(Ops: type, a: mem.Allocator, conn: $C, q: $Q) ![]Q.Row {
     const out = mem.alloc(a, Q.Row, main.len);
     const keys = mem.alloc(a, Value, main.len);
     var parent_of = HashMap(Q.Key, usize){}; // 父键 → 父行的下标
+    defer parent_of.deinit(a);
     for m, i in main, [0..) {
         out[i] = m.row;
         keys[i] = value_of(m.key);
