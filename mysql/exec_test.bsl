@@ -9,6 +9,7 @@ import mysql;
 import query;
 import query.win;
 import query.dates;
+import query.nulls;
 import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Encrypted, DataKey};
 
 @Table(.{ .name = "persons_t" })
@@ -756,6 +757,34 @@ test "日期截断：query.dates 的 trunc_date / trunc（年、季度、月、�
     const stamps = query.Source(Stamp){};
     const s = try fetch(a, &conn, from x in stamps select .{ .m = dates.trunc(x.at, .month), .h = dates.trunc(x.at, .hour) });
     try #expect(s.len == 1 and s[0].m.month == 1 and s[0].m.day == 1 and s[0].m.hour == 0 and s[0].h.hour == 3 and s[0].h.minute == 0 and s[0].h.day == 2);
+}
+
+@Table(.{ .name = "ns_users" })
+const NsUser = struct { @Pk id: i64, name: []const u8, age: ?i64 };
+
+test "空值也能比的相等：query.nulls 的 same（IS / IS NOT DISTINCT FROM / <=>）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const setup = [_][]const u8{ "drop table if exists ns_users", "create table ns_users(id bigint primary key, name text, age bigint null)", "insert into ns_users values (1, 'alice', 30), (2, 'bob', null), (3, 'carol', 25)" };
+    for sq in setup {
+        var rr = try conn.query(sq);
+        rr.deinit();
+    }
+    const users = query.Source(NsUser){};
+    const none: ?i64 = null;
+    const n1 = try fetch(a, &conn, from u in users where nulls.same(u.age, none) orderby u.id select u.name);
+    try #expect(n1.len == 1 and n1[0] == "bob");
+    const thirty: ?i64 = 30;
+    const n2 = try fetch(a, &conn, from u in users where nulls.same(u.age, thirty) orderby u.id select u.name);
+    try #expect(n2.len == 1 and n2[0] == "alice");
+    // 和自己比：same 连 NULL 也相等；普通的 == 碰到 NULL 得不到 bob
+    const n3 = try fetch(a, &conn, from u in users where nulls.same(u.age, u.age) orderby u.id select u.name);
+    try #expect(n3.len == 3);
+    const n4 = try fetch(a, &conn, from u in users where u.age == u.age orderby u.id select u.name);
+    try #expect(n4.len == 2 and n4[1] == "carol");
 }
 
 @Table(.{ .name = "people_enc" })

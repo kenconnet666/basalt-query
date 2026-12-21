@@ -62,6 +62,7 @@ pub fn ansi_func_sql(f: Func) ?[]const u8 {
         .add_days => "($1 + CAST($2 AS INTEGER))",
         .to_days => "($1 - DATE '1970-01-01')",
         .concat => "($1 || $2)",
+        .same => "($1 IS NOT DISTINCT FROM $2)",
         .trunc_year => "CAST(date_trunc('year', $1) AS DATE)",
         .trunc_quarter => "CAST(date_trunc('quarter', $1) AS DATE)",
         .trunc_month => "CAST(date_trunc('month', $1) AS DATE)",
@@ -111,7 +112,7 @@ fn ansi_func(f: Func) ?[]const u8 {
         .max => "max",
         .avg => "avg",
         .substr => "substr", // 从 1 数、按字符
-        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat => null, // 日期、拼接：func_sql 的模板
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat, .same => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour => null, // 日期截断：func_sql 的模板
     };
 }
