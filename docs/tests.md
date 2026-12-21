@@ -7,19 +7,19 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 226 |
+| 待移植 | 195 |
 | 重写 | 31 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 74 |
+| 已移植 | 105 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 21 | 同一批用例在各方言的真库上跑（suite.ts） |
-| 共用套件 | 待移植 | 103 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 52 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 72 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -331,36 +331,36 @@
 | ${name}: JSON edits / sets, removes, merges and appends inside a JSON column in one UPDATE | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: JSON edits / filters by the elements of a JSON array with jsonSome | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / runs string functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: functions and CASE / runs math functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: functions and CASE / runs math functions | 已移植 | 三个库的 exec_test.bsl abs、least / greatest、% | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / adds days and months and diffs dates | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: functions and CASE / casts and nullIfs | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: functions and CASE / builds CASE WHEN with literal and expression branches | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: functions and CASE / casts and nullIfs | 已移植 | 三个库的 exec_test.bsl x as 类型（cast_int / cast_float / cast_text / cast_decimal） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: functions and CASE / builds CASE WHEN with literal and expression branches | 已移植 | 三个库的 exec_test.bsl 查询里的 if (c) a else b 翻成 CASE | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / uses CASE inside conditions and aggregates | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: extension column types / round-trips decimal.js, 64-bit integers and every @internationalized/date type | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: extension column types / compares and filters with the extension types | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: extension column types / does exact arithmetic and aggregates on Decimal and bigint | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: extension column types / adds days and diffs dates on @internationalized/date columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / relations on any condition: manyOn / oneOn (official navigate/dotcolumn, many2many2) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: many-to-many and composite relations / path relations: a de-duplicated bridge over several navigations | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: many-to-many and composite relations / filters and counts through the junction table | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: many-to-many and composite relations / path relations: a de-duplicated bridge over several navigations | 已移植 | sqlite/schema_test.bsl 直达关系 | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: many-to-many and composite relations / filters and counts through the junction table | 已移植 | 三个库的 exec_test.bsl 多对多：经过中间表的 any / 没有 / count | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / builds object trees through the junction table, with per-parent limits | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: many-to-many and composite relations / works from the other side too | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: many-to-many and composite relations / matches composite foreign keys on every column | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / saves a new parent together with its children | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / updates only the given columns of an existing parent and deletes removed children | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / refuses to guess what to do with removed children and unknown navigations | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / matches children by a business key and keeps the rest | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: many-to-many and composite relations / works from the other side too | 已移植 | 三个库的 exec_test.bsl 多对多：反过来也行 | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: many-to-many and composite relations / matches composite foreign keys on every column | 已移植 | 三个库的 exec_test.bsl 多对多：复合外键每一列都对上 | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / saves a new parent together with its children | 已移植 | 三个库的 exec_test.bsl save | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / updates only the given columns of an existing parent and deletes removed children | 已移植 | 三个库的 exec_test.bsl save（removed = .delete） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / refuses to guess what to do with removed children and unknown navigations | 已移植 | 三个库的 exec_test.bsl save：外键不可空时 removed = .unlink 是编译错误；关系名是枚举，写错是编译错误 | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / matches children by a business key and keeps the rest | 已移植 | 三个库的 exec_test.bsl save（.key = "title"、removed = .keep） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / saves a many-to-one target first and nested children after the parent | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / unlinks removed children whose foreign key is nullable | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / unlinks removed children whose foreign key is nullable | 已移植 | 三个库的 exec_test.bsl save（removed = .unlink） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / rolls the whole save back when a child fails | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / removes a row with the children it owns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / returns the whole inserted row | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / updates a batch of entities by primary key | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / merges a batch of entity updates into one statement per written column set | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / removes a row with the children it owns | 已移植 | 三个库的 exec_test.bsl remove(E, key, &.{.comments}) | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / returns the whole inserted row | 已移植 | 三个库的 exec_test.bsl insert_returning、insert(E).return_entity() | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / updates a batch of entities by primary key | 已移植 | 三个库的 exec_test.bsl update(E).entities(rows) | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / merges a batch of entity updates into one statement per written column set | 已移植 | 三个库的 exec_test.bsl update(E).entities：同一组列合成一条 CASE … WHEN | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / writes only the columns the strategy picks | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / updates and deletes through many-to-one navigations | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / hands the rows before an update to interceptors that ask for them | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / notifies afterWrite interceptors after every write | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / updates and deletes through many-to-one navigations | 已移植 | 三个库的 exec_test.bsl 按条件改、删的条件里有导航（主键 IN 子查询） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / hands the rows before an update to interceptors that ask for them | 已移植 | 三个库的 exec_test.bsl 拦截器：after_write 拿到改之前的整行 | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / notifies afterWrite interceptors after every write | 已移植 | 三个库的 exec_test.bsl 拦截器：after_write | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: code-first DDL / creates a table from the entity definition and round-trips every column type | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: generated columns and index kinds / computes generated columns in the database, refuses to write them, and builds expression / partial indexes where supported | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: generated columns and index kinds / stores uuids and enums in the native types, finds and filters by them, and syncs to an empty plan | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -378,24 +378,24 @@
 | ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: streaming, cancellation and transactions / stops waiting when the signal is aborted | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: views / reuses and nests projections | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / turns delete into an update and hides soft-deleted rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / fills client defaults on insert and update-time values on update | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / validates enum values on write and read | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / guards updates by version and bumps it on every update | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / merges versioned updates and still encodes encrypted columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / ignores the version when asked and guards deletes by version (official VersionTest) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / never updates insert-only columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / encrypts transparently, including in equality conditions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / turns delete into an update and hides soft-deleted rows | 已移植 | 三个库的 exec_test.bsl 行为属性：软删除；软删除的读侧 | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / fills client defaults on insert and update-time values on update | 已移植 | 三个库的 exec_test.bsl 行为属性：@Default / @OnUpdate（col.….default(f) / on_update(f)） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / validates enum values on write and read | 已移植 | 三个库的 exec_test.bsl 枚举列：库里是不认识的值读时报 bad_value | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / guards updates by version and bumps it on every update | 已移植 | 三个库的 exec_test.bsl 行为属性：乐观锁；@Version | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / merges versioned updates and still encodes encrypted columns | 已移植 | 三个库的 exec_test.bsl @Version：批量改每行带旧版本（加密的列照常加密） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / ignores the version when asked and guards deletes by version (official VersionTest) | 已移植 | 三个库的 exec_test.bsl @Version：不管版本的改（ignore_version） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / never updates insert-only columns | 已移植 | 三个库的 exec_test.bsl 行为属性：@InsertOnly | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / encrypts transparently, including in equality conditions | 已移植 | 三个库的 exec_test.bsl @Encrypted、@Encrypted(.{ .deterministic = true }) | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / groupJoin: aggregates over a grouped LEFT JOIN match the correlated subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / implicit subqueries: all, at(i), countDistinct (official sub-query/README) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: subqueries, derived tables, unions and CTEs / oneOfMany: a to-many navigation picks one row and reads like a to-one | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / oneOfMany: a to-many navigation picks one row and reads like a to-one | 已移植 | 三个库的 exec_test.bsl one_of_many；sqlite/schema_test.bsl | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / uses a subquery in in(...) and as a scalar | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / rejects subqueries that do not select exactly one column | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: subqueries, derived tables, unions and CTEs / filters on window results through a derived table (QUALIFY) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: subqueries, derived tables, unions and CTEs / unions and unionAlls queries, aligning columns by name | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / filters on window results through a derived table (QUALIFY) | 已移植 | 三个库的 exec_test.bsl 窗口函数（派生表上再筛） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / unions and unionAlls queries, aligning columns by name | 已移植 | 三个库的 exec_test.bsl union_all / union_distinct | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / rejects unions whose members differ in columns or carry ordering | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / registers CTEs and joins them with real entities, chaining one on another | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: subqueries, derived tables, unions and CTEs / runs recursive CTEs | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / runs recursive CTEs | 已移植 | 三个库的 exec_test.bsl recursive(…) | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / string functions: pad, trim, compare, notStartsWith, text template | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / math functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / date functions: parts, format, add, diff, now | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
