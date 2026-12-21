@@ -352,8 +352,8 @@
 | ${name}: save, returnEntity, batch updates and write hooks / returns the whole inserted row | 已移植 | 三个包的 insert_returning |  |
 | ${name}: save, returnEntity, batch updates and write hooks / updates a batch of entities by primary key | 已移植 | update_many（三个包、write_test 的 SQL 文本） |  |
 | ${name}: save, returnEntity, batch updates and write hooks / merges a batch of entity updates into one statement per written column set | 已移植 | update_many（三个包、write_test 的 SQL 文本） |  |
-| ${name}: save, returnEntity, batch updates and write hooks / writes only the columns the strategy picks | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / updates and deletes through many-to-one navigations | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / writes only the columns the strategy picks | 已移植 | 三个包的 update_only / 导航测试 | update_only（调用的人给字段） |
+| ${name}: save, returnEntity, batch updates and write hooks / updates and deletes through many-to-one navigations | 已移植 | 三个包的 update_only / 导航测试 | update_where / delete_where 的条件里有导航 |
 | ${name}: save, returnEntity, batch updates and write hooks / hands the rows before an update to interceptors that ask for them | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / notifies afterWrite interceptors after every write | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: code-first DDL / creates a table from the entity definition and round-trips every column type | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

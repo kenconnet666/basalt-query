@@ -23,7 +23,7 @@ pub import .meta.{MetaOf, Meta, FieldMeta, RelMeta, PkType, RelTarget};
 pub import .translate.{translate, check_tree, Agg, Tree, Node, NodeKind, Var, OrderTerm, JoinTerm};
 pub import .source.{Source, Query, Nested};
 pub import sql.{value_of};
-pub import .write.{JsonEdit, update_json_stmt, UpsertOptions, SaveOptions, Removed, Saved, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select};
+pub import .write.{JsonEdit, update_only_stmt, update_json_stmt, UpsertOptions, SaveOptions, Removed, Saved, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select};
 pub import .verify.{DbColumn, Problem, Issue, compare_columns};
 pub import sql.{Pool};
 pub import .adapter.{Adapter};

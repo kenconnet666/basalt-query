@@ -41,6 +41,11 @@ pub fn insert_one(a: mem.Allocator, conn: *mysql.Conn, E: type, row: E) !PkType(
 }
 
 /// 按主键批量改（同一组列合成一条 CASE … WHEN 的语句），返回改了几行
+/// 按主键只改这几个字段（别的列不动），返回改了几行
+pub fn update_only(a: mem.Allocator, conn: *mysql.Conn, E: type, row: E, comptime fields: []const []const u8) !u64 {
+    return A.update_only(a, conn, E, row, fields);
+}
+
 pub fn update_many(a: mem.Allocator, conn: *mysql.Conn, E: type, rows: []const E) !u64 {
     return A.update_many(a, conn, E, rows);
 }

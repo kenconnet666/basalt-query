@@ -264,21 +264,22 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
 }
 
 /// 按条件批量删除：条件取一个查询（from … where … select …）的 where（选什么无所谓，只用 where）；查询里有 join 就不行
-/// （error.delete_needs_a_single_table）。sel 是 Query.plan 给的（条件里带着拦截器的占位）
+/// 条件里可以有导航（连表放进主键 IN 的子查询里）；分组的不行（error.delete_needs_a_single_table）。sel 是 Query.plan 给的（条件里带着拦截器的占位）
 pub fn delete_where_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, sel: Select, w: WriteCtx = .{}) !Rendered {
-    if (sel.joins.len != 0 or sel.group.len != 0) return error.delete_needs_a_single_table;
+    if (sel.group.len != 0) return error.delete_needs_a_single_table;
     return delete(a, d, .{ .table = sel.from, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
 }
 
 // 按条件删、改的条件：查询带了 orderby / take / skip 时只动排在前面的那几行——
 // `主键 IN (SELECT k FROM (SELECT 主键 AS k … ORDER BY … LIMIT n) x)`：各家都认的写法
 // （PostgreSQL 的 DELETE 没有 LIMIT；MySQL 不许 IN 子查询里有 LIMIT、也不许直接读正在改的表，套一层派生表就行）
+// 条件里有导航（多对一的 LEFT JOIN、显式 join）时同样：连表放进子查询里，外面按主键改（UPDATE / DELETE 本身不带 JOIN，三家写法不一样）
 fn bulk_where(a: mem.Allocator, meta: *const Meta, sel: Select) !?Expr {
-    if (sel.limit == null and sel.offset == null and sel.order.len == 0) return sel.where;
+    if (sel.limit == null and sel.offset == null and sel.order.len == 0 and sel.joins.len == 0) return sel.where;
     if (meta.pk.len != 1) return error.limited_write_needs_single_pk;
     const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
     const inner = mem.create(a, Select);
-    inner.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of(sel.from.alias, pk), .alias = "k" }}), .from = sel.from, .where = sel.where, .order = sel.order, .limit = sel.limit, .offset = sel.offset, .bound = sel.bound };
+    inner.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of(sel.from.alias, pk), .alias = "k" }}), .from = sel.from, .joins = sel.joins, .where = sel.where, .order = sel.order, .limit = sel.limit, .offset = sel.offset, .bound = sel.bound };
     const outer = mem.create(a, Select);
     outer.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of("x", "k"), .alias = "k" }}), .from = .{ .name = "", .alias = "x", .sub = inner }, .bound = sel.bound };
     const l = mem.create(a, InList);
@@ -313,7 +314,7 @@ pub fn update_json_stmt(E: type, a: mem.Allocator, d: Dialect, comptime field: [
     comptime {
         if (!is_json_field(E, field)) #compile_error("update_json: the field must be a JSON column (@Column(.{ .store = .json }))");
     }
-    if (sel.joins.len != 0 or sel.group.len != 0) return error.update_needs_a_single_table;
+    if (sel.group.len != 0) return error.update_needs_a_single_table;
     if (edits.len == 0) return error.nothing_to_update;
     const meta = MetaOf(E).get();
     const c = (meta.field(field) ?? return error.no_such_field).column;
@@ -327,8 +328,40 @@ pub fn update_json_stmt(E: type, a: mem.Allocator, d: Dialect, comptime field: [
     return update(a, d, .{ .table = sel.from, .sets = sets, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
 }
 
+/// 按主键只改 fields 这几个字段（对照 easy-query-ts 按策略挑列写）：别的列不动；@Version 的照常加一、带旧版本的条件，@OnUpdate 的照常写；
+/// 交给拦截器的 before_update（它补的列也写）
+pub fn update_only_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, comptime fields: []const []const u8, w: WriteCtx = .{}) !Rendered {
+    comptime {
+        for n in fields {
+            var found = false;
+            for f in #fields(E) {
+                if (f.name == n) found = true;
+            }
+            if (!found) #compile_error("update_only: the entity has no such field");
+        }
+    }
+    const meta = MetaOf(E).get();
+    var v = Values.init(a, meta);
+    for f in #fields(E) {
+        var picked = false;
+        for n in fields { if (n == f.name) picked = true; }
+        const x = #field(row, f.name);
+        if (#attr(f, Version) != null) {
+            v.set(f.name, bumped(f.type, x));
+        } else if (#attr(f, OnUpdate)) |ou| {
+            v.set(f.name, .{ .int = ou.by() });
+        } else if (picked) {
+            v.set(f.name, field_value(E, f.name, a, x));
+        }
+    }
+    const act = active_of(w);
+    act.before_update(&v);
+    try finish_values(a, meta, &v, w);
+    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = w.ic });
+}
+
 /// 按条件批量 UPDATE：sets 是要改的字段（匿名结构体，字段名要是实体的字段：`.{ .price = Money{ .cents = 0 }, .note = null }`），
-/// 条件取一个查询的 where（选什么无所谓）；查询里有 join 就不行（error.update_needs_a_single_table）。set 交给 before_update
+/// 条件取一个查询的 where（选什么无所谓；可以有导航）；分组的不行（error.update_needs_a_single_table）。set 交给 before_update
 pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: Select, w: WriteCtx = .{}) !Rendered {
     comptime {
         for f in #fields(S) {
@@ -336,7 +369,7 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
         }
         if (#fields(S).len == 0) #compile_error("update_where: nothing to set");
     }
-    if (sel.joins.len != 0 or sel.group.len != 0) return error.update_needs_a_single_table;
+    if (sel.group.len != 0) return error.update_needs_a_single_table;
     const meta = MetaOf(E).get();
     var v = Values.init(a, meta);
     for f in #fields(S) { v.set(f.name, field_value(E, f.name, a, #field(sets, f.name))); }

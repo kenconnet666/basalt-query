@@ -9,7 +9,7 @@ import query;
 import query.win;
 import query.dates;
 import query.nulls;
-import query.{Select, col, int, text, bin, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Table, Encrypted, DataKey, Column};
+import query.{Select, col, int, text, bin, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, Table, Encrypted, DataKey, Column};
 import .dialect.{sqlite_dialect};
 
 const Row = struct { name: []const u8, age: ?i64 };
@@ -1212,6 +1212,45 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     // 路径里只认字母、数字、下划线
     const bad = [_]query.JsonEdit{query.JsonEdit.remove(&.{"x'; drop"})};
     if (update_json(a, &db, Pref, "settings", bad[0..], from p in prefs where p.id == 1 select p.id)) |_| try #expect(false) else |_| {}
+}
+
+@Table(.{ .name = "nav_users" })
+const NavUser = struct { @Pk id: i64, name: []const u8 };
+
+@Table(.{ .name = "nav_orders" })
+const NavOrder = struct {
+    @Pk id: i64,
+    user_id: i64,
+    total: i64,
+    note: []const u8,
+
+    pub const relations = comptime .{
+        .user = belongs_to(NavUser, .{ .from = &.{"user_id"} }),
+    };
+};
+
+test "update_only 只改给的列；按条件改、删的条件里有导航（连表放进主键 IN 的子查询）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table nav_users(id integer primary key, name text)");
+    try db.exec("create table nav_orders(id integer primary key, user_id integer, total integer, note text)");
+    try db.exec("insert into nav_users values (1, 'ada'), (2, 'bob')");
+    try db.exec("insert into nav_orders values (1, 1, 10, 'a'), (2, 2, 20, 'b'), (3, 2, 30, 'c')");
+    const orders = query.Source(NavOrder){};
+    // update_only：只改 note，total 不动
+    try #expect(try update_only(a, &db, NavOrder, .{ .id = 1, .user_id = 1, .total = 999, .note = "changed" }, &.{"note"}) == 1);
+    const o1 = try fetch(a, &db, from o in orders where o.id == 1 select .{ .total = o.total, .note = o.note });
+    try #expect(o1[0].total == 10 and o1[0].note == "changed");
+    // 条件里有导航（多对一的 LEFT JOIN）：只改、只删 bob 的订单
+    const bob = "bob";
+    try #expect(try update_where(a, &db, NavOrder, .{ .total = 0 as i64 }, from o in orders where o.user.name == bob select o.id) == 2);
+    const totals = try fetch(a, &db, from o in orders orderby o.id select o.total);
+    try #expect(totals[0] == 10 and totals[1] == 0 and totals[2] == 0);
+    try #expect(try delete_where(a, &db, from o in orders where o.user.name == bob select o.id) == 2);
+    try #expect((try fetch(a, &db, from o in orders select o.id)).len == 1);
 }
 
 @Table(.{ .name = "people_enc" })

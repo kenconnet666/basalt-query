@@ -17,7 +17,7 @@ import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .render;
 import .meta.{MetaOf, PkType, RelTarget};
-import .write.{update_many_stmts, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
+import .write.{update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col, int, bin};
 import .translate.{hook_of};
@@ -225,6 +225,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return n;
             }
 
+            /// 按主键只改这几个字段（update_only_stmt），返回改了几行
+            pub fn update_only(self: *const Session, a: mem.Allocator, E: type, row: E, comptime fields: []const []const u8) !u64 {
+                const w = try self.wctx(a, .{});
+                const n = (try run(a, self.conn, try update_only_stmt(E, a, d, row, fields, w))).affected;
+                try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
+                return n;
+            }
+
             /// 按主键批量改（同一组列合成一条 CASE … WHEN 的语句；有 @Version 的一行一条），返回改了几行
             pub fn update_many(self: *const Session, a: mem.Allocator, E: type, rows: []const E) !u64 {
                 const w = try self.wctx(a, .{});
@@ -411,6 +419,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         /// 按主键改一行，返回改了几行（@Version 的实体版本对不上是 0）
         pub fn update(a: mem.Allocator, conn: *C, E: type, row: E) !u64 {
             return (try run(a, conn, try update_stmt(E, a, d, row))).affected;
+        }
+
+        /// 按主键只改这几个字段（别的列不动），返回改了几行
+        pub fn update_only(a: mem.Allocator, conn: *C, E: type, row: E, comptime fields: []const []const u8) !u64 {
+            return (try run(a, conn, try update_only_stmt(E, a, d, row, fields))).affected;
         }
 
         /// 按主键批量改（同一组列合成一条 CASE … WHEN 的语句），返回改了几行
