@@ -99,8 +99,7 @@ const Printer = struct {
                     self.expr(j.col);
                     self.put(", '$");
                     for seg in j.path {
-                        self.put(".");
-                        self.put(seg);
+                        self.json_seg(seg);
                     }
                     self.put("[*]' COLUMNS (value JSON PATH '$'))");
                 },
@@ -485,10 +484,25 @@ const Printer = struct {
     fn json_dollar_path(self: *Printer, path: []const []const u8) void {
         self.put(", '$");
         for seg in path {
+            self.json_seg(seg);
+        }
+        self.put("'");
+    }
+
+    // $ 路径的一段：全是数字的是数组的下标 [n]（p.settings.tags[0]），别的是 .名字
+    fn json_seg(self: *Printer, seg: []const u8) void {
+        var digits = seg.len != 0;
+        for c in seg {
+            if (c < '0' or c > '9') digits = false;
+        }
+        if (digits) {
+            self.put("[");
+            self.put(seg);
+            self.put("]");
+        } else {
             self.put(".");
             self.put(seg);
         }
-        self.put("'");
     }
 
     // 改 JSON 的一部分：路径只认字母、数字、下划线（直接写进 SQL），值走参数（JSON 文本）
@@ -512,8 +526,7 @@ const Printer = struct {
                 self.expr(j.base);
                 self.put(", '$");
                 for seg in j.path {
-                    self.put(".");
-                    self.put(seg);
+                    self.json_seg(seg);
                 }
                 if (j.op == .append and !my) self.put("[#]"); // SQLite：数组的末尾
                 self.put("'");

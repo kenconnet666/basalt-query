@@ -396,7 +396,7 @@
 | ${name}: function library (official func/*) / date functions: parts, format, add, diff, now | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / greatest / least ignore NULL | 已移植 | 三个包的函数库测试 | basalt 写明 ??（各家对 NULL 不一样） |
 | ${name}: function library (official func/*) / joining: in groups, on navigations and on group joins | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: function library (official func/*) / json functions: element, text, length, has (official func/json) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: function library (official func/*) / json functions: element, text, length, has (official func/json) | 已移植 | 三个包的 JSON 列测试末尾 | tags[0]、tags.count()；有没有写 count() > 0 |
 | ${name}: function library (official func/*) / window value functions: firstValue / lastValue / nthValue | 部分移植 | 窗口函数的测试 | first_value / last_value 做了，nth_value 没做 |
 | ${name}: explicit joins / inner joins two tables and selects from both | 已移植 | 显式 join（内连接） |  |
 | ${name}: explicit joins / left joins and keeps rows without a match | 已移植 | left join 到 SQL 源 |  |

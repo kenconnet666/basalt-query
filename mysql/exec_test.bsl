@@ -972,6 +972,11 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     // 路径里只认字母、数字、下划线
     const bad = [_]query.JsonEdit{query.JsonEdit.remove(&.{"x'; drop"})};
     if (update_json(a, &conn, Pref, "settings", bad[0..], from p in prefs where p.id == 1 select p.id)) |_| try #expect(false) else |_| {}
+    // JSON 数组：个数、按下标取元素（下标是整数字面量），条件里也能用
+    const tg = try fetch(a, &conn, from p in prefs where p.settings.tags.count() > 0 orderby p.id select .{ .id = p.id, .n = p.settings.tags.count(), .first = p.settings.tags[0], .third = p.settings.tags[2] });
+    try #expect(tg.len >= 1 and tg[0].id == 1 and tg[0].n == 3 and tg[0].first == "x" and tg[0].third == "z");
+    const by_first = try fetch(a, &conn, from p in prefs where p.settings.tags[2] == "z" select p.id);
+    try #expect(by_first.len == 1 and by_first[0] == 1);
 }
 
 @Table(.{ .name = "nav_users" })
