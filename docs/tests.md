@@ -377,8 +377,8 @@
 | ${name}: column rules / fills client defaults on insert and update-time values on update | 已移植 | @Default / @OnUpdate |  |
 | ${name}: column rules / validates enum values on write and read | 已移植 | 三个包的枚举列测试 | 写入由类型保证；读到不认识的值报 bad_value |
 | ${name}: column rules / guards updates by version and bumps it on every update | 已移植 | @Version |  |
-| ${name}: column rules / merges versioned updates and still encodes encrypted columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / ignores the version when asked and guards deletes by version (official VersionTest) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / merges versioned updates and still encodes encrypted columns | 已移植 | 三个包的 @Version 测试 | update_many 一行一条、改到 0 行由调用的人处理 |
+| ${name}: column rules / ignores the version when asked and guards deletes by version (official VersionTest) | 已移植 | 三个包的 @Version 测试 | update_ignoring_version；删除带版本条件 |
 | ${name}: column rules / never updates insert-only columns | 已移植 | @InsertOnly |  |
 | ${name}: column rules / encrypts transparently, including in equality conditions | 已移植 | 三个包的确定性加密测试 | @Encrypted(.{ .deterministic = true }) |
 | ${name}: subqueries, derived tables, unions and CTEs / groupJoin: aggregates over a grouped LEFT JOIN match the correlated subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

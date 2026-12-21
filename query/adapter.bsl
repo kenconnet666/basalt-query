@@ -291,6 +291,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
             }
 
+            /// 按主键改一行、不管 @Version（不带版本条件、版本列不动；对照 easy-query 的 ignoreVersion：管理员强改、数据修复）
+            pub fn update_ignoring_version(self: *const Session, a: mem.Allocator, E: type, row: E) !u64 {
+                var w = try self.wctx(a, .{});
+                w.ignore_version = true;
+                const before = try self.before_of(a, E, row, w);
+                const n = (try self.exec(a, w, try update_stmt(E, a, d, row, w))).affected;
+                try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n, .before = before });
+                return n;
+            }
+
             pub fn update(self: *const Session, a: mem.Allocator, E: type, row: E) !u64 {
                 const w = try self.wctx(a, .{});
                 const before = try self.before_of(a, E, row, w);

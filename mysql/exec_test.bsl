@@ -1455,3 +1455,63 @@ test "枚举列：存成员名的文本、读回成员；条件里和 .published
     _ = try sql_exec(a, &conn, "update en_docs set status = ? where id = ?", .{ "weird", 1 as i64 });
     if (fetch(a, &conn, from d in docs select d)) |_| try #expect(false) else |e| try #expect(e == error.bad_value);
 }
+
+@Table(.{ .name = "ver_docs" })
+const VerDoc = struct {
+    @Pk id: i64,
+    title: []const u8,
+    @Encrypted secret: []const u8,
+    @Version version: i64,
+    @SoftDelete deleted: bool,
+};
+
+fn ver_key() [32]u8 {
+    var k: [32]u8 = undefined;
+    for *x in k[0..] { x.* = 9; }
+    return k;
+}
+
+test "@Version：批量改每行带旧版本（加密的列照常加密）、拿着旧版本改不到；表达式改、不管版本的改不换版本；删除带版本条件，逻辑删除也换版本" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const setup = [_][]const u8{ "drop table if exists ver_docs", "create table ver_docs(id bigint primary key, title text, secret text, version bigint, deleted boolean)" };
+    for sq in setup {
+        var rr = try conn.query(sq);
+        rr.deinit();
+    }
+    const keys = [_]DataKey{.{ .name = "default", .key = ver_key() }};
+    const s = session(&conn, .{ .keys = keys[0..] });
+    try s.insert(a, VerDoc, &.{ .{ .id = 1, .title = "a", .secret = "sa", .version = 0, .deleted = false }, .{ .id = 2, .title = "b", .secret = "sb", .version = 0, .deleted = false } });
+    const docs = query.Source(VerDoc){};
+    const v0 = try s.fetch(a, from d in docs orderby d.id select d);
+    // 批量改：两行都改到，版本加一，加密的列读回来是新的明文
+    var edited = [_]VerDoc{ v0[0], v0[1] };
+    edited[0].title = "a!";
+    edited[0].secret = "new a";
+    edited[1].title = "b!";
+    edited[1].secret = "new b";
+    try #expect(try s.update_many(a, VerDoc, edited[0..]) == 2);
+    const v1 = try s.fetch(a, from d in docs orderby d.id select d);
+    try #expect(v1[0].title == "a!" and v1[0].secret == "new a" and v1[0].version == 1 and v1[1].secret == "new b");
+    // 还拿着版本 0：两行都没改到（调用的人按 0 行处理：别人先改过了）
+    try #expect(try s.update_many(a, VerDoc, v0) == 0);
+    // 表达式的按条件改：不换版本
+    try #expect(try s.update_set(a, VerDoc, from d in docs where d.id == 1 select .{ .title = "a1" }) == 1);
+    // 不管版本的按主键改：带的版本是 41 也改得到，版本列不动
+    var forced = v1[0];
+    forced.title = "a2";
+    forced.version = 41;
+    try #expect(try s.update_ignoring_version(a, VerDoc, forced) == 1);
+    const after = try s.fetch(a, from d in docs where d.id == 1 select .{ .title = d.title, .version = d.version });
+    try #expect(after[0].title == "a2" and after[0].version == 1);
+    // 删除带版本条件：版本不对删不到；对了是逻辑删除，顺带换版本
+    var stale = v1[1];
+    stale.version = 7;
+    try #expect(try s.delete(a, VerDoc, stale) == 0);
+    try #expect(try s.delete(a, VerDoc, v1[1]) == 1);
+    const gone = try s.fetch(a, (from d in docs where d.id == 2 select .{ .deleted = d.deleted, .version = d.version }).with_deleted());
+    try #expect(gone.len == 1 and gone[0].deleted and gone[0].version == 2);
+}

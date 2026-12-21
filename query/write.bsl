@@ -76,6 +76,7 @@ pub const WriteCtx = struct {
     ic: ?*const Active = null,
     keys: []const DataKey = &.{},
     seen: ?*List(Values) = null, // 给了就记下写了什么（拦截器处理完、加密之前的明文；WriteEvent.values）
+    ignore_version: bool = false, // 按主键改时不管 @Version（不带版本条件、不动版本列；对照 easy-query 的 ignoreVersion）
 };
 
 // 记下这份值（明文），再加密
@@ -443,9 +444,14 @@ fn pk_where(E: type, a: mem.Allocator, row: E) !Expr {
 // 主键条件，有 @Version 的实体再加一个“版本还是读出来时那个”：update / delete 没更新到行（返回 0）就是别人先改过了；
 // 再 AND 上拦截器的占位（tenant 这类：别的租户的同主键行碰不到）
 fn row_where(E: type, a: mem.Allocator, row: E) !Expr {
+    return row_where_v(E, a, row, true);
+}
+
+// with_version：false 时不带版本条件（ignore_version）
+fn row_where_v(E: type, a: mem.Allocator, row: E, with_version: bool) !Expr {
     var w = try pk_where(E, a, row);
     const meta = MetaOf(E).get();
-    if (meta.version >= 0) {
+    if (meta.version >= 0 and with_version) {
         const vcol = meta.fields[meta.version as usize].column;
         for f in #fields(E) {
             if (#attr(f, Version) != null) w = bin(a, .and_, w, bin(a, .eq, col(vcol), .{ .value = field_value(E, f.name, a, #field(row, f.name)) }));
@@ -459,7 +465,7 @@ fn row_where(E: type, a: mem.Allocator, row: E) !Expr {
 pub fn update_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = .{}) !Rendered {
     const meta = MetaOf(E).get();
     var v = try update_values(E, a, meta, row, w);
-    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = w.ic });
+    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where_v(E, a, row, !w.ignore_version), .ic = w.ic });
 }
 
 // 按主键改一行要写的值：主键、@Auto、@InsertOnly 以外的字段（@Version 写旧值 + 1、@OnUpdate 写函数的值），交给 before_update，再加密
@@ -471,7 +477,7 @@ fn update_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
         if (!is_pk and #attr(f, Auto) == null and #attr(f, InsertOnly) == null) {
             const x = #field(row, f.name);
             if (#attr(f, Version) != null) {
-                v.set(f.name, bumped(f.type, x));
+                if (!w.ignore_version) v.set(f.name, bumped(f.type, x)); // 不管版本时版本列不动
             } else if (#attr(f, OnUpdate)) |ou| {
                 v.set(f.name, .{ .int = ou.by() });
             } else {
