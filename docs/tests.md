@@ -7,18 +7,19 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 247 |
+| 待移植 | 228 |
 | 重写 | 31 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 53 |
+| 已移植 | 72 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 待移植 | 124 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 19 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 105 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -296,30 +297,30 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| ${name}: queries / reads rows with decoded values | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / escapes LIKE wildcards in the searched text | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / filters through navigations and implicit subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / reads rows with decoded values | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 端到端 | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / escapes LIKE wildcards in the searched text | 已移植 | query/render_test.bsl LIKE 转义；链里 contains / starts_with（字面的、变量的） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / filters through navigations and implicit subqueries | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 导航、has_many 的 any / count | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / selects nullable navigations, aggregates and nested objects | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / assembles object trees with toList, nested two levels | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / assembles object trees with toList, nested two levels | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 嵌套投影（两层：帖子下面的评论） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / includes navigations on whole rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / groups with conditional aggregates and having | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / pages with a total count | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / pages with a total count | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 分页和空值（page） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / reuses builders without leaking state | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / explains a query where the dialect can | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / likes ignoring case and matches regular expressions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / combines and / or / not helpers | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / combines and / or / not helpers | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 条件的组合（and / or / !） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / uses dialect functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / rejects outer navigations inside toList filters | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / runs subqueries through deep navigation | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / updates with expressions and conditions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / updates and deletes through many-navigation subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / updates a whole row by primary key | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / runs subqueries through deep navigation | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 导航套导航的子查询（any 里再 any） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / updates with expressions and conditions | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 按条件写（update / set） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / updates and deletes through many-navigation subqueries | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl update_only；按条件改、删的条件里有导航 | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / updates a whole row by primary key | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 写入（update(E).entity(row)） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates and deletes in batches with orderBy().limit(n) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / deletes everything only with all() | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / commits and rolls back transactions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / deletes everything only with all() | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 按条件删：没写 where 又没 all() 报 no_where_condition | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / commits and rolls back transactions | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 事务 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / serializes concurrent transactions that lock the same row | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / lock() serializes read-modify-write on the same row and reports whether it exists | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / afterCommit runs after commit only; afterRollback after rollback only | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / afterCommit runs after commit only; afterRollback after rollback only | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 事务 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / expectRows throws its error and rolls back when the update hits another number of rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -402,15 +403,15 @@
 | ${name}: function library (official func/*) / joining: in groups, on navigations and on group joins | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / json functions: element, text, length, has (official func/json) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / window value functions: firstValue / lastValue / nthValue | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / inner joins two tables and selects from both | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / left joins and keeps rows without a match | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / inner joins two tables and selects from both | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 显式 join（内连接） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / left joins and keeps rows without a match | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl left join | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / returns whole rows grouped by entity name when nothing is selected | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / right joins: keeps every row of the new table, earlier tables become nullable | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / joins a subquery as a derived table (official sub-query/join-sub-query) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / cross joins: every pair, conditions in where | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / right joins: keeps every row of the new table, earlier tables become nullable | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl right join | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / joins a subquery as a derived table (official sub-query/join-sub-query) | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 查询值当数据源、join 进来的派生表 | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / cross joins: every pair, conditions in where | 已移植 | sqlite/exec_test.bsl cross_join | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / joins three tables, filters on joined tables and pages | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / uses navigations of a joined table | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / groups and aggregates across joined tables | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / groups and aggregates across joined tables | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl join 以后 group | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / joins the same entity twice only when columns are named by select | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / rejects joins after select and joins without a condition | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: native SQL and execution hooks / runs db.sql with bound values, expanded arrays and quoted identifiers | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
