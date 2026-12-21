@@ -190,8 +190,21 @@ const Printer = struct {
                 self.put(")");
             },
             .count_star => self.put("COUNT(*)"),
-            .row_number => |w| {
-                self.put("ROW_NUMBER() OVER (");
+            .window => |w| {
+                self.put(switch (w.func) {
+                    .row_number => "ROW_NUMBER(",
+                    .rank => "RANK(",
+                    .dense_rank => "DENSE_RANK(",
+                    .count => "COUNT(",
+                    .sum => "SUM(",
+                    .avg => "AVG(",
+                    .min => "MIN(",
+                    .max => "MAX(",
+                    .lag => "LAG(",
+                    .lead => "LEAD(",
+                });
+                if (w.arg) |x| self.expr(x) else if (w.func == .count) self.put("*");
+                self.put(") OVER (");
                 for p, i in w.partition, [0..) {
                     self.put(if (i == 0) "PARTITION BY " else ", ");
                     self.expr(p);

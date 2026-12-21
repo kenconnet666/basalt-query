@@ -6,6 +6,7 @@ import std.core.time;
 import std.core.bytes;
 import sqlite;
 import query;
+import query.win;
 import query.{Select, col, int, text, bin, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Table, Encrypted, DataKey};
 import .dialect.{sqlite_dialect};
 
@@ -673,6 +674,32 @@ test "LINQ：?? / if / % / 字符串和数的方法翻成 SQL（COALESCE、CASE�
     try #expect(by_head.len == 1 and by_head[0] == 3);
     const mid = try fetch(a, &db, from p in people where (if (p.nick == null) 0 else 1) == 1 select p.id);
     try #expect(mid.len == 1 and mid[0] == 2);
+}
+
+@Table(.{ .name = "win_posts" })
+const WinPost = struct { @Pk id: i64, user_id: i64, title: []const u8, amount: f64 };
+
+test "窗口函数：row_number、累计的 sum、lag、count（query.win，照 easy-query-ts 的用例）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table win_posts(id integer primary key, user_id integer, title text, amount real)");
+    try db.exec("insert into win_posts values (1, 1, 'orm tips', 10.5), (2, 1, 'sql 100%', 2000), (3, 2, 'orm_v2', 1.25), (4, 2, 'last', 3)");
+    const posts = query.Source(WinPost){};
+    const rows = try fetch(a, &db, from p in posts orderby p.id select .{
+        .id = p.id,
+        .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.id)),
+        .running = win.sum(p.amount, win.over().partition_by(p.user_id).order_by(p.id)),
+        .prev = win.lag(p.title, win.over().order_by(p.id)),
+        .total = win.count(win.over()),
+    });
+    try #expect(rows.len == 4);
+    try #expect(rows[0].rn == 2 and rows[1].rn == 1 and rows[2].rn == 2 and rows[3].rn == 1);
+    try #expect(rows[0].running == 10.5 and rows[1].running == 2010.5 and rows[2].running == 1.25 and rows[3].running == 4.25);
+    try #expect(rows[0].prev == null and rows[1].prev.! == "orm tips" and rows[3].prev.! == "orm_v2");
+    try #expect(rows[0].total == 4 and rows[3].total == 4);
 }
 
 // 可复用的条件（设计文档 5.3）：体只是一句 return 的函数，查询里调它时内联翻成 SQL

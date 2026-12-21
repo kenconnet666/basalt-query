@@ -7,6 +7,7 @@ import std.core.bytes;
 import std.io;
 import mysql;
 import query;
+import query.win;
 import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Encrypted, DataKey};
 
 @Table(.{ .name = "persons_t" })
@@ -542,6 +543,36 @@ test "LINQ：日期的年月日、add_days、to_days 翻成 SQL" {
     try #expect(in_2027.len == 1 and in_2027[0] == "review");
     const late = try fetch(a, &conn, from e in days_t where e.day.add_days(-30).month == 1 select e.title);
     try #expect(late.len == 1 and late[0] == "review");
+}
+
+@Table(.{ .name = "win_posts" })
+const WinPost = struct { @Pk id: i64, user_id: i64, title: []const u8, amount: f64 };
+
+test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists win_posts");
+    r0.deinit();
+    var r1 = try conn.query("create table win_posts(id bigint primary key, user_id bigint, title text, amount double)");
+    r1.deinit();
+    var r2 = try conn.query("insert into win_posts values (1, 1, 'orm tips', 10.5), (2, 1, 'sql 100%', 2000), (3, 2, 'orm_v2', 1.25), (4, 2, 'last', 3)");
+    r2.deinit();
+    const posts = query.Source(WinPost){};
+    const rows = try fetch(a, &conn, from p in posts orderby p.id select .{
+        .id = p.id,
+        .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.id)),
+        .running = win.sum(p.amount, win.over().partition_by(p.user_id).order_by(p.id)),
+        .prev = win.lag(p.title, win.over().order_by(p.id)),
+        .total = win.count(win.over()),
+    });
+    try #expect(rows.len == 4);
+    try #expect(rows[0].rn == 2 and rows[1].rn == 1 and rows[2].rn == 2 and rows[3].rn == 1);
+    try #expect(rows[0].running == 10.5 and rows[1].running == 2010.5 and rows[2].running == 1.25 and rows[3].running == 4.25);
+    try #expect(rows[0].prev == null and rows[1].prev.! == "orm tips" and rows[3].prev.! == "orm_v2");
+    try #expect(rows[0].total == 4 and rows[3].total == 4);
 }
 
 @Table(.{ .name = "people_enc" })

@@ -321,7 +321,7 @@
 | ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / applies filters to the root, joins, subqueries, toList and writes | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / fills values before insert and update | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: windows and per-parent limits / computes row numbers, running totals, lag and global counts | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: windows and per-parent limits / computes row numbers, running totals, lag and global counts | 已移植 | 三个包的“窗口函数” | 框用默认的（有 order_by 时到当前行） |
 | ${name}: windows and per-parent limits / takes the first row and the top n per parent | 已移植 | 三个包的嵌套投影测试 | 嵌套投影的 (from …).take(n) |
 | ${name}: JSON edits / sets, removes, merges and appends inside a JSON column in one UPDATE | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: JSON edits / filters by the elements of a JSON array with jsonSome | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

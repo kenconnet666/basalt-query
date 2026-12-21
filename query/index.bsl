@@ -10,6 +10,7 @@ basalt-query：把语言里的查询（LINQ，docs/query.md）翻译成 SQL 的 
 
 pub import .attrs.{Table, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Encrypted};
 pub import .crypt.{DataKey};
+pub import .win;
 pub import .intercept.{Interceptor, Filter, Values, Toggle, Active, StatementKind, WriteEvent, Tenant, Touch, soft_delete_name};
 pub import .relations.{Kind, Relation, Options, belongs_to, has_one, has_many, many_to_many};
 pub import .plan.{Value, Hook, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col, col_of, int, text, bin, not, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};

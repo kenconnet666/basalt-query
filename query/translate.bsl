@@ -32,6 +32,7 @@ pub const NodeKind = enum {
     exists, // 一对多的关系里有没有满足条件的：n = 内层范围变量号，a = 关系的基（实体），s = 关系名，b = 条件的节点号 + 1（0 是没有条件）
     count, // 同上，数一数有几个（标量子查询）
     group_key, // group … into g 以后的 g.key：就是 GROUP BY 的那个键表达式（Tree.group）
+    window, // query.win 的窗口函数：n = Tree.windows 里的下标
     substr, // s[i..j]：a = 字符串，b = 开始（从 1 数），n = 长度的节点号 + 1（0 是到结尾）
     cond, // if (c) x else y：a = 条件，b = 成立时的值，n = 不成立时的值（节点号）
     agg, // group 以后的聚合 g.count() / sum(f) / min(f) / max(f) / avg(f)：func 是 count / sum / min / max / avg，a 是 f 的函数体（count 没有）
@@ -68,6 +69,14 @@ pub const NestedTerm = struct {
     limit: u32 = 0, // (from …).take(n)：每个父行最多 n 条，n 的节点号 + 1（0 是不限）
 };
 
+/// 窗口函数（query.win）：value 是值的节点号 + 1（0 是没有），分区、排序按写的先后
+pub const WindowTerm = struct {
+    func: WinFunc,
+    value: u32 = 0,
+    partition: []const u32 = &.{},
+    orders: []const OrderTerm = &.{},
+};
+
 /// 整个查询的聚合（collect count / sum / min / max / avg）：结果只有一行一列；none 是普通查询
 pub const Agg = enum { none, count, sum, min, max, avg };
 
@@ -76,6 +85,7 @@ pub const Tree = struct {
     vars: []const Var = &.{}, // 字面量里不写：run_query 用数据源的实体填
     joins: []const JoinTerm = &.{},
     nested: []const NestedTerm = &.{},
+    windows: []const WindowTerm = &.{}, // query.win 的窗口函数（window 节点按下标指过来）
     /// group … by 键 into g：键的节点号 + 1（0 是没分组）；group 以后的 where 是 having，orderby / select 里的 g.key、g.count() 等是 group_key / agg 节点
     group: u32 = 0,
     having: []const u32 = &.{},
@@ -229,6 +239,23 @@ const Tr = struct {
         return if (count) subquery(self.a, sel) else exists(self.a, sel, false);
     }
 
+    // query.win 的窗口函数：分区、排序、值各自翻
+    fn window(self: *Tr, k: usize) !Expr {
+        if (k >= self.tree.windows.len) return error.unknown_window;
+        const term = self.tree.windows[k];
+        const part = mem.alloc(self.a, Expr, term.partition.len);
+        for n, i in term.partition, [0..) {
+            part[i] = try self.expr(n);
+        }
+        const ord = mem.alloc(self.a, Order, term.orders.len);
+        for o, i in term.orders, [0..) {
+            ord[i] = .{ .expr = try self.expr(o.node), .desc = o.desc };
+        }
+        const w = mem.create(self.a, Window);
+        w.* = .{ .func = term.func, .arg = if (term.value != 0) try self.expr(term.value - 1) else null, .partition = part, .order = ord };
+        return .{ .window = w };
+    }
+
     fn expr(self: *Tr, n: u32) !Expr {
         const node = self.tree.nodes[n];
         const a = self.a;
@@ -253,6 +280,7 @@ const Tr = struct {
             .starts_with => starts_with(a, try self.expr(node.a), node.s),
             .ends_with => ends_with(a, try self.expr(node.a), node.s),
             .group_key => try self.expr(self.tree.group - 1),
+            .window => try self.window(node.n as usize),
             .substr => call(a, .substr, if (node.n == 0) &.{ try self.expr(node.a), try self.expr(node.b) } else &.{ try self.expr(node.a), try self.expr(node.b), try self.expr((node.n - 1) as u32) }),
             .cond => case_when(a, try self.expr(node.a), try self.expr(node.b), try self.expr(node.n as u32)),
             .agg => if (node.func == .count) .count_star else call(a, node.func, &.{try self.expr(node.a)}),
@@ -485,7 +513,7 @@ fn per_parent_limit(a: mem.Allocator, n: Expr, items: []const SelectItem, fk: Ex
     }
     const w = mem.create(a, Window);
     w.* = .{ .partition = mem.dupe(a, Expr, &.{fk}), .order = order };
-    inner_items[items.len] = .{ .expr = .{ .row_number = w }, .alias = "rn" };
+    inner_items[items.len] = .{ .expr = .{ .window = w }, .alias = "rn" };
     const inner = mem.create(a, Select);
     inner.* = .{ .items = inner_items, .from = from, .joins = joins, .where = where };
     return .{

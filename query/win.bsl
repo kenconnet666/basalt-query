@@ -1,0 +1,103 @@
+//*
+窗口函数（对照 easy-query-ts 的 win.rowNumber / win.sum / win.lag、linq2db 的 Sql.Ext.RowNumber().Over()…）：只在 SQL 数据源的查询里用，
+编译器（selfhost/front/sema/query_sql.bsl）认出这个模块（单元前缀 query.win）的调用，翻成 `函数(值) OVER (PARTITION BY … ORDER BY …)`。
+
+    import query.win;
+    from p in posts orderby p.id select .{
+        .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.id)),   // 每个用户里按 id 倒序的序号
+        .running = win.sum(p.amount, win.over().partition_by(p.user_id).order_by(p.id)), // 累计（有 order_by 时默认的框是到当前行）
+        .prev = win.lag(p.title, win.over().order_by(p.id)),                            // 前一行的值（没有是 null）
+        .total = win.count(win.over()),                                                  // 全部的行数
+    }
+
+partition_by / order_by 可以连着写几个（按写的先后）。内存里没有“整个结果集”，调到这些函数会停下（只在查询里写）。
+*//
+
+/// 窗口：分区和排序（win.over() 开始，接着 partition_by / order_by / order_by_desc）
+pub const Over = struct {
+    pub fn partition_by(self: Over, key: $K) Over {
+        _ = key;
+        return self;
+    }
+
+    pub fn order_by(self: Over, key: $K) Over {
+        _ = key;
+        return self;
+    }
+
+    pub fn order_by_desc(self: Over, key: $K) Over {
+        _ = key;
+        return self;
+    }
+};
+
+pub fn over() Over {
+    return .{};
+}
+
+fn only_in_queries() noreturn {
+    #panic("query.win: window functions are only for queries on a SQL source");
+}
+
+/// 窗口里的序号（从 1 起）
+pub fn row_number(o: Over) i64 {
+    _ = o;
+    only_in_queries();
+}
+
+/// 排名（并列的同名次，后面跳号）
+pub fn rank(o: Over) i64 {
+    _ = o;
+    only_in_queries();
+}
+
+/// 排名（并列的同名次，后面不跳号）
+pub fn dense_rank(o: Over) i64 {
+    _ = o;
+    only_in_queries();
+}
+
+/// 窗口里的行数（COUNT(*) OVER (…)）
+pub fn count(o: Over) i64 {
+    _ = o;
+    only_in_queries();
+}
+
+/// 窗口里的和（有 order_by 时是累计）
+pub fn sum(v: $T, o: Over) T {
+    _ = v;
+    _ = o;
+    only_in_queries();
+}
+
+pub fn avg(v: $T, o: Over) ?f64 {
+    _ = v;
+    _ = o;
+    only_in_queries();
+}
+
+pub fn min(v: $T, o: Over) T {
+    _ = v;
+    _ = o;
+    only_in_queries();
+}
+
+pub fn max(v: $T, o: Over) T {
+    _ = v;
+    _ = o;
+    only_in_queries();
+}
+
+/// 窗口里前一行的值（第一行是 null）
+pub fn lag(v: $T, o: Over) ?T {
+    _ = v;
+    _ = o;
+    only_in_queries();
+}
+
+/// 窗口里后一行的值（最后一行是 null）
+pub fn lead(v: $T, o: Over) ?T {
+    _ = v;
+    _ = o;
+    only_in_queries();
+}

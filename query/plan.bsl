@@ -33,7 +33,7 @@ pub const Expr = union(enum) {
     exists: *const Exists,
     subquery: *const Select, // 标量子查询
     case_expr: *const Case, // CASE WHEN … THEN … ELSE … END（查询里的 if (c) a else b）
-    row_number: *const Window, // ROW_NUMBER() OVER (PARTITION BY … ORDER BY …)（嵌套投影的每个父行取前 n 条）
+    window: *const Window, // 函数(值) OVER (PARTITION BY … ORDER BY …)：query.win 的窗口函数、嵌套投影的每个父行取前 n 条
     count_star, // COUNT(*)
 };
 
@@ -41,8 +41,11 @@ pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
 
 pub const Case = struct { cond: Expr, then: Expr, otherwise: Expr };
 
-/// 窗口：分区和排序
-pub const Window = struct { partition: []const Expr = &.{}, order: []const Order = &.{} };
+/// 窗口函数（query.win）
+pub const WinFunc = enum { row_number, rank, dense_rank, count, sum, avg, min, max, lag, lead };
+
+/// 窗口：函数、值（row_number 这些没有；count 没有是 COUNT(*)）、分区和排序
+pub const Window = struct { func: WinFunc = .row_number, arg: ?Expr = null, partition: []const Expr = &.{}, order: []const Order = &.{} };
 
 /// 拦截器的占位：这张表（别名）是哪个实体、哪种语句
 pub const Hook = struct {
