@@ -323,6 +323,13 @@ test "写入：upsert（没有就插、有就改）和 delete_where（按 LINQ �
     try #expect(changed == 3); // tea（100）、a、b
     const notes = try fetch(a, &conn, from g in gadgets_up orderby g.id select .{ .id = g.id, .note = g.note, .price = g.price });
     try #expect(notes.len == 4 and notes[0].note.! == "cheap" and notes[0].price.cents == 1 and notes[3].note == null and notes[3].price.cents == 5000);
+    // 带 orderby / take：只动排在前面的几行（主键 IN 派生表）
+    const zero = Money{ .cents = 0 };
+    try #expect(try delete_where(a, &conn, (from g in gadgets_up where g.price > zero orderby g.price descending select g.id).take(1)) == 1);
+    const after = try fetch(a, &conn, from g in gadgets_up orderby g.id select g.id);
+    try #expect(after.len == 3 and after[2] == 11);
+    const two: ?[]const u8 = "two";
+    try #expect(try update_where(a, &conn, GadgetUp, .{ .note = two }, (from g in gadgets_up where g.price > zero orderby g.id select g.id).take(2)) == 2);
 }
 
 // 行为属性：@SoftDelete / @Version / @Default / @OnUpdate / @InsertOnly（真库）

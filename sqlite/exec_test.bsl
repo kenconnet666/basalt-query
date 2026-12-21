@@ -481,12 +481,21 @@ test "写入：upsert（没有就插、有就改）和 delete_where（按 LINQ �
     try #expect(changed == 3); // tea（100）、a、b
     const notes = try fetch(a, &db, from g in gadgets orderby g.id select .{ .id = g.id, .note = g.note, .price = g.price });
     try #expect(notes.len == 4 and notes[0].note.! == "cheap" and notes[0].price.cents == 1 and notes[3].note == null and notes[3].price.cents == 5000);
+    // 带 orderby / take：只动排在前面的几行（最贵的一行删掉；最便宜的两行改备注）
+    const zero = Money{ .cents = 0 };
+    try #expect(try delete_where(a, &db, (from g in gadgets where g.price > zero orderby g.price descending select g.id).take(1)) == 1);
+    const after = try fetch(a, &db, from g in gadgets orderby g.id select g.id);
+    try #expect(after.len == 3 and after[2] == 11);
+    const two: ?[]const u8 = "two";
+    try #expect(try update_where(a, &db, Gadget, .{ .note = two }, (from g in gadgets where g.price > zero orderby g.id select g.id).take(2)) == 2);
+    const tagged = try fetch(a, &db, from g in gadgets where g.note == two select g.id);
+    try #expect(tagged.len == 2);
     // 没写 where：不加 all() 报错（少写一句条件不会删光、改光）；加了才是整张表
     if (delete_where(a, &db, from g in gadgets select g.id)) |_| try #expect(false) else |e| try #expect(e == error.no_where_condition);
     if (update_where(a, &db, Gadget, .{ .note = cheap }, from g in gadgets select g.id)) |_| try #expect(false) else |e| try #expect(e == error.no_where_condition);
-    try #expect((try fetch(a, &db, from g in gadgets select g.id)).len == 4);
-    try #expect(try update_where(a, &db, Gadget, .{ .note = cheap }, (from g in gadgets select g.id).all()) == 4);
-    try #expect(try delete_where(a, &db, (from g in gadgets select g.id).all()) == 4);
+    try #expect((try fetch(a, &db, from g in gadgets select g.id)).len == 3);
+    try #expect(try update_where(a, &db, Gadget, .{ .note = cheap }, (from g in gadgets select g.id).all()) == 3);
+    try #expect(try delete_where(a, &db, (from g in gadgets select g.id).all()) == 3);
 }
 
 // 行为属性：@SoftDelete / @Version / @Default / @OnUpdate / @InsertOnly

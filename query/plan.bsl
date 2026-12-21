@@ -10,7 +10,8 @@ import sql;
 /// 参数的值：驱动的统一抽象里的（sql.Value，绑定时按类型走驱动）
 pub const Value = sql.Value;
 
-pub const TableRef = struct { name: []const u8, alias: []const u8 = "" };
+/// 表；sub 不是 null 时是派生表 `(SELECT …) alias`（name 不用）
+pub const TableRef = struct { name: []const u8, alias: []const u8 = "", sub: ?*const Select = null };
 
 /// 列：table 是表的别名（没有别名的单表查询留空）
 pub const Col = struct { table: []const u8 = "", name: []const u8 };
@@ -50,7 +51,8 @@ pub const Func = enum { lower, upper, length, coalesce, abs, count, sum, min, ma
 pub const Call = struct { func: Func, args: []const Expr };
 
 /// x IN (…)：items 空时渲染成常量（IN → 1 = 0，NOT IN → 1 = 1）
-pub const InList = struct { expr: Expr, items: []const Expr, negate: bool = false };
+/// x IN (a, b, …)；sel 不是 null 时是 x IN (SELECT …)（items 不用）
+pub const InList = struct { expr: Expr, items: []const Expr, negate: bool = false, sel: ?*const Select = null };
 
 /// x LIKE ? ESCAPE '\'：pattern 是已经转义好的文本（用 like_pattern / starts_with 这些造）
 pub const Like = struct { expr: Expr, pattern: []const u8, negate: bool = false };

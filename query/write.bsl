@@ -22,7 +22,7 @@ import .translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
 import .dialect.{Dialect};
 import .meta.{MetaOf, Meta};
-import .plan.{Expr, Assign, Value, col, bin};
+import .plan.{Expr, Assign, Value, InList, col, col_of, bin};
 import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select, SelectItem};
 import sql.{value_of};
@@ -188,9 +188,25 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
 
 /// 按条件批量删除：条件取一个查询（from … where … select …）的 where（选什么无所谓，只用 where）；查询里有 join 就不行
 /// （error.delete_needs_a_single_table）。sel 是 Query.plan 给的（条件里带着拦截器的占位）
-pub fn delete_where_stmt(a: mem.Allocator, d: Dialect, sel: Select, w: WriteCtx = .{}) !Rendered {
+pub fn delete_where_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, sel: Select, w: WriteCtx = .{}) !Rendered {
     if (sel.joins.len != 0 or sel.group.len != 0) return error.delete_needs_a_single_table;
-    return delete(a, d, .{ .table = sel.from, .where = sel.where, .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
+    return delete(a, d, .{ .table = sel.from, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
+}
+
+// 按条件删、改的条件：查询带了 orderby / take / skip 时只动排在前面的那几行——
+// `主键 IN (SELECT k FROM (SELECT 主键 AS k … ORDER BY … LIMIT n) x)`：各家都认的写法
+// （PostgreSQL 的 DELETE 没有 LIMIT；MySQL 不许 IN 子查询里有 LIMIT、也不许直接读正在改的表，套一层派生表就行）
+fn bulk_where(a: mem.Allocator, meta: *const Meta, sel: Select) !?Expr {
+    if (sel.limit == null and sel.offset == null and sel.order.len == 0) return sel.where;
+    if (meta.pk.len != 1) return error.limited_write_needs_single_pk;
+    const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
+    const inner = mem.create(a, Select);
+    inner.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of(sel.from.alias, pk), .alias = "k" }}), .from = sel.from, .where = sel.where, .order = sel.order, .limit = sel.limit, .offset = sel.offset };
+    const outer = mem.create(a, Select);
+    outer.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of("x", "k"), .alias = "k" }}), .from = .{ .name = "", .alias = "x", .sub = inner } };
+    const l = mem.create(a, InList);
+    l.* = .{ .expr = col_of(sel.from.alias, pk), .items = &.{}, .sel = outer };
+    return .{ .in_list = l };
 }
 
 /// 按条件批量 UPDATE：sets 是要改的字段（匿名结构体，字段名要是实体的字段：`.{ .price = Money{ .cents = 0 }, .note = null }`），
@@ -209,7 +225,7 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
     const act = active_of(w);
     act.before_update(&v);
     try finish_values(a, meta, &v, w);
-    return update(a, d, .{ .table = sel.from, .sets = try assigns_of(a, meta, &v), .where = sel.where, .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
+    return update(a, d, .{ .table = sel.from, .sets = try assigns_of(a, meta, &v), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
 }
 
 // 没有会话时：只有内置的 softDelete，按这条查询自己的开关

@@ -310,7 +310,7 @@
 | ${name}: writes / updates with expressions and conditions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates and deletes through many-navigation subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates a whole row by primary key | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / updates and deletes in batches with orderBy().limit(n) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / updates and deletes in batches with orderBy().limit(n) | 已移植 | 三个包的 upsert 和 delete_where | 主键 IN 派生表 |
 | ${name}: writes / deletes everything only with all() | 已移植 | sqlite/exec_test.bsl upsert 和 delete_where | 没写 where 报 no_where_condition，`.all()` 才是整张表 |
 | ${name}: writes / commits and rolls back transactions | 已移植 | 三个包 exec_test.bsl 的事务 |  |
 | ${name}: writes / serializes concurrent transactions that lock the same row | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

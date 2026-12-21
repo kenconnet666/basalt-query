@@ -52,7 +52,13 @@ const Printer = struct {
     }
 
     fn table(self: *Printer, t: TableRef) void {
-        self.ident(t.name);
+        if (t.sub) |sub| {
+            self.put("(");
+            self.select_body(sub.*, false);
+            self.put(")");
+        } else {
+            self.ident(t.name);
+        }
         if (t.alias.len != 0) {
             self.put(" ");
             self.put(t.alias);
@@ -133,6 +139,13 @@ const Printer = struct {
                 self.put(")");
             },
             .in_list => |l| {
+                if (l.sel) |sub| {
+                    self.expr(l.expr);
+                    self.put(if (l.negate) " NOT IN (" else " IN (");
+                    self.select_body(sub.*, false);
+                    self.put(")");
+                    return;
+                }
                 if (l.items.len == 0) { // 空列表：常量条件
                     self.put(if (l.negate) "1 = 1" else "1 = 0");
                     return;

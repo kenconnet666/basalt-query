@@ -167,7 +167,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 try q.check_bulk();
                 const sel = try q.plan(a);
                 const w = try self.wctx(a, sel.toggle);
-                const n = (try run(a, self.conn, try delete_where_stmt(a, d, sel, w))).affected;
+                const n = (try run(a, self.conn, try delete_where_stmt(a, d, q.metas[0](), sel, w))).affected;
                 try self.event(w, .{ .kind = .delete, .table = sel.from.name, .affected = n });
                 return n;
             }
@@ -314,7 +314,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         pub fn delete_where(a: mem.Allocator, conn: *C, q: $Q) !u64 {
             try q.check_bulk();
             const sel = try q.plan(a);
-            return (try run(a, conn, try delete_where_stmt(a, d, sel))).affected;
+            return (try run(a, conn, try delete_where_stmt(a, d, q.metas[0](), sel))).affected;
         }
 
         /// 按条件批量更新：sets 是要改的字段（`.{ .price = … }`），条件取一个查询的 where；返回改了几行
