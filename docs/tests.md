@@ -293,7 +293,7 @@
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
 | ${name}: queries / reads rows with decoded values | 已移植 | 端到端、类型钩子、Date / Uuid 的测试 |  |
-| ${name}: queries / escapes LIKE wildcards in the searched text | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / escapes LIKE wildcards in the searched text | 已移植 | 三个包的“?? / if / % / 字符串……”测试 | contains("%") 照字面找；修了 MySQL 的 ESCAPE |
 | ${name}: queries / filters through navigations and implicit subqueries | 已移植 | 导航的 LEFT JOIN、any / count 的测试 |  |
 | ${name}: queries / selects nullable navigations, aggregates and nested objects | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / assembles object trees with toList, nested two levels | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -302,7 +302,7 @@
 | ${name}: queries / pages with a total count | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / reuses builders without leaking state | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / explains a query where the dialect can | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / likes ignoring case and matches regular expressions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / likes ignoring case and matches regular expressions | 部分移植 | 三个包的“?? / if / % / 字符串……”测试 | 不分大小写：to_lower_ascii(a).contains(…)；正则没做（SQLite 没有自带的 REGEXP） |
 | ${name}: queries / combines and / or / not helpers | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / uses dialect functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / rejects outer navigations inside toList filters | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

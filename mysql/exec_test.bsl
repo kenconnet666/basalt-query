@@ -514,6 +514,10 @@ test "LINQ：?? / if / % / 字符串和数的方法翻成 SQL（COALESCE、CASE�
     try #expect(rows[0].dist == 7 and rows[2].capped == 20 and rows[0].floor == 0);
     const trimmed = try fetch(a, &conn, from p in people where p.name.trim() == "Ada" select p.id);
     try #expect(trimmed.len == 1 and trimmed[0] == 1);
+    // 不分大小写地找：先转小写再 contains（lower(name) LIKE '%bob%'）；LIKE 的通配符照字面找
+    const ci = try fetch(a, &conn, from p in people where p.name.to_lower_ascii(a).contains("bob") select p.id);
+    try #expect(ci.len == 1 and ci[0] == 2);
+    try #expect((try fetch(a, &conn, from p in people where p.name.contains("%") select p.id)).len == 0);
     // 截取（按字符，从 0 数、左闭右开，同 s[i..j]）和拼接（fmt.alloc_print 的插值）
     const cut = try fetch(a, &conn, from p in people orderby p.id select .{ .head = p.name[0..2], .rest = p.name[1..], .label = fmt.alloc_print(a, $"{p.name}#{p.id}!") });
     try #expect(cut[1].head == "Bo" and cut[1].rest == "ob" and cut[1].label == "Bob#2!" and cut[2].label == "Cy#3!");

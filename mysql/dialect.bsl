@@ -36,6 +36,7 @@ pub const mysql_dialect = Dialect{
     .quote_close = '`',
     .caps = .{ .right_join = true, .window = true, .row_locks = true },
     .no_limit = "18446744073709551615", // 只有 OFFSET 时：MySQL 不认 LIMIT -1（官方文档的写法）
+    .like_escape = "'\\\\'", // '\\'：MySQL 的字符串里反斜杠要写两个
     .func_name = func_name,
     .offset_needs_limit = true,
     .max_params = 65535,

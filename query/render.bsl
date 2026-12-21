@@ -248,7 +248,8 @@ const Printer = struct {
                 self.expr(l.expr);
                 self.put(if (l.negate) " NOT LIKE " else " LIKE ");
                 self.param(.{ .text = l.pattern });
-                self.put(" ESCAPE '\\'");
+                self.put(" ESCAPE ");
+                self.put(self.d.like_escape);
             },
             .exists => |x| {
                 self.put(if (x.negate) "NOT EXISTS (" else "EXISTS (");

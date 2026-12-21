@@ -30,6 +30,8 @@ pub const Dialect = struct {
     func_name: *const fn (Func) ?[]const u8,
     /// LIMIT / OFFSET 要不要在没有 LIMIT 时补一个很大的数（SQLite、MySQL 的 OFFSET 前面必须有 LIMIT）
     offset_needs_limit: bool,
+    /// LIKE 的转义字符（反斜杠）在 SQL 里怎么写：MySQL 的字符串里反斜杠本身是转义（默认的 sql_mode），要写两个
+    like_escape: []const u8 = "'\\'",
     /// 只有 OFFSET 时补的 LIMIT（SQLite 认 -1；MySQL 要一个很大的数，官方文档写的是 18446744073709551615）
     no_limit: []const u8 = "-1",
     /// 一条语句最多几个绑定参数（超过要拆：INSERT 按行拆，IN 列表太长是错误）

@@ -59,6 +59,8 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：修了 MySQL 上 contains / starts_with / ends_with 的 `ESCAPE '\'`：MySQL 的字符串里反斜杠本身是转义（默认的 sql_mode），`'\'` 没有结束，
+  语句准备就失败（以前 MySQL 没测过 contains）；方言加了 `like_escape`，MySQL 写 `'\\'`。不分大小写地找写 `p.name.to_lower_ascii(a).contains("bob")`（lower(…) LIKE）。
 - 2026-12-21：查询里的 `x in ids`（运行时的切片）/ `not in` / `x in [lo..hi)`（区间翻成比较）：驱动包的 `sql.Value` 加了 `.many`（不拷，指着调用的人的切片，
   按元素类型转成 Value），渲染 IN 时展开成一个个占位符（编译期翻好的计划不知道有几个），展开以后是空的写常量条件。驱动不收 `.many`。三个真库测过。
 - 2026-12-21：`update_only(a, conn, E, row, &.{"note"})`（会话上也有）：按主键只改给的字段（编译期查字段名；@Version / @OnUpdate 照常）；
