@@ -328,7 +328,7 @@
 | ${name}: functions and CASE / runs string functions | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | trim、len、lower、s[i..j]、fmt.alloc_print 拼接 |
 | ${name}: functions and CASE / runs math functions | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | %、abs、least / greatest |
 | ${name}: functions and CASE / adds days and months and diffs dates | 已移植 | 三个包的“日期的年月日、add_days、to_days” | 加月份没做（std 的 Date 没有 add_months） |
-| ${name}: functions and CASE / casts and nullIfs | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: functions and CASE / casts and nullIfs | 已移植 | 三个包的函数库测试 | as 转换；nullif 是 if … null |
 | ${name}: functions and CASE / builds CASE WHEN with literal and expression branches | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | if (c) a else b |
 | ${name}: functions and CASE / uses CASE inside conditions and aggregates | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | where 里的 if；聚合里没测 |
 | ${name}: extension column types / round-trips decimal.js, 64-bit integers and every @internationalized/date type | 已移植 | 三个包的十进制列测试 | d64 / i64；日期时间见 Date / DateTime 的测试 |
@@ -394,7 +394,7 @@
 | ${name}: function library (official func/*) / string functions: pad, trim, compare, notStartsWith, text template | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / math functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / date functions: parts, format, add, diff, now | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: function library (official func/*) / greatest / least ignore NULL | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: function library (official func/*) / greatest / least ignore NULL | 已移植 | 三个包的函数库测试 | basalt 写明 ??（各家对 NULL 不一样） |
 | ${name}: function library (official func/*) / joining: in groups, on navigations and on group joins | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / json functions: element, text, length, has (official func/json) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / window value functions: firstValue / lastValue / nthValue | 部分移植 | 窗口函数的测试 | first_value / last_value 做了，nth_value 没做 |

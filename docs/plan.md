@@ -59,6 +59,8 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：查询里的 `x as T`（`cast_int` / `cast_float` / `cast_text` / `cast_decimal`，各方言的 CAST 模板）、文字模板 `$"用户 {u.name}，{u.age} 岁"`（concat + cast_text）；
+  nullif 写成 `if (u.age == 30) null else u.age`（CASE），带 NULL 的 greatest / least 写明 `??`，不以 … 开头写 `!s.starts_with(…)`。三个真库测过。
 - 2026-12-21：stream 读完（deinit）时报给 on_execute（SQL、参数、读了几行、从开始到读完的时间；事务里也一样）；聚合和 take / skip 一起报 `aggregate_with_limit`
   （原来悄悄丢掉 take、数的是全部；要的话先当源再聚合）；`x in 子查询` 的子查询选了整行 / 几列是编译错误（原来到运行时 prepare 失败）。三个真库测过。
 - 2026-12-21：十进制列（d64 / d128）：驱动的 `Value.dec` 按文本送，PG numeric、MySQL DECIMAL 读回精确（0.10 + 0.20 的 SUM 是 0.30、`e.amount * 2`、`+ 1.05` 都精确）；

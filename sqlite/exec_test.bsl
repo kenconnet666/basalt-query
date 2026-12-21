@@ -1656,6 +1656,18 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     try #expect(by_latest.len == 1 and by_latest[0] == "bob");
     const latest_u = try fetch(a, &db, from u in users orderby u.id select .{ .name = u.name, .latest = u.latest_post.title });
     try #expect(latest_u[0].latest.! == "hi" and latest_u[2].latest == null);
+    // 函数库：转换、nullif（if … null）、文字模板（插值）、带 NULL 的 max / min（?? 写明）、不以 … 开头
+    const fx = try fetch(a, &db, from u in users where u.name == "alice" select .{
+        .dbl = u.age as f64,
+        .nulled = if (u.age == 30) null else u.age,
+        .kept = if (u.age == 31) null else u.age,
+        .label = $"用户 {u.name}，{u.age} 岁",
+        .hi = u.age.max(40),
+        .lo = u.age.min(20),
+    });
+    try #expect(fx[0].dbl == 30.0 and fx[0].nulled == null and fx[0].kept.! == 30 and fx[0].label == "用户 alice，30 岁" and fx[0].hi == 40 and fx[0].lo == 20);
+    const not_a = try fetch(a, &db, from u in users where !u.name.starts_with("a") and !u.name.ends_with("ol") orderby u.id select u.name);
+    try #expect(not_a.len == 1 and not_a[0] == "bob");
     // 显式连接：三张表、条件在连进来的表上、数一数、分页
     const dn_comments = query.Source(DnComment){};
     const three = from u in users join p in dn_posts on u.id equals p.user_id join c in dn_comments on p.id equals c.post_id where u.name == "alice" and c.body.contains("n") orderby c.id select .{ .title = p.title, .body = c.body };

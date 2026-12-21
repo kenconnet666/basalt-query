@@ -23,6 +23,7 @@ fn func_name(f: Func) ?[]const u8 {
         .max => "max",
         .avg => "avg",
         .count_distinct => null, // render 自己写 COUNT(DISTINCT x)
+        .cast_int, .cast_float, .cast_text, .cast_decimal => null, // func_sql 的模板：CAST(x AS 各家的类型名)
         .substr => "substr", // 从 1 数、按字符
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat, .same => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour => null, // 日期截断：func_sql 的模板
@@ -57,6 +58,10 @@ fn sqlite_func_sql(f: Func) ?[]const u8 {
         .to_days => "CAST(julianday($1) - 2440587.5 AS INTEGER)",
         .concat => "($1 || $2)",
         .same => "($1 IS $2)",
+        .cast_int => "CAST($1 AS INTEGER)",
+        .cast_float => "CAST($1 AS REAL)",
+        .cast_text => "CAST($1 AS TEXT)",
+        .cast_decimal => "CAST($1 AS NUMERIC)",
         // 日期截断：日期是 ISO 文本；周从星期一起（%w 是星期日为 0）
         .trunc_year => "strftime('%Y-01-01', $1)",
         .trunc_quarter => "printf('%s-%02d-01', strftime('%Y', $1), ((CAST(strftime('%m', $1) AS INTEGER) - 1) / 3) * 3 + 1)",
