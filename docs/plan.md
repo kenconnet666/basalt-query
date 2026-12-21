@@ -61,7 +61,7 @@
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
 - 2026-12-21：原生 SQL：`sql_query(a, conn, "… where id in (?) and name <> ?", .{ ids, "x" }, Row)` / `sql_exec`（render.raw）：? 依次换成方言的占位符，
   切片展开成 ?, ?, …（空的报 empty_list），`query.Ident{ .name }` 写成加引号的标识符，单引号字符串里的 ? 不算，个数对不上报 placeholder_count。三个真库测过。
-  （顺手发现：exec.bsl 里泛型参数 `$A` 悄悄盖住了模块里的 `A`，报错指在别处——编译器该对泛型参数和外层名字重名给警告，记在 basalt 的计划里。）
+  （顺手发现：exec.bsl 里泛型参数 `$A` 悄悄盖住了模块里的 `A`，报错指在别处——编译器改了：泛型参数和模块里的名字重名同普通参数一样报 S003。）
 - 2026-12-21：执行钩子：拦截器加默认方法 `on_execute(ev: *const ExecEvent)`（SQL、参数、改了几行 / 读了几行、用了多少纳秒、出错了是什么；对照 easy-query-ts 的 onExecute），
   会话上的 fetch 和各种写都报（自己定的：挂在已有的拦截器上，不另起一套回调）。没报的：insert_one / insert_returning 的主键、读回整行，stream，嵌套投影。SQLite 测过。
 - 2026-12-21：`stream(a, conn, q)`（会话上也有）：一行一行读（驱动的游标是流式的），`var rows = try stream(…); defer rows.deinit(); while (try rows.next()) |r| …`；
