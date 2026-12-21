@@ -4,9 +4,9 @@
 
 | 层 | 放什么 | 依赖 |
 |---|---|---|
-| core | 实体声明（`@entity`、列属性）、查询表达式树（语言的 `#QueryExpr`，查询在编译期交给 `translate`）、**和方言无关的 SQL 语法树 `Plan`**（Select / From / Join / Where / Group / Order / Limit，表达式节点：列、常量、参数、运算、函数调用） | std.db |
+| core | 实体声明（`@entity`、列属性）、查询表达式树（语言的 `#QueryExpr`，查询在编译期交给 `translate`）、**和方言无关的 SQL 语法树 `Plan`**（Select / From / Join / Where / Group / Order / Limit，表达式节点：列、常量、参数、运算、函数调用） | sql（basalt-sql-drive） |
 | dialect | 每个数据库一个小模块：`sqlite` / `postgres` / `mysql`。把 `Plan` 渲染成 SQL 文本 + 参数列表，管：标识符引号、占位符（`?` / `$1` / `?1`）、布尔和类型名、分页写法、`RETURNING`、upsert、函数映射表、**能力表** | core |
-| 执行 | 经驱动跑渲染出来的 SQL，结果按位置解码（`std.db.decode`） | 驱动（可选） |
+| 执行 | 经驱动跑渲染出来的 SQL，结果按位置解码（`sql.decode`） | 驱动（可选） |
 
 驱动仓库只管传输和编码（连接、认证、协议、值的编解码）；**方言不放进驱动**：同一个驱动可以接不同方言（MySQL 驱动连 MariaDB 或 TiDB），方言只和 SQL 的写法有关。
 
@@ -31,11 +31,15 @@
 
 ## 3. 和驱动的接口
 
-现在三个驱动形状一样的部分：`query_args(sql, args) → Result`、`Result.decode(Row, i)`（走 `std.db`）；SQLite 是 `prepare` / `bind_all` / `next(Row)`。等 ORM 第一版把真实需要的口子摸清以后，把“驱动协议”（`exec` / `query` / 事务 / 占位符风格）收进 `std.db` 的一个编译期接口，驱动各自实现；ORM 只对这个接口写。在那之前 ORM 对三个驱动各写一个薄的适配（`exec` 和 `query`），放在 `exec/` 里。
+驱动在 [basalt-sql-drive](https://github.com/kenconnet666/basalt-sql-drive)（用户 2026-12-21 定：三个驱动仓库和原来的 `std.db` 并成一个仓库）。它的 `sql` 包是**统一契约**
+`sql.Conn`（`execute(text, args) !Exec`、`cursor(text, args) !Rows`、`ping`、`close`，关联常量 `Rows`、`returning`），三个驱动各自实现。
+ORM 只对这个契约写：`query.Adapter(C, 方言)`（`query/adapter.bsl`）是一份泛型的执行（`fetch` / `scalar` / `fetch_one` / `insert` / `insert_one` / `update` / `delete` /
+`upsert` / `hard_delete` / `update_where` / `delete_where`、嵌套投影的 `Ops`），三个适配包各用自己的连接类型和方言展开一份（`exec.bsl` 里一行转发）；
+数据库之间的差别都在驱动和方言里（参数怎么绑、影响行数和新行主键从哪来：`C.returning` 为 true 时写 `INSERT … RETURNING`）。参数值 `Value`、`value_of`、连接池 `Pool` 也在 `sql` 包。
 
 ## 4. 依赖
 
-库本身只依赖 `std.db`；驱动是使用的人自己加的依赖。本仓库的测试用 `package.jsonc` 里的三个驱动（开发时 `path` 指向并排的本机仓库，发布时换成 `url` + `hash`，`basalt pack` 打的包）。真数据库的测试（SQLite 的 `:memory:`、WSL / CI 里的 PostgreSQL 和 MySQL 容器）和内存查询做差分：同一批查询在内存里和在库里结果必须一样。
+核心包 `query` 只依赖 basalt-sql-drive 的 `sql`（统一抽象，不含具体的数据库）；具体的驱动是适配包和使用的人加的依赖。本仓库的测试用 `package.jsonc` 里的三个驱动（开发时 `path` 指向并排的本机仓库，发布时换成 `url` + `hash`，`basalt pack` 打的包）。真数据库的测试（SQLite 的 `:memory:`、WSL / CI 里的 PostgreSQL 和 MySQL 容器）和内存查询做差分：同一批查询在内存里和在库里结果必须一样。
 
 ## 5. 实体怎么声明（重新设计，2026-12-20；待用户确认）
 
@@ -190,9 +194,9 @@ from o in orders where of_tenant(o, 7) select o                 // 到处能用
 ```
 basalt-query/
   basalt.workspace.jsonc        "members": ["query", "migrate", "sqlite", "postgres", "mysql"]
-  query/      包 query            核心：属性（attrs）、关系（relations）、Plan（plan）、方言接口和 ansi（dialect）、渲染器（render）；只依赖 std
+  query/      包 query            核心：属性（attrs）、关系（relations）、Plan（plan）、方言接口和 ansi（dialect）、渲染器（render）、照契约写的泛型执行（adapter）；依赖 sql
   migrate/    包 query.migrate    迁移：版本文件、历史表、校验和、锁；对数据库的操作经一个编译期的 Backend 接口；只依赖 std
-  sqlite/     包 query.sqlite     SQLite 的方言实例（sqlite_dialect）+ 经 basalt-sqlite 跑 Plan（all / run）+ 迁移的 Backend；依赖 query、query.migrate、驱动 sqlite
+  sqlite/     包 query.sqlite     SQLite 的方言实例（sqlite_dialect）+ 经驱动 sqlite 跑 Plan（query.Adapter 的实例）+ 迁移的 Backend；依赖 query、query.migrate、sql、驱动 sqlite
   postgres/   包 query.postgres   同上，PostgreSQL（依赖驱动 postgres）
   mysql/      包 query.mysql      同上，MySQL / MariaDB（依赖驱动 mysql）
   docs/  README.md  LICENSE
@@ -201,10 +205,10 @@ basalt-query/
 **依赖只能往下**（工作区检查，成员之间用 `"path"`）：
 
 ```
-query.sqlite / query.postgres / query.mysql  ──→  query  ──→  std
+query.sqlite / query.postgres / query.mysql  ──→  query  ──→  sql（basalt-sql-drive）──→  std
         │                                          ↑
         ├──→ query.migrate ────────────────────────┘（migrate 不依赖 query：只依赖 std，不用 ORM 的项目能单独用）
-        └──→ 驱动：sqlite / postgres / mysql（各自的仓库）
+        └──→ 驱动：sqlite / postgres / mysql（basalt-sql-drive 仓库里的包，都依赖 sql）
 ```
 
 - **为什么按数据库拆适配包，不是按功能拆**：用户只依赖自己用的数据库（`query` + `query.postgres`），不会编进别的驱动；方言和执行放一起（方言只有它的驱动用得上，一起改一起发）；核心包不认识任何一个具体数据库，所以加一个数据库不用动核心。
@@ -222,15 +226,15 @@ query.sqlite / query.postgres / query.mysql  ──→  query  ──→  std
 
 整仓库解开在全机器一份的仓库里，所以成员之间的 `"path": "../query"` 在使用的人那里照样成立（不用发布时改写成链接）。
 
-**驱动的依赖**（驱动在别的仓库）：适配包的 `package.jsonc` 里写驱动的 release 链接 + 哈希（驱动打了 release 以后）；**开发时**在工作区文件里用 `"overrides"` 换成并排放着的本机仓库：
+**驱动的依赖**（驱动在 basalt-sql-drive 仓库）：适配包的 `package.jsonc` 里写驱动的 release 链接 + 哈希（驱动打了 release 以后）；**开发时**在工作区文件里用 `"overrides"` 换成并排放着的本机仓库：
 
 ```jsonc
 // basalt.workspace.jsonc
 { "members": […],
-  "overrides": { "sqlite": { "path": "../basalt-sqlite" }, "postgres": { "path": "../basalt-postgres" }, "mysql": { "path": "../basalt-mysql" } } }
+  "overrides": { "sql": { "path": "../basalt-sql-drive/sql" }, "sqlite": { "path": "../basalt-sql-drive/sqlite" }, "postgres": { "path": "../basalt-sql-drive/postgres" }, "mysql": { "path": "../basalt-sql-drive/mysql" } } }
 ```
 
-（现在驱动还没有 release，适配包里暂时直接写 `"path": "../../basalt-sqlite"`；打了第一个 release 以后换成链接 + 哈希、开发用 `overrides`。）
+（现在驱动还没有 release，包里暂时直接写 `"path": "../../basalt-sql-drive/sqlite"`；打了第一个 release 以后换成链接 + 哈希、开发用 `overrides`。）
 
 **测试**：
 - 不连数据库的（核心的渲染、属性、关系、迁移的文件解析和校验和、SQLite 的 `:memory:`）在哪都能跑，CI 的每个平台都跑；

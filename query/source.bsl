@@ -9,9 +9,8 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
-import std.core.time;
-import std.core.bytes;
 import .plan.{Value, Select};
+import sql.{value_of};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
 import .translate.{translate, translate_sym, apply_agg, plan_nested, check_tree, Tree, Var, Agg};
 
@@ -390,20 +389,4 @@ fn tree_problem(tree: Tree, metas: []const MetaFn) u8 {
     }
     t.vars = vars[0..metas.len];
     return check_tree(&t);
-}
-
-pub fn value_of(v: $T) Value {
-    const k = #type_kind(T);
-    if (k == .optional) {
-        if (v) |x| return value_of(x);
-        return .null_;
-    }
-    if (#has_decl(T, "DbType")) return value_of(v.to_db()); // 用户自己的类型：库里存的是 DbType，写的一侧靠它的 to_db（读的一侧 std.db.read_column 靠 from_db）
-    if (k == .int) return .{ .int = v as i64 };
-    if (k == .float) return .{ .float = v as f64 };
-    if (k == .bool) return .{ .boolean = v };
-    if (T == time.Date) return .{ .date = v };
-    if (T == time.DateTime) return .{ .datetime = v };
-    if (T == bytes.Uuid) return .{ .uuid = v };
-    return .{ .text = v };
 }

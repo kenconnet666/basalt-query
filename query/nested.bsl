@@ -3,14 +3,15 @@
 （where 外键 IN (所有父键)），子行按外键拼回各自的父行的 Nested 字段里——两条查询，不是 N+1。
 各数据库的适配包给一个 Ops（编译期的）：
     Ops.dialect                                 方言
-    Ops.rows(a, conn, rendered, Row, Key)       跑一条查询，每行解码成 Row 再带上后面的键列（std.db.Keyed(Row, Key)）
+    Ops.rows(a, conn, rendered, Row, Key)       跑一条查询，每行解码成 Row 再带上后面的键列（sql.Keyed(Row, Key)）
 *//
 
 import std.core.mem;
 import std.core.collections.{HashMap};
 import .plan.{Value};
 import .render.{select};
-import .source.{value_of, ItemOf};
+import .source.{ItemOf};
+import sql.{value_of};
 
 // 键是文本时拷一份（驱动给的文本只到下一次取行前有效）
 pub fn own_key(a: mem.Allocator, T: type, v: T) T {

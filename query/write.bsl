@@ -18,7 +18,7 @@ import .meta.{MetaOf};
 import .plan.{Expr, Assign, Value, col, bin};
 import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select};
-import .source.{value_of};
+import sql.{value_of};
 
 fn with_default(T: type, v: T, by: *const fn () i64) T {
     if (#type_kind(T) == .int) return if (v == 0) (by() as T) else v; // 按字段类型判断的条件会被剪掉：别的类型的字段不查这一句

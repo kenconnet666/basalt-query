@@ -249,7 +249,6 @@ const Tr = struct {
     }
 };
 
-
 const Seen = struct { base: []const u8, rel: []const u8, alias: []const u8 };
 
 /// `@SoftDelete` 的实体：读（根表、联接、导航、子查询）一律只看没删的行——这个别名下的“没删”条件；没有这个属性的实体是 null

@@ -18,15 +18,16 @@
 - 2026-12-20：SQL 数据源里 has_many 的 `any(|p| => 条件)` / `count()` 做了（translate 的 exists / count 节点 → 相关子查询，SQLite 真库测过）。还没做：many_to_many、显式 join、select 里的嵌套投影。
 - 2026-12-20：`verify`（实体对照表结构，只读）做了：核心 `compare_columns` + 三个库各读自己的列清单（SQLite 的 PRAGMA、PG / MySQL 的 information_schema），真库测过。
 - 2026-12-20：`migrate.load_dir`（读目录、方言覆盖、重复版本报错）和命令行 `cli/`（`basalt-migrate up|status --db <网址> --dir <目录>`；SQLite / PG / MySQL 都跑过，退出码 0 / 1 迁移有问题 / 2 用法 / 3 连不上或执行出错）。网址的主机只认 IP 和 localhost（`Address.parse` 不解析主机名）。
-- 2026-12-20：连接池 `query.Pool(C, O)`（固定上限、借 / 还 / 坏连接 discard、满了等，多线程测过，PG 真连接测过）；驱动的 index.bsl 里“连接池”不再算驱动自己的活。
+- 2026-12-21：驱动换到 basalt-sql-drive（三个驱动仓库和 basalt 的 std.db 并成一个仓库）；执行收成一份照统一契约（`sql.Conn`）写的泛型 `query.Adapter(C, 方言)`，三个适配包的 exec.bsl 从各一百四五十行变成一行一个转发；`Value` / `value_of` / `own_row` / `Pool` 挪到 `sql` 包。
+- 2026-12-20：连接池 `query.Pool(C, O)`（2026-12-21 挪到 basalt-sql-drive 的 `sql.Pool`，`query.Pool` 是转出来的同一个）（固定上限、借 / 还 / 坏连接 discard、满了等，多线程测过，PG 真连接测过）；驱动的 index.bsl 里“连接池”不再算驱动自己的活。
 - 2026-12-20：many_to_many 的 `any` / `count` 做了（从中间表出发连目标表的相关子查询，SQLite 真库测过）。
 - 2026-12-20：SQL 数据源的显式 `join`（内连接，最多连两个别的源：`run_join` / `run_join3`，lambda 参数类型取各源的 `Entity`）做了，SQLite 真库测过；`left join` 到 SQL 源还没做（连接变量要是 `?T`）。
 - 2026-12-20：实体元数据改回纯编译期常量（编译期能调函数指针了）；`run_query` / `run_join` 的树是 comptime 参数，里面跑不分配的 `check_tree`：字段名、关系名拼错、对一对多关系直接导航都是编译错误。完整的编译期翻译（translate 生成 Plan）还差编译期能用分配器（解释器不支持接口调用）。
 - 2026-12-20：SQL 数据源的 `left join`（`run_left_join`，连接变量 `?Entity`，SQLite 真库测过；只能单独一个 join）。
 - 2026-12-20：实体字段和查询参数能用 `Date` / `DateTime` / `Uuid`（std.core 的类型）：`Value` 多了三个变体，三个数据库适配都按各自的写法绑（SQLite 是 ISO 文本，PG / MySQL 走文本协议），读回来按 `parse` 解；三个库真库测过。
 - 2026-12-20：SQL 数据源里 `join` / `left join` / `right join` 可以混着写（最多两个别的源）：可空的变量用 `源.left()`（`Entity` 是 `?实体`）。
-- 2026-12-20：嵌套投影做了（`.posts = from p in u.posts … select …`：主查询多选父键、一条 IN 子查询拼回；`query.Nested` 占位类型、`fetch_nested`、`std.db.decode_keyed`；SQLite / PG / MySQL 真库测过）。
-- 2026-12-20：SQL 数据源的聚合（`collect count / sum / min / max / avg / first`：`Query` 上同名方法改 `Tree.agg`，适配器 `scalar` / `fetch_one`）、一列的结果（`select p.name` 直接得到 `[]const u8`，`std.db.decode` 认标量行类型）、`group … into g`（GROUP BY / HAVING，`g.key`、`g.count()`、`g.sum(|x| => …)`、`min` / `max` / `avg`；`GroupView` 只用来推类型）都做了，三个库真库测过。顺手修了 `translate` 里一处指着栈上临时数组返回的悬空切片。
+- 2026-12-20：嵌套投影做了（`.posts = from p in u.posts … select …`：主查询多选父键、一条 IN 子查询拼回；`query.Nested` 占位类型、`fetch_nested`、`sql.decode_keyed`；SQLite / PG / MySQL 真库测过）。
+- 2026-12-20：SQL 数据源的聚合（`collect count / sum / min / max / avg / first`：`Query` 上同名方法改 `Tree.agg`，适配器 `scalar` / `fetch_one`）、一列的结果（`select p.name` 直接得到 `[]const u8`，`sql.decode` 认标量行类型）、`group … into g`（GROUP BY / HAVING，`g.key`、`g.count()`、`g.sum(|x| => …)`、`min` / `max` / `avg`；`GroupView` 只用来推类型）都做了，三个库真库测过。顺手修了 `translate` 里一处指着栈上临时数组返回的悬空切片。
 - 2026-12-20：`group` 可以接一个 `join`（`GroupView2`，聚合的 lambda 收两个范围变量），SQLite 真库测过。
 - 2026-12-20：嵌套投影也认多对多（子查询从中间表出发连目标表，外键列是中间表里的 through_from），三个库真库测过。
 - 2026-12-20：整棵查询树在**编译期**翻成 Plan：`run_query` / `run_join` 在编译期跑 `translate_sym`，参数留 `Expr.param(i)` 占位，结果是常量的 `Select`；`Query.plan` 在运行时只填 `Select.bound`（参数）、`limit` / `offset`，聚合用 `apply_agg` 套在上面（`translate` 的聚合也走同一个函数）；渲染时 `.param(i)` 按下标取 `bound`。嵌套投影的子查询（父键是运行时的值）仍在运行时翻。要的编译器能力（编译期分配、接口值、`*const T` 物化）在 basalt 里做了（`run/comptime_alloc`）。三个数据库的测试数量和结果同改之前。

@@ -5,20 +5,10 @@
 *//
 
 import std.core.mem;
-import std.core.time;
-import std.core.bytes;
+import sql;
 
-/// 参数的值（绑定时按类型走驱动）
-pub const Value = union(enum) {
-    null_: void,
-    int: i64,
-    float: f64,
-    text: []const u8,
-    boolean: bool,
-    date: time.Date, // 日期、日期时间、UUID：驱动按自己的写法绑（SQLite 是 ISO 文本，PG / MySQL 走文本协议）
-    datetime: time.DateTime,
-    uuid: bytes.Uuid,
-};
+/// 参数的值：驱动的统一抽象里的（sql.Value，绑定时按类型走驱动）
+pub const Value = sql.Value;
 
 pub const TableRef = struct { name: []const u8, alias: []const u8 = "" };
 

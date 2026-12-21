@@ -1,5 +1,5 @@
 name: 准备 basalt 和并排的驱动仓库
-description: 签出 basalt 和三个驱动，取工具链、现编 basalt（编译器）。调用前要先把本仓库签出到 basalt-query
+description: 签出 basalt 和 basalt-sql-drive（统一抽象 sql 和三个驱动），取工具链、现编 basalt（编译器）。调用前要先把本仓库签出到 basalt-query
 runs:
   using: composite
   steps:
@@ -9,16 +9,8 @@ runs:
         path: basalt
     - uses: actions/checkout@v7
       with:
-        repository: kenconnet666/basalt-sqlite
-        path: basalt-sqlite
-    - uses: actions/checkout@v7
-      with:
-        repository: kenconnet666/basalt-postgres
-        path: basalt-postgres
-    - uses: actions/checkout@v7
-      with:
-        repository: kenconnet666/basalt-mysql
-        path: basalt-mysql
+        repository: kenconnet666/basalt-sql-drive
+        path: basalt-sql-drive
     - name: 腾出磁盘、准备工具链目录（LLVM 的包解开十来 GB）
       shell: bash
       run: |

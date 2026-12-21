@@ -55,7 +55,6 @@ test "verify：实体和表结构对照" {
     try #expect(issues.len == 1 and issues[0].field == "name" and issues[0].what == .nullable_mismatch);
 }
 
-
 @Table(.{ .name = "events_t" })
 const Event = struct { @Pk id: bytes.Uuid, title: []const u8, day: time.Date, at: ?time.DateTime };
 

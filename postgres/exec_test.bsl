@@ -72,7 +72,6 @@ test "连接池：真 PostgreSQL 连接借出去用、还回来再用" {
     h2.release();
 }
 
-
 @Table(.{ .name = "events_t" })
 const Event = struct { @Pk id: bytes.Uuid, title: []const u8, day: time.Date, at: ?time.DateTime };
 

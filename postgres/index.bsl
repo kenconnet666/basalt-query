@@ -1,5 +1,5 @@
 //*
-query.postgres：PostgreSQL 的方言（dialect.bsl）+ 经 basalt-postgres 跑 Plan + 迁移的 Backend。方言已做，执行和迁移还没做。
+query.postgres：PostgreSQL 的方言（dialect.bsl）+ 经 basalt-sql-drive 的 postgres 跑 Plan（query.Adapter 照统一契约展开） + 迁移的 Backend。
 *//
 
 pub import .dialect.{postgres_dialect};

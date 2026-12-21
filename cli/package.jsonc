@@ -7,8 +7,8 @@
     "query_sqlite": { "path": "../sqlite" },
     "query_postgres": { "path": "../postgres" },
     "query_mysql": { "path": "../mysql" },
-    "sqlite": { "path": "../../basalt-sqlite" },
-    "postgres": { "path": "../../basalt-postgres" },
-    "mysql": { "path": "../../basalt-mysql" },
+    "sqlite": { "path": "../../basalt-sql-drive/sqlite" },
+    "postgres": { "path": "../../basalt-sql-drive/postgres" },
+    "mysql": { "path": "../../basalt-sql-drive/mysql" },
   },
 }

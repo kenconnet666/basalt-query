@@ -1,6 +1,9 @@
-// query：核心——实体的属性、关系、和方言无关的 Plan、方言的接口和渲染器；只依赖 std，不依赖任何驱动（docs/design.md 第 8 节）
+// query：核心——实体的属性、关系、和方言无关的 Plan、方言的接口和渲染器、照驱动契约（sql.Conn）写的泛型执行（adapter.bsl）；
+// 依赖 basalt-sql-drive 的 sql（统一抽象），不依赖任何具体的驱动（docs/design.md 第 8 节）
 {
   "name": "query",
   "version": "0.1.0",
-  "deps": {},
+  "deps": {
+    "sql": { "path": "../../basalt-sql-drive/sql" },
+  },
 }

@@ -10,7 +10,7 @@ test "postgres：引号和占位符" {
     defer arena.deinit();
     const a = arena.allocator();
     const sel = Select{
-        .items = &.{ .{ .expr = col("name") } },
+        .items = &.{.{ .expr = col("name") }},
         .from = .{ .name = "users", .alias = "" },
         .where = bin(a, .and_, bin(a, .gt, col("age"), int(18)), bin(a, .ne, col("name"), text("dee"))),
         .limit = 5,

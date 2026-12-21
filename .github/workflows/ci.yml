@@ -3,7 +3,7 @@
 #   sqlite   ：query、migrate、sqlite、cli（不要服务）
 #   postgres ：postgres，连 127.0.0.1:55432
 #   mysql    ：mysql，连 127.0.0.1:53306
-# 连不上数据库的测试自己跳过（本机没装数据库的人也能跑）。驱动是并排放着的仓库（包的 "path": "../../basalt-<库>"）：和本仓库签出到同一个目录下。
+# 连不上数据库的测试自己跳过（本机没装数据库的人也能跑）。驱动在并排放着的 basalt-sql-drive 仓库（包的 "path": "../../basalt-sql-drive/<包>"）：和本仓库签出到同一个目录下。
 # 现编 basalt 的步骤在 .github/actions/setup 里，三个 job 共用。
 name: ci
 
