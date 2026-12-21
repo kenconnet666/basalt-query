@@ -1,22 +1,25 @@
 //*
 basalt-query：把语言里的查询（LINQ，docs/query.md）翻译成 SQL 的 ORM。这个包是核心（只依赖 std）：
 
-  - 实体的属性（attrs.bsl：Table、Pk、Auto、Column、Embed、SoftDelete、Version、Default、OnUpdate、InsertOnly）和关系（relations.bsl）；
+  - 实体的属性（attrs.bsl：Table、Pk、Auto、Column、Embed、SoftDelete、Version、Default、OnUpdate、InsertOnly、Encrypted）和关系（relations.bsl）；
+  - 拦截器（intercept.bsl：会话上注册，给读、改、删加条件，写入前后补值、记日志；内置 Tenant、Touch，@SoftDelete 也按拦截器开关）；
   - 和方言无关的 SQL 语法树 Plan（plan.bsl）、方言的接口和各方言的常量表（dialect.bsl）、渲染器（render.bsl）。
 
 执行（经驱动跑、解码）在各数据库的适配包里：query.sqlite / query.postgres / query.mysql；迁移在 query.migrate。分层和依赖方向见 docs/design.md 第 8 节。
 *//
 
-pub import .attrs.{Table, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Scope};
+pub import .attrs.{Table, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Encrypted};
+pub import .crypt.{DataKey};
+pub import .intercept.{Interceptor, Filter, Values, Toggle, Active, StatementKind, WriteEvent, Tenant, Touch, soft_delete_name};
 pub import .relations.{Kind, Relation, Options, belongs_to, has_one, has_many, many_to_many};
-pub import .plan.{Value, ScopeValue, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col, col_of, int, text, bin, not, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};
+pub import .plan.{Value, Hook, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col, col_of, int, text, bin, not, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};
 pub import .dialect.{Dialect, Caps, Placeholder, ConflictStyle, ansi};
 pub import .render.{Rendered, select, insert, update, delete, quote_ident};
 pub import .meta.{MetaOf, Meta, FieldMeta, RelMeta, PkType};
 pub import .translate.{translate, check_tree, Agg, Tree, Node, NodeKind, Var, OrderTerm, JoinTerm};
 pub import .source.{Source, Query, Nested};
 pub import sql.{value_of};
-pub import .write.{insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, hard_delete_stmt, delete_where_stmt};
+pub import .write.{WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt};
 pub import .verify.{DbColumn, Problem, Issue, compare_columns};
 pub import sql.{Pool};
 pub import .adapter.{Adapter};

@@ -8,8 +8,9 @@
 
 import std.core.collections.{List};
 import std.core.mem;
-import .plan.{Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
-import .meta.{Meta, RelMeta};
+import std.core.fmt;
+import .plan.{Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
+import .meta.{Meta, RelMeta, FieldMeta};
 
 pub const NodeKind = enum {
     var_, // n = 变量号
@@ -82,8 +83,6 @@ pub const Tree = struct {
     limit: ?u64 = null,
     offset: ?u64 = null,
     agg: Agg = .none,
-    /// 根表和显式 join 的表不过滤 @SoftDelete 已删的行（Query.with_deleted()：回收站）；导航、any / count、嵌套投影还是只看没删的
-    include_deleted: bool = false,
 };
 
 // 一条链解出来的东西：一列，或者一个实体（还能接着取字段）
@@ -107,6 +106,9 @@ const Tr = struct {
     bound: List(InnerVar), // 子查询里绑定的内层范围变量
     next_alias: usize,
     symbolic: bool = false, // 参数不取值、留 Expr.param(i) 的占位（编译期翻：运行时的值还没有）
+    // @Encrypted 的列只能直接选出来（读后解密）：翻选择项的时候置上 allow_enc，碰到的加密列记在 enc_seen；别处碰到报错
+    allow_enc: bool = false,
+    enc_seen: ?EncCol = null,
 
     fn place(self: *Tr, n: u32) !Place {
         const node = self.tree.nodes[n];
@@ -123,7 +125,13 @@ const Tr = struct {
                     .entity => |e| e,
                     .column => return error.not_an_entity,
                 };
-                if (base.meta.field(node.s)) |f| return .{ .column = col_of(base.alias, f.column) };
+                if (base.meta.field(node.s)) |f| {
+                    if (f.enc_key.len != 0) { // 加密的列：每次密文不同，当条件、排序、联接、算式都没意义
+                        if (!self.allow_enc) return error.encrypted_column_in_sql;
+                        self.enc_seen = .{ .key = f.enc_key, .ad = enc_ad(self.a, base.meta, f) };
+                    }
+                    return .{ .column = col_of(base.alias, f.column) };
+                }
                 if (base.meta.rel(node.s)) |r| return .{ .entity = try self.navigate(base, r) };
                 return error.unknown_member;
             },
@@ -149,7 +157,7 @@ const Tr = struct {
             on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
             i += 1;
         }
-        self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, guard_cond(self.a, target, alias, false)).! });
+        self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_of(self.a, target, alias)).! });
         self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
         return .{ .alias = alias, .meta = target };
     }
@@ -202,7 +210,7 @@ const Tr = struct {
             const extra = try self.expr(node.b - 1);
             cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
         }
-        cond = and_live(self.a, cond, guard_cond(self.a, target, alias, false)); // 目标实体有 @SoftDelete：已删的不算（多对多：目标是 alias 那张表）；@Scope：只看会话作用域的
+        cond = and_live(self.a, cond, hook_of(self.a, target, alias)); // 拦截器的条件（@SoftDelete 的“没删”、tenant……）：多对多时目标是 alias 那张表
         const item: Expr = if (count) .count_star else int(1);
         const nav_joins = self.joins.items[joins_at..]; // 条件里的导航连的表
         var all_joins = List(Join).init(self.a);
@@ -251,22 +259,16 @@ const Tr = struct {
 
 const Seen = struct { base: []const u8, rel: []const u8, alias: []const u8 };
 
-/// `@SoftDelete` 的实体：读（根表、联接、导航、子查询）一律只看没删的行——这个别名下的“没删”条件；没有这个属性的实体是 null
-fn live_cond(a: mem.Allocator, meta: *const Meta, alias: []const u8) ?Expr {
-    if (meta.soft_delete < 0) return null;
-    return bin(a, .eq, col_of(alias, meta.fields[meta.soft_delete as usize].column), .{ .value = .{ .boolean = false } });
+/// 加密列的附加数据：表.列（写入加密、读出解密用同一个：密文挪到别的列解不开）
+pub fn enc_ad(a: mem.Allocator, meta: *const Meta, f: *const FieldMeta) []const u8 {
+    return fmt.alloc_print(a, $"{meta.table}.{f.column}");
 }
 
-// 读一个实体时自动加的条件：@SoftDelete 的“没删”（include_deleted 时不加：回收站）、@Scope 的“这一列 = 会话作用域的值”（总加，回收站也不越过租户）
-fn guard_cond(a: mem.Allocator, meta: *const Meta, alias: []const u8, include_deleted: bool) ?Expr {
-    const live = if (include_deleted) null else live_cond(a, meta, alias);
-    return and_live(a, live, scope_cond(a, meta, alias));
-}
-
-/// `@Scope` 的实体：作用域那一列等于会话作用域里 key 的值（Expr.scope，渲染时取）；没有这个属性是 null
-pub fn scope_cond(a: mem.Allocator, meta: *const Meta, alias: []const u8) ?Expr {
-    if (meta.scope < 0) return null;
-    return bin(a, .eq, col_of(alias, meta.fields[meta.scope as usize].column), .{ .scope = meta.scope_key });
+/// 拦截器的占位（plan.Hook）：渲染时按这条语句生效的拦截器展开成这张表上的条件（内置的“没删”、tenant、用户的 filter）
+pub fn hook_of(a: mem.Allocator, meta: *const Meta, alias: []const u8) Expr {
+    const h = mem.create(a, Hook);
+    h.* = .{ .meta = meta, .alias = alias };
+    return .{ .hook = h };
 }
 
 // 条件 w 再加上“没删”（有就 AND 上）
@@ -346,16 +348,20 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     // 显式 join 先连：后面的条件、排序、导航都可能用到它们的列；别名是 t{变量号}
     for jt in tree.joins {
         const m = tree.vars[jt.var_ as usize].meta();
-        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = and_live(a, try t.expr(jt.on), guard_cond(a, m, alias_name(a, jt.var_ as usize), tree.include_deleted)).! });
+        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = and_live(a, try t.expr(jt.on), hook_of(a, m, alias_name(a, jt.var_ as usize))).! });
     }
     var items = List(SelectItem).init(a);
     if (tree.select.len == 0) {
         for *f in root.fields {
-            items.push(.{ .expr = col_of("t0", f.column) });
+            items.push(.{ .expr = col_of("t0", f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, root, f) } else null });
         }
     } else {
         for n in tree.select {
-            items.push(.{ .expr = try t.expr(n) });
+            t.allow_enc = tree.nodes[n].kind == .field; // 只有直接选一列时可以是加密的列
+            t.enc_seen = null;
+            const e = try t.expr(n);
+            items.push(.{ .expr = e, .enc = t.enc_seen });
+            t.allow_enc = false;
         }
     }
     if (tree.agg != .none) items = try agg_items(a, items, tree.agg, tree.select.len == 0);
@@ -368,7 +374,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
         const e = try t.expr(n);
         where = if (where) |w| bin(a, .and_, w, e) else e;
     }
-    where = and_live(a, where, guard_cond(a, root, "t0", tree.include_deleted)); // 根表有 @SoftDelete：只看没删的（with_deleted 时不管）；@Scope：只看会话作用域的
+    where = and_live(a, where, hook_of(a, root, "t0")); // 根表上拦截器的条件（@SoftDelete 的“没删”：with_deleted 关掉它）
     var group = List(Expr).init(a);
     var having: ?Expr = null;
     if (tree.group != 0) {
@@ -430,7 +436,7 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for n in term.wheres {
         where = bin(a, .and_, where, try t.expr(n));
     }
-    where = and_live(a, where, guard_cond(a, target, alias, false)).!; // 子查询的目标表有 @SoftDelete：已删的不拼回去；@Scope 同样
+    where = and_live(a, where, hook_of(a, target, alias)).!; // 子查询的目标表上拦截器的条件
     var order = List(Order).init(a);
     for o in term.orders {
         order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });

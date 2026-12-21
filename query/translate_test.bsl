@@ -202,3 +202,31 @@ test "编译期翻出的 Plan：param 占位，运行时填参数，渲染的 SQ
     const x3 = try select(a, ansi, sel);
     try #expect(x3.params[0].int == 40);
 }
+
+const Secretive = struct {
+    @Pk id: i64,
+    @Encrypted ssn: []const u8,
+};
+
+fn secretive_meta() *const Meta { return MetaOf(Secretive).get(); }
+
+test "@Encrypted：直接选出来的加密列标成要解密（附加数据是 表.列）；当条件、排序用报 encrypted_column_in_sql" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const nodes = [_]Node{
+        .{ .kind = .var_, .n = 0 }, // 0 s
+        .{ .kind = .field, .a = 0, .s = "ssn" }, // 1
+        .{ .kind = .text, .s = "x" }, // 2
+        .{ .kind = .bin, .op = .eq, .a = 1, .b = 2 }, // 3 s.ssn == "x"
+        .{ .kind = .field, .a = 0, .s = "id" }, // 4
+    };
+    const vars = [_]Var{.{ .name = "s", .meta = secretive_meta }};
+    const ok_tree = Tree{ .nodes = nodes[0..], .vars = vars[0..], .select = &.{ 4, 1 } };
+    const sel = try translate(a, &ok_tree, &.{});
+    try #expect(sel.items[0].enc == null and sel.items[1].enc.!.key == "default" and sel.items[1].enc.!.ad == "secretives.ssn");
+    const in_where = Tree{ .nodes = nodes[0..], .vars = vars[0..], .wheres = &.{3}, .select = &.{4} };
+    try #expect(if (translate(a, &in_where, &.{})) |_| false else |e| e == error.encrypted_column_in_sql);
+    const in_order = Tree{ .nodes = nodes[0..], .vars = vars[0..], .orders = &.{.{ .node = 1 }}, .select = &.{4} };
+    try #expect(if (translate(a, &in_order, &.{})) |_| false else |e| e == error.encrypted_column_in_sql);
+}

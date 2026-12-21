@@ -7,7 +7,7 @@
 import .attrs.{Table, Pk, Column, SoftDelete, Version};
 import .relations.{Kind};
 
-pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool };
+pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool, enc_key: []const u8 = "" }; // enc_key：@Encrypted 的密钥名（空的不加密）
 
 pub const RelMeta = struct {
     name: []const u8,
@@ -28,8 +28,6 @@ pub const Meta = struct {
     rels: []const RelMeta,
     soft_delete: i32 = -1, // @SoftDelete 的字段（fields 里的下标）；没有是 -1
     version: i32 = -1, // @Version 的字段（fields 里的下标）；没有是 -1
-    scope: i32 = -1, // @Scope 的字段（fields 里的下标）；没有是 -1
-    scope_key: []const u8 = "", // @Scope 的 key：会话作用域里取哪一项
 
     pub fn field(self: *const Meta, name: []const u8) ?*const FieldMeta {
         for *f in self.fields {
@@ -60,8 +58,6 @@ pub fn MetaOf(E: type) type {
             .rels = rels_arr[0..],
             .soft_delete = comptime attr_field_index(E, SoftDelete),
             .version = comptime attr_field_index(E, Version),
-            .scope = comptime scope_field_index(E),
-            .scope_key = if (#attr(E, Scope)) |sc| sc.key else "",
         };
 
         pub fn get() *const Meta {
@@ -112,22 +108,6 @@ fn attr_field_index(E: type, A: type) i32 {
     return r;
 }
 
-// @Scope(.{ .field = "tenant_id", … }) 的字段在 fields 里的下标；字段名写错编译期报错
-fn scope_field_index(E: type) i32 {
-    comptime var r: i32 = -1;
-    comptime {
-        if (#attr(E, Scope)) |sc| {
-            var i: i32 = 0;
-            for f in #fields(E) {
-                if (f.name == sc.field) r = i;
-                i += 1;
-            }
-            if (r < 0) #compile_error("@Scope: the entity has no field named by .field");
-        }
-    }
-    return r;
-}
-
 fn build_table(E: type) NameBuf {
     comptime var out: NameBuf = default_table(#type_name(E));
     comptime {
@@ -149,7 +129,9 @@ fn build_fields(E: type) [#fields(E).len]FieldMeta {
             if (#attr(f, Column)) |c| {
                 if (c.name.len != 0) column = c.name;
             }
-            fs[i] = .{ .name = f.name, .column = column, .nullable = #type_kind(f.type) == .optional };
+            const enc_key: []const u8 = if (#attr(f, Encrypted)) |e| e.key else "";
+            if (enc_key.len != 0 and f.type != []const u8 and f.type != ?[]const u8) #compile_error("@Encrypted goes on a text field ([]const u8 or ?[]const u8)");
+            fs[i] = .{ .name = f.name, .column = column, .nullable = #type_kind(f.type) == .optional, .enc_key };
         }
     }
     return fs;

@@ -12,7 +12,7 @@ import std.core.mem;
 import .plan.{Value, Select};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
-import .translate.{translate, translate_sym, apply_agg, plan_nested, check_tree, Tree, Var, Agg};
+import .translate.{translate_sym, apply_agg, plan_nested, check_tree, Tree, Var, Agg};
 
 const MetaFn = *const fn () *const Meta;
 
@@ -24,6 +24,7 @@ pub fn Query(R: type, K: type) type {
         pub const has_nested = comptime has_nested_field(R); // 结果行里有没有嵌套投影的占位字段（Nested）
         tree: Tree,
         base: Select, // tree 在编译期翻好的 Plan（参数是占位）；take / skip / 聚合在运行时作用在它上面
+        toggle: Toggle = .{}, // 这条查询的拦截器开关（no_interceptor / use_interceptor / with_deleted）
         params: []const Value,
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
         nmetas: usize,
@@ -35,11 +36,29 @@ pub fn Query(R: type, K: type) type {
             return q;
         }
 
-        /// 回收站：这条查询的根表和显式 join 的表里，@SoftDelete 已删的行也读出来（导航、any / count、嵌套投影还是只看没删的）。
-        /// 这条查询的 Plan 在运行时翻（编译期翻好的那份带着“没删”的条件）
+        /// 回收站：@SoftDelete 已删的行也读出来（关掉这条查询上的内置拦截器 softDelete）
         pub fn with_deleted(self: Query(R, K)) Query(R, K) {
+            return self.no_interceptor(soft_delete_name);
+        }
+
+        /// 这条查询关掉一个拦截器（按名字；受保护的也能这样关）
+        pub fn no_interceptor(self: Query(R, K), name: []const u8) Query(R, K) {
             var q = self;
-            q.tree.include_deleted = true;
+            q.toggle.add_skip(name);
+            return q;
+        }
+
+        /// 这条查询打开一个拦截器（默认关着的也打开）
+        pub fn use_interceptor(self: Query(R, K), name: []const u8) Query(R, K) {
+            var q = self;
+            q.toggle.add_use(name);
+            return q;
+        }
+
+        /// 这条查询按 t 开关拦截器（Toggle.skip_all() 全关：受保护的还在）
+        pub fn with_interceptors(self: Query(R, K), t: Toggle) Query(R, K) {
+            var q = self;
+            q.toggle = q.toggle.then(t);
             return q;
         }
 
@@ -89,16 +108,13 @@ pub fn Query(R: type, K: type) type {
         fn aggregate(self: Query(R, K), R2: type, kind: Agg) Query(R2, K) {
             var t = self.tree;
             t.agg = kind;
-            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas };
+            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle };
         }
 
         pub fn plan(self: *const Query(R, K), a: mem.Allocator) !Select {
-            if (self.tree.include_deleted) {
-                const t = self.with_vars(a);
-                return translate(a, &t, self.params);
-            }
             var sel = self.base;
             sel.bound = self.params;
+            sel.toggle = self.toggle;
             if (self.tree.agg != .none) return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
             sel.limit = self.tree.limit;
             sel.offset = self.tree.offset;

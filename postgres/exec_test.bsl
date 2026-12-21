@@ -6,7 +6,7 @@ import std.core.bytes;
 import std.io;
 import postgres;
 import query;
-import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Scope, ScopeValue};
+import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Encrypted, DataKey};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -368,29 +368,93 @@ test "行为属性：软删除读不到、乐观锁冲突返回 0 行、@Default
 }
 
 @Table(.{ .name = "scoped_orders" })
-@Scope(.{ .field = "tenant_id", .key = "tenant" })
 const ScopedOrder = struct {
     @Pk @Auto id: i64,
     tenant_id: i64,
     total: i64,
+    deleted_by: ?[]const u8 = null,
 };
 
-test "@Scope：经带作用域的会话读写只碰本租户的行；不带作用域报 scope_missing" {
+// 删除改成记下删除人、读时过滤掉；写入后数一下
+const MarkDeleted = struct {
+    who: []const u8,
+    writes: u64 = 0,
+    pub fn name(self: *MarkDeleted) []const u8 {
+        _ = self;
+        return "markDeleted";
+    }
+    pub fn filter(self: *MarkDeleted, f: *query.Filter) void {
+        _ = self;
+        if (f.kind == .select) {
+            if (f.col("deleted_by")) |c| f.add(query.is_null(f.a, c));
+        }
+    }
+    pub fn delete_as(self: *MarkDeleted, set: *query.Values) void {
+        set.set("deleted_by", .{ .text = self.who });
+    }
+    pub fn after_write(self: *MarkDeleted, ev: *const query.WriteEvent) !void {
+        self.writes += ev.affected;
+    }
+};
+
+test "拦截器：租户只碰本租户的行、按名字关掉；delete_as 改成逻辑删除；after_write" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
     var conn = open(testing.allocator()) ?? return;
     defer conn.close();
-    var r0 = try conn.query("drop table if exists scoped_orders; create table scoped_orders(id bigserial primary key, tenant_id bigint, total bigint)");
+    var r0 = try conn.query("drop table if exists scoped_orders; create table scoped_orders(id bigserial primary key, tenant_id bigint, total bigint, deleted_by text)");
     r0.deinit();
     var r1 = try conn.query("insert into scoped_orders(tenant_id, total) values (1, 10), (1, 20), (2, 30)");
     r1.deinit();
     const orders = query.Source(ScopedOrder){};
-    const one = [_]ScopeValue{.{ .key = "tenant", .value = .{ .int = 1 } }};
-    const t1 = scoped(&conn, one[0..]);
+    var tenant = query.Tenant{ .field = "tenant_id", .value = .{ .int = 1 } };
+    var mark = MarkDeleted{ .who = "ada" };
+    const ics = [_]query.Interceptor{ &tenant as query.Interceptor, &mark as query.Interceptor };
+    const t1 = session(&conn, .{ .interceptors = ics[0..] });
     try t1.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 99, .total = 5 }});
     const mine = try t1.fetch(a, from o in orders orderby o.total select o.total);
     try #expect(mine.len == 3 and mine[0] == 5 and mine[2] == 20);
     try #expect(try t1.update(a, ScopedOrder, .{ .id = 3, .tenant_id = 2, .total = 0 }) == 0);
-    if (fetch(a, &conn, from o in orders select o.total)) |_| try #expect(false) else |e| try #expect(e == error.scope_missing);
+    try #expect((try t1.fetch(a, (from o in orders select o.total).no_interceptor("tenant"))).len == 4);
+    const ten = (try t1.fetch(a, from o in orders where o.total == 10 select o))[0];
+    try #expect(try t1.delete(a, ScopedOrder, ten) == 1);
+    try #expect((try t1.fetch(a, from o in orders select o.total)).len == 2);
+    const raw = t1.with_interceptors(query.Toggle.skipping("markDeleted"));
+    const gone = try raw.fetch(a, from o in orders where o.total == 10 select o);
+    try #expect(gone.len == 1 and gone[0].deleted_by.! == "ada");
+    try #expect(mark.writes == 2); // insert 1、update 0、delete 1
+    try #expect((try fetch(a, &conn, from o in orders select o.total)).len == 4);
+}
+
+@Table(.{ .name = "people_enc" })
+const PersonEnc = struct {
+    @Pk @Auto id: i64,
+    name: []const u8,
+    @Encrypted ssn: []const u8,
+};
+
+fn filled_key(b: u8) [32]u8 {
+    var k: [32]u8 = undefined;
+    for *x in k[0..] { x.* = b; }
+    return k;
+}
+
+test "@Encrypted：会话带密钥，写入加密、读出解密；库里存的是密文；没有密钥报 key_missing" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists people_enc; create table people_enc(id bigserial primary key, name text, ssn text)");
+    r0.deinit();
+    const keys = [_]DataKey{.{ .name = "default", .key = filled_key(3) }};
+    const s = session(&conn, .{ .keys = keys[0..] });
+    try s.insert(a, PersonEnc, &.{ .{ .id = 0, .name = "ada", .ssn = "111-11" }, .{ .id = 0, .name = "bob", .ssn = "222-22" } });
+    const people = query.Source(PersonEnc){};
+    const rows = try s.fetch(a, from p in people orderby p.name select p);
+    try #expect(rows.len == 2 and rows[0].ssn == "111-11" and rows[1].ssn == "222-22");
+    const raw = try all(a, &conn, .{ .sql = "select ssn from people_enc order by id", .params = &.{} }, []const u8);
+    try #expect(raw[0].starts_with("enc1:"));
+    if (fetch(a, &conn, from p in people select p)) |_| try #expect(false) else |e| try #expect(e == error.key_missing);
 }

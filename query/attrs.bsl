@@ -26,11 +26,9 @@ pub const Embed = struct { prefix: ?[]const u8 = null };
 /// 逻辑删除：这一列是标记（bool 的 true = 已删除；别的类型用 deleted / active 给值）
 pub const SoftDelete = struct {};
 
-/// 作用域（挂在实体上）：这个实体的读写都只碰 field 这一列等于会话作用域里 key 的值的行——
-/// 读（根表、联接、导航、子查询）自动加条件，insert 这一列用作用域的值，按主键的 update / delete 带上条件。
-/// 只有经 `A.scoped(conn, 作用域)` 的会话读写它；不带作用域读写报 `error.scope_missing`（不会悄悄读到别的租户）。
-/// 例：`@Scope(.{ .field = "tenant_id", .key = "tenant" }) const Order = struct { … }`
-pub const Scope = struct { field: []const u8, key: []const u8 };
+/// 加密的列（挂在文本字段上：[]const u8 / ?[]const u8）：写入前用会话上叫 key 的数据密钥加密（AES-256-GCM，crypt.bsl），
+/// 读出后解密。同一个值每次加密结果不同：这一列不能当条件、排序、联接用（报 encrypted_column_in_sql）
+pub const Encrypted = struct { key: []const u8 = "default" };
 
 /// 乐观锁：整数的版本列，update / delete 带版本条件，没更新到行报错
 pub const Version = struct {};

@@ -8,14 +8,21 @@
 
 约定：`@Auto` 的字段（数据库自己生成：自增主键、默认的时间戳）insert 时不写；update 不改主键和 `@Auto` 的字段，按主键定位那一行
 （没有主键是 error.no_primary_key）。
+
+拦截器（intercept.bsl，会话给的 WriteCtx.ic）：insert 的每一行、update 的 set 先摊成“字段 → 值”（Values）交给 before_insert / before_update，
+delete 先问 delete_as（内置的 softDelete 也在这里：改成 UPDATE）；按主键的 update / delete 的条件再 AND 上拦截器的 filter（statement.kind
+是 update / delete）。@Encrypted 的列在拦截器之后加密（拦截器看到、改的都是明文）。
 *//
 
 import std.core.mem;
 import std.core.collections.{List};
 import .attrs.{Auto, Default, OnUpdate, InsertOnly, Version, SoftDelete};
+import .crypt.{DataKey, find_key, seal};
+import .translate.{enc_ad, hook_of};
+import .intercept.{Active, Values};
 import .dialect.{Dialect};
-import .meta.{MetaOf};
-import .plan.{Expr, Assign, Value, col, bin, ScopeValue};
+import .meta.{MetaOf, Meta};
+import .plan.{Expr, Assign, Value, col, bin};
 import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select};
 import sql.{value_of};
@@ -31,62 +38,93 @@ fn bumped(T: type, v: T) Value {
     return value_of(v);
 }
 
-/// INSERT：每行一个值列表；`@Auto` 的字段不写。一条语句放不下（参数个数超过方言的上限）时拆成几条
-pub fn insert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, scope: []const ScopeValue = &.{}) ![]Rendered {
-    const meta = MetaOf(E).get();
-    var columns = List([]const u8).init(a);
-    var k: usize = 0;
-    for f in #fields(E) {
-        if (#attr(f, Auto) == null) columns.push(meta.fields[k].column);
-        k += 1;
-    }
-    var out = List([]const Expr).init(a);
-    for row in rows {
-        var vals = List(Expr).init(a);
-        for f in #fields(E) {
-            if (#attr(f, Auto) == null) {
-                var v = #field(row, f.name);
-                if (#attr(f, Default)) |dflt| v = with_default(f.type, v, dflt.by); // @Default(.{ .by = 函数 })：值是 0（没给）就调函数
-                if (meta.scope >= 0 and f.name == meta.fields[meta.scope as usize].name) {
-                    vals.push(.{ .scope = meta.scope_key }); // @Scope 的列：用会话作用域的值（行里写的不算）
-                } else {
-                    vals.push(.{ .value = value_of(v) });
-                }
-            }
-        }
-        out.push(vals.to_owned_slice());
-    }
-    return insert(a, d, .{ .table = meta.table, .columns = columns.to_owned_slice(), .rows = out.to_owned_slice(), .scope });
+/// 写入要的：生效的拦截器（会话给；没有时只有内置的 softDelete）、数据密钥（@Encrypted）
+pub const WriteCtx = struct { ic: ?*const Active = null, keys: []const DataKey = &.{} };
+
+fn active_of(w: WriteCtx) Active {
+    if (w.ic) |x| return x.*;
+    return .{};
 }
 
-/// UPSERT：INSERT 加冲突子句——主键已经有这一行就改成这一行的值（除主键和 `@Auto` 的字段）。和 insert 不同，主键由调用的人给
-/// （`@Auto` 的主键也写进去）；没有别的可改的列时冲突就什么也不做
-pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E) ![]Rendered {
-    const meta = MetaOf(E).get();
-    if (meta.pk.len == 0) return error.no_primary_key;
-    // @Scope 的实体：主键冲突时会改到别的作用域里同主键的行，各方言的冲突子句又没法都带条件——不支持
-    if (meta.scope >= 0) return error.scope_upsert_unsupported;
-    var columns = List([]const u8).init(a);
-    var updates = List([]const u8).init(a); // 冲突时要改的列
-    var k: usize = 0;
+// @Encrypted 的列：Values 里的明文加密成存进去的文本（没有这把密钥报 key_missing）
+fn seal_values(a: mem.Allocator, meta: *const Meta, v: *Values, keys: []const DataKey) !void {
+    for n, i in v.names.items, [0..) {
+        const fm = meta.field(n) ?? continue;
+        if (fm.enc_key.len == 0) continue;
+        switch (v.values.items[i]) {
+            .null_ => {},
+            .text => |t| {
+                const key = find_key(keys, fm.enc_key) ?? return error.key_missing;
+                v.values.items[i] = .{ .text = seal(a, key, enc_ad(a, meta, fm), t) };
+            },
+            else => return error.encrypted_needs_text,
+        }
+    }
+}
+
+// 一行要写的值：@Auto 以外的字段（@Default 补上；with_pk 时主键即使是 @Auto 也写），交给 before_insert，再加密
+fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteCtx, with_pk: bool) !Values {
+    var v = Values.init(a, meta);
     for f in #fields(E) {
         var is_pk = false;
         for name in meta.pk { if (name == f.name) is_pk = true; }
-        if (is_pk or #attr(f, Auto) == null) columns.push(meta.fields[k].column);
-        if (!is_pk and #attr(f, Auto) == null) updates.push(meta.fields[k].column);
-        k += 1;
-    }
-    var out = List([]const Expr).init(a);
-    for row in rows {
-        var vals = List(Expr).init(a);
-        for f in #fields(E) {
-            var is_pk = false;
-            for name in meta.pk { if (name == f.name) is_pk = true; }
-            if (is_pk or #attr(f, Auto) == null) vals.push(.{ .value = value_of(#field(row, f.name)) });
+        if (#attr(f, Auto) == null or (with_pk and is_pk)) {
+            var x = #field(row, f.name);
+            if (#attr(f, Default)) |dflt| x = with_default(f.type, x, dflt.by); // @Default(.{ .by = 函数 })：值是 0（没给）就调函数
+            v.set(f.name, value_of(x));
         }
+    }
+    const act = active_of(w);
+    act.before_insert(&v);
+    try seal_values(a, meta, &v, w.keys);
+    return v;
+}
+
+const InsertRows = struct { columns: []const []const u8, names: []const []const u8, rows: []const []const Expr };
+
+// 几行的值 → INSERT 的列和值：列按第一行的顺序（拦截器补的列也在里面），后面的行按名字取，没有的写 NULL
+fn insert_rows(a: mem.Allocator, meta: *const Meta, vs: []const Values) !InsertRows {
+    var columns = List([]const u8).init(a);
+    for n in vs[0].names.items { columns.push((meta.field(n) ?? return error.no_such_field).column); }
+    var out = List([]const Expr).init(a);
+    for v in vs {
+        var vals = List(Expr).init(a);
+        for n in vs[0].names.items { vals.push(.{ .value = v.get(n) ?? .null_ }); }
         out.push(vals.to_owned_slice());
     }
-    const stmts = try insert(a, d, .{ .table = meta.table, .columns = columns.to_owned_slice(), .rows = out.to_owned_slice() });
+    return .{ .columns = columns.to_owned_slice(), .names = vs[0].names.items, .rows = out.to_owned_slice() };
+}
+
+/// INSERT：每行一个值列表；`@Auto` 的字段不写。一条语句放不下（参数个数超过方言的上限）时拆成几条
+pub fn insert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: WriteCtx = .{}) ![]Rendered {
+    const meta = MetaOf(E).get();
+    if (rows.len == 0) return &.{};
+    var vs = List(Values).init(a);
+    defer vs.deinit();
+    for row in rows { vs.push(try insert_values(E, a, meta, row, w, false)); }
+    const ir = try insert_rows(a, meta, vs.items);
+    return insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows });
+}
+
+/// UPSERT：INSERT 加冲突子句——主键已经有这一行就改成这一行的值（除主键和 `@Auto` 的字段）。和 insert 不同，主键由调用的人给
+/// （`@Auto` 的主键也写进去）；没有别的可改的列时冲突就什么也不做。拦截器的 before_insert 照常；冲突时的更新不带拦截器的条件
+pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: WriteCtx = .{}) ![]Rendered {
+    const meta = MetaOf(E).get();
+    if (meta.pk.len == 0) return error.no_primary_key;
+    if (rows.len == 0) return &.{};
+    var vs = List(Values).init(a);
+    defer vs.deinit();
+    for row in rows { vs.push(try insert_values(E, a, meta, row, w, true)); }
+    const ir = try insert_rows(a, meta, vs.items);
+    var updates = List([]const u8).init(a); // 冲突时要改的列：主键和 @Auto 以外的
+    for n, i in ir.names, [0..) {
+        var is_pk = false;
+        for name in meta.pk { if (name == n) is_pk = true; }
+        var auto = false;
+        for f in #fields(E) { if (f.name == n and #attr(f, Auto) != null) auto = true; }
+        if (!is_pk and !auto) updates.push(ir.columns[i]);
+    }
+    const stmts = try insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows });
     const update_cols = updates.to_owned_slice();
     var tail = List(u8).init(a);
     switch (d.conflict) {
@@ -139,15 +177,15 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E) ![]R
 }
 
 /// 按条件批量删除：条件取一个查询（from … where … select …）的 where（选什么无所谓，只用 where）；查询里有 join 就不行
-/// （error.delete_needs_a_single_table）。sel 是 Query.plan 给的
-pub fn delete_where_stmt(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
+/// （error.delete_needs_a_single_table）。sel 是 Query.plan 给的（条件里带着拦截器的占位）
+pub fn delete_where_stmt(a: mem.Allocator, d: Dialect, sel: Select, w: WriteCtx = .{}) !Rendered {
     if (sel.joins.len != 0 or sel.group.len != 0) return error.delete_needs_a_single_table;
-    return delete(a, d, .{ .table = sel.from, .where = sel.where, .bound = sel.bound, .scope = sel.scope });
+    return delete(a, d, .{ .table = sel.from, .where = sel.where, .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
 }
 
 /// 按条件批量 UPDATE：sets 是要改的字段（匿名结构体，字段名要是实体的字段：`.{ .price = Money{ .cents = 0 }, .note = null }`），
-/// 条件取一个查询的 where（选什么无所谓）；查询里有 join 就不行（error.update_needs_a_single_table）
-pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: Select) !Rendered {
+/// 条件取一个查询的 where（选什么无所谓）；查询里有 join 就不行（error.update_needs_a_single_table）。set 交给 before_update
+pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: Select, w: WriteCtx = .{}) !Rendered {
     comptime {
         for f in #fields(S) {
             if (!#has_field(E, f.name)) #compile_error("update_where: the entity has no such field");
@@ -156,12 +194,26 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
     }
     if (sel.joins.len != 0 or sel.group.len != 0) return error.update_needs_a_single_table;
     const meta = MetaOf(E).get();
-    var assigns = List(Assign).init(a);
-    for f in #fields(S) {
-        const m = meta.field(f.name) ?? return error.no_such_field;
-        assigns.push(.{ .column = m.column, .value = .{ .value = value_of(#field(sets, f.name)) } });
-    }
-    return update(a, d, .{ .table = sel.from, .sets = assigns.to_owned_slice(), .where = sel.where, .bound = sel.bound, .scope = sel.scope });
+    var v = Values.init(a, meta);
+    for f in #fields(S) { v.set(f.name, value_of(#field(sets, f.name))); }
+    const act = active_of(w);
+    act.before_update(&v);
+    try seal_values(a, meta, &v, w.keys);
+    return update(a, d, .{ .table = sel.from, .sets = try assigns_of(a, meta, &v), .where = sel.where, .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
+}
+
+// 没有会话时：只有内置的 softDelete，按这条查询自己的开关
+fn bare(a: mem.Allocator, sel: Select) *const Active {
+    const x = mem.create(a, Active);
+    x.* = .{ .toggle = sel.toggle };
+    return x;
+}
+
+fn assigns_of(a: mem.Allocator, meta: *const Meta, v: *const Values) ![]const Assign {
+    if (v.len() == 0) return error.nothing_to_update;
+    var out = List(Assign).init(a);
+    for n, i in v.names.items, [0..) { out.push(.{ .column = (meta.field(n) ?? return error.no_such_field).column, .value = .{ .value = v.values.items[i] } }); }
+    return out.to_owned_slice();
 }
 
 // WHERE 主键列 = 这一行的主键值（多列主键用 AND 连起来）
@@ -182,68 +234,73 @@ fn pk_where(E: type, a: mem.Allocator, row: E) !Expr {
 }
 
 // 主键条件，有 @Version 的实体再加一个“版本还是读出来时那个”：update / delete 没更新到行（返回 0）就是别人先改过了；
-// @Scope 的实体再加“作用域那一列 = 会话作用域的值”（别的租户的同主键行碰不到）
+// 再 AND 上拦截器的占位（tenant 这类：别的租户的同主键行碰不到）
 fn row_where(E: type, a: mem.Allocator, row: E) !Expr {
     var w = try pk_where(E, a, row);
     const meta = MetaOf(E).get();
-    if (meta.scope >= 0) w = bin(a, .and_, w, bin(a, .eq, col(meta.fields[meta.scope as usize].column), .{ .scope = meta.scope_key }));
     if (meta.version >= 0) {
         const vcol = meta.fields[meta.version as usize].column;
         for f in #fields(E) {
             if (#attr(f, Version) != null) w = bin(a, .and_, w, bin(a, .eq, col(vcol), .{ .value = value_of(#field(row, f.name)) }));
         }
     }
-    return w;
+    return bin(a, .and_, w, hook_of(a, meta, ""));
 }
 
 /// UPDATE：除主键、`@Auto`、`@InsertOnly` 的字段都写成这一行的值；`@OnUpdate(.{ .by = f })` 的字段写 f() 的值，`@Version` 的字段写旧值 + 1；
-/// 按主键定位（有 `@Version` 的再带上旧的版本：返回的影响行数是 0 就是别人先改过了）
-pub fn update_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, scope: []const ScopeValue = &.{}) !Rendered {
+/// 再交给 before_update。按主键定位（有 `@Version` 的再带上旧的版本：返回的影响行数是 0 就是别人先改过了）
+pub fn update_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = .{}) !Rendered {
     const meta = MetaOf(E).get();
-    var sets = List(Assign).init(a);
-    var k: usize = 0;
+    var v = Values.init(a, meta);
     for f in #fields(E) {
         var is_pk = false;
         for name in meta.pk { if (name == f.name) is_pk = true; }
-        const is_scope = meta.scope >= 0 and k == meta.scope as usize; // 作用域那一列不改（行不会挪到别的租户）
-        if (!is_pk and !is_scope and #attr(f, Auto) == null and #attr(f, InsertOnly) == null) {
-            const v = #field(row, f.name);
+        if (!is_pk and #attr(f, Auto) == null and #attr(f, InsertOnly) == null) {
+            const x = #field(row, f.name);
             if (#attr(f, Version) != null) {
-                sets.push(.{ .column = meta.fields[k].column, .value = .{ .value = bumped(f.type, v) } });
+                v.set(f.name, bumped(f.type, x));
             } else if (#attr(f, OnUpdate)) |ou| {
-                sets.push(.{ .column = meta.fields[k].column, .value = .{ .value = .{ .int = ou.by() } } });
+                v.set(f.name, .{ .int = ou.by() });
             } else {
-                sets.push(.{ .column = meta.fields[k].column, .value = .{ .value = value_of(v) } });
+                v.set(f.name, value_of(x));
             }
         }
-        k += 1;
     }
-    if (sets.items.len == 0) return error.nothing_to_update;
-    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = sets.to_owned_slice(), .where = try row_where(E, a, row), .scope });
+    const act = active_of(w);
+    act.before_update(&v);
+    try seal_values(a, meta, &v, w.keys);
+    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = w.ic });
 }
 
-/// DELETE：按这一行的主键（有 `@Version` 的再带上旧的版本）。实体有 `@SoftDelete` 的字段时不真删：改成 UPDATE 把那一列写成“已删除”
-/// （bool 写 true，整数写 1）；要真删用 hard_delete_stmt
-pub fn delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, scope: []const ScopeValue = &.{}) !Rendered {
-    const meta = MetaOf(E).get();
-    if (meta.soft_delete >= 0) return soft_delete_stmt(E, a, d, row, scope);
-    return delete(a, d, .{ .table = .{ .name = meta.table }, .where = try row_where(E, a, row), .scope });
-}
+/// 一次 delete 生成的语句，和它是不是改成了 UPDATE（逻辑删除）
+pub const Deleted = struct { r: Rendered, soft: bool };
 
-/// 真删：不管有没有 `@SoftDelete`
-pub fn hard_delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, scope: []const ScopeValue = &.{}) !Rendered {
+/// DELETE：按这一行的主键（有 `@Version` 的再带上旧的版本）。内置的 softDelete 开着、实体有 `@SoftDelete` 的字段时不真删：改成 UPDATE
+/// 把那一列写成“已删除”（bool 写 true，整数写 1）；拦截器的 delete_as 往里放了列的也改成 UPDATE（删除人、删除时间）
+pub fn delete_plan(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = .{}) !Deleted {
     const meta = MetaOf(E).get();
-    return delete(a, d, .{ .table = .{ .name = meta.table }, .where = try row_where(E, a, row), .scope });
-}
-
-fn soft_delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, scope: []const ScopeValue) !Rendered {
-    const meta = MetaOf(E).get();
-    var sets = List(Assign).init(a);
-    for f in #fields(E) {
-        if (#attr(f, SoftDelete) != null) sets.push(.{ .column = meta.fields[meta.soft_delete as usize].column, .value = .{ .value = deleted_value(f.type) } });
-        if (#attr(f, Version) != null) sets.push(.{ .column = meta.fields[meta.version as usize].column, .value = .{ .value = bumped(f.type, #field(row, f.name)) } });
+    const act = active_of(w);
+    var v = Values.init(a, meta);
+    if (meta.soft_delete >= 0 and act.soft_delete_on()) {
+        for f in #fields(E) {
+            if (#attr(f, SoftDelete) != null) v.set(f.name, deleted_value(f.type));
+            if (#attr(f, Version) != null) v.set(f.name, bumped(f.type, #field(row, f.name)));
+        }
     }
-    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = sets.to_owned_slice(), .where = try row_where(E, a, row), .scope });
+    act.delete_as(&v);
+    if (v.len() == 0) return .{ .r = try delete(a, d, .{ .table = .{ .name = meta.table }, .where = try row_where(E, a, row), .ic = w.ic }), .soft = false };
+    try seal_values(a, meta, &v, w.keys);
+    return .{ .r = try update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = w.ic }), .soft = true };
+}
+
+pub fn delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = .{}) !Rendered {
+    return (try delete_plan(E, a, d, row, w)).r;
+}
+
+/// 真删：不管 `@SoftDelete`、delete_as（拦截器的条件照常：别的租户的行删不到）
+pub fn hard_delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = .{}) !Rendered {
+    const meta = MetaOf(E).get();
+    return delete(a, d, .{ .table = .{ .name = meta.table }, .where = try row_where(E, a, row), .ic = w.ic });
 }
 
 // “已删除”的值：bool 是 true，整数是 1

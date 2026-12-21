@@ -20,13 +20,13 @@
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
 | 共用套件 | 待移植 | 124 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
-| 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
+| 列加密 | 部分移植 | 5 | @Encrypted 做了（AES-256-GCM、会话带密钥）；可分段加密上的 like 没做 |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
 | 取消 | 重写 | 6 | JS 的 AbortSignal；basalt 的取消走 Io 的取消机制（std.md 第 6 节），意图保留、写法重写 |
 | 建表 | 不适合 | 2 | code-first 建表（我们不做） |
 | 快照 | 重写 | 2 | 实体快照 / 差异；写法按 basalt 重写 |
 | 性能 | 重写 | 2 | 性能测试：改成 bench 块，不放进单元测试 |
-| 拦截器 | 待移植 | 10 |  |
+| 拦截器 | 部分移植 | 10 | 开关、受保护、语句种类、删除人做了；只在一个导航上关、maxRows、hardDelete forbid 没做 |
 | 方言：ClickHouse | 暂缓 | 1 | 以后做 ClickHouse 方言时移植 |
 | 方言：DB2 | 暂缓 | 4 | 以后做 DB2 方言时移植 |
 | 方言：Doris | 暂缓 | 1 | 以后做 Doris 时移植 |
@@ -560,7 +560,7 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: column guards / $onDelete：逻辑删除时一并写入删除人 | 待移植 |  |  |
+| sqlite: column guards / $onDelete：逻辑删除时一并写入删除人 | 已移植 | sqlite/exec_test.bsl 拦截器（delete_as） |  |
 | sqlite: column guards / 插入值与 $default 可以是库里生成的 sql 片段 | 待移植 |  |  |
 | sqlite: column guards / 加密列上的 like：可分段的策略加密后匹配，不可分段的报错 | 待移植 |  |  |
 | sqlite: column guards / hardDelete: 'forbid'：没有逻辑删除的实体要显式 hard() | 待移植 |  |  |
@@ -570,11 +570,11 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: interceptor toggles / 全关时受保护的租户仍在；之后的 use 再打开；Db 级与语句级叠加 | 待移植 |  |  |
-| sqlite: interceptor toggles / 默认关着的拦截器按需打开 | 待移植 |  |  |
-| sqlite: interceptor toggles / filter 拿到语句种类：只给改、删加的条件不进查询 | 待移植 |  |  |
+| sqlite: interceptor toggles / 全关时受保护的租户仍在；之后的 use 再打开；Db 级与语句级叠加 | 已移植 | sqlite/exec_test.bsl 拦截器 |  |
+| sqlite: interceptor toggles / 默认关着的拦截器按需打开 | 已移植 | 同上 |  |
+| sqlite: interceptor toggles / filter 拿到语句种类：只给改、删加的条件不进查询 | 已移植 | 同上（只给读加的条件不进删除） |  |
 | sqlite: interceptor toggles / 只在一个导航、一张 join 的表上关 | 待移植 |  |  |
-| sqlite: interceptor toggles / 名字写错在编译期报出来 | 待移植 |  |  |
+| sqlite: interceptor toggles / 名字写错在编译期报出来 | 已移植 | 同上 | 运行时报 unknown_interceptor |
 
 ### `packages/test/test/json-functions.test.ts`（核心）
 

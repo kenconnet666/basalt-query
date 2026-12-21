@@ -85,11 +85,11 @@ const Doc = struct {
     @InsertOnly created_by: []const u8, // 插入以后不能改
     @Default(.{ .by = now }) created_at: Instant,       // 插入时没给就算
     @OnUpdate(.{ .by = now }) updated_at: Instant,      // 更新时没给就算
-    @Encrypted(.{ .codec = aes }) secret: []const u8,   // 写入前加密、读出后解密
+    @Encrypted(.{ .key = "pii" }) secret: []const u8,   // AES-256-GCM：写入前加密、读出后解密；密钥挂在会话上
 };
 ```
 
-要绕开：单条查询 `noInterceptor(.soft_delete)`、`delete(...).hard()`。
+要绕开：单条查询 `with_deleted()`（就是 `no_interceptor("softDelete")`）、`hard_delete`。
 
 ### 5.2 关系：写在实体里
 
@@ -148,19 +148,34 @@ fn of_tenant(row: $R, id: i64) bool {            // 编译期约束：R 必须�
 from o in orders where of_tenant(o, 7) select o                 // 到处能用：体只是一句 return 的函数，编译器内联翻成 SQL
 ```
 
-实体级的作用域（租户、组织这类隔离）按列声明，值挂在会话上（用户 2026-12-21 定：值从适配器 / 会话带，条件按列，不用函数——
-函数写法只能覆盖读，库在运行时翻不了函数体，写入会漏掉作用域）：
+### 5.3.1 拦截器
+
+租户、数据权限、审计这类“每条语句都要带上的东西”用拦截器（用户 2026-12-21 定：去掉 `@Scope`，照 easy-query-ts 做拦截器，方便用户自己写；
+query/intercept.bsl）。拦截器是一个接口，`name` 必须给，其余方法有默认实现（什么也不做），用户的结构体只写要的几个：
+
+| 方法 | 什么时候调 |
+|---|---|
+| `filter(f: *Filter)` | 读、改、删时每个表引用一次（根表、显式 join 的 ON、导航的 LEFT JOIN、any / count 和嵌套投影的子查询、按主键 / 按条件的 update、delete）；`f.kind` 是语句种类，`f.eq(字段, 值)` / `f.add(条件)` 加条件，实体没有这个字段时 `eq` 不加 |
+| `before_insert(row: *Values)` / `before_update(set: *Values)` | 插入的每一行、更新的 set（实体更新、update_where）在加密、渲染之前：`set` / `fill` / `remove` 按字段名改值 |
+| `delete_as(set: *Values)` | 删除前问：放了值就改成 UPDATE 这些列（逻辑删除、删除人） |
+| `after_write(ev: *const WriteEvent)` | 写入成功之后：种类、表、影响行数、是不是改成了逻辑删除 |
+| `enabled()` / `protected()` | 默认关着（要 use 才生效）/ 受保护（全关时还在，只能按名字关） |
 
 ```zig
-@Scope(.{ .field = "tenant_id", .key = "tenant" }) const Order = struct { … }
-const t1 = exec.A.scoped(&conn, &.{ .{ .key = "tenant", .value = .{ .int = 7 } } });
-const mine = try t1.fetch(a, from o in orders select o);         // WHERE t0.tenant_id = 7（根表、联接、导航、子查询、嵌套投影都加）
-try t1.insert(a, Order, rows);                                    // tenant_id 用作用域的值（行里写的不算）
-try t1.update(a, Order, row);                                     // 按主键 AND tenant_id = 7：别的租户的同主键行碰不到
+var tenant = query.Tenant{ .field = "tenant_id", .value = .{ .int = 7 } };   // 内置：读改删加条件、插入填值、更新不改它；受保护
+var audit = Audit{ … };                                                        // 自己的：实现 name、after_write
+const db = query_pg.session(&conn, .{ .interceptors = &.{ &tenant as query.Interceptor, &audit as query.Interceptor }, .keys = keys });
+try db.fetch(a, from o in orders select o);                                      // WHERE t0.tenant_id = 7
+try db.fetch(a, (from o in orders select o).no_interceptor("tenant"));           // 这条语句关掉
+const admin = db.with_interceptors(query.Toggle.skip_all());                     // 这个会话之后全关（tenant 受保护，还在）
 ```
 
-不带作用域的读写碰到 `@Scope` 的实体报 `error.scope_missing`（不会悄悄读到所有租户）；`with_deleted()` 只越过软删除、不越过作用域；
-`@Scope` 的实体不支持 upsert（主键冲突时会改到别的租户的行，各方言的冲突子句没法都带条件）。
+实现：编译期翻好的 Plan 在每个表引用处留一个占位（`Expr.hook`：实体、别名），渲染时按这条语句生效的拦截器展开成条件——
+没有拦截器时 SQL 和原来一模一样（AND 链里展开成空的直接去掉），编译期翻译照旧只做一次。内置的 `@SoftDelete` 也走这条路，名字是
+`"softDelete"`（`with_deleted()` 关掉它）；删除不加“没删”的条件（已经逻辑删除的行还能真删），按主键的更新加。
+开关会话上一份、语句上一份，语句的叠在会话的上面；开关里写了没注册的名字报 `error.unknown_interceptor`（easy-query-ts 在编译期报：
+这里的名字是运行时的字符串，自己定的）。不经会话（`query_pg.fetch(a, &conn, q)` 这些）只有内置的 softDelete。
+upsert 冲突时的更新不带拦截器的条件（各方言的冲突子句没法都带条件）：租户这类隔离的表用主键里带租户列，或者不用 upsert。
 
 ### 5.4 对照 easy-query-ts（`C:\Users\lionheart\IdeaProjects\easy-query-ts`）
 
@@ -171,7 +186,7 @@ try t1.update(a, Order, row);                                     // 按主键 A
 | `.named()` / `col.enum` / `col.json(schema)` / `embed` / `.$type<Brand>()` | `@Column(.{ .name })` / 枚举 + `@Column(.{ .store })` / `@Column(.{ .store = .json })` / `@Embed` / `distinct` 类型 |
 | `$default` `$onUpdate` `softDelete` `version` `insertOnly` `encrypted` | 同名的 `@Default` `@OnUpdate` `@SoftDelete` `@Version` `@InsertOnly` `@Encrypted` |
 | `defineSchema` 里的 `r.one / many / manyToMany / path` | 实体里的 `relations`：`belongs_to / has_many / many_to_many / path` |
-| `defineScope` / 拦截器 | 带约束的函数（查询里调，内联成 SQL）/ `@Scope(.{ .field, .key })` + `A.scoped(conn, 作用域)` |
+| `defineScope` / 拦截器 | 带约束的函数（查询里调，内联成 SQL）/ `query.Interceptor`（接口，默认方法）+ `session(&conn, .{ .interceptors })` |
 | `planSync`、`eqts pull`（code-first、反向生成） | **不做**（迁移手写 SQL，第 6 节）；只留只读的 `verify` |
 
 ### 5.5 验证过的实现细节（2026-12-20）

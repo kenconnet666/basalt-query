@@ -18,7 +18,10 @@ import .render.{Rendered, select, quote_ident};
 import .meta.{MetaOf, PkType};
 import .write.{insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, hard_delete_stmt, delete_where_stmt};
 import .nested.{fetch_nested, own_key};
-import .plan.{ScopeValue};
+import .plan.{SelectItem};
+import .intercept.{Interceptor, Active, Toggle};
+import .write.{WriteCtx, delete_plan};
+import .crypt.{DataKey, EncCol, Decrypting};
 
 pub fn Adapter(C: type, comptime d: Dialect) type {
     return struct {
@@ -35,61 +38,110 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return conn.execute(r.sql, r.params);
         }
 
-        /// 带作用域的会话：`@Scope` 的实体的读写都带上 scope 里的值（key → 值，例如 `&.{ .{ .key = "tenant", .value = .{ .int = 7 } } }`）。
-        /// 下面不带作用域的那些函数碰到 `@Scope` 的实体报 `error.scope_missing`（不会悄悄读写到别的租户）
-        pub fn scoped(conn: *C, scope: []const ScopeValue) Scoped {
-            return .{ .conn, .scope };
+        /// 会话：拦截器（intercept.bsl：tenant、touch、自己写的）和数据密钥（@Encrypted）都挂在上面，读写都经它
+        pub fn session(conn: *C, opts: SessionOptions) Session {
+            return .{ .conn, .interceptors = opts.interceptors, .keys = opts.keys };
         }
 
-        pub const Scoped = struct {
+        pub const Session = struct {
             conn: *C,
-            scope: []const ScopeValue,
+            interceptors: []const Interceptor = &.{},
+            keys: []const DataKey = &.{},
+            toggle: Toggle = .{},
 
-            pub fn fetch(self: *const Scoped, a: mem.Allocator, q: $Q) ![]Q.Row {
-                return fetch_in(a, self.conn, q, self.scope);
+            /// 这个会话之后的语句按 t 开关拦截器（叠在原来的开关上；返回新的一份，原来的不变）
+            pub fn with_interceptors(self: *const Session, t: Toggle) Session {
+                var s = self.*;
+                s.toggle = s.toggle.then(t);
+                return s;
             }
 
-            pub fn scalar(self: *const Scoped, a: mem.Allocator, q: $Q) !Q.Row {
-                return (try fetch_in(a, self.conn, q, self.scope))[0];
+            fn active(self: *const Session, a: mem.Allocator, t: Toggle) !*const Active {
+                const x = mem.create(a, Active);
+                x.* = .{ .list = self.interceptors, .toggle = self.toggle.then(t) };
+                try x.check();
+                return x;
             }
 
-            pub fn fetch_one(self: *const Scoped, a: mem.Allocator, q: $Q) !?Q.Row {
-                const rows = try fetch_in(a, self.conn, q, self.scope);
+            fn wctx(self: *const Session, a: mem.Allocator) !WriteCtx {
+                return .{ .ic = try self.active(a, .{}), .keys = self.keys };
+            }
+
+            pub fn fetch(self: *const Session, a: mem.Allocator, q: $Q) ![]Q.Row {
+                return fetch_in(a, self.conn, q, self, self.keys);
+            }
+
+            pub fn scalar(self: *const Session, a: mem.Allocator, q: $Q) !Q.Row {
+                return (try self.fetch(a, q))[0];
+            }
+
+            pub fn fetch_one(self: *const Session, a: mem.Allocator, q: $Q) !?Q.Row {
+                const rows = try self.fetch(a, q);
                 return if (rows.len > 0) rows[0] else null;
             }
 
-            pub fn insert(self: *const Scoped, a: mem.Allocator, E: type, rows: []const E) !void {
-                for st in try insert_stmts(E, a, d, rows, self.scope) { _ = try run(a, self.conn, st); }
+            pub fn insert(self: *const Session, a: mem.Allocator, E: type, rows: []const E) !void {
+                const w = try self.wctx(a);
+                var n: u64 = 0;
+                for st in try insert_stmts(E, a, d, rows, w) { n += (try run(a, self.conn, st)).affected; }
+                try w.ic.!.after_write(&.{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
             }
 
-            pub fn insert_one(self: *const Scoped, a: mem.Allocator, E: type, row: E) !PkType(E) {
-                return insert_one_in(a, self.conn, E, row, self.scope);
+            pub fn insert_one(self: *const Session, a: mem.Allocator, E: type, row: E) !PkType(E) {
+                const w = try self.wctx(a);
+                const id = try insert_one_in(a, self.conn, E, row, w);
+                try w.ic.!.after_write(&.{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
+                return id;
             }
 
-            pub fn update(self: *const Scoped, a: mem.Allocator, E: type, row: E) !u64 {
-                return (try run(a, self.conn, try update_stmt(E, a, d, row, self.scope))).affected;
+            pub fn upsert(self: *const Session, a: mem.Allocator, E: type, rows: []const E) !void {
+                const w = try self.wctx(a);
+                var n: u64 = 0;
+                for st in try upsert_stmts(E, a, d, rows, w) { n += (try run(a, self.conn, st)).affected; }
+                try w.ic.!.after_write(&.{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
             }
 
-            pub fn delete(self: *const Scoped, a: mem.Allocator, E: type, row: E) !u64 {
-                return (try run(a, self.conn, try delete_stmt(E, a, d, row, self.scope))).affected;
+            pub fn update(self: *const Session, a: mem.Allocator, E: type, row: E) !u64 {
+                const w = try self.wctx(a);
+                const n = (try run(a, self.conn, try update_stmt(E, a, d, row, w))).affected;
+                try w.ic.!.after_write(&.{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
+                return n;
             }
 
-            pub fn hard_delete(self: *const Scoped, a: mem.Allocator, E: type, row: E) !u64 {
-                return (try run(a, self.conn, try hard_delete_stmt(E, a, d, row, self.scope))).affected;
+            pub fn delete(self: *const Session, a: mem.Allocator, E: type, row: E) !u64 {
+                const w = try self.wctx(a);
+                const dp = try delete_plan(E, a, d, row, w);
+                const n = (try run(a, self.conn, dp.r)).affected;
+                try w.ic.!.after_write(&.{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .soft = dp.soft });
+                return n;
             }
 
-            pub fn delete_where(self: *const Scoped, a: mem.Allocator, q: $Q) !u64 {
-                var sel = try q.plan(a);
-                sel.scope = self.scope;
-                return (try run(a, self.conn, try delete_where_stmt(a, d, sel))).affected;
+            pub fn hard_delete(self: *const Session, a: mem.Allocator, E: type, row: E) !u64 {
+                const w = try self.wctx(a);
+                const n = (try run(a, self.conn, try hard_delete_stmt(E, a, d, row, w))).affected;
+                try w.ic.!.after_write(&.{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n });
+                return n;
             }
 
-            pub fn update_where(self: *const Scoped, a: mem.Allocator, E: type, sets: $S, q: $Q) !u64 {
-                var sel = try q.plan(a);
-                sel.scope = self.scope;
-                return (try run(a, self.conn, try update_where_stmt(E, a, d, sets, sel))).affected;
+            pub fn delete_where(self: *const Session, a: mem.Allocator, q: $Q) !u64 {
+                const sel = try q.plan(a);
+                const w = WriteCtx{ .ic = try self.active(a, sel.toggle), .keys = self.keys };
+                const n = (try run(a, self.conn, try delete_where_stmt(a, d, sel, w))).affected;
+                try w.ic.!.after_write(&.{ .kind = .delete, .table = sel.from.name, .affected = n });
+                return n;
+            }
+
+            pub fn update_where(self: *const Session, a: mem.Allocator, E: type, sets: $S, q: $Q) !u64 {
+                const sel = try q.plan(a);
+                const w = WriteCtx{ .ic = try self.active(a, sel.toggle), .keys = self.keys };
+                const n = (try run(a, self.conn, try update_where_stmt(E, a, d, sets, sel, w))).affected;
+                try w.ic.!.after_write(&.{ .kind = .update, .table = sel.from.name, .affected = n });
+                return n;
             }
         };
+
+        /// 会话的选项
+        pub const SessionOptions = struct { interceptors: []const Interceptor = &.{}, keys: []const DataKey = &.{} };
 
         /// 写入（实体的 INSERT，一条语句写几行，参数超过方言的上限时拆成几条）
         pub fn insert(a: mem.Allocator, conn: *C, E: type, rows: []const E) !void {
@@ -98,11 +150,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
         /// 写一行，返回新行的主键（要求实体恰好一个主键列；RETURNING 或者自增列的新值）
         pub fn insert_one(a: mem.Allocator, conn: *C, E: type, row: E) !PkType(E) {
-            return insert_one_in(a, conn, E, row, &.{});
+            return insert_one_in(a, conn, E, row, .{});
         }
 
-        fn insert_one_in(a: mem.Allocator, conn: *C, E: type, row: E, scope: []const ScopeValue) !PkType(E) {
-            const stmts = try insert_stmts(E, a, d, &.{row}, scope);
+        fn insert_one_in(a: mem.Allocator, conn: *C, E: type, row: E, w: WriteCtx) !PkType(E) {
+            const stmts = try insert_stmts(E, a, d, &.{row}, w);
             if (C.returning) {
                 const meta = MetaOf(E).get();
                 if (meta.pk.len != 1) return error.no_single_primary_key;
@@ -164,14 +216,33 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
         /// 跑一个 LINQ 写出来的查询（query.Query(R, K)；有嵌套投影的再发子查询拼回）
         pub fn fetch(a: mem.Allocator, conn: *C, q: $Q) ![]Q.Row {
-            return fetch_in(a, conn, q, &.{});
+            return fetch_in(a, conn, q, null, &.{});
         }
 
-        fn fetch_in(a: mem.Allocator, conn: *C, q: $Q, scope: []const ScopeValue) ![]Q.Row {
-            if (Q.has_nested) return fetch_nested(Ops, a, conn, q, scope);
+        // s：会话（拦截器）；null 时只有内置的 softDelete（按这条查询的开关）
+        fn fetch_in(a: mem.Allocator, conn: *C, q: $Q, s: ?*const Session, keys: []const DataKey) ![]Q.Row {
             var sel = try q.plan(a);
-            sel.scope = scope;
-            return all(a, conn, try select(a, d, sel), Q.Row);
+            const ic = mem.create(a, Active);
+            ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(sel.toggle) } else .{ .toggle = sel.toggle };
+            try ic.check();
+            if (Q.has_nested) return fetch_nested(Ops, a, conn, q, ic);
+            sel.ic = ic;
+            return all_decrypted(a, conn, try select(a, d, sel), Q.Row, sel.items, keys);
+        }
+
+        // 结果里有 @Encrypted 的列：游标外面包一层，读那几列时先解密（会话上没有那把密钥报 key_missing）；没有就照常
+        fn all_decrypted(a: mem.Allocator, conn: *C, r: Rendered, Row: type, items: []const SelectItem, keys: []const DataKey) ![]Row {
+            var any = false;
+            for it in items { any = any or it.enc != null; }
+            if (!any) return all(a, conn, r, Row);
+            const cols = mem.alloc(a, ?EncCol, items.len);
+            for it, i in items, [0..) { cols[i] = it.enc; }
+            var cur = try conn.cursor(r.sql, r.params);
+            defer cur.deinit();
+            var dr = Decrypting(C.Rows){ .inner = &cur, .a = a, .cols, .keys };
+            var out = List(Row).init(a);
+            while (try cur.next()) out.push(sql.own(a, Row, try sql.decode(Row, &dr)));
+            return out.to_owned_slice();
         }
 
         /// 聚合查询（collect count / sum / min / max / avg）的值：结果就一行一列

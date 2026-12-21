@@ -7,7 +7,8 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, ScopeValue};
+import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, bin};
+import .intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
 
 pub const Rendered = struct { sql: []const u8, params: []const Value };
@@ -18,8 +19,9 @@ const Printer = struct {
     out: List(u8),
     params: List(Value),
     bound: []const Value = &.{}, // Expr.param(i) 的值（Select.bound）
-    scope: []const ScopeValue = &.{}, // Expr.scope 的值（会话的作用域）
-    scope_missing: bool = false,
+    ic: ?*const Active = null, // 生效的拦截器（Expr.hook 按它展开；没有时只有内置的 softDelete）
+    toggle: Toggle = .{}, // 没有会话（ic 是 null）时这条查询自己的开关（with_deleted）
+    stmt_kind: ?StatementKind = null, // update / delete 语句：占位按这种语句展开（update_where 的条件是从查询翻来的）
     failed: ?[]const u8 = null,
 
     fn put(self: *Printer, s: []const u8) void {
@@ -77,15 +79,8 @@ const Printer = struct {
                 const v = self.bound[i as usize];
                 if (v == .null_) self.put("NULL") else self.param(v);
             },
-            .scope => |key| {
-                for sv in self.scope {
-                    if (sv.key == key) {
-                        self.param(sv.value);
-                        return;
-                    }
-                }
-                self.scope_missing = true;
-                self.put("NULL");
+            .hook => |h| { // 单独出现（不在 AND 链里）：展开，没有条件写成恒真
+                if (self.expand(h)) |c| self.expr(c) else self.put("1 = 1");
             },
             .bin => |b| {
                 // 同一种 AND / OR 连着的不加括号（照 easy-query-ts）；别的二元运算整体加括号
@@ -170,6 +165,33 @@ const Printer = struct {
         }
     }
 
+    // 拦截器的占位按这条语句生效的拦截器展开成条件（AND 起来）；没有给 null
+    fn expand(self: *Printer, h: *const Hook) ?Expr {
+        const none = Active{ .toggle = self.toggle };
+        const ic = self.ic ?? &none;
+        return ic.filters(self.a, h.meta, h.alias, self.stmt_kind ?? h.kind);
+    }
+
+    // WHERE / ON 的条件：顶层 AND 链里的占位先展开，展开成空的去掉（没有拦截器时 SQL 和原来一样，不多一个 1 = 1）
+    fn cond(self: *Printer, e: Expr) ?Expr {
+        switch (e) {
+            .hook => |h| return self.expand(h),
+            .bin => |b| {
+                if (b.op != .and_) return e;
+                const l = self.cond(b.lhs) ?? return self.cond(b.rhs);
+                const r = self.cond(b.rhs) ?? return l;
+                return bin(self.a, .and_, l, r);
+            },
+            else => return e,
+        }
+    }
+
+    fn where_clause(self: *Printer, w: ?Expr) void {
+        const c = self.cond(w ?? return) ?? return;
+        self.put(" WHERE ");
+        self.expr(c);
+    }
+
     // AND / OR 的操作数：是另一种 AND / OR 就加括号
     fn operand(self: *Printer, e: Expr, parent: BinOp) void {
         switch (e) {
@@ -217,7 +239,7 @@ const Printer = struct {
             });
             self.table(j.table);
             self.put(" ON ");
-            self.expr(j.on);
+            if (self.cond(j.on)) |c| self.expr(c) else self.put("1 = 1");
         }
     }
 
@@ -225,10 +247,7 @@ const Printer = struct {
         self.put(" FROM ");
         self.table(sel.from);
         self.joins(sel.joins);
-        if (sel.where) |w| {
-            self.put(" WHERE ");
-            self.expr(w);
-        }
+        self.where_clause(sel.where);
         if (sel.group.len != 0) {
             self.put(" GROUP BY ");
             for g, i in sel.group, [0..) {
@@ -258,7 +277,7 @@ const Printer = struct {
 };
 
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .scope = sel.scope };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle };
     p.put("SELECT ");
     for it, i in sel.items, [0..) {
         if (i != 0) p.put(", ");
@@ -276,7 +295,6 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
 }
 
 fn finish(p: *Printer) !Rendered {
-    if (p.scope_missing) return error.scope_missing; // @Scope 的实体不经带作用域的会话读写
     if (p.failed) |why| {
         _ = why;
         return error.unsupported;
@@ -299,7 +317,7 @@ pub fn quote_ident(a: mem.Allocator, d: Dialect, name: []const u8) []const u8 {
 
 /// UPDATE "t" AS t0 SET "a" = <表达式>, … [FROM …] [WHERE …]
 pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = u.bound, .scope = u.scope };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = u.bound, .ic = u.ic, .stmt_kind = .update };
     p.put("UPDATE ");
     p.ident(u.table.name);
     if (u.table.alias.len != 0) {
@@ -318,26 +336,20 @@ pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
         p.table(f.table);
         p.joins(f.joins);
     }
-    if (u.where) |w| {
-        p.put(" WHERE ");
-        p.expr(w);
-    }
+    p.where_clause(u.where);
     return finish(&p);
 }
 
 /// DELETE FROM "t" AS t0 [WHERE …]
 pub fn delete(a: mem.Allocator, d: Dialect, x: Delete) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = x.bound, .scope = x.scope };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = x.bound, .ic = x.ic, .stmt_kind = .delete };
     p.put("DELETE FROM ");
     p.ident(x.table.name);
     if (x.table.alias.len != 0) {
         p.put(" AS ");
         p.put(x.table.alias);
     }
-    if (x.where) |w| {
-        p.put(" WHERE ");
-        p.expr(w);
-    }
+    p.where_clause(x.where);
     return finish(&p);
 }
 
@@ -351,7 +363,7 @@ pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
     var at: usize = 0;
     while (at < ins.rows.len) {
         const end = #min(at + rows_per, ins.rows.len);
-        var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .scope = ins.scope };
+        var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
         p.put("INSERT INTO ");
         p.ident(ins.table);
         p.put(" (");

@@ -5,7 +5,7 @@ import std.core.time;
 import std.core.bytes;
 import sqlite;
 import query;
-import query.{Select, col, int, text, bin, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Table, Scope, ScopeValue};
+import query.{Select, col, int, text, bin, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Table, Encrypted, DataKey};
 import .dialect.{sqlite_dialect};
 
 const Row = struct { name: []const u8, age: ?i64 };
@@ -614,41 +614,145 @@ test "LINQ：where 里调用户的函数（体是一句 return 的内联成 SQL�
 }
 
 @Table(.{ .name = "scoped_orders" })
-@Scope(.{ .field = "tenant_id", .key = "tenant" })
 const ScopedOrder = struct {
     @Pk @Auto id: i64,
     tenant_id: i64,
+    dept: i64,
     total: i64,
+    deleted_by: ?[]const u8 = null,
 };
 
-test "@Scope：经带作用域的会话读写只碰本租户的行（读、insert 填租户、按主键改删、按条件改删）；不带作用域报 scope_missing" {
+// 自己写的拦截器：只看某个部门（默认关着，use_interceptor 才生效）
+const DeptScope = struct {
+    dept: i64,
+    pub fn name(self: *DeptScope) []const u8 {
+        _ = self;
+        return "dept";
+    }
+    pub fn enabled(self: *DeptScope) bool {
+        _ = self;
+        return false;
+    }
+    pub fn filter(self: *DeptScope, f: *query.Filter) void {
+        f.eq("dept", .{ .int = self.dept });
+    }
+};
+
+// 自己写的拦截器：删除改成记下删除人（逻辑删除），读时过滤掉删了的；写入后记一笔审计
+const Audit = struct {
+    who: []const u8,
+    log: [16]u64 = undefined,
+    n: usize = 0,
+    pub fn name(self: *Audit) []const u8 {
+        _ = self;
+        return "audit";
+    }
+    pub fn filter(self: *Audit, f: *query.Filter) void {
+        _ = self;
+        if (f.kind == .select) {
+            if (f.col("deleted_by")) |c| f.add(query.is_null(f.a, c));
+        }
+    }
+    pub fn delete_as(self: *Audit, set: *query.Values) void {
+        set.set("deleted_by", .{ .text = self.who });
+    }
+    pub fn after_write(self: *Audit, ev: *const query.WriteEvent) !void {
+        if (self.n < 16) {
+            self.log[self.n] = ev.affected;
+            self.n += 1;
+        }
+    }
+};
+
+test "拦截器：租户（受保护）、自己写的条件和逻辑删除、审计；会话和语句上的开关" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
     var db = try sqlite.Db.open(":memory:");
     defer db.close();
-    try db.exec("create table scoped_orders(id integer primary key, tenant_id integer, total integer)");
-    try db.exec("insert into scoped_orders(tenant_id, total) values (1, 10), (1, 20), (2, 30), (2, 40)");
+    try db.exec("create table scoped_orders(id integer primary key, tenant_id integer, dept integer, total integer, deleted_by text)");
+    try db.exec("insert into scoped_orders(tenant_id, dept, total) values (1, 7, 10), (1, 8, 20), (2, 7, 30), (2, 8, 40)");
     const orders = query.Source(ScopedOrder){};
-    const one = [_]ScopeValue{.{ .key = "tenant", .value = .{ .int = 1 } }};
-    const t1 = scoped(&db, one[0..]);
+    var tenant = query.Tenant{ .field = "tenant_id", .value = .{ .int = 1 } };
+    var dept = DeptScope{ .dept = 7 };
+    var audit = Audit{ .who = "ada" };
+    const ics = [_]query.Interceptor{ &tenant as query.Interceptor, &dept as query.Interceptor, &audit as query.Interceptor };
+    const t1 = session(&db, .{ .interceptors = ics[0..] });
     const mine = try t1.fetch(a, from o in orders orderby o.total select o.total);
     try #expect(mine.len == 2 and mine[0] == 10 and mine[1] == 20);
-    // insert：行里写的租户不算，用会话的
-    try t1.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 99, .total = 5 }});
+    // 默认关着的 dept：语句上打开
+    const d7 = try t1.fetch(a, (from o in orders select o.total).use_interceptor("dept"));
+    try #expect(d7.len == 1 and d7[0] == 10);
+    // 全关：受保护的租户还在
+    const quiet = t1.with_interceptors(query.Toggle.skip_all());
+    const all_off = try quiet.fetch(a, from o in orders select o.total);
+    try #expect(all_off.len == 2);
+    // 按名字关租户：所有租户的
+    const every = try t1.fetch(a, (from o in orders select o.total).no_interceptor("tenant"));
+    try #expect(every.len == 4);
+    // insert：租户用会话的（行里写的不算）
+    try t1.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 99, .dept = 7, .total = 5 }});
     try #expect((try t1.fetch(a, from o in orders select o.total)).len == 3);
     // 按主键改、删别的租户的行：碰不到
-    const theirs = ScopedOrder{ .id = 3, .tenant_id = 2, .total = 0 };
+    const theirs = ScopedOrder{ .id = 3, .tenant_id = 2, .dept = 7, .total = 0 };
     try #expect(try t1.update(a, ScopedOrder, theirs) == 0);
     try #expect(try t1.delete(a, ScopedOrder, theirs) == 0);
+    // 删除改成记删除人；读不到了，关掉 audit 能读到
+    const first = (try t1.fetch(a, from o in orders where o.total == 10 select o))[0];
+    try #expect(try t1.delete(a, ScopedOrder, first) == 1);
+    try #expect((try t1.fetch(a, from o in orders select o.total)).len == 2);
+    const gone = try t1.fetch(a, (from o in orders where o.total == 10 select o).no_interceptor("audit"));
+    try #expect(gone.len == 1 and gone[0].deleted_by.! == "ada");
     // 按条件：只改本租户的
     try #expect(try t1.update_where(a, ScopedOrder, .{ .total = 0 as i64 }, from o in orders where o.total > 15 select o) == 1);
-    try #expect(try t1.delete_where(a, from o in orders where o.total == 0 select o) == 1);
-    const two = [_]ScopeValue{.{ .key = "tenant", .value = .{ .int = 2 } }};
-    const t2 = scoped(&db, two[0..]);
-    const theirs_now = try t2.fetch(a, from o in orders orderby o.total select o.total);
-    try #expect(theirs_now.len == 2 and theirs_now[0] == 30 and theirs_now[1] == 40);
-    // 不带作用域：报错，不会读到所有租户
-    if (fetch(a, &db, from o in orders select o.total)) |_| try #expect(false) else |e| try #expect(e == error.scope_missing);
-    if (insert(a, &db, ScopedOrder, &.{.{ .id = 0, .tenant_id = 1, .total = 1 }})) |_| try #expect(false) else |e| try #expect(e == error.scope_missing);
+    // 审计：insert 1、update 0、delete 0、delete 1、update_where 1
+    try #expect(audit.n == 5 and audit.log[0] == 1 and audit.log[3] == 1 and audit.log[4] == 1);
+    // 没有这个名字的拦截器：报错
+    if (t1.fetch(a, (from o in orders select o.total).no_interceptor("tenat"))) |_| try #expect(false) else |e| try #expect(e == error.unknown_interceptor);
+    // 不经会话：没有拦截器，所有租户
+    try #expect((try fetch(a, &db, from o in orders select o.total)).len == 5);
+}
+
+@Table(.{ .name = "people_enc" })
+const PersonEnc = struct {
+    @Pk @Auto id: i64,
+    name: []const u8,
+    @Encrypted ssn: []const u8,
+    @Encrypted(.{ .key = "notes" }) note: ?[]const u8,
+};
+
+fn filled_key(b: u8) [32]u8 {
+    var k: [32]u8 = undefined;
+    for *x in k[0..] { x.* = b; }
+    return k;
+}
+
+test "@Encrypted：会话带密钥，写入加密、读出解密（整行、投影、按主键改）；库里存的是密文；没有密钥报 key_missing" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table people_enc(id integer primary key, name text, ssn text, note text)");
+    const keys = [_]DataKey{ .{ .name = "default", .key = filled_key(1) }, .{ .name = "notes", .key = filled_key(2) } };
+    const s = session(&db, .{ .keys = keys[0..] });
+    try s.insert(a, PersonEnc, &.{ .{ .id = 0, .name = "ada", .ssn = "111-11", .note = null }, .{ .id = 0, .name = "bob", .ssn = "222-22", .note = "vip" } });
+    const people = query.Source(PersonEnc){};
+    const rows = try s.fetch(a, from p in people orderby p.name select p);
+    try #expect(rows.len == 2 and rows[0].ssn == "111-11" and rows[0].note == null and rows[1].ssn == "222-22" and rows[1].note.! == "vip");
+    // 库里是密文
+    const raw = try all(a, &db, .{ .sql = "select ssn from people_enc order by id", .params = &.{} }, []const u8);
+    try #expect(raw[0].starts_with("enc1:") and raw[0] != raw[1]);
+    // 投影里直接选加密列也解密
+    const pairs = try s.fetch(a, from p in people orderby p.name select .{ .n = p.name, .s = p.ssn });
+    try #expect(pairs[1].n == "bob" and pairs[1].s == "222-22");
+    // 按主键改加密列
+    var bob = rows[1];
+    bob.ssn = "333-33";
+    try #expect(try s.update(a, PersonEnc, bob) == 1);
+    const again = try s.fetch(a, from p in people where p.name == "bob" select p.ssn);
+    try #expect(again[0] == "333-33");
+    // 没有密钥：读写都报错
+    if (fetch(a, &db, from p in people select p)) |_| try #expect(false) else |e| try #expect(e == error.key_missing);
+    if (insert(a, &db, PersonEnc, &.{.{ .id = 0, .name = "cy", .ssn = "x", .note = null }})) |_| try #expect(false) else |e| try #expect(e == error.key_missing);
 }

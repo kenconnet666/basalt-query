@@ -7,7 +7,7 @@
 import std.core.mem;
 import postgres;
 import query;
-import query.{Rendered, PkType, ScopeValue};
+import query.{Rendered, PkType};
 import sql;
 import .dialect.{postgres_dialect};
 
@@ -54,9 +54,9 @@ pub fn update_where(a: mem.Allocator, conn: *postgres.Conn, E: type, sets: $S, q
     return A.update_where(a, conn, E, sets, q);
 }
 
-/// 带作用域的会话：@Scope 的实体经它读写（fetch / insert / update / delete …，同下面这些函数，少一个 conn）
-pub fn scoped(conn: *postgres.Conn, scope: []const ScopeValue) A.Scoped {
-    return A.scoped(conn, scope);
+/// 会话：拦截器（query.Tenant、自己写的）和数据密钥（@Encrypted）挂在上面；fetch / insert / update / delete …同下面这些函数，少一个 conn
+pub fn session(conn: *postgres.Conn, opts: A.SessionOptions) A.Session {
+    return A.session(conn, opts);
 }
 
 pub fn fetch(a: mem.Allocator, conn: *postgres.Conn, q: $Q) ![]Q.Row {

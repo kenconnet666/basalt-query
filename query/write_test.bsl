@@ -118,7 +118,7 @@ test "行为属性：INSERT 的 @Default（0 就调函数）、UPDATE 不写 @In
     try #expect(ins2[0].params[2].int == 42); // 给了值就用给的
     const row = Doc{ .id = 7, .title = "u", .created_by = "ada", .created_at = 5, .updated_at = 5, .rev = 3, .deleted = false };
     const u = try update_stmt(Doc, a, ansi, row);
-    try #expect(u.sql == "UPDATE \"docs\" SET \"title\" = ?, \"created_at\" = ?, \"updated_at\" = ?, \"rev\" = ?, \"deleted\" = ? WHERE \"id\" = ? AND \"rev\" = ?");
+    try #expect(u.sql == "UPDATE \"docs\" SET \"title\" = ?, \"created_at\" = ?, \"updated_at\" = ?, \"rev\" = ?, \"deleted\" = ? WHERE \"id\" = ? AND \"rev\" = ? AND \"deleted\" = ?");
     try #expect(u.params[2].int == 1700000000 and u.params[3].int == 4 and u.params[5].int == 7 and u.params[6].int == 3);
 }
 
@@ -128,7 +128,7 @@ test "行为属性：@SoftDelete 的实体 delete 变成 UPDATE（deleted = true
     const a = arena.allocator();
     const row = Doc{ .id = 7, .title = "u", .created_by = "ada", .created_at = 5, .updated_at = 5, .rev = 3, .deleted = false };
     const d = try delete_stmt(Doc, a, ansi, row);
-    try #expect(d.sql == "UPDATE \"docs\" SET \"rev\" = ?, \"deleted\" = ? WHERE \"id\" = ? AND \"rev\" = ?");
+    try #expect(d.sql == "UPDATE \"docs\" SET \"rev\" = ?, \"deleted\" = ? WHERE \"id\" = ? AND \"rev\" = ? AND \"deleted\" = ?");
     try #expect(d.params[0].int == 4 and d.params[1].boolean and d.params[2].int == 7 and d.params[3].int == 3);
     const h = try hard_delete_stmt(Doc, a, ansi, row);
     try #expect(h.sql == "DELETE FROM \"docs\" WHERE \"id\" = ? AND \"rev\" = ?");
