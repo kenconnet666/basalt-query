@@ -67,7 +67,9 @@
   三个真库测过（PG 的 jsonb、MySQL 的 json）。
   UPDATE 里改 JSON 的一部分也做了：`update_json(a, conn, E, "settings", &.{ JsonEdit.set(a, &.{"level"}, 7), JsonEdit.append(…), JsonEdit.remove(…) }, 查询)`，
   一条 UPDATE、编辑一层层套在列上（SQLite json_set / json_remove / json_insert '$.t[#]'，PG jsonb_set / #- / jsonb_insert，MySQL JSON_SET / JSON_REMOVE / JSON_ARRAY_APPEND）；
-  值走参数（JSON 文本），路径直接写进 SQL、只认字母数字下划线。还没做：按 JSON 数组的元素过滤（jsonSome）。
+  值走参数（JSON 文本），路径直接写进 SQL、只认字母数字下划线。
+  查询里取 JSON 里的字段也做了：`where p.settings.level >= n`、`select p.settings.theme`——编译器给字段节点带上叶子的类型（文本 / 整数 / 浮点 / 布尔），
+  翻成 SQLite `json_extract`、PG `CAST(col #>> '{a}' AS BIGINT)`、MySQL `CAST(JSON_EXTRACT(…) AS SIGNED)` / `JSON_UNQUOTE(…)`。还没做：按 JSON 数组的元素过滤（jsonSome）。
 - 2026-12-21：只在一张表上关拦截器：`源.skipping("name")`（Src 多一个编译期的参数记着名字表，Tree 的每个范围变量带着自己的，翻译时根表和 join 的表各用各的）；
   编译器让 from / join 后面能写 `源.skipping(…)`。SQLite 测过（软删除的根表、join 的表各自关）。
 - 2026-12-21：`Query.distinct_rows()`（SELECT DISTINCT；`distinct` 是 basalt 的关键字）、去重以后再聚合走派生表（`SELECT COUNT(*) / SUM(x.c0) FROM (SELECT DISTINCT …) x`）；

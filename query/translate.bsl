@@ -103,7 +103,10 @@ pub const Tree = struct {
 const Place = union(enum) {
     column: Expr,
     entity: Entity,
+    json: JsonPlace, // JSON 列，或者它里面的一个路径（p.settings.profile）
 };
+
+const JsonPlace = struct { col: Expr, path: []const []const u8 = &.{} };
 
 const Entity = struct { alias: []const u8, meta: *const Meta };
 
@@ -139,13 +142,19 @@ const Tr = struct {
                 const base = switch (try self.place(node.a)) {
                     .entity => |e| e,
                     .column => return error.not_an_entity,
+                    .json => |j| { // JSON 列里接着取：路径多一段
+                        const path = mem.alloc(self.a, []const u8, j.path.len + 1);
+                        for p, i in j.path, [0..) { path[i] = p; }
+                        path[j.path.len] = node.s;
+                        return .{ .json = .{ .col = j.col, .path = path } };
+                    },
                 };
                 if (base.meta.field(node.s)) |f| {
+                    if (f.json) return .{ .json = .{ .col = col_of(base.alias, f.column) } }; // JSON 列：后面可能接着取路径；取值时再看
                     if (f.enc_key.len != 0) { // 加密的列：每次密文不同，当条件、排序、联接、算式都没意义
                         if (!self.allow_enc) return error.encrypted_column_in_sql;
                         self.enc_seen = .{ .key = f.enc_key, .ad = enc_ad(self.a, base.meta, f) };
                     }
-                    if (f.json and self.allow_enc) self.json_seen = true;
                     return .{ .column = col_of(base.alias, f.column) };
                 }
                 if (base.meta.rel(node.s)) |r| return .{ .entity = try self.navigate(base, r) };
@@ -183,7 +192,7 @@ const Tr = struct {
         const node = self.tree.nodes[n];
         const base = switch (try self.place(node.a)) {
             .entity => |e| e,
-            .column => return error.not_an_entity,
+            .column, .json => return error.not_an_entity,
         };
         const r = base.meta.rel(node.s) ?? return error.unknown_member;
         if (r.kind != .has_many and r.kind != .many_to_many) return error.unsupported_navigation;
@@ -242,6 +251,13 @@ const Tr = struct {
         return if (count) subquery(self.a, sel) else exists(self.a, sel, false);
     }
 
+    // JSON 列（路径是空的）或者它里面一个路径上的值（按叶子的类型 kind 取）
+    fn json_value(self: *Tr, j: JsonPlace, kind: i64) Expr {
+        if (j.path.len != 0) return json_get(self.a, j.col, j.path, kind);
+        if (self.allow_enc) self.json_seen = true; // 直接选出整个 JSON 列：读出后解析
+        return j.col;
+    }
+
     // query.win 的窗口函数：分区、排序、值各自翻
     fn window(self: *Tr, k: usize) !Expr {
         if (k >= self.tree.windows.len) return error.unknown_window;
@@ -267,6 +283,7 @@ const Tr = struct {
             .field => switch (try self.place(n)) {
                 .column => |c| c,
                 .entity => error.not_a_value,
+                .json => |j| self.json_value(j, node.n),
             },
             .int => .{ .value = .{ .int = node.n } },
             .float_lit => .{ .value = .{ .float = node.f } },
@@ -564,7 +581,7 @@ fn column_of(m: *const Meta, name: []const u8) []const u8 {
 // ---------------------------------------------------------------- 编译期校验（不分配）
 
 // 一个节点解出来的：meta 有值是个实体（可以接着取字段），meta 空且 code 是 0 是一列；code 不是 0 是出错（6 是还没绑定：下一遍再试）
-const Resolved = struct { meta: ?*const Meta, code: u8 };
+const Resolved = struct { meta: ?*const Meta, code: u8, json: bool = false }; // json：是 JSON 列（或它里面的路径），接着取字段不算错
 
 fn resolve(tree: *const Tree, bound: *[8]?*const Meta, n: u32) Resolved {
     const node = tree.nodes[n];
@@ -579,8 +596,9 @@ fn resolve(tree: *const Tree, bound: *[8]?*const Meta, n: u32) Resolved {
     if (node.kind == .field) {
         const base = resolve(tree, bound, node.a);
         if (base.code != 0) return base;
+        if (base.json) return .{ .meta = null, .code = 0, .json = true }; // JSON 列里接着取路径：字段名不查（JSON 里有什么编译期不知道）
         const m = base.meta ?? return .{ .meta = null, .code = 2 };
-        if (m.field(node.s) != null) return .{ .meta = null, .code = 0 };
+        if (m.field(node.s)) |f| return .{ .meta = null, .code = 0, .json = f.json };
         if (m.rel(node.s)) |r| {
             if (r.kind == .has_many or r.kind == .many_to_many or r.kind == .path) return .{ .meta = null, .code = 4 };
             return .{ .meta = r.target(), .code = 0 };

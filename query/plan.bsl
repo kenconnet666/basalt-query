@@ -34,6 +34,7 @@ pub const Expr = union(enum) {
     subquery: *const Select, // 标量子查询
     case_expr: *const Case, // CASE WHEN … THEN … ELSE … END（查询里的 if (c) a else b）
     case_on: *const CaseOn, // CASE x WHEN v1 THEN r1 … ELSE e END（按主键批量 UPDATE）
+    json_get: *const JsonGet, // JSON 列里一个路径上的值（查询里的 p.settings.level），按叶子的类型取
     json_edit: *const JsonEditExpr, // 改 JSON 的一部分（update_json）：json_set / jsonb_set / JSON_SET 这些，按方言写
     window: *const Window, // 函数(值) OVER (PARTITION BY … ORDER BY …)：query.win 的窗口函数、嵌套投影的每个父行取前 n 条
     count_star, // COUNT(*)
@@ -42,6 +43,15 @@ pub const Expr = union(enum) {
 pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
 
 pub const Case = struct { cond: Expr, then: Expr, otherwise: Expr };
+
+/// JSON 列里一个路径上的值：kind 是叶子的类型（1 文本、2 整数、3 浮点、4 布尔、0 别的：按文本）
+pub const JsonGet = struct { col: Expr, path: []const []const u8, kind: i64 = 0 };
+
+pub fn json_get(a: mem.Allocator, c: Expr, path: []const []const u8, kind: i64) Expr {
+    const n = mem.create(a, JsonGet);
+    n.* = .{ .col = c, .path, .kind };
+    return .{ .json_get = n };
+}
 
 /// base 这份 JSON 上改一处：set 换值、remove 删掉、append 往数组后面加；value 是 JSON 文本（remove 没有）
 pub const JsonOp = enum { set, remove, append };

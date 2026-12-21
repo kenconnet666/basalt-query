@@ -7,7 +7,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, bin};
+import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin};
 import .intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
 
@@ -226,6 +226,7 @@ const Printer = struct {
                 self.put(")");
             },
             .json_edit => |j| self.json_edit(j),
+            .json_get => |j| self.json_get(j),
             .case_on => |c| {
                 self.put("CASE ");
                 self.expr(c.subject);
@@ -249,6 +250,71 @@ const Printer = struct {
                 self.put(" END");
             },
         }
+    }
+
+    // JSON 列里一个路径上的值：SQLite json_extract（本来就按 JSON 的类型给）；PG #>> 取文本再按叶子的类型转；MySQL JSON_EXTRACT 再转
+    fn json_get(self: *Printer, j: *const JsonGet) void {
+        for seg in j.path {
+            if (!safe_json_key(seg)) {
+                self.fail("a JSON path segment may only have letters, digits and '_'");
+                return;
+            }
+        }
+        switch (self.d.json_style) {
+            .sqlite => {
+                self.put("json_extract(");
+                self.expr(j.col);
+                self.json_dollar_path(j.path);
+                self.put(")");
+            },
+            .postgres => {
+                const cast: []const u8 = switch (j.kind) {
+                    2 => "BIGINT",
+                    3 => "DOUBLE PRECISION",
+                    4 => "BOOLEAN",
+                    else => "",
+                };
+                if (cast.len != 0) self.put("CAST(");
+                self.put("(");
+                self.expr(j.col);
+                self.put(" #>> '{");
+                for seg, i in j.path, [0..) {
+                    if (i != 0) self.put(",");
+                    self.put(seg);
+                }
+                self.put("}')");
+                if (cast.len != 0) {
+                    self.put(" AS ");
+                    self.put(cast);
+                    self.put(")");
+                }
+            },
+            .mysql => {
+                switch (j.kind) {
+                    2, 3 => self.put("CAST(JSON_EXTRACT("),
+                    4 => self.put("(JSON_EXTRACT("),
+                    else => self.put("JSON_UNQUOTE(JSON_EXTRACT("),
+                }
+                self.expr(j.col);
+                self.json_dollar_path(j.path);
+                self.put(switch (j.kind) {
+                    2 => ") AS SIGNED)",
+                    3 => ") AS DOUBLE)",
+                    4 => ") = true)",
+                    else => "))",
+                });
+            },
+        }
+    }
+
+    // , '$.a.b'
+    fn json_dollar_path(self: *Printer, path: []const []const u8) void {
+        self.put(", '$");
+        for seg in path {
+            self.put(".");
+            self.put(seg);
+        }
+        self.put("'");
     }
 
     // 改 JSON 的一部分：路径只认字母、数字、下划线（直接写进 SQL），值走参数（JSON 文本）

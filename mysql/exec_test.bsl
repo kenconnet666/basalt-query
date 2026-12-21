@@ -834,6 +834,12 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     try #expect(try update(a, &conn, Pref, first) == 1);
     const again = try fetch(a, &conn, from p in prefs where p.id == 1 select p.settings);
     try #expect(again[0].level == 5 and again[0].theme == "light");
+    // 查询里取 JSON 里的字段：条件（按整数比）、选出来（文本）
+    const five: i64 = 5;
+    const lv = try fetch(a, &conn, from p in prefs where p.settings.level >= five select p.id);
+    try #expect(lv.len == 1 and lv[0] == 1);
+    const themes = try fetch(a, &conn, from p in prefs orderby p.id select p.settings.theme);
+    try #expect(themes.len == 2 and themes[0] == "light" and themes[1] == "dark");
     // 改 JSON 的一部分（一条 UPDATE）：换值（字符串按 JSON 写，带引号的也对）、数组后面加、先加一个键再删掉
     const edits = [_]query.JsonEdit{
         query.JsonEdit.set(a, &.{"level"}, 7 as i64),
