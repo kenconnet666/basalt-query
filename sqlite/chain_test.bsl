@@ -3,33 +3,23 @@ import std.core.testing;
 import std.core.mem;
 import sqlite;
 import query;
-import query.{Pk, Auto, Table, has_many, belongs_to};
+import query.{col};
 
-@Table(.{ .name = "ch_users" })
-const ChUser = struct {
-    @Pk @Auto id: i64,
-    name: []const u8,
-    age: i32,
-    dept: []const u8,
+const ChUser = query.Entity(query.table("ch_users").fields(.{
+    .id = col.bigint().pk().auto(),
+    .name = col.text(),
+    .age = col.int(),
+    .dept = col.text(),
+}));
 
-    pub const relations = comptime .{
-        .posts = has_many(ChPost, .{ .to = &.{"user_id"} }),
-    };
-};
+const ChPost = query.Entity(query.table("ch_posts").fields(.{
+    .id = col.bigint().pk().auto(),
+    .user_id = col.bigint(),
+    .title = col.text(),
+    .published = col.boolean(),
+}));
 
-@Table(.{ .name = "ch_posts" })
-const ChPost = struct {
-    @Pk @Auto id: i64,
-    user_id: i64,
-    title: []const u8,
-    published: bool,
-
-    pub const relations = comptime .{
-        .user = belongs_to(ChUser, .{ .from = &.{"user_id"} }),
-    };
-};
-
-fn seed(db: *const A.SessionOf(query.NoSchema)) !void {
+fn seed(db: *const A.SessionOf(App)) !void {
     try db.create_table(ChUser);
     try db.create_table(ChPost);
     _ = try db.insert(ChUser).values(&.{
@@ -50,7 +40,7 @@ test "链式：where / order_by / then_by / select、出口、join、group_by、
     const a = arena.allocator();
     var conn = try sqlite.Db.open(":memory:");
     defer conn.close();
-    const db = session(query.NoSchema, a, &conn);
+    const db = session(App, a, &conn);
     try seed(&db);
 
     const min_age: i32 = 18;
@@ -84,3 +74,9 @@ test "链式：where / order_by / then_by / select、出口、join、group_by、
     try #expect(try db.from(ChPost).where(|p| => !p.published).delete() == 1);
     try #expect(try db.from(ChPost).where(|p| => p.user_id > 0).count() == 2);
 }
+
+// 这个文件的实体之间的关系
+pub const App = query.Schema(.{ ChUser, ChPost }, .{
+    .ChUser = .{ .posts = query.many(ChPost, .{ .to = .user_id }) },
+    .ChPost = .{ .user = query.one(ChUser, .{ .from = .user_id }) },
+});

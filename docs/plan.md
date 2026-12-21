@@ -68,7 +68,10 @@
     （`SessionOf(App)` → `From(Src(App, E, …))` → `MetaIn(App, E)`），会话 `sqlite.session(App, a, &conn)`；编译器从数据源的 `Schema` 按常量找关系的目标。
     编译器为它补的：枚举字面量（同 Zig）、只在编译期有的常量在用处折成值、签名只有编译期类型的函数不生成（体里能放编译期的值、不报逃逸）、
     `#Struct` 造的类型叫第一个别名、类型位置上的 `A.SessionOf(App)` 和套着的类型函数的别名、comptime 块里的编译期变量。
-  - 4e（下一步）测试里的实体换成构建链 + Schema（现在用 `query.NoSchema` 开会话、读手写结构体上的 relations），换完去掉 NoSchema 和 relations 的旧写法。
+  - 4e（三个库的测试做完）sqlite / postgres / mysql 的 exec / diff / chain 测试里带 @Table 的实体都换成构建链，每个文件一个 `App = query.Schema(…)`、会话 `session(App, …)`；
+    派生表（查询当数据源）也带着关系图（`Query(G, R, E)`），不经会话的源 `query.SourceIn(App, E)`；可空的列不写就是 null。
+    还剩：query 包里单测属性层的 meta_test / relations_test / translate_test 仍是手写结构体 + relations（测的就是底下那层）；@View 的 DTO 不动。
+    NoSchema 和 relations 的旧写法先留着（手写结构体还能用），以后定要不要去掉。
   - 4d 字段引用改成 `query.Field(E)` 的枚举（`.only(&.{ .name })`、索引的列、`update_json` 的字段、`save` 的关系名……），编译器给造出来的枚举成员带上字段的位置。
   - 以后：生成的字段带上构建链里那一项的位置（LSP 跳转、悬停）、匿名字面量项的文档注释；关系的 LSP 跳转现在指到 Schema 的那一项的常量（整个图），要细到那一项。
 - 2026-12-21：查询改成链式（用户定：去掉 `from … select`，改成 easy-query-ts 式的链，方案 B：编译器翻译调用链）。① 编译器把 SQL 数据源上的子句链

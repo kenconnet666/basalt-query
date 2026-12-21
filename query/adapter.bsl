@@ -459,15 +459,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.src.param(v);
                         }
 
-                        pub fn run_query(self: From(S), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
+                        pub fn run_query(self: From(S), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(S.Schema, R, S.Base)) {
                             return .{ .s = self.s, .q = self.src.run_query(tree, params, f, subs) };
                         }
 
-                        pub fn run_join(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
+                        pub fn run_join(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(S.Schema, R, S.Base)) {
                             return .{ .s = self.s, .q = self.src.run_join(tree, params, o1, f, subs) };
                         }
 
-                        pub fn run_join3(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
+                        pub fn run_join3(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(S.Schema, R, S.Base)) {
                             return .{ .s = self.s, .q = self.src.run_join3(tree, params, o1, o2, f, subs) };
                         }
                     };
@@ -489,7 +489,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.src.param(v);
                         }
 
-                        pub fn run_query(self: Grouped(G), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Bound(Query(R, G.Base)) {
+                        pub fn run_query(self: Grouped(G), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Bound(Query(G.Schema, R, G.Base)) {
                             return .{ .s = self.s, .q = self.src.run_query(tree, params, f) };
                         }
                     };

@@ -8,13 +8,11 @@ import std.core.collections.{List};
 import std.io;
 import mysql;
 import query;
-import query.{Table};
+import query.{col};
 
-@Table(.{ .name = "diff_people" })
-const Person = struct { id: i64, name: []const u8, age: ?i32, city: []const u8 };
+const Person = query.Entity(query.table("diff_people").fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable(), .city = col.text() }));
 
-@Table(.{ .name = "diff_orders" })
-const Order = struct { id: i64, user_id: i64, total: i64 };
+const Order = query.Entity(query.table("diff_orders").fields(.{ .id = col.bigint(), .user_id = col.bigint(), .total = col.bigint() }));
 
 const people = [_]Person{
     .{ .id = 1, .name = "ada", .age = 36, .city = "london" },

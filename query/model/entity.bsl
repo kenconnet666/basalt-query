@@ -189,12 +189,12 @@ pub fn ValueOf(C: type) type {
 
 /// 按构建链造实体
 pub fn Entity(comptime spec: $S) type {
-    const F = FieldsOf(S);
-    comptime var fs: [#fields(F).len]#StructField = undefined;
+    comptime var fs: [#fields(FieldsOf(S)).len]#StructField = undefined;
     comptime {
-        for f, i in #fields(F), [0..) {
+        for f, i in #fields(FieldsOf(S)), [0..) {
             const c = #field(spec.fields, f.name);
             fs[i] = .{ .name = f.name, .type = ValueOf(f.type) };
+            if (#type_kind(ValueOf(f.type)) == .optional) fs[i].default = null; // 可空的列：不写就是 null
             var at: u32 = 0;
             if (c.is_pk) at = #attr_set(.{Pk{}}, at);
             if (c.is_auto) at = #attr_set(.{Auto{}}, at);
