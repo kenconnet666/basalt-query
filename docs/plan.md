@@ -59,6 +59,8 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：枚举列：存成员名的文本（驱动的 `value_of`），读回时按名字找成员、库里是不认识的值报 `bad_value`（不悄悄当成哪个成员）；可空的也行。
+  查询里 `d.status == .published` 的枚举字面量编译器翻成名字的文本，和变量比走参数。写入是类型保证的（basalt 里造不出不在枚举里的值）。三个真库测过。
 - 2026-12-21：`@Encrypted(.{ .deterministic = true })`：nonce = HMAC-SHA256(密钥, 表.列 ‖ 0 ‖ 明文) 的前 12 字节（合成 IV 的思路），同一个值总是同一个密文——
   这一列能在 `==` / `!=` 里和值（参数、字面量）比：translate 把值那边包成 `Expr.seal`，渲染时按会话的密钥加密（`Select.keys`）；和别的列、算式比、排序照旧报 encrypted_column_in_sql。
   随机 nonce 的（默认）照旧不能当条件。代价是看得出两行的值是不是一样（文档写明）。三个真库测过。

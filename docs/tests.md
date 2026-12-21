@@ -375,7 +375,7 @@
 | ${name}: views / reuses and nests projections | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / turns delete into an update and hides soft-deleted rows | 已移植 | 行为属性、软删除的读侧 |  |
 | ${name}: column rules / fills client defaults on insert and update-time values on update | 已移植 | @Default / @OnUpdate |  |
-| ${name}: column rules / validates enum values on write and read | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / validates enum values on write and read | 已移植 | 三个包的枚举列测试 | 写入由类型保证；读到不认识的值报 bad_value |
 | ${name}: column rules / guards updates by version and bumps it on every update | 已移植 | @Version |  |
 | ${name}: column rules / merges versioned updates and still encodes encrypted columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / ignores the version when asked and guards deletes by version (official VersionTest) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

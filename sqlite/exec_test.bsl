@@ -1789,3 +1789,30 @@ test "@Encrypted(.{ .deterministic = true })：同一个值密文一样，能在
     // 没有密钥：渲染时报错
     if (fetch(a, &db, from p in people where p.email == "a@x" select p.id)) |_| try #expect(false) else |_| {}
 }
+
+const DocStatus = enum { draft, published };
+
+@Table(.{ .name = "en_docs" })
+const EnDoc = struct { @Pk id: i64, status: DocStatus, prev: ?DocStatus };
+
+test "枚举列：存成员名的文本、读回成员；条件里和 .published / 变量比；库里是不认识的值读时报 bad_value" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table en_docs(id integer primary key, status text, prev text)");
+    try insert(a, &db, EnDoc, &.{ .{ .id = 1, .status = .published, .prev = .draft }, .{ .id = 2, .status = .draft, .prev = null } });
+    const raw = try all(a, &db, .{ .sql = "select status from en_docs order by id", .params = &.{} }, []const u8);
+    try #expect(raw[0] == "published" and raw[1] == "draft");
+    const docs = query.Source(EnDoc){};
+    const rows = try fetch(a, &db, from d in docs orderby d.id select d);
+    try #expect(rows[0].status == .published and rows[0].prev.! == .draft and rows[1].prev == null);
+    const pub_ids = try fetch(a, &db, from d in docs where d.status == .published select d.id);
+    try #expect(pub_ids.len == 1 and pub_ids[0] == 1);
+    const want: DocStatus = .draft;
+    try #expect((try fetch(a, &db, from d in docs where d.status == want select d.id))[0] == 2);
+    // 库里被写进了不认识的值：读的时候报错，不悄悄当成哪个成员
+    _ = try sql_exec(a, &db, "update en_docs set status = ? where id = ?", .{ "weird", 1 as i64 });
+    if (fetch(a, &db, from d in docs select d)) |_| try #expect(false) else |e| try #expect(e == error.bad_value);
+}
