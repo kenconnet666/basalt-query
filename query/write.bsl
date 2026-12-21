@@ -12,10 +12,10 @@
 
 import std.core.mem;
 import std.core.collections.{List};
-import .attrs.{Pk, Auto, Default, OnUpdate, InsertOnly, Version, SoftDelete};
+import .attrs.{Auto, Default, OnUpdate, InsertOnly, Version, SoftDelete};
 import .dialect.{Dialect};
 import .meta.{MetaOf};
-import .plan.{Expr, Insert, Update, Delete, Assign, BinOp, Value, col, bin};
+import .plan.{Expr, Assign, Value, col, bin};
 import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select};
 import .source.{value_of};

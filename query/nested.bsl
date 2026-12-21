@@ -8,7 +8,6 @@
 
 import std.core.mem;
 import std.core.collections.{HashMap};
-import std.db;
 import .plan.{Value};
 import .render.{select};
 import .source.{value_of, ItemOf};

@@ -23,7 +23,13 @@ fn connect(a: mem.Allocator, counts: *Counts) !Fake {
 
 test "连接池：先用空闲的、到上限不再造、还回去能再借、deinit 关掉全部" {
     var counts = Counts{};
-    var pool = Pool(Fake, *Counts).init(testing.allocator(), 2, &counts, connect);
+    try reuse_idle(&counts);
+    try #expect(counts.closed == 2); // deinit 关掉全部
+}
+
+fn reuse_idle(counts: *Counts) !void {
+    var pool = Pool(Fake, *Counts).init(testing.allocator(), 2, counts, connect);
+    defer pool.deinit();
     var h1 = try pool.acquire();
     var h2 = try pool.acquire();
     try #expect(counts.made == 2 and pool.size() == 2 and h1.conn().id != h2.conn().id);
@@ -32,20 +38,55 @@ test "连接池：先用空闲的、到上限不再造、还回去能再借、de
     try #expect(counts.made == 2 and h3.conn().id == 1);
     h3.release();
     h2.release();
-    pool.deinit();
-    try #expect(counts.closed == 2);
 }
 
 test "连接池：坏连接 discard 以后名额让出来，下次借到新的" {
     var counts = Counts{};
     var pool = Pool(Fake, *Counts).init(testing.allocator(), 1, &counts, connect);
+    defer pool.deinit();
     var h = try pool.acquire();
     h.discard();
     try #expect(counts.closed == 1 and pool.size() == 0);
     var h2 = try pool.acquire();
     try #expect(counts.made == 2);
     h2.release();
-    pool.deinit();
+}
+
+// 会断的假连接：dead 的 ping 失败
+const Pingable = struct {
+    id: u32,
+    counts: *Counts,
+    dead: bool = false,
+
+    pub fn close(self: *Pingable) void {
+        self.counts.closed += 1;
+    }
+
+    pub fn ping(self: *Pingable) !void {
+        if (self.dead) return error.connection_reset;
+    }
+};
+
+fn connect_pingable(a: mem.Allocator, counts: *Counts) !Pingable {
+    _ = a;
+    counts.made += 1;
+    return .{ .id = counts.made, .counts = counts };
+}
+
+test "连接池：空闲的连接借出前 ping，断了的关掉换新的" {
+    var counts = Counts{};
+    var pool = Pool(Pingable, *Counts).init(testing.allocator(), 1, &counts, connect_pingable);
+    defer pool.deinit();
+    pool.ping_after_ms = 0; // 每次都查
+    var h = try pool.acquire();
+    h.release();
+    var h2 = try pool.acquire(); // 活着：还是那个
+    try #expect(h2.conn().id == 1 and counts.made == 1);
+    h2.conn().dead = true;
+    h2.release();
+    var h3 = try pool.acquire(); // 断了：关掉、新连一个
+    try #expect(h3.conn().id == 2 and counts.closed == 1 and pool.size() == 1);
+    h3.release();
 }
 
 const Shared = struct {
@@ -68,7 +109,13 @@ fn worker(s: *Shared) void {
 
 test "连接池：8 个线程抢 2 个名额，同时在用的不超过 2、每次都借得到" {
     var counts = Counts{};
-    var pool = Pool(Fake, *Counts).init(testing.allocator(), 2, &counts, connect);
+    try contend(&counts);
+    try #expect(counts.closed == counts.made); // deinit 关掉全部
+}
+
+fn contend(counts: *Counts) !void {
+    var pool = Pool(Fake, *Counts).init(testing.allocator(), 2, counts, connect);
+    defer pool.deinit();
     var s = Shared{ .pool = &pool, .in_use = Atomic(u32).init(0), .peak = Atomic(u32).init(0), .done = Atomic(u32).init(0) };
     var ts: [8]thread.Thread(void) = undefined;
     for i in [0..8) {
@@ -80,6 +127,4 @@ test "连接池：8 个线程抢 2 个名额，同时在用的不超过 2、每�
     try #expect(s.done.load(.seq_cst) == 160);
     try #expect(s.peak.load(.seq_cst) <= 2);
     try #expect(pool.size() <= 2);
-    pool.deinit();
-    try #expect(counts.closed == counts.made);
 }

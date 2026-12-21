@@ -245,7 +245,6 @@ const Printer = struct {
     }
 };
 
-
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
     var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound };
     p.put("SELECT ");
@@ -333,7 +332,7 @@ pub fn delete(a: mem.Allocator, d: Dialect, x: Delete) !Rendered {
 pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
     var out = List(Rendered).init(a);
     const per_row = ins.columns.len;
-    if (per_row == 0 or ins.rows.len == 0) return out.items;
+    if (per_row == 0 or ins.rows.len == 0) return out.to_owned_slice();
     var rows_per: usize = d.max_params as usize / per_row;
     if (rows_per == 0) rows_per = 1;
     var at: usize = 0;
@@ -360,5 +359,5 @@ pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
         out.push(try finish(&p));
         at = end;
     }
-    return out.items;
+    return out.to_owned_slice();
 }
