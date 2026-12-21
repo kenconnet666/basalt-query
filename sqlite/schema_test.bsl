@@ -45,6 +45,8 @@ pub const App = query.Schema(.{ Company, User, Post, Role, UserRole }, .{
         .latest = query.one_of_many(Post, .{ .to = .user_id, .order_by = .id, .descending = true }),
         .roles = query.many_to_many(Role, .{ .through = UserRole, .through_from = .user_id, .through_to = .role_id }),
         .peers = query.path(User, query.via(.roles, .users)), // 有共同角色的人（含自己）：两段多对多
+        .shown = query.many(Post, .{ .to = .user_id, .where = published_post }), // 关系上固定的条件：只算发布了的
+        .globex = query.one(Company, .{ .from = .company_id, .where = is_globex }), // 多对一的条件进 JOIN 的 ON
     },
     .Role = .{ .users = query.many_to_many(User, .{ .through = UserRole, .through_from = .role_id, .through_to = .user_id }) },
     .Post = .{
@@ -344,4 +346,29 @@ test "JSON 列（对照 json functions）：按路径取字段、下标取数组
     const firsts = try db.from(Topic).where(|t| => t.extra.items.count() > 0).select(|t| => .{ .first = t.extra.items[0].name, .profile = t.extra.profile }).to_list();
     try #expect(firsts.len == 1 and firsts[0].first == "Jack");
     try #expect(firsts[0].profile.age == 18 and firsts[0].profile.tags.len == 2);
+}
+
+// 关系上固定的条件：体只有一句 return 的函数（内联成 SQL）
+fn published_post(p: Post) bool {
+    return p.published;
+}
+
+fn is_globex(c: Company) bool {
+    return c.name == "globex";
+}
+
+test "关系上固定的条件（对照 relation filters）：一对多的 count / any / 嵌套投影只算满足的；多对一的进 ON，不把主表的行滤掉" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+
+    const rows = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .all = u.posts.count(), .shown = u.shown.count(), .titles = u.shown.select(|p| => p.title), .co = u.globex.name }).to_list();
+    try #expect(rows.len == 2 and rows[0].all == 2 and rows[0].shown == 1 and rows[0].titles.items.len == 1 and rows[0].titles.items[0] == "a1");
+    try #expect(rows[0].co == null and rows[1].shown == 1); // ada 的公司是 acme：条件不满足，导航是空的，这一行还在
+    try #expect(try db.from(User).where(|u| => u.shown.any(|p| => p.title == "a2")).count() == 0);
+    try #expect(try db.from(User).where(|u| => u.posts.any(|p| => p.title == "a2")).count() == 1);
 }

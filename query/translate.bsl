@@ -53,6 +53,9 @@ pub const Node = struct {
     func: Func = .lower,
 };
 
+/// 关系上固定的条件（query.many(Post, .{ .to = .user_id, .where = big_post })）：owner 实体的 rel 关系用到时，var_ 绑到目标表，cond 并进条件
+pub const RelFilter = struct { owner: []const u8, rel: []const u8, var_: u32, cond: u32 };
+
 /// 范围变量（from u in users 的 u）：第 0 个是 from，后面的是 join
 pub const Var = struct { name: []const u8, meta: *const fn () *const Meta, skip: []const []const u8 = &.{} }; // skip：这张表上关掉的拦截器
 
@@ -116,6 +119,7 @@ pub const Tree = struct {
     vars: []const Var = &.{}, // 字面量里不写：run_query 用数据源的实体填
     joins: []const JoinTerm = &.{},
     nested: []const NestedTerm = &.{},
+    rel_filters: []const RelFilter = &.{}, // 用到的关系上固定的条件（编译器内联好的）
     windows: []const WindowTerm = &.{}, // query.win 的窗口函数（window 节点按下标指过来）
     scalars: []const ScalarTerm = &.{}, // 标量子查询（scalar_sub 节点按下标指过来）
     /// group … by 键 into g：键的节点号 + 1（0 是没分组）；group 以后的 where 是 having，orderby / select 里的 g.key、g.count() 等是 group_key / agg 节点
@@ -265,6 +269,7 @@ const Tr = struct {
             const eq = bin(self.a, .eq, col_of(alias, column_of(target, target.pk[0])), subquery(self.a, sel));
             on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
         }
+        on = and_live(self.a, on, try self.filter_cond(base.meta, r.name, .{ .alias = alias, .meta = target })); // 关系上固定的条件进 ON（不满足时导航是空的，不把主表的行滤掉）
         self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).! });
         self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
         return .{ .alias = alias, .meta = target };
@@ -365,6 +370,7 @@ const Tr = struct {
             const extra = try self.expr(w);
             cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
         }
+        cond = and_live(self.a, cond, try self.filter_cond(base.meta, r.name, .{ .alias = alias, .meta = target })); // 关系上固定的条件
         const item: Expr = switch (rd.kind) {
             .exists => int_lit(1),
             .count => .count_star,
@@ -392,6 +398,17 @@ const Tr = struct {
         self.seen.items = self.seen.items[0..seen_at];
         self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
         return if (rd.kind == .exists) exists(self.a, sel, false) else subquery(self.a, sel);
+    }
+
+    // 关系上固定的条件：owner 的 rel 有的话，它的变量绑到 ent（目标表的这个别名）翻出来；没有给 null
+    fn filter_cond(self: *Tr, owner: *const Meta, rel: []const u8, ent: Entity) !?Expr {
+        for f in self.tree.rel_filters {
+            if (f.owner != owner.name or f.rel != rel) continue;
+            self.bound.push(.{ .var_ = f.var_, .ent = ent });
+            defer self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
+            return try self.expr(f.cond);
+        }
+        return null;
     }
 
     // 直达关系的条件：EXISTS (SELECT 1 FROM 第一段 s0 [JOIN 中间表] JOIN 第二段 s1 ON … WHERE s0 连着父行 AND 最后一段的主键 = 目标 t 的主键)；
@@ -836,6 +853,7 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for n in term.wheres {
         where = bin(a, .and_, where, try t.expr(n));
     }
+    where = and_live(a, where, try t.filter_cond(root, r.name, .{ .alias = alias, .meta = target })).!; // 关系上固定的条件
     where = and_live(a, where, hook_skipping(a, target, alias, r.skip_interceptors)).!; // 子查询的目标表上拦截器的条件
     var order = List(Order).init(a);
     for o in term.orders {
@@ -1008,6 +1026,7 @@ fn resolve(tree: *const Tree, bound: *[8]?*const Meta, jb: *const [8]bool, n: u3
     if (node.kind == .var_) {
         const v = node.n as usize;
         if (v < tree.vars.len) return .{ .meta = tree.vars[v].meta(), .code = 0 };
+        if (v >= 32) return .{ .meta = null, .code = 0, .json = true }; // 关系上固定的条件的变量（32 起）：条件函数在声明时查过了，这里不查
         if (v < 8) {
             if (jb[v]) return .{ .meta = null, .code = 0, .json = true };
             if (bound[v] != null) return .{ .meta = bound[v], .code = 0 };

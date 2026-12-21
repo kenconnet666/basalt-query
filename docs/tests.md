@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 268 |
+| 待移植 | 266 |
 | 重写 | 31 |
 | 暂缓 | 80 |
 | 不适合 | 15 |
-| 已移植 | 36 |
+| 已移植 | 38 |
 
 ## 按区域
 
@@ -51,8 +51,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 1 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 24 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 77 |  |
+| 核心 | 已移植 | 26 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 75 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -695,8 +695,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: relation filters / 一对多：count、any、toList 都只算满足条件的子项；之后的 where 叠加在上面 | 待移植 |  |  |
-| sqlite: relation filters / 多对一：条件写进 JOIN 的 ON，不满足时导航为空（不把主表的行过滤掉） | 待移植 |  |  |
+| sqlite: relation filters / 一对多：count、any、toList 都只算满足条件的子项；之后的 where 叠加在上面 | 已移植 | sqlite/schema_test.bsl 关系上固定的条件 | query.many(Post, .{ .to = .user_id, .where = published_post })：条件是一句 return 的函数，编译器内联成 SQL |
+| sqlite: relation filters / 多对一：条件写进 JOIN 的 ON，不满足时导航为空（不把主表的行过滤掉） | 已移植 | sqlite/schema_test.bsl 关系上固定的条件 |  |
 
 ### `packages/test/test/relation-on.test.ts`（核心）
 

@@ -31,6 +31,7 @@ pub const RelMeta = struct {
 };
 
 pub const Meta = struct {
+    name: []const u8 = "", // 实体的类型名（关系上固定的条件按 实体名.关系名 找）
     table: []const u8,
     pk: []const []const u8,
     fields: []const FieldMeta,
@@ -82,6 +83,7 @@ pub fn MetaIn(G: type, E: type) type {
         const pk_info: PkInfo(#fields(E).len) = comptime build_pk(E);
         const rels_arr: [comptime rel_count(G, E)]RelMeta = comptime build_rels(G, E);
         pub const meta: Meta = .{
+            .name = comptime #type_name(E),
             .table = comptime table_name(E),
             .pk = pk_info.names[0..pk_info.count],
             .fields = fields_arr[0..],
