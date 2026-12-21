@@ -145,9 +145,22 @@ fn of_tenant(row: $R, id: i64) bool {            // 编译期约束：R 必须�
     comptime { if (!#has_field(R, "tenant_id")) #compile_error("of_tenant needs a tenant_id field"); }
     return row.tenant_id == id;
 }
-from o in orders where of_tenant(o, 7) select o                 // 到处能用
-@Scope(.{ .by = of_tenant })  const Order = struct { … }        // 实体上挂：这个实体的每条查询、写入都自动带上
+from o in orders where of_tenant(o, 7) select o                 // 到处能用：体只是一句 return 的函数，编译器内联翻成 SQL
 ```
+
+实体级的作用域（租户、组织这类隔离）按列声明，值挂在会话上（用户 2026-12-21 定：值从适配器 / 会话带，条件按列，不用函数——
+函数写法只能覆盖读，库在运行时翻不了函数体，写入会漏掉作用域）：
+
+```zig
+@Scope(.{ .field = "tenant_id", .key = "tenant" }) const Order = struct { … }
+const t1 = exec.A.scoped(&conn, &.{ .{ .key = "tenant", .value = .{ .int = 7 } } });
+const mine = try t1.fetch(a, from o in orders select o);         // WHERE t0.tenant_id = 7（根表、联接、导航、子查询、嵌套投影都加）
+try t1.insert(a, Order, rows);                                    // tenant_id 用作用域的值（行里写的不算）
+try t1.update(a, Order, row);                                     // 按主键 AND tenant_id = 7：别的租户的同主键行碰不到
+```
+
+不带作用域的读写碰到 `@Scope` 的实体报 `error.scope_missing`（不会悄悄读到所有租户）；`with_deleted()` 只越过软删除、不越过作用域；
+`@Scope` 的实体不支持 upsert（主键冲突时会改到别的租户的行，各方言的冲突子句没法都带条件）。
 
 ### 5.4 对照 easy-query-ts（`C:\Users\lionheart\IdeaProjects\easy-query-ts`）
 
@@ -158,7 +171,7 @@ from o in orders where of_tenant(o, 7) select o                 // 到处能用
 | `.named()` / `col.enum` / `col.json(schema)` / `embed` / `.$type<Brand>()` | `@Column(.{ .name })` / 枚举 + `@Column(.{ .store })` / `@Column(.{ .store = .json })` / `@Embed` / `distinct` 类型 |
 | `$default` `$onUpdate` `softDelete` `version` `insertOnly` `encrypted` | 同名的 `@Default` `@OnUpdate` `@SoftDelete` `@Version` `@InsertOnly` `@Encrypted` |
 | `defineSchema` 里的 `r.one / many / manyToMany / path` | 实体里的 `relations`：`belongs_to / has_many / many_to_many / path` |
-| `defineScope` / 拦截器 | 带约束的函数 / `@Scope` |
+| `defineScope` / 拦截器 | 带约束的函数（查询里调，内联成 SQL）/ `@Scope(.{ .field, .key })` + `A.scoped(conn, 作用域)` |
 | `planSync`、`eqts pull`（code-first、反向生成） | **不做**（迁移手写 SQL，第 6 节）；只留只读的 `verify` |
 
 ### 5.5 验证过的实现细节（2026-12-20）

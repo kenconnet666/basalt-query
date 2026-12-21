@@ -28,6 +28,8 @@ pub const Meta = struct {
     rels: []const RelMeta,
     soft_delete: i32 = -1, // @SoftDelete 的字段（fields 里的下标）；没有是 -1
     version: i32 = -1, // @Version 的字段（fields 里的下标）；没有是 -1
+    scope: i32 = -1, // @Scope 的字段（fields 里的下标）；没有是 -1
+    scope_key: []const u8 = "", // @Scope 的 key：会话作用域里取哪一项
 
     pub fn field(self: *const Meta, name: []const u8) ?*const FieldMeta {
         for *f in self.fields {
@@ -58,6 +60,8 @@ pub fn MetaOf(E: type) type {
             .rels = rels_arr[0..],
             .soft_delete = comptime attr_field_index(E, SoftDelete),
             .version = comptime attr_field_index(E, Version),
+            .scope = comptime scope_field_index(E),
+            .scope_key = if (#attr(E, Scope)) |sc| sc.key else "",
         };
 
         pub fn get() *const Meta {
@@ -103,6 +107,22 @@ fn attr_field_index(E: type, A: type) i32 {
         for f in #fields(E) {
             if (#attr(f, A)) |_| r = i;
             i += 1;
+        }
+    }
+    return r;
+}
+
+// @Scope(.{ .field = "tenant_id", … }) 的字段在 fields 里的下标；字段名写错编译期报错
+fn scope_field_index(E: type) i32 {
+    comptime var r: i32 = -1;
+    comptime {
+        if (#attr(E, Scope)) |sc| {
+            var i: i32 = 0;
+            for f in #fields(E) {
+                if (f.name == sc.field) r = i;
+                i += 1;
+            }
+            if (r < 0) #compile_error("@Scope: the entity has no field named by .field");
         }
     }
     return r;

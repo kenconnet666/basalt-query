@@ -21,6 +21,7 @@ pub const Expr = union(enum) {
     col: Col,
     value: Value, // 渲染成占位符（值进参数列表，不拼进文本）
     param: u32, // 第 i 个运行时的参数（Select.bound[i]）：编译期翻好的 Plan 里参数的值还没有，渲染时才取
+    scope: []const u8, // @Scope 的值：渲染时按名字从会话的作用域（Select.scope 这些）取；没有报 scope_missing
     bin: *const Bin,
     not: *const Expr,
     is_null: *const Expr,
@@ -34,6 +35,9 @@ pub const Expr = union(enum) {
 };
 
 pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
+
+/// 会话的作用域里的一项（@Scope 的 key → 值）
+pub const ScopeValue = struct { key: []const u8, value: Value };
 
 /// 中性的函数名（每个方言自己映射成 SQL，没有的是错误）
 pub const Func = enum { lower, upper, length, coalesce, abs, count, sum, min, max, avg };
@@ -68,19 +72,20 @@ pub const Select = struct {
     offset: ?u64 = null,
     auto_alias: bool = false, // 没写别名的列按 c0、c1 … 加
     bound: []const Value = &.{}, // param(i) 的值：编译期翻好的 Plan 在运行时填上这一项
+    scope: []const ScopeValue = &.{}, // Expr.scope 的值：会话在运行时填上
 };
 
 /// 写入：INSERT 一条语句多行（行里每个值是 Expr：参数、函数、默认值……）
-pub const Insert = struct { table: []const u8, columns: []const []const u8, rows: []const []const Expr };
+pub const Insert = struct { table: []const u8, columns: []const []const u8, rows: []const []const Expr, scope: []const ScopeValue = &.{} };
 
 pub const Assign = struct { column: []const u8, value: Expr };
 
 /// UPDATE … FROM（改的条件要连别的表时）：from 的表和它的连接
 pub const FromClause = struct { table: TableRef, joins: []const Join = &.{} };
 
-pub const Update = struct { table: TableRef, sets: []const Assign, from: ?FromClause = null, where: ?Expr = null, bound: []const Value = &.{} };
+pub const Update = struct { table: TableRef, sets: []const Assign, from: ?FromClause = null, where: ?Expr = null, bound: []const Value = &.{}, scope: []const ScopeValue = &.{} };
 
-pub const Delete = struct { table: TableRef, where: ?Expr = null, bound: []const Value = &.{} }; // bound：where 里 Expr.param(i) 的值
+pub const Delete = struct { table: TableRef, where: ?Expr = null, bound: []const Value = &.{}, scope: []const ScopeValue = &.{} }; // bound：where 里 Expr.param(i) 的值
 
 // ---------------------------------------------------------------- 构造的小帮手（节点放在分配器里）
 

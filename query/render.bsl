@@ -7,7 +7,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete};
+import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, ScopeValue};
 import .dialect.{Dialect};
 
 pub const Rendered = struct { sql: []const u8, params: []const Value };
@@ -18,6 +18,8 @@ const Printer = struct {
     out: List(u8),
     params: List(Value),
     bound: []const Value = &.{}, // Expr.param(i) 的值（Select.bound）
+    scope: []const ScopeValue = &.{}, // Expr.scope 的值（会话的作用域）
+    scope_missing: bool = false,
     failed: ?[]const u8 = null,
 
     fn put(self: *Printer, s: []const u8) void {
@@ -74,6 +76,16 @@ const Printer = struct {
                 }
                 const v = self.bound[i as usize];
                 if (v == .null_) self.put("NULL") else self.param(v);
+            },
+            .scope => |key| {
+                for sv in self.scope {
+                    if (sv.key == key) {
+                        self.param(sv.value);
+                        return;
+                    }
+                }
+                self.scope_missing = true;
+                self.put("NULL");
             },
             .bin => |b| {
                 // 同一种 AND / OR 连着的不加括号（照 easy-query-ts）；别的二元运算整体加括号
@@ -246,7 +258,7 @@ const Printer = struct {
 };
 
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .scope = sel.scope };
     p.put("SELECT ");
     for it, i in sel.items, [0..) {
         if (i != 0) p.put(", ");
@@ -264,6 +276,7 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
 }
 
 fn finish(p: *Printer) !Rendered {
+    if (p.scope_missing) return error.scope_missing; // @Scope 的实体不经带作用域的会话读写
     if (p.failed) |why| {
         _ = why;
         return error.unsupported;
@@ -286,7 +299,7 @@ pub fn quote_ident(a: mem.Allocator, d: Dialect, name: []const u8) []const u8 {
 
 /// UPDATE "t" AS t0 SET "a" = <表达式>, … [FROM …] [WHERE …]
 pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = u.bound };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = u.bound, .scope = u.scope };
     p.put("UPDATE ");
     p.ident(u.table.name);
     if (u.table.alias.len != 0) {
@@ -314,7 +327,7 @@ pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
 
 /// DELETE FROM "t" AS t0 [WHERE …]
 pub fn delete(a: mem.Allocator, d: Dialect, x: Delete) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = x.bound };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = x.bound, .scope = x.scope };
     p.put("DELETE FROM ");
     p.ident(x.table.name);
     if (x.table.alias.len != 0) {
@@ -338,7 +351,7 @@ pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
     var at: usize = 0;
     while (at < ins.rows.len) {
         const end = #min(at + rows_per, ins.rows.len);
-        var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
+        var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .scope = ins.scope };
         p.put("INSERT INTO ");
         p.ident(ins.table);
         p.put(" (");

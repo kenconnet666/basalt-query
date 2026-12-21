@@ -7,9 +7,9 @@ basalt-query：把语言里的查询（LINQ，docs/query.md）翻译成 SQL 的 
 执行（经驱动跑、解码）在各数据库的适配包里：query.sqlite / query.postgres / query.mysql；迁移在 query.migrate。分层和依赖方向见 docs/design.md 第 8 节。
 *//
 
-pub import .attrs.{Table, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate};
+pub import .attrs.{Table, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Scope};
 pub import .relations.{Kind, Relation, Options, belongs_to, has_one, has_many, many_to_many};
-pub import .plan.{Value, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col, col_of, int, text, bin, not, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};
+pub import .plan.{Value, ScopeValue, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col, col_of, int, text, bin, not, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};
 pub import .dialect.{Dialect, Caps, Placeholder, ConflictStyle, ansi};
 pub import .render.{Rendered, select, insert, update, delete, quote_ident};
 pub import .meta.{MetaOf, Meta, FieldMeta, RelMeta, PkType};

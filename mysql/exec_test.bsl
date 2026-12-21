@@ -6,7 +6,7 @@ import std.core.bytes;
 import std.io;
 import mysql;
 import query;
-import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many};
+import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Scope, ScopeValue};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -352,4 +352,34 @@ test "行为属性：软删除读不到、乐观锁冲突返回 0 行、@Default
     const all_notes = try fetch(a, &conn, (from n in notes orderby n.id select n.title).with_deleted());
     try #expect(all_notes.len == 2 and all_notes[1] == "two");
     try #expect((try hard_delete(a, &conn, Note, .{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 1, .deleted = false })) == 1);
+}
+
+@Table(.{ .name = "scoped_orders" })
+@Scope(.{ .field = "tenant_id", .key = "tenant" })
+const ScopedOrder = struct {
+    @Pk @Auto id: i64,
+    tenant_id: i64,
+    total: i64,
+};
+
+test "@Scope：经带作用域的会话读写只碰本租户的行；不带作用域报 scope_missing" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var rd = try conn.query("drop table if exists scoped_orders");
+    rd.deinit();
+    var r0 = try conn.query("create table scoped_orders(id bigint primary key auto_increment, tenant_id bigint, total bigint)");
+    r0.deinit();
+    var r1 = try conn.query("insert into scoped_orders(tenant_id, total) values (1, 10), (1, 20), (2, 30)");
+    r1.deinit();
+    const orders = query.Source(ScopedOrder){};
+    const one = [_]ScopeValue{.{ .key = "tenant", .value = .{ .int = 1 } }};
+    const t1 = A.scoped(&conn, one[0..]);
+    try t1.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 99, .total = 5 }});
+    const mine = try t1.fetch(a, from o in orders orderby o.total select o.total);
+    try #expect(mine.len == 3 and mine[0] == 5 and mine[2] == 20);
+    try #expect(try t1.update(a, ScopedOrder, .{ .id = 3, .tenant_id = 2, .total = 0 }) == 0);
+    if (fetch(a, &conn, from o in orders select o.total)) |_| try #expect(false) else |e| try #expect(e == error.scope_missing);
 }

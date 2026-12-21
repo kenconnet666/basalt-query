@@ -8,7 +8,7 @@
 
 import std.core.mem;
 import std.core.collections.{HashMap};
-import .plan.{Value};
+import .plan.{Value, ScopeValue};
 import .render.{select};
 import .source.{ItemOf};
 import sql.{value_of};
@@ -19,8 +19,9 @@ pub fn own_key(a: mem.Allocator, T: type, v: T) T {
     return v;
 }
 
-pub fn fetch_nested(Ops: type, a: mem.Allocator, conn: $C, q: $Q) ![]Q.Row {
-    const sel = try q.plan(a);
+pub fn fetch_nested(Ops: type, a: mem.Allocator, conn: $C, q: $Q, scope: []const ScopeValue) ![]Q.Row {
+    var sel = try q.plan(a);
+    sel.scope = scope;
     const main = try Ops.rows(a, conn, try select(a, Ops.dialect, sel), Q.Row, Q.Key);
     const out = mem.alloc(a, Q.Row, main.len);
     const keys = mem.alloc(a, Value, main.len);
@@ -36,7 +37,8 @@ pub fn fetch_nested(Ops: type, a: mem.Allocator, conn: $C, q: $Q) ![]Q.Row {
         if (#has_decl(f.type, "is_nested")) {
             const ti = q.nested_index(f.name) ?? return error.nested_unmapped;
             const Item = ItemOf(f.type);
-            const csel = try q.plan_nested(a, ti, keys);
+            var csel = try q.plan_nested(a, ti, keys);
+            csel.scope = scope;
             const child = try Ops.rows(a, conn, try select(a, Ops.dialect, csel), Item, Q.Key);
             // 每个父行有几个子行，再按子行出现的顺序填
             const counts = mem.alloc(a, usize, main.len);

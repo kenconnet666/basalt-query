@@ -41,3 +41,4 @@
   - SQL 对 `orderby` 键相同的几行不定先后；内存里是源的顺序。
 - 2026-12-21：行为属性做了（实体字段上的 `@SoftDelete`：delete 改成更新、读的各处自动过滤；`@Version`：乐观锁；`@InsertOnly` / `@Default` / `@OnUpdate`），`Meta` 记 `soft_delete` / `version` 的字段下标；SQLite / PostgreSQL / MySQL 真库测过。还没做：`@Encrypted`、`@Scope`（租户这类实体级的自动条件）、`noInterceptor(.soft_delete)`（单条查询里绕开软删除）。
 - 2026-12-21：`Query.with_deleted()`（回收站：绕开 @SoftDelete 的读侧过滤，`Tree.include_deleted`），三个真库测过。`@Scope` 要把用户的函数翻进查询（语言侧内联函数调用），还没做；`@Encrypted` 没做。
+- 2026-12-21：查询里调用户的函数（体是一句 return 的，编译器内联成 SQL；设计文档 5.3 的可复用条件）。`@Scope` 做了（用户定：值挂在会话上、条件按列）：`@Scope(.{ .field, .key })` + `A.scoped(conn, 作用域)`，读（根表、联接、导航、子查询、嵌套投影）自动加条件，insert 填作用域的值，按主键 / 按条件的 update、delete 带条件；不带作用域报 `scope_missing`；不支持 upsert。SQLite / PostgreSQL / MySQL 真库测过。还没做：`@Encrypted`。

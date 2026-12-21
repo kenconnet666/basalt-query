@@ -5,7 +5,7 @@ import std.core.time;
 import std.core.bytes;
 import sqlite;
 import query;
-import query.{Select, col, int, text, bin, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Table};
+import query.{Select, col, int, text, bin, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Table, Scope, ScopeValue};
 import .dialect.{sqlite_dialect};
 
 const Row = struct { name: []const u8, age: ?i64 };
@@ -611,4 +611,44 @@ test "LINQ：where 里调用户的函数（体是一句 return 的内联成 SQL�
     try #expect(big.len == 3 and big[0] == 10 and big[2] == 50);
     const mine = try fetch(a, &db, from o in orders where of_user(o, 3) orderby o.total select o.total);
     try #expect(mine.len == 2 and mine[0] == 1 and mine[1] == 50);
+}
+
+@Table(.{ .name = "scoped_orders" })
+@Scope(.{ .field = "tenant_id", .key = "tenant" })
+const ScopedOrder = struct {
+    @Pk @Auto id: i64,
+    tenant_id: i64,
+    total: i64,
+};
+
+test "@Scope：经带作用域的会话读写只碰本租户的行（读、insert 填租户、按主键改删、按条件改删）；不带作用域报 scope_missing" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table scoped_orders(id integer primary key, tenant_id integer, total integer)");
+    try db.exec("insert into scoped_orders(tenant_id, total) values (1, 10), (1, 20), (2, 30), (2, 40)");
+    const orders = query.Source(ScopedOrder){};
+    const one = [_]ScopeValue{.{ .key = "tenant", .value = .{ .int = 1 } }};
+    const t1 = A.scoped(&db, one[0..]);
+    const mine = try t1.fetch(a, from o in orders orderby o.total select o.total);
+    try #expect(mine.len == 2 and mine[0] == 10 and mine[1] == 20);
+    // insert：行里写的租户不算，用会话的
+    try t1.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 99, .total = 5 }});
+    try #expect((try t1.fetch(a, from o in orders select o.total)).len == 3);
+    // 按主键改、删别的租户的行：碰不到
+    const theirs = ScopedOrder{ .id = 3, .tenant_id = 2, .total = 0 };
+    try #expect(try t1.update(a, ScopedOrder, theirs) == 0);
+    try #expect(try t1.delete(a, ScopedOrder, theirs) == 0);
+    // 按条件：只改本租户的
+    try #expect(try t1.update_where(a, ScopedOrder, .{ .total = 0 as i64 }, from o in orders where o.total > 15 select o) == 1);
+    try #expect(try t1.delete_where(a, from o in orders where o.total == 0 select o) == 1);
+    const two = [_]ScopeValue{.{ .key = "tenant", .value = .{ .int = 2 } }};
+    const t2 = A.scoped(&db, two[0..]);
+    const theirs_now = try t2.fetch(a, from o in orders orderby o.total select o.total);
+    try #expect(theirs_now.len == 2 and theirs_now[0] == 30 and theirs_now[1] == 40);
+    // 不带作用域：报错，不会读到所有租户
+    if (fetch(a, &db, from o in orders select o.total)) |_| try #expect(false) else |e| try #expect(e == error.scope_missing);
+    if (insert(a, &db, ScopedOrder, &.{.{ .id = 0, .tenant_id = 1, .total = 1 }})) |_| try #expect(false) else |e| try #expect(e == error.scope_missing);
 }
