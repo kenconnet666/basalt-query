@@ -349,7 +349,7 @@
 | ${name}: save, returnEntity, batch updates and write hooks / unlinks removed children whose foreign key is nullable | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / rolls the whole save back when a child fails | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / removes a row with the children it owns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / returns the whole inserted row | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / returns the whole inserted row | 已移植 | 三个包的 insert_returning |  |
 | ${name}: save, returnEntity, batch updates and write hooks / updates a batch of entities by primary key | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / merges a batch of entity updates into one statement per written column set | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / writes only the columns the strategy picks | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

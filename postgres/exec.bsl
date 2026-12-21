@@ -26,6 +26,11 @@ pub fn insert(a: mem.Allocator, conn: *postgres.Conn, E: type, rows: []const E) 
     return A.insert(a, conn, E, rows);
 }
 
+/// 插一行、读回整行（库里的默认值、自增的主键）
+pub fn insert_returning(a: mem.Allocator, conn: *postgres.Conn, E: type, row: E) !E {
+    return A.insert_returning(a, conn, E, row);
+}
+
 pub fn insert_one(a: mem.Allocator, conn: *postgres.Conn, E: type, row: E) !PkType(E) {
     return A.insert_one(a, conn, E, row);
 }

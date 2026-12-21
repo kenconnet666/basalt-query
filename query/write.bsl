@@ -21,7 +21,7 @@ import .crypt.{DataKey, EncCol, find_key, seal};
 import .translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
 import .dialect.{Dialect};
-import .meta.{MetaOf, Meta};
+import .meta.{MetaOf, Meta, PkType};
 import .plan.{Expr, Assign, Value, InList, col, col_of, bin};
 import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select, SelectItem};
@@ -322,11 +322,25 @@ pub fn delete_plan(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
 /// 按主键（和拦截器的条件）读出这一行现在的样子：所有列，加密的列标上要解密（WriteEvent.before）
 pub fn row_select(E: type, a: mem.Allocator, row: E, w: WriteCtx = .{}) !Select {
     const meta = MetaOf(E).get();
+    return .{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = try row_where(E, a, row), .ic = w.ic };
+}
+
+/// 按主键读一整行（insert_returning：插进去以后读回库里的默认值、@Default 的值，加密的列解密）；带拦截器的条件
+pub fn key_select(E: type, a: mem.Allocator, key: PkType(E), w: WriteCtx = .{}) !Select {
+    const meta = MetaOf(E).get();
+    if (meta.pk.len != 1) return error.no_single_primary_key;
+    const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
+    const where = bin(a, .and_, bin(a, .eq, col(pk), .{ .value = value_of(key) }), hook_of(a, meta, ""));
+    return .{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = where, .ic = w.ic };
+}
+
+// 实体的全部列（按字段的先后，解码成 E），加密的列标上要解密
+fn entity_items(a: mem.Allocator, meta: *const Meta) []const SelectItem {
     var items = List(SelectItem).init(a);
     for *f in meta.fields {
         items.push(.{ .expr = col(f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null });
     }
-    return .{ .items = items.to_owned_slice(), .from = .{ .name = meta.table }, .where = try row_where(E, a, row), .ic = w.ic };
+    return items.to_owned_slice();
 }
 
 /// 一行实体的所有字段 → Values（WriteEvent.before）

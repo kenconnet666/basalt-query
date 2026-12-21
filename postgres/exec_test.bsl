@@ -582,6 +582,30 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
     try #expect(rows[0].total == 4 and rows[3].total == 4);
 }
 
+@Table(.{ .name = "ret_docs" })
+const RetDoc = struct {
+    @Pk @Auto id: i64,
+    title: []const u8,
+    @Auto status: []const u8, // 库里的默认值
+    @Default(.{ .by = clock }) created: i64,
+};
+
+test "insert_returning：读回整行（自增主键、库里的默认值、@Default 的值）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists ret_docs");
+    r0.deinit();
+    var r1 = try conn.query("create table ret_docs(id bigserial primary key, title text, status text not null default 'draft', created bigint)");
+    r1.deinit();
+    const d1 = try insert_returning(a, &conn, RetDoc, .{ .id = 0, .title = "t", .status = "", .created = 0 });
+    try #expect(d1.id >= 1 and d1.title == "t" and d1.status == "draft" and d1.created == 1700000000);
+    const d2 = try insert_returning(a, &conn, RetDoc, .{ .id = 0, .title = "u", .status = "", .created = 5 });
+    try #expect(d2.id == d1.id + 1 and d2.created == 5);
+}
+
 @Table(.{ .name = "people_enc" })
 const PersonEnc = struct {
     @Pk @Auto id: i64,

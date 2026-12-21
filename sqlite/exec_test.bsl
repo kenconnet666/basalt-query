@@ -964,6 +964,27 @@ test "事务：提交、回滚、savepoint 只回到自己、提交以后 / 回�
     try #expect(totals.len == 3 and totals[1] == 30 and totals[2] == 50);
 }
 
+@Table(.{ .name = "ret_docs" })
+const RetDoc = struct {
+    @Pk @Auto id: i64,
+    title: []const u8,
+    @Auto status: []const u8, // 库里的默认值
+    @Default(.{ .by = clock }) created: i64,
+};
+
+test "insert_returning：读回整行（自增主键、库里的默认值、@Default 的值）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table ret_docs(id integer primary key, title text, status text not null default 'draft', created integer)");
+    const d1 = try insert_returning(a, &db, RetDoc, .{ .id = 0, .title = "t", .status = "", .created = 0 });
+    try #expect(d1.id == 1 and d1.title == "t" and d1.status == "draft" and d1.created == 1700000000);
+    const d2 = try insert_returning(a, &db, RetDoc, .{ .id = 0, .title = "u", .status = "", .created = 5 });
+    try #expect(d2.id == 2 and d2.created == 5);
+}
+
 @Table(.{ .name = "people_enc" })
 const PersonEnc = struct {
     @Pk @Auto id: i64,
@@ -1003,6 +1024,9 @@ test "@Encrypted：会话带密钥，写入加密、读出解密（整行、投�
     try #expect(try s.update(a, PersonEnc, bob) == 1);
     const again = try s.fetch(a, from p in people where p.name == "bob" select p.ssn);
     try #expect(again[0] == "333-33");
+    // insert_returning：读回来的加密列已经解密
+    const cy = try s.insert_returning(a, PersonEnc, .{ .id = 0, .name = "cy", .ssn = "444-44", .note = null });
+    try #expect(cy.id == 3 and cy.ssn == "444-44");
     // 没有密钥：读写都报错
     if (fetch(a, &db, from p in people select p)) |_| try #expect(false) else |e| try #expect(e == error.key_missing);
     if (insert(a, &db, PersonEnc, &.{.{ .id = 0, .name = "cy", .ssn = "x", .note = null }})) |_| try #expect(false) else |e| try #expect(e == error.key_missing);

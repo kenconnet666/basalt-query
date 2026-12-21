@@ -17,7 +17,7 @@ import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .render;
 import .meta.{MetaOf, PkType};
-import .write.{WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, values_of};
+import .write.{WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Assign, col, int, bin};
 import .tx.{TxHooks, TxOptions};
@@ -128,6 +128,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const id = try insert_one_in(a, self.conn, E, row, w);
                 try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
                 return id;
+            }
+
+            /// 插一行、读回整行（库里的默认值、@Default 的值、自增的主键；加密的列解密）
+            pub fn insert_returning(self: *const Session, a: mem.Allocator, E: type, row: E) !E {
+                const w = try self.wctx(a, .{});
+                const id = try insert_one_in(a, self.conn, E, row, w);
+                try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
+                return reload(a, self.conn, E, id, w);
             }
 
             pub fn upsert(self: *const Session, a: mem.Allocator, E: type, rows: []const E) !void {
@@ -275,6 +283,19 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         /// 写一行，返回新行的主键（要求实体恰好一个主键列；RETURNING 或者自增列的新值）
         pub fn insert_one(a: mem.Allocator, conn: *C, E: type, row: E) !PkType(E) {
             return insert_one_in(a, conn, E, row, .{});
+        }
+
+        /// 插一行、读回整行（库里的默认值、@Default 的值、自增的主键）。按主键再读一次：三家写法一样，加密的列也照常解密
+        pub fn insert_returning(a: mem.Allocator, conn: *C, E: type, row: E) !E {
+            const id = try insert_one_in(a, conn, E, row, .{});
+            return reload(a, conn, E, id, .{});
+        }
+
+        fn reload(a: mem.Allocator, conn: *C, E: type, id: PkType(E), w: WriteCtx) !E {
+            const sel = try key_select(E, a, id, w);
+            const rows = try all_decrypted(a, conn, try select(a, d, sel), E, sel.items, w.keys);
+            if (rows.len == 0) return error.no_row_returned;
+            return rows[0];
         }
 
         fn insert_one_in(a: mem.Allocator, conn: *C, E: type, row: E, w: WriteCtx) !PkType(E) {
