@@ -18,7 +18,7 @@ import sql.{is_decimal};
 import .meta.{MetaOf, Meta, EmbedOf, is_embed, FieldType};
 import .dialect.{Dialect, ColType};
 import .render.{Rendered, quote_ident};
-import .attrs.{Pk, Auto, Column, Encrypted, Embed, Generated, Index};
+import .model.attrs.{Table, Pk, Auto, Column, Encrypted, Embed, Generated, Index};
 
 /// CREATE TABLE（按实体的字段，次序同字段）
 pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
@@ -72,12 +72,17 @@ pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
     return .{ .sql = out.to_owned_slice(), .params = &.{} };
 }
 
-/// 建表和它的索引（实体上的 `pub const indexes`）：一条 CREATE TABLE、每个索引一条 CREATE INDEX
+/// 建表和它的索引（构建链的 query.table(…).indexes(…)，或者实体上的 `pub const indexes`）：一条 CREATE TABLE、每个索引一条 CREATE INDEX
 pub fn create_table_stmts(E: type, a: mem.Allocator, d: Dialect) ![]const Rendered {
     var out = List(Rendered).init(a);
     out.push(create_table_stmt(E, a, d));
+    const meta = MetaOf(E).get();
+    if (#attr(E, Table)) |t| {
+        for ix in t.indexes {
+            out.push(try create_index_stmt(a, d, meta, ix));
+        }
+    }
     if (#has_decl(E, "indexes")) {
-        const meta = MetaOf(E).get();
         for ix in E.indexes {
             out.push(try create_index_stmt(a, d, meta, ix));
         }

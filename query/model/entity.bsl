@@ -1,0 +1,248 @@
+//*
+实体的构建链（用户 2026-12-21 定：不用注解，照 easy-query-ts 的 entity + col 的写法；映射写在实体上，Schema 只管关系）：
+
+    const col = query.col;
+    pub const User = query.Entity(query.table("t_user").columns(.as_is).fields(.{
+        .id = col.bigint().pk().auto(),
+        .name = col.text().length(50).unique(),
+        .nick = col.text().nullable().named("NickName"),
+        .home = col.embed(Address).prefix("h_"),
+        .rev = col.int().version(),
+    }));
+
+query.Entity 是类型函数：按链在编译期造出普通的结构体（值照旧写 `.{ .id = 1, … }`），链上的设定变成字段和类型上的属性
+（Pk、Auto、Column、Embed、Version……，meta.bsl 照旧读它们）。列名：`.named(…)` 给的，不然按表的命名规则从字段名算
+（.as_is 原样——basalt 的字段本来就是蛇形；.upper_snake 全大写；.camel 驼峰）。
+*//
+
+/// 字段名 → 列名的规则（表上 .columns(…) 设）
+pub const NameRule = enum { as_is, upper_snake, camel };
+
+/// 表：名字、列名的规则、索引；.fields(.{ … }) 接上各列
+pub const TableSpec = struct {
+    name: []const u8,
+    rule: NameRule = .as_is,
+    index_list: []const Index = &.{},
+
+    /// 列名的规则（字段上没写 .named(…) 的按它算）
+    pub fn columns(self: TableSpec, r: NameRule) TableSpec {
+        var t = self;
+        t.rule = r;
+        return t;
+    }
+
+    /// 建表时一起建的索引（CREATE [UNIQUE] INDEX；Index 的 columns 是字段名）
+    pub fn indexes(self: TableSpec, xs: []const Index) TableSpec {
+        var t = self;
+        t.index_list = xs;
+        return t;
+    }
+
+    /// 各列：.{ .字段 = col.…() , … }
+    pub fn fields(self: TableSpec, fs: $F) EntitySpec(F) {
+        return .{ .t = self, .fields = fs };
+    }
+};
+
+/// 表的描述：query.table("t_user")
+pub fn table(name: []const u8) TableSpec {
+    return .{ .name = name };
+}
+
+/// query.Entity 的参数
+pub fn EntitySpec(F: type) type {
+    return struct { t: TableSpec, fields: F };
+}
+
+/// 一列的描述：T 是字段的类型（做在类型参数里：描述本身是普通的值，能当编译期参数）
+pub fn ColT(T: type) type {
+    return struct {
+        is_pk: bool = false,
+        is_auto: bool = false,
+        col_name: []const u8 = "",
+        store: Store = .default,
+        len: u32 = 0,
+        is_unique: bool = false,
+        is_embed: bool = false,
+        embed_prefix: ?[]const u8 = null,
+        generated_sql: ?[]const u8 = null,
+        enc_key: ?[]const u8 = null,
+        enc_det: bool = false,
+        is_version: bool = false,
+        is_soft_delete: bool = false,
+        is_insert_only: bool = false,
+        default_by: ?*const fn () i64 = null,
+        on_update_by: ?*const fn () i64 = null,
+
+        pub const Value = T;
+
+        /// 主键（几列都标就是复合主键）
+        pub fn pk(self: ColT(T)) ColT(T) {
+            var c = self;
+            c.is_pk = true;
+            return c;
+        }
+
+        /// 库里生成（自增 / identity）：insert 不写它，生成的值回填
+        pub fn auto(self: ColT(T)) ColT(T) {
+            var c = self;
+            c.is_auto = true;
+            return c;
+        }
+
+        /// 可空：字段的类型变成 ?T
+        pub fn nullable(self: ColT(T)) ColT(?T) {
+            return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store, .len = self.len, .is_unique = self.is_unique,
+                .is_embed = self.is_embed, .embed_prefix = self.embed_prefix, .generated_sql = self.generated_sql, .enc_key = self.enc_key, .enc_det = self.enc_det,
+                .is_version = self.is_version, .is_soft_delete = self.is_soft_delete, .is_insert_only = self.is_insert_only, .default_by = self.default_by, .on_update_by = self.on_update_by };
+        }
+
+        /// 列名（不按表的命名规则算）
+        pub fn named(self: ColT(T), n: []const u8) ColT(T) {
+            var c = self;
+            c.col_name = n;
+            return c;
+        }
+
+        /// 建表时文本列写成 VARCHAR(n)
+        pub fn length(self: ColT(T), n: u32) ColT(T) {
+            var c = self;
+            c.len = n;
+            return c;
+        }
+
+        /// 建表时加 UNIQUE
+        pub fn unique(self: ColT(T)) ColT(T) {
+            var c = self;
+            c.is_unique = true;
+            return c;
+        }
+
+        /// 值对象的列名前缀（默认 字段名_）
+        pub fn prefix(self: ColT(T), p: []const u8) ColT(T) {
+            var c = self;
+            c.embed_prefix = p;
+            return c;
+        }
+
+        /// 生成列：值由数据库按 sql 算（GENERATED ALWAYS AS (sql) STORED），写入时不写它
+        pub fn generated(self: ColT(T), sql: []const u8) ColT(T) {
+            var c = self;
+            c.generated_sql = sql;
+            return c;
+        }
+
+        /// 加密的列（文本）：会话上叫 key 的数据密钥；deterministic() 时同一个值密文一样，能当相等的条件
+        pub fn encrypted(self: ColT(T), key: []const u8) ColT(T) {
+            var c = self;
+            c.enc_key = key;
+            return c;
+        }
+
+        pub fn deterministic(self: ColT(T)) ColT(T) {
+            var c = self;
+            c.enc_det = true;
+            return c;
+        }
+
+        /// 乐观锁的版本列
+        pub fn version(self: ColT(T)) ColT(T) {
+            var c = self;
+            c.is_version = true;
+            return c;
+        }
+
+        /// 逻辑删除的标记列
+        pub fn soft_delete(self: ColT(T)) ColT(T) {
+            var c = self;
+            c.is_soft_delete = true;
+            return c;
+        }
+
+        /// insert 以后不改
+        pub fn insert_only(self: ColT(T)) ColT(T) {
+            var c = self;
+            c.is_insert_only = true;
+            return c;
+        }
+
+        /// 插入时值是 0（没给）就调 f
+        pub fn default(self: ColT(T), f: *const fn () i64) ColT(T) {
+            var c = self;
+            c.default_by = f;
+            return c;
+        }
+
+        /// 更新时写 f() 的值
+        pub fn on_update(self: ColT(T), f: *const fn () i64) ColT(T) {
+            var c = self;
+            c.on_update_by = f;
+            return c;
+        }
+    };
+}
+
+/// 列的描述里字段的类型
+pub fn ValueOf(C: type) type {
+    return C.Value;
+}
+
+/// 按构建链造实体
+pub fn Entity(comptime spec: $S) type {
+    const F = FieldsOf(S);
+    comptime var fs: [#fields(F).len]#StructField = undefined;
+    comptime {
+        for f, i in #fields(F), [0..) {
+            const c = #field(spec.fields, f.name);
+            fs[i] = .{ .name = f.name, .type = ValueOf(f.type) };
+            var at: u32 = 0;
+            if (c.is_pk) at = #attr_set(.{Pk{}}, at);
+            if (c.is_auto) at = #attr_set(.{Auto{}}, at);
+            // 列名：.named(…) 给的，不然按表的规则从字段名（蛇形）算——一个个字符拼（编译期跑）
+            var derived: []const u8 = f.name;
+            if (spec.t.rule != .as_is) {
+                derived = "";
+                var up = false;
+                for ch in f.name {
+                    if (spec.t.rule == .camel and ch == '_') {
+                        up = true;
+                        continue;
+                    }
+                    const big = (spec.t.rule == .upper_snake or up) and ch >= 'a' and ch <= 'z';
+                    const one = [1]u8{if (big) ch - 32 else ch};
+                    derived = derived ++ one[0..];
+                    up = false;
+                }
+            }
+            const name: []const u8 = if (c.col_name.len != 0) c.col_name else derived;
+            if (name.len != f.name.len or !same(name, f.name) or c.store != .default or c.len != 0 or c.is_unique) {
+                at = #attr_set(.{Column{ .name = if (same(name, f.name)) "" else name, .store = c.store, .length = c.len, .unique = c.is_unique }}, at);
+            }
+            if (c.is_embed) at = #attr_set(.{Embed{ .prefix = c.embed_prefix }}, at);
+            if (c.generated_sql) |g| at = #attr_set(.{Generated{ .sql = g }}, at);
+            if (c.enc_key) |k| at = #attr_set(.{Encrypted{ .key = k, .deterministic = c.enc_det }}, at);
+            if (c.is_version) at = #attr_set(.{Version{}}, at);
+            if (c.is_soft_delete) at = #attr_set(.{SoftDelete{}}, at);
+            if (c.is_insert_only) at = #attr_set(.{InsertOnly{}}, at);
+            if (c.default_by) |d| at = #attr_set(.{Default{ .by = d }}, at);
+            if (c.on_update_by) |u| at = #attr_set(.{OnUpdate{ .by = u }}, at);
+            fs[i].attrs = at;
+        }
+    }
+    return #Struct(&fs, #attr_set(.{Table{ .name = spec.t.name, .indexes = spec.t.index_list }}));
+}
+
+fn FieldsOf(S: type) type {
+    for f in #fields(S) {
+        if (f.name == "fields") return f.type;
+    }
+    #compile_error("query.Entity takes query.table(\"…\").fields(.{ … })");
+}
+
+fn same(a: []const u8, b: []const u8) bool {
+    if (a.len != b.len) return false;
+    for x, i in a, [0..) {
+        if (x != b[i]) return false;
+    }
+    return true;
+}

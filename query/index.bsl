@@ -1,14 +1,14 @@
 //*
-basalt-query：把语言里的查询（LINQ，docs/query.md）翻译成 SQL 的 ORM。这个包是核心（只依赖 std）：
+basalt-query：把语言里的链式查询（db.from(User).where(…).select(…)，basalt 仓库的 docs/query.md）翻译成 SQL 的 ORM。这个包是核心（只依赖 std）：
 
-  - 实体的属性（attrs.bsl：Table、Pk、Auto、Column、Embed、SoftDelete、Version、Default、OnUpdate、InsertOnly、Encrypted）和关系（relations.bsl）；
+  - 实体的声明（model/：构建链 query.Entity(query.table(…).fields(.{ … }))、列的入口 col、链落成的属性 Table、Pk、Column……）和关系（relations.bsl）；
   - 拦截器（intercept.bsl：会话上注册，给读、改、删加条件，写入前后补值、记日志；内置 Tenant、Touch，@SoftDelete 也按拦截器开关）；
   - 和方言无关的 SQL 语法树 Plan（plan.bsl）、方言的接口和各方言的常量表（dialect.bsl）、渲染器（render.bsl）。
 
 执行（经驱动跑、解码）在各数据库的适配包里：query.sqlite / query.postgres / query.mysql；迁移在 query.migrate。分层和依赖方向见 docs/design.md 第 8 节。
 *//
 
-pub import .attrs.{Table, View, Generated, Index, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Encrypted};
+pub import .model.attrs.{Table, View, Generated, Index, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Encrypted};
 pub import .crypt.{DataKey};
 pub import .win;
 pub import .dates;
@@ -17,7 +17,7 @@ pub import .grouping;
 pub import .ddl.{create_table_stmt, create_table_stmts, create_index_stmt, drop_table_stmt};
 pub import .intercept.{Interceptor, Filter, Values, Toggle, Active, StatementKind, WriteEvent, ExecEvent, Tenant, Touch, soft_delete_name};
 pub import .relations.{Kind, Relation, Options, belongs_to, has_one, has_many, many_to_many, one_of_many};
-pub import .plan.{Value, Hook, LockMode, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col, col_of, int, text, bin, not, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};
+pub import .plan.{Value, Hook, LockMode, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col_ref, col_of, int_lit, text_lit, bin, not, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};
 pub import .dialect.{Dialect, Caps, Placeholder, ConflictStyle, RowLock, ansi, ansi_begin, isolation_sql, ansi_func_sql, no_func_sql, ColType, GroupingStyle};
 pub import .tx.{TxOptions, Isolation, TxHooks};
 pub import .render.{Rendered, Ident, raw, select, insert, update, delete, quote_ident};
@@ -30,4 +30,6 @@ pub import .verify.{DbColumn, Problem, Issue, compare_columns};
 pub import sql.{Pool};
 pub import .adapter.{Adapter, RowStream};
 pub import .meta.{FieldType};
+pub import .model.entity.{Entity, table, NameRule, TableSpec, ColT};
+pub import .model.col;
 pub import .nested.{fetch_nested, own_key};

@@ -9,7 +9,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
+import .plan.{GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
 import .meta.{Meta, RelMeta, FieldMeta};
 
 pub const NodeKind = enum {
@@ -357,7 +357,7 @@ const Tr = struct {
             cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
         }
         const item: Expr = switch (rd.kind) {
-            .exists => int(1),
+            .exists => int_lit(1),
             .count => .count_star,
             .agg => call(self.a, rd.func, &.{try self.expr(rd.value - 1)}), // SELECT max(值) FROM 目标 WHERE 外键 = 父键
             .scalar => try self.expr(rd.value - 1),
@@ -403,7 +403,7 @@ const Tr = struct {
         var cond: ?Expr = null;
         if (node.b != 0) cond = try self.expr(node.b - 1);
         const sel = mem.create(a, Select);
-        sel.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = if (count) .count_star else int(1) }}), .from = .{ .name = "", .alias = alias, .json_array = src }, .where = cond };
+        sel.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = if (count) .count_star else int_lit(1) }}), .from = .{ .name = "", .alias = alias, .json_array = src }, .where = cond };
         if (count) return .{ .subquery = sel };
         return exists(a, sel.*, false);
     }
@@ -623,7 +623,7 @@ pub fn any_rows(a: mem.Allocator, base: Select) Select {
     inner.lock = .none;
     if (base.unions.len == 0) inner.limit = if ((base.limit ?? 1) == 0) 0 else 1; // take(0) 的还是没有行；offset 照原来的
     if (base.group.len == 0 and !base.distinct_rows and base.unions.len == 0) {
-        inner.items = mem.dupe(a, SelectItem, &.{.{ .expr = int(1) }});
+        inner.items = mem.dupe(a, SelectItem, &.{.{ .expr = int_lit(1) }});
     } else {
         const items = mem.alloc(a, SelectItem, base.items.len);
         for it, i in base.items, [0..) {
@@ -633,7 +633,7 @@ pub fn any_rows(a: mem.Allocator, base: Select) Select {
     }
     const p = mem.create(a, Select);
     p.* = inner;
-    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = bin(a, .gt, .count_star, int(0)) }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs };
+    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = bin(a, .gt, .count_star, int_lit(0)) }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs };
 }
 
 /// 参数留占位（Expr.param）的翻译：编译期跑，结果是常量的 Plan；运行时把 Select.bound 填上参数的值再渲染

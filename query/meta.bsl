@@ -5,7 +5,7 @@
 值对象（`@Embed` 的结构体字段）展开成它的每个字段：fields 里叫 `字段.子字段`（home.city），列是前缀 + 子字段的列（前缀默认 `字段_`：home_city）。
 *//
 
-import .attrs.{Table, Pk, Column, SoftDelete, Version, Embed};
+import .model.attrs.{Table, Pk, Column, SoftDelete, Version, Embed};
 import .relations.{Kind};
 
 pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool, enc_key: []const u8 = "", json: bool = false, enc_det: bool = false, bytes: bool = false }; // enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本；bytes：.store = .bytes，二进制
@@ -69,10 +69,9 @@ pub fn MetaOf(E: type) type {
         const n = comptime leaf_count(E);
         const fields_arr: [n]FieldMeta = comptime build_fields(E, n);
         const pk_info: PkInfo(#fields(E).len) = comptime build_pk(E);
-        const table_buf: NameBuf = comptime build_table(E);
         const rels_arr: [comptime rel_count(E)]RelMeta = comptime build_rels(E);
         pub const meta: Meta = .{
-            .table = table_buf.bytes[0..table_buf.len],
+            .table = comptime table_name(E),
             .pk = pk_info.names[0..pk_info.count],
             .fields = fields_arr[0..],
             .rels = rels_arr[0..],
@@ -86,33 +85,26 @@ pub fn MetaOf(E: type) type {
     };
 }
 
-const NameBuf = struct { bytes: [96]u8, len: usize };
-
 fn PkInfo(comptime N: usize) type {
     return struct { names: [N][]const u8, count: usize };
 }
 
-// 结构体名转蛇形再加 s：User → users、OrderItem → order_items、Category → categorys（要别的写 @Table）
-fn default_table(comptime name: []const u8) NameBuf {
-    comptime var out: NameBuf = undefined;
-    comptime var n: usize = 0;
+// 结构体名转蛇形再加 s：User → users、OrderItem → order_items、Category → categorys（要别的在构建链上写 query.table(…)）
+fn default_table(comptime name: []const u8) []const u8 {
+    comptime var out: []const u8 = "";
     comptime {
         for ch, i in name, [0..) {
             if (ch >= 'A' and ch <= 'Z') {
-                if (i != 0) {
-                    out.bytes[n] = '_';
-                    n += 1;
-                }
-                out.bytes[n] = ch + 32;
+                if (i != 0) out = out ++ "_";
+                const one = [1]u8{ch + 32};
+                out = out ++ one[0..];
             } else {
-                out.bytes[n] = ch;
+                const one = [1]u8{ch};
+                out = out ++ one[0..];
             }
-            n += 1;
         }
-        out.bytes[n] = 's';
-        out.len = n + 1;
     }
-    return out;
+    return out ++ "s";
 }
 
 // 带属性 A 的那个字段在 Meta.fields 里的下标（值对象占它的字段数那么多个）；没有是 -1
@@ -211,17 +203,12 @@ fn embed_leaves(E: type, T: type, comptime name: []const u8) Leaves {
     return out;
 }
 
-fn build_table(E: type) NameBuf {
-    comptime var out: NameBuf = default_table(#type_name(E));
-    comptime {
-        if (#attr(E, Table)) |t| {
-            if (t.name.len != 0) {
-                for ch, i in t.name, [0..) { out.bytes[i] = ch; }
-                out.len = t.name.len;
-            }
-        }
+// 表名：Table 属性给的，不然从结构体名算
+fn table_name(E: type) []const u8 {
+    if (#attr(E, Table)) |t| {
+        if (t.name.len != 0) return t.name;
     }
-    return out;
+    return default_table(#type_name(E));
 }
 
 fn build_fields(E: type, comptime n: usize) [n]FieldMeta {

@@ -11,7 +11,7 @@ import query.win;
 import query.dates;
 import query.nulls;
 import query.grouping;
-import query.{Select, col, int, text, bin, View, Generated, Embed, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, one_of_many, Table, Encrypted, DataKey, Column};
+import query.{Select, col_ref, int_lit, text_lit, bin, View, Generated, Embed, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, one_of_many, Table, Encrypted, DataKey, Column};
 import .dialect.{sqlite_dialect};
 
 const Row = struct { name: []const u8, age: ?i64 };
@@ -25,11 +25,11 @@ test "端到端：建表、插入、按条件查" {
     try db.exec("create table users(id integer primary key, name text, age integer)");
     try db.exec("insert into users(name, age) values ('ada', 36), ('bob', null), ('cy', 20), ('dee', 52)");
 
-    const age = col("age");
+    const age = col_ref("age");
     const sel = Select{
-        .items = &.{ .{ .expr = col("name") }, .{ .expr = age } },
+        .items = &.{ .{ .expr = col_ref("name") }, .{ .expr = age } },
         .from = .{ .name = "users" },
-        .where = bin(a, .and_, bin(a, .gt, age, int(18)), bin(a, .ne, col("name"), text("dee"))),
+        .where = bin(a, .and_, bin(a, .gt, age, int_lit(18)), bin(a, .ne, col_ref("name"), text_lit("dee"))),
         .order = &.{.{ .expr = age, .desc = true }},
     };
     const orm = session(a, &db);
@@ -48,9 +48,9 @@ test "分页和空值" {
     try db.exec("create table users(id integer primary key, name text, age integer)");
     try db.exec("insert into users(name, age) values ('ada', 36), ('bob', null), ('cy', 20), ('dee', 52)");
     const sel = Select{
-        .items = &.{ .{ .expr = col("name") }, .{ .expr = col("age") } },
+        .items = &.{ .{ .expr = col_ref("name") }, .{ .expr = col_ref("age") } },
         .from = .{ .name = "users" },
-        .order = &.{.{ .expr = col("name") }},
+        .order = &.{.{ .expr = col_ref("name") }},
         .limit = 2,
         .offset = 1,
     };

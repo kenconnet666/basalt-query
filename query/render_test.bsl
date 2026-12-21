@@ -19,7 +19,7 @@ test "条件、排序、分页" {
     const sel = Select{
         .items = &.{ .{ .expr = col_of("t0", "id") }, .{ .expr = col_of("t0", "name") }, .{ .expr = age } },
         .from = user("t0"),
-        .where = bin(a, .and_, contains(a, col_of("t0", "name"), "a_b"), bin(a, .or_, is_null(a, age), bin(a, .lt, age, int(18)))),
+        .where = bin(a, .and_, contains(a, col_of("t0", "name"), "a_b"), bin(a, .or_, is_null(a, age), bin(a, .lt, age, int_lit(18)))),
         .order = &.{ .{ .expr = col_of("t0", "created_at"), .desc = true }, .{ .expr = col_of("t0", "id") } },
         .limit = 10,
         .offset = 20,
@@ -37,7 +37,7 @@ test "导航：LEFT JOIN 和相关子查询（EXISTS、COUNT）" {
     const a = arena.allocator();
     const posts_of_user = bin(a, .eq, col_of("t2", "user_id"), col_of("t0", "id"));
     const exists_sel = Select{
-        .items = &.{.{ .expr = int(1) }},
+        .items = &.{.{ .expr = int_lit(1) }},
         .from = .{ .name = "t_post", .alias = "t2" },
         .where = bin(a, .and_, posts_of_user, starts_with(a, col_of("t2", "title"), "orm")),
     };
@@ -54,7 +54,7 @@ test "导航：LEFT JOIN 和相关子查询（EXISTS、COUNT）" {
         },
         .from = user("t0"),
         .joins = &.{.{ .kind = .left, .table = .{ .name = "t_company", .alias = "t1" }, .on = bin(a, .eq, col_of("t1", "id"), col_of("t0", "company_id")) }},
-        .where = bin(a, .and_, bin(a, .eq, col_of("t1", "name"), text("acme")), exists(a, exists_sel, false)),
+        .where = bin(a, .and_, bin(a, .eq, col_of("t1", "name"), text_lit("acme")), exists(a, exists_sel, false)),
         .auto_alias = true,
     };
     const x = try r(a, sel);
@@ -78,7 +78,7 @@ test "引号字符翻倍、函数映射" {
     defer arena.deinit();
     const a = arena.allocator();
     const sel = Select{
-        .items = &.{.{ .expr = call(a, .lower, &.{col("we\"ird")}) }},
+        .items = &.{.{ .expr = call(a, .lower, &.{col_ref("we\"ird")}) }},
         .from = .{ .name = "t" },
     };
     const x = try r(a, sel);
@@ -89,7 +89,7 @@ test "IN 列表的参数" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    const sel = Select{ .items = &.{.{ .expr = col("id") }}, .from = .{ .name = "t" }, .where = in_list(a, col("id"), &.{ int(1), int(2), int(3) }, false) };
+    const sel = Select{ .items = &.{.{ .expr = col_ref("id") }}, .from = .{ .name = "t" }, .where = in_list(a, col_ref("id"), &.{ int_lit(1), int_lit(2), int_lit(3) }, false) };
     const x = try r(a, sel);
     try #expect(x.sql == "SELECT \"id\" FROM \"t\" WHERE \"id\" IN (?, ?, ?)");
     try #expect(x.params.len == 3 and x.params[2].int == 3);
@@ -102,8 +102,8 @@ test "UPDATE 带表达式" {
     const a = arena.allocator();
     const u = Update{
         .table = user("t0"),
-        .sets = &.{ .{ .column = "age", .value = bin(a, .add, col_of("t0", "age"), int(1)) }, .{ .column = "name", .value = text("x") } },
-        .where = bin(a, .eq, col_of("t0", "name"), text("alice")),
+        .sets = &.{ .{ .column = "age", .value = bin(a, .add, col_of("t0", "age"), int_lit(1)) }, .{ .column = "name", .value = text_lit("x") } },
+        .where = bin(a, .eq, col_of("t0", "name"), text_lit("alice")),
     };
     const x = try update(a, ansi, u);
     try #expect(x.sql == "UPDATE \"t_user\" AS t0 SET \"age\" = t0.\"age\" + ?, \"name\" = ? WHERE t0.\"name\" = ?");
@@ -114,7 +114,7 @@ test "INSERT 多行" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    const ins = Insert{ .table = "t_user", .columns = &.{ "name", "created_at" }, .rows = &.{ &.{ text("a"), int(0) }, &.{ text("c"), int(0) } } };
+    const ins = Insert{ .table = "t_user", .columns = &.{ "name", "created_at" }, .rows = &.{ &.{ text_lit("a"), int_lit(0) }, &.{ text_lit("c"), int_lit(0) } } };
     const xs = try insert(a, ansi, ins);
     try #expect(xs.len == 1 and xs[0].sql == "INSERT INTO \"t_user\" (\"name\", \"created_at\") VALUES (?, ?), (?, ?)");
 }
@@ -126,7 +126,7 @@ test "大 INSERT 按参数上限拆" {
     const a = arena.allocator();
     const rows = mem.alloc(a, []const Expr, 40000);
     for *row in rows {
-        row.* = &.{ text("u"), int(0) };
+        row.* = &.{ text_lit("u"), int_lit(0) };
     }
     const xs = try insert(a, ansi, .{ .table = "t_user", .columns = &.{ "name", "created_at" }, .rows = rows });
     try #expect(xs.len == 3);
@@ -140,9 +140,9 @@ test "太长的 IN 在发出去之前报错" {
     const a = arena.allocator();
     const items = mem.alloc(a, Expr, 40000);
     for *x in items {
-        x.* = int(1);
+        x.* = int_lit(1);
     }
-    const sel = Select{ .items = &.{.{ .expr = col("id") }}, .from = .{ .name = "t" }, .where = in_list(a, col("id"), items, false) };
+    const sel = Select{ .items = &.{.{ .expr = col_ref("id") }}, .from = .{ .name = "t" }, .where = in_list(a, col_ref("id"), items, false) };
     _ = select(a, ansi, sel) catch |e| {
         try #expect(e == error.too_many_params);
         return;

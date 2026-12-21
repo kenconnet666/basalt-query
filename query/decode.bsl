@@ -8,7 +8,7 @@ select 里整个实体（`.user = u`、`.company = u.company`、嵌套投影的 
 
 import std.core.mem;
 import sql;
-import .attrs.{Table, View};
+import .model.attrs.{Table, View};
 import .meta.{embed_width, is_embed, FieldType};
 import .write.{pk_field};
 

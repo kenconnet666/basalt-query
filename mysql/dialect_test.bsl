@@ -2,7 +2,7 @@
 import std.core.testing;
 import std.core.mem;
 import query;
-import query.{Select, col, int, text, bin};
+import query.{Select, col_ref, int_lit, text_lit, bin};
 import .dialect.{mysql_dialect};
 
 test "mysql：引号和占位符" {
@@ -10,9 +10,9 @@ test "mysql：引号和占位符" {
     defer arena.deinit();
     const a = arena.allocator();
     const sel = Select{
-        .items = &.{.{ .expr = col("name") }},
+        .items = &.{.{ .expr = col_ref("name") }},
         .from = .{ .name = "users", .alias = "" },
-        .where = bin(a, .and_, bin(a, .gt, col("age"), int(18)), bin(a, .ne, col("name"), text("dee"))),
+        .where = bin(a, .and_, bin(a, .gt, col_ref("age"), int_lit(18)), bin(a, .ne, col_ref("name"), text_lit("dee"))),
         .limit = 5,
         .offset = 10,
     };

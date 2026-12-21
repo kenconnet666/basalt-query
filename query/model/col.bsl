@@ -1,0 +1,73 @@
+//*
+列的入口（构建链的头，同 easy-query-ts 的 col.int() / col.string() ……）：`query.col.text().length(50).unique()`，后面接 ColT 的设定（entity.bsl）。
+basalt 的类型名（i64、bool……）不能当函数名：整数是 int / bigint / of(T)。
+*//
+
+import std.core.time.{Date, DateTime};
+import std.core.bytes.{Uuid};
+
+/// i32
+pub fn int() ColT(i32) {
+    return .{};
+}
+
+/// i64
+pub fn bigint() ColT(i64) {
+    return .{};
+}
+
+/// f64
+pub fn float() ColT(f64) {
+    return .{};
+}
+
+pub fn boolean() ColT(bool) {
+    return .{};
+}
+
+/// 文本（[]const u8）
+pub fn text() ColT([]const u8) {
+    return .{};
+}
+
+/// 二进制（[]const u8，库里是 BLOB / BYTEA）
+pub fn bytes() ColT([]const u8) {
+    return .{ .store = .bytes };
+}
+
+pub fn date() ColT(Date) {
+    return .{};
+}
+
+pub fn datetime() ColT(DateTime) {
+    return .{};
+}
+
+pub fn uuid() ColT(Uuid) {
+    return .{};
+}
+
+/// 十进制（d64 / d128 …）
+pub fn decimal(T: type) ColT(T) {
+    return .{};
+}
+
+/// 结构体 / 切片存成 JSON 列
+pub fn json(T: type) ColT(T) {
+    return .{ .store = .json };
+}
+
+/// 值对象：展开成带前缀的几列（.prefix("h_")，默认 字段名_）
+pub fn embed(T: type) ColT(T) {
+    return .{ .is_embed = true };
+}
+
+/// 别的类型：枚举、distinct、带 DbType 的、宽的整数 / 浮点……
+pub fn of(T: type) ColT(T) {
+    return .{};
+}
+
+/// 按存法给（.text / .int / .json / .bytes）
+pub fn stored(T: type, s: Store) ColT(T) {
+    return .{ .store = s };
+}

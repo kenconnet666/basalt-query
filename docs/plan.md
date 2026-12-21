@@ -65,7 +65,7 @@
       pub const App = query.Schema(.{ User, Post }, .{ .User = .{ .posts = query.many(Post, .{ .to = .user_id }) }, .Post = .{ .user = query.one(User, .{ .from = .user_id }) } });
       var db = sqlite.session(App, a, &conn);   // db.from(User) 认得 App 里的关系
   拆成：4a（做完）编译器 `#Struct` 带字段 / 类型的属性、`#attr_set(.{ … })` 造属性集——构建链在编译期变成现有的属性（Table、Pk、Column……），
-  读属性的代码不用改；4b `query.Entity` + `col` 的链（含命名规则：表 .snake / .snake_plural / .upper_snake / .as_is、前缀，列 .as_is / .upper_snake / .camel，
+  读属性的代码不用改；4b（做完：`query/model/` 的 entity.bsl、col.bsl，用例 entity_test；plan 构造表达式的 col / int / text 改名 col_ref / int_lit / text_lit 让出 `query.col`；表名改成编译期拼字符串、去掉 96 字节的缓冲）`query.Entity` + `col` 的链（含命名规则：表 .snake / .snake_plural / .upper_snake / .as_is、前缀，列 .as_is / .upper_snake / .camel，
   单列 `.named(…)`）；4c `query.Schema` 和关系的查找——编译器从数据源的类型拿 Schema、按常量求值找 `rels.<实体名>.<关系名>.target`
   （现在是读实体 relations 声明的语法树），ORM 的元数据带上 Schema（MetaOf(E) → 经会话 / 数据源的 Schema），会话从 Schema 开；
   4d 字段引用改成 `query.Field(E)` 的枚举（编译器给从字段造的枚举成员带上字段的位置：悬停、跳转到字段）；4e 测试里的实体声明换掉；

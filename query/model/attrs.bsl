@@ -4,7 +4,7 @@
 *//
 
 /// 表名（挂在结构体上）；不写：结构体名转蛇形再加 s（User → users、OrderItem → order_items）
-pub const Table = struct { name: []const u8 = "" };
+pub const Table = struct { name: []const u8 = "", indexes: []const Index = &.{} }; // indexes：构建链（query.table(…).indexes(…)）给的索引
 
 /// 视图（可复用的投影，对照 easy-query 的 defineView）：`@View const PostCard = struct { … };` 配一个体是一句 return 的函数
 /// `fn post_card(p: Post) PostCard { return .{ .title = p.title, … }; }`，select 里写 `post_card(p)`——编译器把函数内联、展开成各列，

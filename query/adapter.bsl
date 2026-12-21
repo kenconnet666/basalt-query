@@ -20,14 +20,14 @@ import .render;
 import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType};
 import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
-import .plan.{SelectItem, Select, Assign, col, col_of, int, bin};
+import .plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin};
 import .translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
 import .source.{Page, Opt, field_names_any, Source, Src, Query, Nested, GroupSrc, SubPlan, appended};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
-import .attrs.{Auto};
+import .model.attrs.{Auto};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
 import .ddl.{create_table_stmts, drop_table_stmt};
 
@@ -288,7 +288,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const w = try self.wctx(a, .{});
                 const cmeta = MetaOf(Child).get();
                 const fk_col = (cmeta.field(fk) ?? return error.no_such_field).column;
-                const sel = Select{ .items = entity_items(a, cmeta), .from = .{ .name = cmeta.table }, .where = bin(a, .and_, bin(a, .eq, col(fk_col), .{ .value = value_of(parent_key) }), hook_of(a, cmeta, "")), .ic = w.ic };
+                const sel = Select{ .items = entity_items(a, cmeta), .from = .{ .name = cmeta.table }, .where = bin(a, .and_, bin(a, .eq, col_ref(fk_col), .{ .value = value_of(parent_key) }), hook_of(a, cmeta, "")), .ic = w.ic };
                 const existing = try all_decrypted(a, self.conn, try select(a, d, sel), Child, sel.items, self.keys);
                 const used = mem.alloc(a, bool, existing.len);
                 for *u in used { u.* = false; }
@@ -338,7 +338,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const meta = MetaOf(E).get();
                 const pk_col = (meta.field(comptime pk_field(E)) ?? return error.no_primary_key).column;
                 const w = try self.wctx(a, .{});
-                const sel = Select{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = bin(a, .and_, bin(a, .eq, col(pk_col), .{ .value = value_of(key) }), hook_of(a, meta, "")), .ic = w.ic };
+                const sel = Select{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = bin(a, .and_, bin(a, .eq, col_ref(pk_col), .{ .value = value_of(key) }), hook_of(a, meta, "")), .ic = w.ic };
                 const rows = try all_decrypted(a, self.conn, try select(a, d, sel), E, sel.items, self.keys);
                 if (rows.len == 0) return false;
                 for rel in comptime owned {
@@ -350,7 +350,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const cmeta = MetaOf(Child).get();
                     const fk_col = (cmeta.field(comptime #field(E.relations, rel).to[0]) ?? return error.no_such_field).column;
                     const pkey = comptime if (#field(E.relations, rel).from.len == 1) #field(E.relations, rel).from[0] else pk_field(E);
-                    const csel = Select{ .items = &.{}, .from = .{ .name = cmeta.table }, .where = bin(a, .eq, col(fk_col), .{ .value = value_of(#field(rows[0], pkey)) }), .ic = w.ic };
+                    const csel = Select{ .items = &.{}, .from = .{ .name = cmeta.table }, .where = bin(a, .eq, col_ref(fk_col), .{ .value = value_of(#field(rows[0], pkey)) }), .ic = w.ic };
                     const n = (try self.exec(w, try delete_where_stmt(a, d, cmeta, csel, w))).affected;
                     try self.event(w, .{ .kind = .delete, .table = cmeta.table, .affected = n });
                 }
@@ -989,15 +989,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const meta = MetaOf(E).get();
                 if (meta.pk.len != 1) return error.lock_needs_single_pk;
                 const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
-                const where = bin(self.a, .eq, col(pk), .{ .value = value_of(key) });
+                const where = bin(self.a, .eq, col_ref(pk), .{ .value = value_of(key) });
                 switch (d.row_lock) {
                     .for_update => {
-                        const r = try select(self.a, d, .{ .items = &.{.{ .expr = int(1) }}, .from = .{ .name = meta.table }, .where = where });
+                        const r = try select(self.a, d, .{ .items = &.{.{ .expr = int_lit(1) }}, .from = .{ .name = meta.table }, .where = where });
                         const rows = try all_rendered(self.a, self.session.conn, .{ .sql = fmt.alloc_print(self.a, $"{r.sql} FOR UPDATE"), .params = r.params }, i64);
                         return rows.len > 0;
                     },
                     .write_back => {
-                        const assigns = [_]Assign{.{ .column = pk, .value = col(pk) }};
+                        const assigns = [_]Assign{.{ .column = pk, .value = col_ref(pk) }};
                         const r = try render.update(self.a, d, .{ .table = .{ .name = meta.table }, .sets = assigns[0..], .where = where });
                         return (try run_rendered(self.session.conn, r)).affected > 0;
                     },

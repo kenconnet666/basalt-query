@@ -176,7 +176,7 @@ pub const Delete = struct { table: TableRef, where: ?Expr = null, bound: []const
 
 // ---------------------------------------------------------------- 构造的小帮手（节点放在分配器里）
 
-pub fn col(name: []const u8) Expr {
+pub fn col_ref(name: []const u8) Expr {
     return .{ .col = .{ .name = name } };
 }
 
@@ -184,11 +184,11 @@ pub fn col_of(table: []const u8, name: []const u8) Expr {
     return .{ .col = .{ .table = table, .name = name } };
 }
 
-pub fn int(v: i64) Expr {
+pub fn int_lit(v: i64) Expr {
     return .{ .value = .{ .int = v } };
 }
 
-pub fn text(v: []const u8) Expr {
+pub fn text_lit(v: []const u8) Expr {
     return .{ .value = .{ .text = v } };
 }
 

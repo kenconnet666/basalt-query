@@ -17,7 +17,7 @@ delete 先问 delete_as（内置的 softDelete 也在这里：改成 UPDATE）�
 import std.core.mem;
 import std.core.fmt;
 import std.core.collections.{List};
-import .attrs.{Auto, Generated, Default, OnUpdate, InsertOnly, Version, SoftDelete, Pk, Column};
+import .model.attrs.{Auto, Generated, Default, OnUpdate, InsertOnly, Version, SoftDelete, Pk, Column};
 import std.core.io;
 import std.core.json;
 import std.core.collections.{RawList};
@@ -26,7 +26,7 @@ import .translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
 import .dialect.{Dialect};
 import .meta.{MetaOf, Meta, PkType, EmbedOf, is_embed};
-import .plan.{Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col, col_of, bin, in_list, case_on};
+import .plan.{Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on};
 import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select, SelectItem};
 import sql.{value_of};
@@ -484,7 +484,7 @@ fn pk_where(E: type, a: mem.Allocator, row: E) !Expr {
         for f in #fields(E) {
             if (f.name == name) v = .{ .value = field_value(E, f.name, a, #field(row, f.name)) };
         }
-        const eq = bin(a, .eq, col(m.column), v);
+        const eq = bin(a, .eq, col_ref(m.column), v);
         where = if (where) |w| bin(a, .and_, w, eq) else eq;
     }
     return where.!;
@@ -503,7 +503,7 @@ fn row_where_v(E: type, a: mem.Allocator, row: E, with_version: bool) !Expr {
     if (meta.version >= 0 and with_version) {
         const vcol = meta.fields[meta.version as usize].column;
         for f in #fields(E) {
-            if (#attr(f, Version) != null) w = bin(a, .and_, w, bin(a, .eq, col(vcol), .{ .value = field_value(E, f.name, a, #field(row, f.name)) }));
+            if (#attr(f, Version) != null) w = bin(a, .and_, w, bin(a, .eq, col_ref(vcol), .{ .value = field_value(E, f.name, a, #field(row, f.name)) }));
         }
     }
     return bin(a, .and_, w, hook_of(a, meta, ""));
@@ -592,11 +592,11 @@ pub fn update_many_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E,
                     thens[m] = .{ .value = vals[r].values.items[k] };
                 }
                 const c = (meta.field(n) ?? return error.no_such_field).column;
-                sets[k] = .{ .column = c, .value = case_on(a, col(pk_col), whens, thens, col(c)) };
+                sets[k] = .{ .column = c, .value = case_on(a, col_ref(pk_col), whens, thens, col_ref(c)) };
             }
             const ins = mem.alloc(a, Expr, part.len);
             for r, m in part, [0..) { ins[m] = .{ .value = keys[r] }; }
-            const where = bin(a, .and_, in_list(a, col(pk_col), ins, false), hook_of(a, meta, ""));
+            const where = bin(a, .and_, in_list(a, col_ref(pk_col), ins, false), hook_of(a, meta, ""));
             out.push(try update(a, d, .{ .table = .{ .name = meta.table }, .sets = sets, .where = where, .ic = w.ic }));
             start = end;
         }
@@ -645,7 +645,7 @@ pub fn key_select(E: type, a: mem.Allocator, key: PkType(E), w: WriteCtx = .{}) 
     const meta = MetaOf(E).get();
     if (meta.pk.len != 1) return error.no_single_primary_key;
     const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
-    const where = bin(a, .and_, bin(a, .eq, col(pk), .{ .value = value_of(key) }), hook_of(a, meta, ""));
+    const where = bin(a, .and_, bin(a, .eq, col_ref(pk), .{ .value = value_of(key) }), hook_of(a, meta, ""));
     return .{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = where, .ic = w.ic };
 }
 
@@ -653,7 +653,7 @@ pub fn key_select(E: type, a: mem.Allocator, key: PkType(E), w: WriteCtx = .{}) 
 pub fn entity_items(a: mem.Allocator, meta: *const Meta) []const SelectItem {
     var items = List(SelectItem).init(a);
     for *f in meta.fields {
-        items.push(.{ .expr = col(f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null, .json = f.json });
+        items.push(.{ .expr = col_ref(f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null, .json = f.json });
     }
     return items.to_owned_slice();
 }

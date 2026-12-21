@@ -42,55 +42,40 @@ ORM 只对这个契约写：`query.Adapter(C, 方言)`（`query/adapter.bsl`）�
 
 核心包 `query` 只依赖 basalt-sql-drive 的 `sql`（统一抽象，不含具体的数据库）；具体的驱动是适配包和使用的人加的依赖。本仓库的测试用 `package.jsonc` 里的三个驱动（开发时 `path` 指向并排的本机仓库，发布时换成 `url` + `hash`，`basalt pack` 打的包）。真数据库的测试（SQLite 的 `:memory:`、WSL / CI 里的 PostgreSQL 和 MySQL 容器）和内存查询做差分：同一批查询在内存里和在库里结果必须一样。
 
-## 5. 实体怎么声明（重新设计，2026-12-20；待用户确认）
+## 5. 实体怎么声明（2026-12-21 改成构建链，用户定：不用注解，照 easy-query-ts 的 entity + col；映射写在实体上，关系图写在 Schema 里）
 
-**一句话：实体就是一个普通结构体；什么都不写就按约定，不一样的地方才加属性。** 属性是 basalt 的“库定义的属性”（syntax.md 第 4.2 节：一个结构体类型，编译期 `#attr` 读，没有运行时的代价；
-`attrs.bsl` 里已经写了，`entity_test.bsl` 验证过编译期读得出表名、主键、列名、逻辑删除）。
+**一句话：`query.Entity(query.table(…).fields(.{ … }))` 是类型函数，按链在编译期造出普通的结构体**（值照旧写 `.{ .id = 1, … }`、`#fields` 照旧能列）；
+链上的设定变成字段和类型上的“库定义的属性”（`model/attrs.bsl`：Table、Pk、Auto、Column、Embed、SoftDelete、Version、Default、OnUpdate、InsertOnly、Encrypted、Generated），
+ORM 其余部分（meta.bsl、写入、建表）照旧读属性。编译器那边要的两样：编译期参数可以是一串调用（交给编译期的解释器算）、`#Struct` 带字段 / 类型的属性（`#attr_set`）。
+手写结构体加属性（`@Table(…) const User = struct { @Pk id: i64, … }`）也照旧能用（底层就是它），不推荐。
 
-### 5.1 三档写法
-
-**第 0 档：什么都不写（约定）**
-
-```zig
-const User = struct {
-    id: i64,                     // 名叫 id 的字段 = 主键
-    name: []const u8,
-    age: ?i32,                   // ?T = 可空列
-    company_id: ?i64,
-};
-// 表名 users（结构体名转蛇形 + s）；列名 = 字段名；类型映射见 basalt 仓库 docs/db.md 第 3 节
-```
-
-**第 1 档：和约定不一样的地方加属性**（`import query.{Table, Pk, Auto, Column, Embed}`）
+### 5.1 写法（`model/entity.bsl`、`model/col.bsl`；用例 `query/entity_test.bsl`）
 
 ```zig
-@Table(.{ .name = "t_user" })                              // 表名不同
-const User = struct {
-    @Pk @Auto id: i64,                                     // 主键 + 数据库生成（插入时不写，生成的值回填）；多个字段都标 @Pk 就是复合主键
-    name: []const u8,
-    @Column(.{ .name = "birth_year" }) born: ?i32,         // 列名不同
-    @Column(.{ .store = .json }) prefs: Prefs,             // 存成 JSON（Prefs 是能 json 解析的任何类型）
-    @Column(.{ .store = .int }) status: Status,            // 枚举：默认存成员名（文本），这样存整数
-    @Embed(.{ .prefix = "addr_" }) address: Address,       // 值对象：嵌套结构体展开成 addr_city、addr_street……
-    balance: Money,                                        // const Money = distinct i64：不同表的 id、不同的量不会混用
-};
+const col = query.col;
+pub const User = query.Entity(query.table("t_user").columns(.as_is).fields(.{
+    .id = col.bigint().pk().auto(),               // 主键 + 库里生成（插入时不写，回填）；几列都 .pk() 是复合主键；没有 .pk() 时名叫 id 的字段是主键
+    .name = col.text().length(50).unique(),       // VARCHAR(50) UNIQUE
+    .born = col.int().nullable().named("birth_year"), // 可空（字段的类型变成 ?i32）、列名单给
+    .prefs = col.json(Prefs),                     // 存成 JSON
+    .status = col.stored(Status, .int),           // 枚举默认存成员名（文本），这样存整数
+    .home = col.embed(Address).prefix("h_"),      // 值对象：展开成 h_city、h_street……（默认前缀 字段名_）
+    .balance = col.of(Money),                     // 别的类型：distinct、枚举、带 DbType 的、宽的整数 / 浮点……
+    .deleted = col.boolean().soft_delete(),       // 逻辑删除：delete 改写成 update，读 / 改 / 导航都只看没删的
+    .rev = col.of(u32).version(),                 // 乐观锁
+    .created_by = col.text().insert_only(),       // 插入以后不能改
+    .created_at = col.bigint().default(now),      // 插入时没给就调 now()
+    .updated_at = col.bigint().on_update(now),    // 更新时调
+    .secret = col.text().encrypted("pii"),        // AES-256-GCM（.deterministic() 时能当相等的条件）
+    .total = col.float().generated("price * qty"),// 生成列
+}));
 ```
 
-**第 2 档：行为（拦截器）也是字段上的属性**
-
-```zig
-const Doc = struct {
-    @Pk @Auto id: DocId,
-    @SoftDelete deleted: bool,          // 逻辑删除：delete 改写成 update，读 / 改 / 导航的 JOIN / 子查询都只看没删的
-    @Version rev: u32,                  // 乐观锁：update / delete 带版本条件，没更新到行报错
-    @InsertOnly created_by: []const u8, // 插入以后不能改
-    @Default(.{ .by = now }) created_at: Instant,       // 插入时没给就算
-    @OnUpdate(.{ .by = now }) updated_at: Instant,      // 更新时没给就算
-    @Encrypted(.{ .key = "pii" }) secret: []const u8,   // AES-256-GCM：写入前加密、读出后解密；密钥挂在会话上
-};
-```
-
-要绕开：单条查询 `with_deleted()`（就是 `no_interceptor("softDelete")`）、`hard_delete`。
+- **列的入口**（`col.`）：`int`（i32）、`bigint`（i64）、`float`（f64）、`boolean`、`text`、`bytes`、`date`、`datetime`、`uuid`、`decimal(T)`、`json(T)`、`embed(T)`、`of(T)`、`stored(T, store)`。
+  basalt 的类型名（`i64`、`bool`）不能当函数名，所以整数叫 `int` / `bigint`，别的一律 `of(T)`。
+- **表**：`query.table(名字)`，`.columns(规则)` 定字段名到列名的规则——`.as_is`（默认：basalt 的字段本来就是蛇形）、`.upper_snake`（`ORDER_ID`）、`.camel`（`orderId`）；
+  单列 `.named(…)` 优先。`.indexes(&.{ … })` 一起建索引（`Index` 的 columns 是字段名）。表名不写 `table(…)` 时从结构体名算（蛇形 + s），构建链总要写 `table`。
+- 自己定的：列的类型做在描述的类型参数里（`ColT(T)`）——描述本身只是普通的值，才能当编译期参数；`.nullable()` 换成 `ColT(?T)`。
 
 ### 5.2 关系：写在实体里
 
