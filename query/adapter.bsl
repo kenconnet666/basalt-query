@@ -63,6 +63,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 toggle: Toggle = .{},
                 hooks: ?*TxHooks = null, // 在事务里：WriteEvent.after_commit 登记到这里
                 max_rows: u64 = 0, // 护栏（SessionOptions 的说明）
+                writes_off: bool = false, // read_only()：写报 read_only_session
                 hard_delete: HardDelete = .allow,
 
                 /// 开事务：返回的 Tx 用 defer 收尾（没提交就回滚），tx.session 是带着这个事务的会话（tx.bsl）
@@ -86,10 +87,17 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return s;
                 }
 
+                /// 只读的会话（对照 easy-query 的 readonly）：照常查询、开事务，写（insert / update / delete / 按条件写 / sql_exec）报 read_only_session
+                pub fn read_only(self: *const Session) Session {
+                    var s = self.*;
+                    s.writes_off = true;
+                    return s;
+                }
+
                 /// 换一张关系图（对照 easy-query 的 mount）：同一个连接、事务、拦截器和密钥，关系按 G2 找——
                 /// 在事务里 `tx.session.with_schema(query.Merge(Accounts, Content))` 写的也在这个事务里
                 pub fn with_schema(self: *const Session, G2: type) SessionOf(G2) {
-                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .hooks = self.hooks, .max_rows = self.max_rows, .hard_delete = self.hard_delete };
+                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .hooks = self.hooks, .max_rows = self.max_rows, .hard_delete = self.hard_delete, .writes_off = self.writes_off };
                 }
 
                 /// 链式查询的起点（同 easy-query-ts 的 db.queryable(E)）：`db.from(User).where(|u| => …).order_by(|u| => …).select(|u| => …).to_list()`；
@@ -120,6 +128,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 原生 SQL 的写（没有结果行）：同 sql_query 的写法
                 pub fn sql_exec(self: *const Session, text: []const u8, args: $Args) !sql.Exec {
+                    if (self.writes_off) return error.read_only_session;
                     return run_rendered(self.conn, try render.raw(self.a, d, text, args));
                 }
 
@@ -130,6 +139,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 渲染好的语句：没有结果行的（insert / update / delete / DDL），给影响的行数和新行的 id
                 pub fn run(self: *const Session, r: Rendered) !sql.Exec {
+                    if (self.writes_off) return error.read_only_session;
                     return run_rendered(self.conn, r);
                 }
 
@@ -178,6 +188,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 // 执行一条写的语句，报给拦截器的 on_execute（SQL、参数、改了几行、用了多久、出错了没有）
                 fn exec(self: *const Session, w: WriteCtx, r: Rendered) !sql.Exec {
+                    if (self.writes_off) return error.read_only_session;
                     const t0 = time.Instant.now();
                     const res = run_rendered(self.conn, r) catch |e| {
                         if (w.ic) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .elapsed_ns = time.Instant.now().since(t0).ns, .failed = e });

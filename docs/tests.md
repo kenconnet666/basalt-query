@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 260 |
+| 待移植 | 255 |
 | 重写 | 31 |
 | 暂缓 | 80 |
-| 不适合 | 15 |
-| 已移植 | 44 |
+| 不适合 | 18 |
+| 已移植 | 46 |
 
 ## 按区域
 
@@ -50,9 +50,9 @@
 | 方言：TDengine | 暂缓 | 5 | 时序库，以后再说 |
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
-| 核心 | 不适合 | 1 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 32 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 69 |  |
+| 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
+| 核心 | 已移植 | 34 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 64 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -663,9 +663,9 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| db.prepare / 渲染一次，按不同的参数执行；结果类型与查询一样 | 待移植 |  |  |
-| db.prepare / 参数经过列的编码：日期、加密列 | 待移植 |  |  |
-| db.prepare / 缺参数、带 toList 导航：报错 | 待移植 |  |  |
+| db.prepare / 渲染一次，按不同的参数执行；结果类型与查询一样 | 不适合 |  | 查询的计划在编译期就翻好了（参数是占位），本来就是“准备好的”；驱动另有语句缓存 |
+| db.prepare / 参数经过列的编码：日期、加密列 | 不适合 |  | 同上 |
+| db.prepare / 缺参数、带 toList 导航：报错 | 不适合 |  | 同上：参数是编译器从 lambda 里取的，缺不了 |
 
 ### `packages/test/test/pull.test.ts`（反向生成）
 
@@ -678,8 +678,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| readonly 与 requestContext / 只读的 Db 照常查询、开事务；类型上没有写方法 | 待移植 |  |  |
-| readonly 与 requestContext / 绕过类型的写入在运行时报错 | 待移植 |  |  |
+| readonly 与 requestContext / 只读的 Db 照常查询、开事务；类型上没有写方法 | 已移植 | sqlite/schema_test.bsl 只读的会话 | db.read_only()：同一个类型（写的方法还在），写在运行时报 read_only_session |
+| readonly 与 requestContext / 绕过类型的写入在运行时报错 | 已移植 | sqlite/schema_test.bsl 只读的会话 |  |
 | readonly 与 requestContext / 不在 run 里：get 报错、find 是 undefined；嵌套时里层覆盖外层 | 待移植 |  |  |
 
 ### `packages/test/test/redis-cache.live.test.ts`（缓存：Redis）

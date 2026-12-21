@@ -47,5 +47,10 @@
   "packages/test/test/one-of-many.test.ts::排序相同时按主键定下一条；已按主键排序时不重复写这一列": {"status": "ported", "ours": "sqlite/schema_test.bsl one_of_many", "note": ""},
   "packages/test/test/one-of-many.test.ts::不能保存": {"status": "ported", "ours": "", "note": "save 的关系要是 has_many（编译期报错）"},
   "packages/test/test/relations.test.ts::rejects composite foreign keys whose column counts differ": {"status": "ported", "ours": "", "note": "建元数据时编译期报：a composite key needs as many from columns as to columns"},
-  "packages/test/test/relations.test.ts::rejects unknown columns in any position of a composite key": {"status": "ported", "ours": "", "note": "from / to / through_from / through_to 每一列都对着实体的字段查（编译期）"}
+  "packages/test/test/relations.test.ts::rejects unknown columns in any position of a composite key": {"status": "ported", "ours": "", "note": "from / to / through_from / through_to 每一列都对着实体的字段查（编译期）"},
+  "packages/test/test/readonly.test.ts::只读的 Db 照常查询、开事务；类型上没有写方法": {"status": "ported", "ours": "sqlite/schema_test.bsl 只读的会话", "note": "db.read_only()：同一个类型（写的方法还在），写在运行时报 read_only_session"},
+  "packages/test/test/readonly.test.ts::绕过类型的写入在运行时报错": {"status": "ported", "ours": "sqlite/schema_test.bsl 只读的会话", "note": ""},
+  "packages/test/test/prepare.test.ts::渲染一次，按不同的参数执行；结果类型与查询一样": {"status": "na", "ours": "", "note": "查询的计划在编译期就翻好了（参数是占位），本来就是“准备好的”；驱动另有语句缓存"},
+  "packages/test/test/prepare.test.ts::参数经过列的编码：日期、加密列": {"status": "na", "ours": "", "note": "同上"},
+  "packages/test/test/prepare.test.ts::缺参数、带 toList 导航：报错": {"status": "na", "ours": "", "note": "同上：参数是编译器从 lambda 里取的，缺不了"}
 }

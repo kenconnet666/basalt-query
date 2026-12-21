@@ -393,3 +393,19 @@ test "one_of_many：关系上的条件在取之前过滤；排序一样时按主
     const via = try db.from(User).order_by(|u| => u.id).select(|u| => u.latest.author.company.name).to_list();
     try #expect(via[0].! == "acme" and via[1] == null);
 }
+
+test "只读的会话（对照 readonly）：照常查、开事务，写报 read_only_session" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const rw = session(App, a, &conn);
+    try seed(&rw);
+    const ro = rw.read_only();
+    try #expect(try ro.from(User).count() == 2);
+    if (ro.insert(Role).values(&.{.{ .id = 0, .name = "x" }}).execute()) |_| try #expect(false) else |e| try #expect(e == error.read_only_session);
+    if (ro.from(Post).where(|p| => p.id == 1).set(.{ .title = "z" })) |_| try #expect(false) else |e| try #expect(e == error.read_only_session);
+    if (ro.sql_exec("delete from sc_posts", .{})) |_| try #expect(false) else |e| try #expect(e == error.read_only_session);
+    try #expect(try rw.from(Post).count() == 3);
+}
