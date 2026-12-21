@@ -10,6 +10,7 @@ import std.core.fmt;
 import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin};
 import .intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
+import sql.{value_of};
 import sql.{Many};
 
 pub const Rendered = struct { sql: []const u8, params: []const Value };
@@ -692,6 +693,51 @@ fn finish(p: *Printer) !Rendered {
 }
 
 /// 标识符加方言的引号（引号字符翻倍）
+/// 原生 SQL 里的标识符（表名、列名）：按方言加引号写进去，不当参数
+pub const Ident = struct { name: []const u8 };
+
+const RawArg = union(enum) { value: Value, ident: []const u8 };
+
+/// 原生 SQL（对照 easy-query-ts 的 db.sql）：text 里的 ? 依次换成 args 的元素——值换成方言的占位符（参数），切片展开成 ?, ?, …（空的报 empty_list：
+/// 不发 IN () 这种坏语句），Ident 写成加了引号的标识符。单引号的字符串里的 ? 不算；? 和 args 的个数对不上报 placeholder_count
+pub fn raw(a: mem.Allocator, d: Dialect, text: []const u8, args: $A) !Rendered {
+    const vals = mem.alloc(a, RawArg, #fields(A).len);
+    for f, i in #fields(A), [0..) {
+        if (f.type == Ident) {
+            vals[i] = .{ .ident = #field(args, f.name).name };
+        } else {
+            vals[i] = .{ .value = value_of(#field(args, f.name)) };
+        }
+    }
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
+    var k: usize = 0;
+    var in_quote = false;
+    for ch in text {
+        if (ch == '\'') in_quote = !in_quote;
+        if (ch != '?' or in_quote) {
+            p.out.push(ch);
+            continue;
+        }
+        if (k >= vals.len) return error.placeholder_count;
+        switch (vals[k]) {
+            .ident => |name| p.put(quote_ident(a, d, name)),
+            .value => |v| switch (v) {
+                .many => |m| {
+                    if (m.len == 0) return error.empty_list;
+                    for j in [0..m.len) {
+                        if (j != 0) p.put(", ");
+                        p.param(m.get(j));
+                    }
+                },
+                else => p.param(v),
+            },
+        }
+        k += 1;
+    }
+    if (k != vals.len) return error.placeholder_count;
+    return finish(&p);
+}
+
 pub fn quote_ident(a: mem.Allocator, d: Dialect, name: []const u8) []const u8 {
     var out = List(u8).init(a);
     out.push(d.quote_open);

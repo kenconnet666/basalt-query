@@ -36,6 +36,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return sql.all(a, conn, r.sql, r.params, Row);
         }
 
+        /// 原生 SQL 的查询：text 里的 ? 依次换成 args（值是参数、切片展开、query.Ident 是加引号的标识符），结果解码成 Row
+        pub fn sql_query(a: mem.Allocator, conn: *C, text: []const u8, args: $Args, Row: type) ![]Row {
+            return all(a, conn, try render.raw(a, d, text, args), Row);
+        }
+
+        /// 原生 SQL 的写（没有结果行）：同 sql_query 的写法
+        pub fn sql_exec(a: mem.Allocator, conn: *C, text: []const u8, args: $Args) !sql.Exec {
+            return run(a, conn, try render.raw(a, d, text, args));
+        }
+
         /// 没有结果行的语句（insert / update / delete / DDL），给影响的行数和新行的 id
         pub fn run(a: mem.Allocator, conn: *C, r: Rendered) !sql.Exec {
             _ = a;

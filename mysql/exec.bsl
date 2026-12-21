@@ -89,6 +89,15 @@ pub fn stream(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !query.RowStream(mysql
     return A.stream(a, conn, q);
 }
 
+/// 原生 SQL：`sql_query(a, &conn, "select … where age > ? and id in (?)", .{ age, ids }, Row)`（? 换成占位符、切片展开、query.Ident 是标识符）
+pub fn sql_query(a: mem.Allocator, conn: *mysql.Conn, text: []const u8, args: $Args, Row: type) ![]Row {
+    return A.sql_query(a, conn, text, args, Row);
+}
+
+pub fn sql_exec(a: mem.Allocator, conn: *mysql.Conn, text: []const u8, args: $Args) !sql.Exec {
+    return A.sql_exec(a, conn, text, args);
+}
+
 pub fn fetch(a: mem.Allocator, conn: *mysql.Conn, q: $Q) ![]Q.Row {
     return A.fetch(a, conn, q);
 }

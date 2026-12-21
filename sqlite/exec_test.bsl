@@ -1206,6 +1206,17 @@ test "空值也能比的相等：query.nulls 的 same（IS / IS NOT DISTINCT FRO
     try #expect(once.len == 1 and once[0].name == "alice");
     const sorted = from u in users orderby u.id select .{ .name = u.name };
     if (fetch(a, &db, sorted.union_all(later))) |_| try #expect(false) else |e| try #expect(e == error.union_member_ordered);
+    // 原生 SQL：? 换成方言的占位符、切片展开、Ident 是加引号的标识符；字符串里的 ? 不算；空的列表、个数对不上报错
+    const raw_ids = [_]i64{ 1, 3 };
+    const raw_names = try sql_query(a, &db, "select name from ns_users where id in (?) and name <> ? order by id", .{ raw_ids[0..], "x" }, []const u8);
+    try #expect(raw_names.len == 2 and raw_names[0] == "alice" and raw_names[1] == "carol");
+    const changed = try sql_exec(a, &db, "update ? set age = ? where id = ?", .{ query.Ident{ .name = "ns_users" }, 40 as i64, 1 as i64 });
+    try #expect(changed.affected == 1);
+    const quoted = try sql_query(a, &db, "select name from ns_users where name = 'a?b' or id = ?", .{2 as i64}, []const u8);
+    try #expect(quoted.len == 1 and quoted[0] == "bob");
+    const nothing: []const i64 = &.{};
+    if (sql_query(a, &db, "select name from ns_users where id in (?)", .{nothing}, []const u8)) |_| try #expect(false) else |e| try #expect(e == error.empty_list);
+    if (sql_query(a, &db, "select name from ns_users where id = ? and age = ?", .{1 as i64}, []const u8)) |_| try #expect(false) else |e| try #expect(e == error.placeholder_count);
 }
 
 const Settings = struct { theme: []const u8, level: i64, tags: []const []const u8 };
