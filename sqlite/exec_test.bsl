@@ -718,6 +718,12 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win，照 
     const top: i64 = 1;
     const big = try fetch(a, &db, from t in (from p in posts where p.amount >= min_amount select .{ .id = p.id, .amount = p.amount }) where t.id > top orderby t.id select t.id);
     try #expect(big.len == 2 and big[0] == 2 and big[1] == 4);
+    // 去重：两个用户；去重以后数一数、加一加（派生表）
+    const uids = try fetch(a, &db, (from p in posts orderby p.user_id select p.user_id).distinct_rows());
+    try #expect(uids.len == 2 and uids[0] == 1 and uids[1] == 2);
+    try #expect(try scalar(a, &db, (from p in posts select p.user_id).distinct_rows().count()) == 2);
+    try #expect((try scalar(a, &db, (from p in posts select p.user_id).distinct_rows().sum())).! == 3);
+    if (fetch(a, &db, (from p in posts select p.id).for_share())) |_| try #expect(false) else |e| try #expect(e == error.unsupported);
 }
 
 // 可复用的条件（设计文档 5.3）：体只是一句 return 的函数，查询里调它时内联翻成 SQL

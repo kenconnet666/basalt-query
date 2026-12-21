@@ -305,7 +305,7 @@ const Printer = struct {
 
     // EXISTS 里的子查询：select 的列是常量 1；标量子查询：列照常渲染（COUNT(*) 加上 AS "v"）
     fn select_body(self: *Printer, sel: Select, exists_form: bool) void {
-        self.put("SELECT ");
+        self.put(if (sel.distinct_rows and !exists_form) "SELECT DISTINCT " else "SELECT ");
         if (exists_form) {
             self.put("1");
         } else {
@@ -374,7 +374,7 @@ const Printer = struct {
 
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
     var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle };
-    p.put("SELECT ");
+    p.put(if (sel.distinct_rows) "SELECT DISTINCT " else "SELECT ");
     for it, i in sel.items, [0..) {
         if (i != 0) p.put(", ");
         p.expr(it.expr);
@@ -393,6 +393,7 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
             .update => " FOR UPDATE",
             .update_nowait => " FOR UPDATE NOWAIT",
             .update_skip_locked => " FOR UPDATE SKIP LOCKED",
+            .share => " FOR SHARE",
             .none => "",
         });
     }

@@ -12,7 +12,7 @@ import std.core.mem;
 import .plan.{Value, Select, SelectItem, TableRef, LockMode};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
-import .translate.{translate_sym, apply_agg, plan_nested, check_tree, Tree, Var, Agg};
+import .translate.{translate_sym, apply_agg, distinct_agg, plan_nested, check_tree, Tree, Var, Agg};
 
 const MetaFn = *const fn () *const Meta;
 
@@ -27,6 +27,7 @@ pub fn Query(R: type, K: type) type {
         toggle: Toggle = .{}, // 这条查询的拦截器开关（no_interceptor / use_interceptor / with_deleted）
         whole_table: bool = false, // all()：按条件删、改时明确要整张表
         lock: LockMode = .none, // for_update()：读的时候锁行
+        dedupe: bool = false, // distinct_rows()：SELECT DISTINCT
         sub: ?SubPlan = null, // 数据源是另一条查询（from t in (from p in posts select …)）：内层的计划，plan 时当派生表
         params: []const Value,
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
@@ -36,6 +37,20 @@ pub fn Query(R: type, K: type) type {
         pub fn for_update(self: Query(R, K)) Query(R, K) {
             var q = self;
             q.lock = .update;
+            return q;
+        }
+
+        /// 共享锁（FOR SHARE）：别的事务还能读、能再加共享锁，改不了这些行，直到这个事务结束
+        pub fn for_share(self: Query(R, K)) Query(R, K) {
+            var q = self;
+            q.lock = .share;
+            return q;
+        }
+
+        /// 去掉重复的结果行（SELECT DISTINCT）
+        pub fn distinct_rows(self: Query(R, K)) Query(R, K) {
+            var q = self;
+            q.dedupe = true;
             return q;
         }
 
@@ -145,7 +160,7 @@ pub fn Query(R: type, K: type) type {
         fn aggregate(self: Query(R, K), R2: type, kind: Agg) Query(R2, K) {
             var t = self.tree;
             t.agg = kind;
-            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub, .lock = self.lock };
+            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub, .lock = self.lock, .dedupe = self.dedupe };
         }
 
         // ---- 查询值当数据源：from t in (from p in posts select .{ … }) where … select …（编译器看到 Entity 和 run_query 就当 SQL 源）
@@ -177,8 +192,12 @@ pub fn Query(R: type, K: type) type {
             sel.bound = self.params;
             sel.toggle = self.toggle;
             sel.lock = self.lock;
+            sel.distinct_rows = self.dedupe;
             if (self.sub) |s| sel.from = try s.derived(a, sel.from.alias);
-            if (self.tree.agg != .none) return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
+            if (self.tree.agg != .none) {
+                if (self.dedupe) return distinct_agg(a, sel, self.tree.agg, self.tree.select.len == 0); // 去重以后再聚合：派生表
+                return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
+            }
             sel.limit = self.tree.limit;
             sel.offset = self.tree.offset;
             return sel;

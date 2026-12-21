@@ -597,6 +597,17 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
     const top: i64 = 1;
     const big = try fetch(a, &conn, from t in (from p in posts where p.amount >= min_amount select .{ .id = p.id, .amount = p.amount }) where t.id > top orderby t.id select t.id);
     try #expect(big.len == 2 and big[0] == 2 and big[1] == 4);
+    // 去重：两个用户；去重以后数一数、加一加（派生表）
+    const uids = try fetch(a, &conn, (from p in posts orderby p.user_id select p.user_id).distinct_rows());
+    try #expect(uids.len == 2 and uids[0] == 1 and uids[1] == 2);
+    try #expect(try scalar(a, &conn, (from p in posts select p.user_id).distinct_rows().count()) == 2);
+    try #expect((try scalar(a, &conn, (from p in posts select p.user_id).distinct_rows().sum())).! == 3);
+    // 共享锁：事务里 FOR SHARE
+    const sess = session(&conn, .{});
+    var tx = try sess.begin(a, .{});
+    defer tx.rollback();
+    try #expect((try tx.session.fetch(a, (from p in posts where p.id == 1 select p.id).for_share())).len == 1);
+    try tx.commit();
 }
 
 @Table(.{ .name = "ret_docs" })

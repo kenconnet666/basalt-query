@@ -371,6 +371,33 @@ pub fn apply_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool, nest
     return s;
 }
 
+/// distinct_rows() 以后再聚合：去重的查询当派生表，外面聚合——SELECT COUNT(*) / SUM(x.c0) … FROM (SELECT DISTINCT … AS c0, …) x
+pub fn distinct_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool) !Select {
+    if (no_select and agg != .count) return error.aggregate_needs_a_value;
+    var inner = base;
+    inner.distinct_rows = true;
+    inner.order = &.{};
+    inner.lock = .none;
+    const items = mem.alloc(a, SelectItem, base.items.len);
+    for it, i in base.items, [0..) {
+        items[i] = .{ .expr = it.expr, .alias = fmt.alloc_print(a, $"c{i}") };
+    }
+    inner.items = items;
+    const p = mem.create(a, Select);
+    p.* = inner;
+    var e: Expr = .count_star;
+    if (agg != .count) {
+        const f: Func = switch (agg) {
+            .sum => .sum,
+            .min => .min,
+            .max => .max,
+            else => .avg,
+        };
+        e = call(a, f, &.{col_of("x", "c0")});
+    }
+    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = e }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle };
+}
+
 /// 参数留占位（Expr.param）的翻译：编译期跑，结果是常量的 Plan；运行时把 Select.bound 填上参数的值再渲染
 pub fn translate_sym(a: mem.Allocator, tree: *const Tree) !Select {
     return translate_with(a, tree, &.{}, true);

@@ -59,6 +59,9 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：`Query.distinct_rows()`（SELECT DISTINCT；`distinct` 是 basalt 的关键字）、去重以后再聚合走派生表（`SELECT COUNT(*) / SUM(x.c0) FROM (SELECT DISTINCT …) x`）；
+  `Query.for_share()`（FOR SHARE，PG / MySQL；SQLite 报 unsupported）。三个真库测过。
+  ROLLUP / CUBE 先不做（自己定的）：小计行的分组键是 NULL，`g.key` 的类型要跟着变成可空，得改编译器里 group 的类型；SQLite 也没有。
 - 2026-12-21：空值也能比的相等 `query.nulls.same(a, b)`（自己定的：不改 `==` 的意思，`==` 照旧翻成 `=` 能用索引）：内存里 null 和 null 相等，
   SQL：SQLite `IS`、PG `IS NOT DISTINCT FROM`、MySQL `<=>`。三个真库测过。
 - 2026-12-21：日期截断 `query.dates`（query/dates.bsl）：`dates.trunc(dt, .month)`（DateTime）、`dates.trunc_date(d, .week)`（Date），单位 year / quarter / month / week（星期一起）/ day / hour；
