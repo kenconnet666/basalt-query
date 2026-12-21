@@ -12,7 +12,7 @@ import std.core.mem;
 import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
-import .translate.{translate_sym, apply_agg, distinct_agg, plan_nested, check_tree, Tree, Var, Agg};
+import .translate.{translate_sym, apply_agg, distinct_agg, plan_nested, check_tree, Tree, Var, Agg, count_rows};
 
 const MetaFn = *const fn () *const Meta;
 
@@ -270,6 +270,15 @@ pub fn Query(R: type, K: type) type {
             return sel;
         }
 
+        /// 分页的总行数那一条（不管 take / skip）：见 translate.count_rows
+        pub fn plan_count(self: *const Query(R, K), a: mem.Allocator) !Select {
+            if (self.tree.agg != .none) return error.page_of_aggregate;
+            var c = self.*;
+            c.tree.limit = null;
+            c.tree.offset = null;
+            return count_rows(a, try c.plan(a));
+        }
+
         /// 结果行里字段 name 对应的嵌套投影是树里的第几项
         pub fn nested_index(self: *const Query(R, K), name: []const u8) ?usize {
             for t, i in self.tree.nested, [0..) {
@@ -283,6 +292,14 @@ pub fn Query(R: type, K: type) type {
             const t = self.with_vars(a);
             return plan_nested(a, &t, ti, keys, self.params);
         }
+    };
+}
+
+/// 分页的结果（page 给的）：这一页的行和不分页时一共几行
+pub fn Page(Row: type) type {
+    return struct {
+        total: u64,
+        rows: []Row,
     };
 }
 

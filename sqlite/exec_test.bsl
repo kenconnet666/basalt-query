@@ -725,6 +725,16 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win，照 
         if (n == 1) try #expect(r.title == "orm tips");
     }
     try #expect(n == 4 and ids == 10);
+    // 分页带总行数：第 2 页每页 3 行只剩 1 行；超出最后一页是空的；分组的总数数的是组（包成派生表）；去重的也是
+    const pg = try page(a, &db, from p in posts where p.id > 0 orderby p.id select p.id, 2, 3);
+    try #expect(pg.total == 4 and pg.rows.len == 1 and pg.rows[0] == 4);
+    const past = try page(a, &db, from p in posts orderby p.id select p.id, 3, 3);
+    try #expect(past.total == 4 and past.rows.len == 0);
+    const groups = try page(a, &db, from p in posts group p by p.user_id into g orderby g.key select .{ .user = g.key, .n = g.count() }, 1, 1);
+    try #expect(groups.total == 2 and groups.rows.len == 1 and groups.rows[0].user == 1 and groups.rows[0].n == 2);
+    const users = try page(a, &db, (from p in posts orderby p.user_id select p.user_id).distinct_rows(), 1, 10);
+    try #expect(users.total == 2 and users.rows.len == 2);
+    if (page(a, &db, from p in posts select p.id, 0, 3)) |_| try #expect(false) else |e| try #expect(e == error.page_out_of_range);
     // 框：前一行到当前行的和、当前行到最后的和
     const framed = try fetch(a, &db, from p in posts orderby p.id select .{
         .moving = win.sum(p.amount, win.over().order_by(p.id).rows(.{ .preceding = 1 }, .current_row)),

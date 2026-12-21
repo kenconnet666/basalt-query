@@ -59,6 +59,8 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：分页带总行数：`page(a, conn, q, index, size)`（会话上也有；对照 easy-query 的 toPageResult，index 从 1 数）给 `Page(Row){ total, rows }`：
+  总数另发一条 COUNT(*)（去掉排序、take / skip、锁；分组、去重、UNION 的包成派生表再数），超出最后一页不再查；聚合查询不能分页。三个真库测过。
 - 2026-12-21：原生 SQL：`sql_query(a, conn, "… where id in (?) and name <> ?", .{ ids, "x" }, Row)` / `sql_exec`（render.raw）：? 依次换成方言的占位符，
   切片展开成 ?, ?, …（空的报 empty_list），`query.Ident{ .name }` 写成加引号的标识符，单引号字符串里的 ? 不算，个数对不上报 placeholder_count。三个真库测过。
   （顺手发现：exec.bsl 里泛型参数 `$A` 悄悄盖住了模块里的 `A`，报错指在别处——编译器改了：泛型参数和模块里的名字重名同普通参数一样报 S003。）

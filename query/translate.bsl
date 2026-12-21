@@ -448,6 +448,27 @@ pub fn distinct_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool) !
     return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = e }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs };
 }
 
+/// 分页的总行数：SELECT COUNT(*)，不要排序、分页、锁；分组、去重、UNION 的先包成派生表再数（列起名 c0、c1…：派生表里不能有重名的列）
+pub fn count_rows(a: mem.Allocator, base: Select) Select {
+    var inner = base;
+    inner.order = &.{};
+    inner.limit = null;
+    inner.offset = null;
+    inner.lock = .none;
+    if (base.group.len == 0 and !base.distinct_rows and base.unions.len == 0) {
+        inner.items = mem.dupe(a, SelectItem, &.{.{ .expr = .count_star }});
+        return inner;
+    }
+    const items = mem.alloc(a, SelectItem, base.items.len);
+    for it, i in base.items, [0..) {
+        items[i] = .{ .expr = it.expr, .alias = fmt.alloc_print(a, $"c{i}") };
+    }
+    inner.items = items;
+    const p = mem.create(a, Select);
+    p.* = inner;
+    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = .count_star }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs };
+}
+
 /// 参数留占位（Expr.param）的翻译：编译期跑，结果是常量的 Plan；运行时把 Select.bound 填上参数的值再渲染
 pub fn translate_sym(a: mem.Allocator, tree: *const Tree) !Select {
     return translate_with(a, tree, &.{}, true);

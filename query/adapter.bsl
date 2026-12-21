@@ -23,6 +23,7 @@ import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col, int, bin};
 import .translate.{hook_of};
 import .tx.{TxHooks, TxOptions};
+import .source.{Page};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
 import .crypt.{DataKey, ColXform, Decrypting};
@@ -137,6 +138,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
             pub fn scalar(self: *const Session, a: mem.Allocator, q: $Q) !Q.Row {
                 return (try self.fetch(a, q))[0];
+            }
+
+            /// 分页带总行数（带拦截器的条件）：见 Adapter.page
+            pub fn page(self: *const Session, a: mem.Allocator, q: $Q, index: u64, size: u64) !Page(Q.Row) {
+                return page_in(a, self.conn, q, index, size, self, self.keys);
             }
 
             pub fn fetch_one(self: *const Session, a: mem.Allocator, q: $Q) !?Q.Row {
@@ -539,20 +545,48 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
         fn fetch_in(a: mem.Allocator, conn: *C, q: $Q, s: ?*const Session, keys: []const DataKey) ![]Q.Row {
             var sel = try q.plan(a);
-            const ic = mem.create(a, Active);
-            ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(sel.toggle) } else .{ .toggle = sel.toggle };
-            try ic.check();
+            const ic = try active(a, s, sel.toggle);
             if (Q.has_nested) return fetch_nested(Ops, a, conn, q, ic);
             sel.ic = ic;
+            return read_sel(a, conn, sel, Q.Row, keys, if (s != null) ic else null);
+        }
+
+        // 会话上的拦截器叠上这条查询自己的开关
+        fn active(a: mem.Allocator, s: ?*const Session, t: Toggle) !*Active {
+            const ic = mem.create(a, Active);
+            ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(t) } else .{ .toggle = t };
+            try ic.check();
+            return ic;
+        }
+
+        // 渲染、执行、解码一条 SELECT；report 不是 null（会话上的读）时报给拦截器的 on_execute
+        fn read_sel(a: mem.Allocator, conn: *C, sel: Select, Row: type, keys: []const DataKey, report: ?*const Active) ![]Row {
             const r = try select(a, d, sel);
-            if (s == null) return all_decrypted(a, conn, r, Q.Row, sel.items, keys);
-            const t0 = time.Instant.now(); // 会话上的读：报给拦截器的 on_execute
-            const rows = all_decrypted(a, conn, r, Q.Row, sel.items, keys) catch |e| {
+            const ic = report ?? return all_decrypted(a, conn, r, Row, sel.items, keys);
+            const t0 = time.Instant.now();
+            const rows = all_decrypted(a, conn, r, Row, sel.items, keys) catch |e| {
                 ic.on_execute(&.{ .sql = r.sql, .params = r.params, .elapsed_ns = time.Instant.now().since(t0).ns, .failed = e });
                 return e;
             };
             ic.on_execute(&.{ .sql = r.sql, .params = r.params, .rows = rows.len, .elapsed_ns = time.Instant.now().since(t0).ns });
             return rows;
+        }
+
+        /// 分页（对照 easy-query 的 toPageResult）：第 index 页（从 1 数）、每页 size 行，带上不分页时一共几行。
+        /// 总数另发一条 COUNT(*)（不要排序；分组、去重、UNION 的包成派生表再数）；查询自己的 take / skip 不算数。聚合查询不能分页
+        pub fn page(a: mem.Allocator, conn: *C, q: $Q, index: u64, size: u64) !Page(Q.Row) {
+            return page_in(a, conn, q, index, size, null, &.{});
+        }
+
+        fn page_in(a: mem.Allocator, conn: *C, q: $Q, index: u64, size: u64, s: ?*const Session, keys: []const DataKey) !Page(Q.Row) {
+            if (index == 0 or size == 0) return error.page_out_of_range;
+            var csel = try q.plan_count(a);
+            const ic = try active(a, s, csel.toggle);
+            csel.ic = ic;
+            const n = try read_sel(a, conn, csel, i64, keys, if (s != null) ic else null);
+            const total: u64 = if (n.len > 0) n[0] as u64 else 0;
+            if ((index - 1) * size >= total) return .{ .total, .rows = &.{} }; // 超出最后一页：不再查
+            return .{ .total, .rows = try fetch_in(a, conn, q.skip((index - 1) * size).take(size), s, keys) };
         }
 
         // 结果里有 @Encrypted 的列：游标外面包一层，读那几列时先解密（会话上没有那把密钥报 key_missing）；没有就照常

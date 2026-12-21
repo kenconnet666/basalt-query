@@ -98,6 +98,11 @@ pub fn sql_exec(a: mem.Allocator, conn: *postgres.Conn, text: []const u8, args: 
     return A.sql_exec(a, conn, text, args);
 }
 
+/// 分页带总行数：第 index 页（从 1 数）、每页 size 行
+pub fn page(a: mem.Allocator, conn: *postgres.Conn, q: $Q, index: u64, size: u64) !query.Page(Q.Row) {
+    return A.page(a, conn, q, index, size);
+}
+
 pub fn fetch(a: mem.Allocator, conn: *postgres.Conn, q: $Q) ![]Q.Row {
     return A.fetch(a, conn, q);
 }
