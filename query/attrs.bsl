@@ -6,6 +6,11 @@
 /// 表名（挂在结构体上）；不写：结构体名转蛇形再加 s（User → users、OrderItem → order_items）
 pub const Table = struct { name: []const u8 = "" };
 
+/// 视图（可复用的投影，对照 easy-query 的 defineView）：`@View const PostCard = struct { … };` 配一个体是一句 return 的函数
+/// `fn post_card(p: Post) PostCard { return .{ .title = p.title, … }; }`，select 里写 `post_card(p)`——编译器把函数内联、展开成各列，
+/// 解码时按字段接着读回 PostCard（同实体）
+pub const View = struct {};
+
 /// 主键（挂在字段上，几个字段都挂就是复合主键）；不写：名叫 id 的字段
 pub const Pk = struct {};
 

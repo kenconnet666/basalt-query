@@ -7,7 +7,7 @@ select 里整个实体（`.user = u`、`.company = u.company`、嵌套投影的 
 
 import std.core.mem;
 import sql;
-import .attrs.{Table};
+import .attrs.{Table, View};
 import .write.{pk_field};
 
 /// 一行
@@ -91,9 +91,11 @@ fn width(T: type) i32 {
     return 1;
 }
 
-// 按字段接着读的结构体：没写类型的（select 里的 .{ … }）、实体
+// 按字段接着读的结构体：没写类型的（select 里的 .{ … }）、实体、视图（@View）
 fn is_flat(T: type) bool {
-    return #is_anon(T) or is_entity(T);
+    if (#is_anon(T)) return true;
+    if (#type_kind(T) != .struct_) return false;
+    return is_entity(T) or #attr(T, View) != null;
 }
 
 fn is_entity(T: type) bool {

@@ -8,7 +8,7 @@ basalt-query：把语言里的查询（LINQ，docs/query.md）翻译成 SQL 的 
 执行（经驱动跑、解码）在各数据库的适配包里：query.sqlite / query.postgres / query.mysql；迁移在 query.migrate。分层和依赖方向见 docs/design.md 第 8 节。
 *//
 
-pub import .attrs.{Table, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Encrypted};
+pub import .attrs.{Table, View, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Encrypted};
 pub import .crypt.{DataKey};
 pub import .win;
 pub import .dates;

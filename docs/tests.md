@@ -372,7 +372,7 @@
 | ${name}: streaming, cancellation and transactions / streams inside a transaction and reports the streamed rows to onExecute | 已移植 | 三个包的测试 / 编译器的检查 | 读完时报 |
 | ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 已移植 | 三个包的事务测试 | begin + defer rollback |
 | ${name}: streaming, cancellation and transactions / stops waiting when the signal is aborted | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: views / reuses and nests projections | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: views / reuses and nests projections | 已移植 | 三个包的“条件的组合；导航套导航的子查询”里 | @View + 函数；视图里的导航、套列表还没做 |
 | ${name}: column rules / turns delete into an update and hides soft-deleted rows | 已移植 | 行为属性、软删除的读侧 |  |
 | ${name}: column rules / fills client defaults on insert and update-time values on update | 已移植 | @Default / @OnUpdate |  |
 | ${name}: column rules / validates enum values on write and read | 已移植 | 三个包的枚举列测试 | 写入由类型保证；读到不认识的值报 bad_value |

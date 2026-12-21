@@ -13,7 +13,7 @@ import query.win;
 import query.dates;
 import query.nulls;
 import query.grouping;
-import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, one_of_many, Encrypted, DataKey, Column};
+import query.{Table, View, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, one_of_many, Encrypted, DataKey, Column};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -1146,6 +1146,14 @@ const Adults = struct {
     }
 };
 
+// 视图：可复用的投影（@View 的结构体 + 体是一句 return 的函数；编译器内联、展开成各列）
+@View
+const PostCard = struct { title: []const u8, uid: i64 };
+
+fn post_card(p: DnPost) PostCard {
+    return .{ .title = p.title, .uid = p.user_id };
+}
+
 @Table(.{ .name = "dn_companies" })
 const DnCompany = struct {
     @Pk id: i64,
@@ -1266,6 +1274,13 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     const inc = try fetch(a, &conn, from u in users where u.id <= 3 orderby u.id select .{ .user = u, .company = u.company, .posts = from p in u.posts orderby p.id select p });
     try #expect(inc.len == 3 and inc[0].user.name == "alice" and inc[0].user.age == 30 and inc[0].company.!.name == "acme" and inc[1].company.!.name == "globex" and inc[2].company == null);
     try #expect(inc[0].posts.items.len == 1 and inc[0].posts.items[0].title == "hi" and inc[0].posts.items[0].user_id == 1 and inc[2].posts.items.len == 0);
+    // 视图：整个 select、嵌套投影里、另一个对象里都能用
+    const cards = try fetch(a, &conn, from p in dn_posts orderby p.id select post_card(p));
+    try #expect(cards.len == 2 and cards[0].title == "hi" and cards[1].uid == 2);
+    const with_cards = try fetch(a, &conn, from u in users where u.id <= 3 orderby u.id select .{ .name = u.name, .posts = from p in u.posts orderby p.id select post_card(p) });
+    try #expect(with_cards[0].posts.items[0].title == "hi" and with_cards[2].posts.items.len == 0);
+    const mixed = try fetch(a, &conn, from p in dn_posts where p.id == 2 select .{ .card = post_card(p), .id = p.id });
+    try #expect(mixed.len == 1 and mixed[0].card.title == "yo" and mixed[0].id == 2);
     // 拦截器的过滤：根表、导航连进来的表（条件进 ON：帖子都在，bob 的帖子作者是 null）、关系上的 count、嵌套投影都带上
     var adults = Adults{};
     const adult_ics = [_]query.Interceptor{&adults as query.Interceptor};
