@@ -55,7 +55,7 @@ fn attach(Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Active, Row: 
             const r = try select(a, Ops.dialect, csel);
             var items: []Item = &.{};
             var fks: []Key = &.{};
-            if (has_nested_field(Item)) {
+            if (comptime has_nested_field(Item)) { // 子行下面还有一层（编译期分开：一列的子行不实例化递归的那份）
                 const Own = PkType(EntityOf(f.type));
                 const child = try Ops.rows2(a, conn, r, Item, Key, Own);
                 items = mem.alloc(a, Item, child.len);

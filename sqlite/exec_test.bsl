@@ -1674,3 +1674,81 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     try #expect(try scalar(a, &db, (from c in dn_comments where c.post_id == 1 select c.id).count()) == 0);
     try #expect(try scalar(a, &db, (from c in dn_comments select c.id).count()) == 2);
 }
+
+@Table(.{ .name = "mm_users" })
+const MmUser = struct {
+    @Pk id: i64,
+    name: []const u8,
+
+    pub const relations = comptime .{
+        .roles = many_to_many(MmRole, .{ .through = MmUserRole, .through_from = &.{"user_id"}, .through_to = &.{"role_id"} }),
+    };
+};
+
+@Table(.{ .name = "mm_roles" })
+const MmRole = struct {
+    @Pk id: i64,
+    name: []const u8,
+
+    pub const relations = comptime .{
+        .users = many_to_many(MmUser, .{ .through = MmUserRole, .through_from = &.{"role_id"}, .through_to = &.{"user_id"} }),
+    };
+};
+
+@Table(.{ .name = "mm_user_roles" })
+const MmUserRole = struct { user_id: i64, role_id: i64 };
+
+// 复合外键：(tenant_id, member_id) 对 (tenant_id, id)
+@Table(.{ .name = "mm_members" })
+const MmMember = struct {
+    tenant_id: i64,
+    @Pk id: i64,
+    name: []const u8,
+
+    pub const relations = comptime .{
+        .notes = has_many(MmNote, .{ .from = &.{ "tenant_id", "id" }, .to = &.{ "tenant_id", "member_id" } }),
+    };
+};
+
+@Table(.{ .name = "mm_notes" })
+const MmNote = struct { @Pk id: i64, tenant_id: i64, member_id: i64, body: []const u8 };
+
+test "多对多：经过中间表的 any / 没有 / count、列表和第一个、反过来也行；复合外键每一列都对上" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table mm_users(id bigint primary key, name text)");
+    try db.exec("create table mm_roles(id bigint primary key, name text)");
+    try db.exec("create table mm_user_roles(user_id bigint, role_id bigint)");
+    try db.exec("create table mm_members(tenant_id bigint, id bigint, name text)");
+    try db.exec("create table mm_notes(id bigint primary key, tenant_id bigint, member_id bigint, body text)");
+    try db.exec("insert into mm_users values (1, 'alice'), (2, 'bob'), (3, 'carol')");
+    try db.exec("insert into mm_roles values (1, 'admin'), (2, 'dev'), (3, 'ops')");
+    try db.exec("insert into mm_user_roles values (1, 1), (1, 2), (2, 2)");
+    try db.exec("insert into mm_members values (1, 1, 'm1'), (1, 2, 'm2'), (2, 1, 'm3')");
+    try db.exec("insert into mm_notes values (1, 1, 1, 'a'), (2, 1, 1, 'b'), (3, 2, 1, 'c'), (4, 1, 2, 'd')");
+    const users = query.Source(MmUser){};
+    const roles = query.Source(MmRole){};
+    const devs = try fetch(a, &db, from u in users where u.roles.any(|r| => r.name == "dev") orderby u.id select u.name);
+    try #expect(devs.len == 2 and devs[0] == "alice" and devs[1] == "bob");
+    const not_admin = try fetch(a, &db, from u in users where !u.roles.any(|r| => r.name == "admin") orderby u.id select u.name);
+    try #expect(not_admin.len == 2 and not_admin[0] == "bob" and not_admin[1] == "carol");
+    const trees = try fetch(a, &db, from u in users orderby u.id select .{
+        .name = u.name,
+        .n = u.roles.count(),
+        .roles = from r in u.roles orderby r.name select .{ .name = r.name },
+        .first = (from r in u.roles orderby r.name descending select r.name).first(),
+    });
+    try #expect(trees.len == 3 and trees[0].n == 2 and trees[2].n == 0);
+    try #expect(trees[0].roles.items.len == 2 and trees[0].roles.items[0].name == "admin" and trees[0].first.! == "dev");
+    try #expect(trees[2].roles.items.len == 0 and trees[2].first == null);
+    const by_role = try fetch(a, &db, from r in roles orderby r.id select .{ .name = r.name, .users = from u in r.users orderby u.id select u.name });
+    try #expect(by_role.len == 3 and by_role[1].users.items.len == 2 and by_role[2].users.items.len == 0);
+    // 复合外键：m1 和 m3 的 id 一样、租户不同，只比 id 会把租户 2 的笔记算给 m1
+    const members = query.Source(MmMember){};
+    const counts = try fetch(a, &db, from m in members orderby m.tenant_id, m.id select .{ .name = m.name, .n = m.notes.count(), .any_c = m.notes.any(|x| => x.body == "c") });
+    try #expect(counts.len == 3 and counts[0].n == 2 and counts[1].n == 1 and counts[2].n == 1);
+    try #expect(!counts[0].any_c and counts[2].any_c);
+}

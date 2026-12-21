@@ -337,10 +337,10 @@
 | ${name}: extension column types / adds days and diffs dates on @internationalized/date columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / relations on any condition: manyOn / oneOn (official navigate/dotcolumn, many2many2) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / path relations: a de-duplicated bridge over several navigations | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: many-to-many and composite relations / filters and counts through the junction table | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: many-to-many and composite relations / builds object trees through the junction table, with per-parent limits | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: many-to-many and composite relations / works from the other side too | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: many-to-many and composite relations / matches composite foreign keys on every column | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: many-to-many and composite relations / filters and counts through the junction table | 已移植 | 三个包的“多对多”测试 | none 写成 !any |
+| ${name}: many-to-many and composite relations / builds object trees through the junction table, with per-parent limits | 已移植 | 三个包的“多对多”测试 | 嵌套投影 + first() |
+| ${name}: many-to-many and composite relations / works from the other side too | 已移植 | 三个包的“多对多”测试 | 角色 → 用户 |
+| ${name}: many-to-many and composite relations / matches composite foreign keys on every column | 已移植 | 三个包的“多对多”测试 | count / any；复合外键的嵌套投影还没做 |
 | ${name}: save, returnEntity, batch updates and write hooks / saves a new parent together with its children | 已移植 | 三个包的 save |  |
 | ${name}: save, returnEntity, batch updates and write hooks / updates only the given columns of an existing parent and deletes removed children | 部分移植 | 三个包的 save | 删掉没列的子行做了；只改给了的列、孙行没做（结构体的字段都有值） |
 | ${name}: save, returnEntity, batch updates and write hooks / refuses to guess what to do with removed children and unknown navigations | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | 关系名、unlink 要外键可空：编译错误 |
