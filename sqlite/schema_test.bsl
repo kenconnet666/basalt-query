@@ -463,3 +463,28 @@ test "值对象（对照 embed）：按条件改时只给其中几项；整行�
     const names = try db.from(Shop).where(|s| => s.addr.street != "").order_by_desc(|s| => s.addr.city).select(|s| => s.name).to_list();
     try #expect(names.len == 2 and names[0] == "s2" and names[1] == "s1"); // y 在 w 前面
 }
+
+// expect_rows 对不上：报错，事务（defer）回滚
+fn retitle_all(db: *const A.SessionOf(App)) !void {
+    var tx = try db.begin(.{});
+    defer tx.rollback();
+    _ = try tx.session.from(Post).where(|p| => p.id > 0).expect_rows(1).set(.{ .title = "same" });
+    try tx.commit();
+}
+
+test "按条件写：排序 + take 分批改、删；expect_rows 对不上报错并回滚" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    try #expect(try db.from(Post).order_by_desc(|p| => p.id).take(1).set(.{ .published = false }) == 1);
+    try #expect(!(try db.find(Post, 3)).!.published and (try db.find(Post, 1)).!.published);
+    if (retitle_all(&db)) |_| try #expect(false) else |e| try #expect(e == error.unexpected_rows);
+    try #expect(try db.from(Post).where(|p| => p.title == "same").count() == 0);
+    try #expect(try db.from(Post).order_by(|p| => p.id).take(2).hard_delete() == 2);
+    const left = try db.from(Post).select(|p| => p.id).to_list();
+    try #expect(left.len == 1 and left[0] == 3);
+}

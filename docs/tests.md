@@ -7,19 +7,19 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 228 |
+| 待移植 | 226 |
 | 重写 | 31 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 72 |
+| 已移植 | 74 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 19 | 同一批用例在各方言的真库上跑（suite.ts） |
-| 共用套件 | 待移植 | 105 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 21 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 103 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -315,13 +315,13 @@
 | ${name}: writes / updates with expressions and conditions | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 按条件写（update / set） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates and deletes through many-navigation subqueries | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl update_only；按条件改、删的条件里有导航 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates a whole row by primary key | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 写入（update(E).entity(row)） | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / updates and deletes in batches with orderBy().limit(n) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / updates and deletes in batches with orderBy().limit(n) | 已移植 | sqlite/schema_test.bsl 按条件写：排序 + take（主键 IN 派生表；take 也算有界，不用 all()） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / deletes everything only with all() | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 按条件删：没写 where 又没 all() 报 no_where_condition | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / commits and rolls back transactions | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 事务 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / serializes concurrent transactions that lock the same row | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / lock() serializes read-modify-write on the same row and reports whether it exists | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / afterCommit runs after commit only; afterRollback after rollback only | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 事务 | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / expectRows throws its error and rolls back when the update hits another number of rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / expectRows throws its error and rolls back when the update hits another number of rows | 已移植 | sqlite/schema_test.bsl 按条件写：expect_rows 报 unexpected_rows，事务 defer 回滚 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / applies filters to the root, joins, subqueries, toList and writes | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

@@ -127,9 +127,9 @@ pub fn Query(G: type, R: type, E: type) type {
             return q;
         }
 
-        /// 按条件删、改之前：没写 where 又没 all() 是错误
+        /// 按条件删、改之前：没写 where（也没 take、where_key）又没 all() 是错误
         pub fn check_bulk(self: *const Query(G, R, E)) !void {
-            if (self.tree.wheres.len == 0 and !self.whole_table) return error.no_where_condition;
+            if (self.tree.wheres.len == 0 and !self.whole_table and self.tree.limit == null and self.keys == null) return error.no_where_condition; // take(n)、where_key 也算有界
         }
 
         /// 按主键筛一行（对照 easy-query 的 whereKey）：复合主键给 .{ .tenant_id = …, .id = … }

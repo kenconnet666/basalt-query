@@ -79,5 +79,7 @@
   "packages/test/src/suite.ts::right joins: keeps every row of the new table, earlier tables become nullable": {"status": "ported", "ours": "sqlite / postgres / mysql 的 exec_test.bsl right join"},
   "packages/test/src/suite.ts::joins a subquery as a derived table (official sub-query/join-sub-query)": {"status": "ported", "ours": "sqlite / postgres / mysql 的 exec_test.bsl 查询值当数据源、join 进来的派生表"},
   "packages/test/src/suite.ts::cross joins: every pair, conditions in where": {"status": "ported", "ours": "sqlite/exec_test.bsl cross_join"},
-  "packages/test/src/suite.ts::groups and aggregates across joined tables": {"status": "ported", "ours": "sqlite / postgres / mysql 的 exec_test.bsl join 以后 group"}
+  "packages/test/src/suite.ts::groups and aggregates across joined tables": {"status": "ported", "ours": "sqlite / postgres / mysql 的 exec_test.bsl join 以后 group"},
+  "packages/test/src/suite.ts::updates and deletes in batches with orderBy().limit(n)": {"status": "ported", "ours": "sqlite/schema_test.bsl 按条件写：排序 + take（主键 IN 派生表；take 也算有界，不用 all()）"},
+  "packages/test/src/suite.ts::expectRows throws its error and rolls back when the update hits another number of rows": {"status": "ported", "ours": "sqlite/schema_test.bsl 按条件写：expect_rows 报 unexpected_rows，事务 defer 回滚"}
 }
