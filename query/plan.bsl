@@ -16,7 +16,7 @@ pub const TableRef = struct { name: []const u8, alias: []const u8 = "", sub: ?*c
 /// 列：table 是表的别名（没有别名的单表查询留空）
 pub const Col = struct { table: []const u8 = "", name: []const u8 };
 
-pub const BinOp = enum { eq, ne, lt, le, gt, ge, and_, or_, add, sub, mul, div };
+pub const BinOp = enum { eq, ne, lt, le, gt, ge, and_, or_, add, sub, mul, div, mod };
 
 pub const Expr = union(enum) {
     col: Col,
@@ -32,10 +32,13 @@ pub const Expr = union(enum) {
     like: *const Like,
     exists: *const Exists,
     subquery: *const Select, // 标量子查询
+    case_expr: *const Case, // CASE WHEN … THEN … ELSE … END（查询里的 if (c) a else b）
     count_star, // COUNT(*)
 };
 
 pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
+
+pub const Case = struct { cond: Expr, then: Expr, otherwise: Expr };
 
 /// 拦截器的占位：这张表（别名）是哪个实体、哪种语句
 pub const Hook = struct {
@@ -46,7 +49,8 @@ pub const Hook = struct {
 };
 
 /// 中性的函数名（每个方言自己映射成 SQL，没有的是错误）
-pub const Func = enum { lower, upper, length, coalesce, abs, count, sum, min, max, avg };
+/// 两个值的 least / greatest（查询里的 x.min(y) / x.max(y)）和聚合的 min / max 是不同的函数；octet_length 是字节数（同内存里的 s.len）
+pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, count, sum, min, max, avg };
 
 pub const Call = struct { func: Func, args: []const Expr };
 
@@ -117,6 +121,13 @@ pub fn bin(a: mem.Allocator, op: BinOp, lhs: Expr, rhs: Expr) Expr {
     const n = mem.create(a, Bin);
     n.* = .{ .op = op, .lhs = lhs, .rhs = rhs };
     return .{ .bin = n };
+}
+
+/// CASE WHEN cond THEN then ELSE otherwise END
+pub fn case_when(a: mem.Allocator, cond: Expr, then: Expr, otherwise: Expr) Expr {
+    const n = mem.create(a, Case);
+    n.* = .{ .cond, .then, .otherwise };
+    return .{ .case_expr = n };
 }
 
 pub fn not(a: mem.Allocator, x: Expr) Expr {

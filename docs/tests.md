@@ -325,12 +325,12 @@
 | ${name}: windows and per-parent limits / takes the first row and the top n per parent | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: JSON edits / sets, removes, merges and appends inside a JSON column in one UPDATE | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: JSON edits / filters by the elements of a JSON array with jsonSome | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: functions and CASE / runs string functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: functions and CASE / runs math functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: functions and CASE / runs string functions | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | trim、len、lower；substr、拼接还没做 |
+| ${name}: functions and CASE / runs math functions | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | %、abs、least / greatest |
 | ${name}: functions and CASE / adds days and months and diffs dates | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / casts and nullIfs | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: functions and CASE / builds CASE WHEN with literal and expression branches | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: functions and CASE / uses CASE inside conditions and aggregates | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: functions and CASE / builds CASE WHEN with literal and expression branches | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | if (c) a else b |
+| ${name}: functions and CASE / uses CASE inside conditions and aggregates | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | where 里的 if；聚合里没测 |
 | ${name}: extension column types / round-trips decimal.js, 64-bit integers and every @internationalized/date type | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: extension column types / compares and filters with the extension types | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: extension column types / does exact arithmetic and aggregates on Decimal and bigint | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

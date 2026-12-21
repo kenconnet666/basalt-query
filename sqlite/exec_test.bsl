@@ -602,6 +602,47 @@ test "软删除的读侧：any / count / 嵌套投影 / join 都只看没删的"
     try #expect(everything[0].posts.items.len == 2 and everything[1].posts.items.len == 1);
 }
 
+@Table(.{ .name = "fn_people" })
+const FnPerson = struct {
+    @Pk id: i64,
+    name: []const u8,
+    nick: ?[]const u8,
+    score: i64,
+};
+
+test "LINQ：?? / if / % / 字符串和数的方法翻成 SQL（COALESCE、CASE、trim、len、lower、abs、least / greatest）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table fn_people(id integer primary key, name text, nick text, score integer)");
+    try db.exec("insert into fn_people values (1, '  Ada ', null, -7), (2, 'Bob', 'bobby', 12), (3, 'Cy', null, 30)");
+    const people = query.Source(FnPerson){};
+    const rows = try fetch(a, &db, from p in people orderby p.id select .{
+        .shown = p.nick ?? p.name,
+        .level = if (p.score >= 10) "high" else "low",
+        .odd = p.score % 2,
+        .clean = p.name.trim(),
+        .bytes = p.name.len,
+        .lower = p.name.to_lower_ascii(a),
+        .dist = p.score.abs(),
+        .capped = p.score.min(20),
+        .floor = p.score.max(0),
+    });
+    try #expect(rows.len == 3);
+    try #expect(rows[0].shown == "  Ada " and rows[1].shown == "bobby");
+    try #expect(rows[0].level == "low" and rows[2].level == "high");
+    try #expect(rows[1].odd == 0 and rows[2].odd == 0);
+    try #expect(rows[0].clean == "Ada" and rows[0].bytes == 6 and rows[1].lower == "bob");
+    try #expect(rows[0].dist == 7 and rows[2].capped == 20 and rows[0].floor == 0);
+    // 条件里也能用
+    const trimmed = try fetch(a, &db, from p in people where p.name.trim() == "Ada" select p.id);
+    try #expect(trimmed.len == 1 and trimmed[0] == 1);
+    const mid = try fetch(a, &db, from p in people where (if (p.nick == null) 0 else 1) == 1 select p.id);
+    try #expect(mid.len == 1 and mid[0] == 2);
+}
+
 // 可复用的条件（设计文档 5.3）：体只是一句 return 的函数，查询里调它时内联翻成 SQL
 fn at_least(row: $R, min: i64) bool {
     comptime {

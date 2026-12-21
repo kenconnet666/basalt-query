@@ -18,7 +18,7 @@ import .render.{Rendered, select, quote_ident};
 import .render;
 import .meta.{MetaOf, PkType};
 import .write.{WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, values_of};
-import .nested.{fetch_nested, own_key};
+import .nested.{fetch_nested};
 import .plan.{SelectItem, Assign, col, int, bin};
 import .tx.{TxHooks, TxOptions};
 import sql.{value_of};
@@ -333,8 +333,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 defer cur.deinit();
                 var out = List(sql.Keyed(Row, Key)).init(a);
                 while (try cur.next()) {
-                    const kr = try sql.decode_keyed(Row, Key, &cur);
-                    out.push(.{ .row = sql.own(a, Row, kr.row), .key = own_key(a, Key, kr.key) });
+                    out.push(try sql.decode_keyed_owned(a, Row, Key, &cur));
                 }
                 return out.to_owned_slice();
             }
@@ -367,7 +366,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             defer cur.deinit();
             var dr = Decrypting(C.Rows){ .inner = &cur, .a = a, .cols, .keys };
             var out = List(Row).init(a);
-            while (try cur.next()) out.push(sql.own(a, Row, try sql.decode(Row, &dr)));
+            while (try cur.next()) out.push(try sql.decode_owned(a, Row, &dr));
             return out.to_owned_slice();
         }
 

@@ -107,6 +107,7 @@ const Printer = struct {
                         .sub => " - ",
                         .mul => " * ",
                         .div => " / ",
+                        .mod => " % ",
                         else => " ? ",
                     });
                     self.expr(b.rhs);
@@ -175,6 +176,15 @@ const Printer = struct {
                 self.put(")");
             },
             .count_star => self.put("COUNT(*)"),
+            .case_expr => |c| {
+                self.put("CASE WHEN ");
+                self.expr(c.cond);
+                self.put(" THEN ");
+                self.expr(c.then);
+                self.put(" ELSE ");
+                self.expr(c.otherwise);
+                self.put(" END");
+            },
         }
     }
 

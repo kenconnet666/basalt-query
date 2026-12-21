@@ -32,6 +32,7 @@ pub const NodeKind = enum {
     exists, // 一对多的关系里有没有满足条件的：n = 内层范围变量号，a = 关系的基（实体），s = 关系名，b = 条件的节点号 + 1（0 是没有条件）
     count, // 同上，数一数有几个（标量子查询）
     group_key, // group … into g 以后的 g.key：就是 GROUP BY 的那个键表达式（Tree.group）
+    cond, // if (c) x else y：a = 条件，b = 成立时的值，n = 不成立时的值（节点号）
     agg, // group 以后的聚合 g.count() / sum(f) / min(f) / max(f) / avg(f)：func 是 count / sum / min / max / avg，a 是 f 的函数体（count 没有）
 };
 
@@ -250,6 +251,7 @@ const Tr = struct {
             .starts_with => starts_with(a, try self.expr(node.a), node.s),
             .ends_with => ends_with(a, try self.expr(node.a), node.s),
             .group_key => try self.expr(self.tree.group - 1),
+            .cond => case_when(a, try self.expr(node.a), try self.expr(node.b), try self.expr(node.n as u32)),
             .agg => if (node.func == .count) .count_star else call(a, node.func, &.{try self.expr(node.a)}),
             .exists => try self.sub(n, false),
             .count => try self.sub(n, true),

@@ -472,6 +472,46 @@ test "事务：隔离级别、savepoint 只回到自己、回滚不留下、lock
     try #expect(left.len == 1 and left[0] == 30);
 }
 
+@Table(.{ .name = "fn_people" })
+const FnPerson = struct {
+    @Pk id: i64,
+    name: []const u8,
+    nick: ?[]const u8,
+    score: i64,
+};
+
+test "LINQ：?? / if / % / 字符串和数的方法翻成 SQL（COALESCE、CASE、trim、len、lower、abs、least / greatest）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists fn_people; create table fn_people(id bigint primary key, name text, nick text, score bigint)");
+    r0.deinit();
+    var r1 = try conn.query("insert into fn_people values (1, '  Ada ', null, -7), (2, 'Bob', 'bobby', 12), (3, 'Cy', null, 30)");
+    r1.deinit();
+    const people = query.Source(FnPerson){};
+    const rows = try fetch(a, &conn, from p in people orderby p.id select .{
+        .shown = p.nick ?? p.name,
+        .level = if (p.score >= 10) "high" else "low",
+        .odd = p.score % 2,
+        .clean = p.name.trim(),
+        .bytes = p.name.len,
+        .lower = p.name.to_lower_ascii(a),
+        .dist = p.score.abs(),
+        .capped = p.score.min(20),
+        .floor = p.score.max(0),
+    });
+    try #expect(rows.len == 3);
+    try #expect(rows[0].shown == "  Ada " and rows[1].shown == "bobby");
+    try #expect(rows[0].level == "low" and rows[2].level == "high");
+    try #expect(rows[1].odd == 0 and rows[2].odd == 0);
+    try #expect(rows[0].clean == "Ada" and rows[0].bytes == 6 and rows[1].lower == "bob");
+    try #expect(rows[0].dist == 7 and rows[2].capped == 20 and rows[0].floor == 0);
+    const trimmed = try fetch(a, &conn, from p in people where p.name.trim() == "Ada" select p.id);
+    try #expect(trimmed.len == 1 and trimmed[0] == 1);
+}
+
 @Table(.{ .name = "people_enc" })
 const PersonEnc = struct {
     @Pk @Auto id: i64,

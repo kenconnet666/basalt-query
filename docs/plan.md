@@ -49,4 +49,7 @@
   事务（设计文档 5.6）：`db.begin(a, .{ .isolation, .read_only })` + `defer tx.rollback()`、`tx.savepoint()`、`after_commit` / `after_rollback`（拦截器里 `ev.after_commit`）、`tx.lock(E, key)`；
   驱动契约加了 `command`（控制语句走文本协议）。三个真库测过。
   `delete_where` / `update_where` 的查询没写 where 时报 `no_where_condition`，整张表要写 `.all()`；带 orderby / take / skip 时只动排在前面的几行
-  （`主键 IN (SELECT k FROM (SELECT 主键 AS k … LIMIT n) x)`，三家都认；以前 take 被悄悄忽略、会动到所有符合条件的行）。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。
+  （`主键 IN (SELECT k FROM (SELECT 主键 AS k … LIMIT n) x)`，三家都认；以前 take 被悄悄忽略、会动到所有符合条件的行）。
+- 2026-12-21：查询里的 `??`（COALESCE）、`if (c) a else b`（CASE）、`%`、`s.trim()` / `trim_start` / `trim_end`、`s.len`（字节数）、`s.to_lower_ascii(a)` / `to_upper_ascii(a)`、
+  `x.abs()`、`x.min(y)` / `x.max(y)`（LEAST / GREATEST）翻成 SQL（编译器 query_sql.bsl 出节点，Plan 加 CASE、`%`、函数白名单）；结果行里 `[]u8` 的字段也能读
+  （驱动的 `sql.decode_owned`）。顺手修了 MySQL 驱动读负的整数会停下（二进制协议的有符号整数用 as 转、查范围）。三个真库测过。还没做：`substr`、拼接、日期函数。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。
