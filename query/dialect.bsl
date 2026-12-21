@@ -89,6 +89,7 @@ pub fn sqlite_type_name(t: ColType) []const u8 {
 
 pub fn ansi_func_sql(f: Func) ?[]const u8 {
     return switch (f) {
+        .join_text => "string_agg(($1)::text, $2)",
         .year => "CAST(EXTRACT(YEAR FROM $1) AS INTEGER)",
         .month => "CAST(EXTRACT(MONTH FROM $1) AS INTEGER)",
         .day => "CAST(EXTRACT(DAY FROM $1) AS INTEGER)",
@@ -152,6 +153,7 @@ fn ansi_func(f: Func) ?[]const u8 {
         .max => "max",
         .avg => "avg",
         .count_distinct => null, // render 自己写 COUNT(DISTINCT x)
+        .join_text => null, // func_sql 的模板：GROUP_CONCAT / string_agg
         .cast_int, .cast_float, .cast_text, .cast_decimal => null, // func_sql 的模板：CAST(x AS 各家的类型名)
         .substr => "substr", // 从 1 数、按字符
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat, .same => null, // 日期、拼接、空值也能比的相等：func_sql 的模板

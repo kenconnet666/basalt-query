@@ -23,6 +23,7 @@ fn func_name(f: Func) ?[]const u8 {
         .max => "max",
         .avg => "avg",
         .count_distinct => null, // render 自己写 COUNT(DISTINCT x)
+        .join_text => null, // func_sql 的模板：GROUP_CONCAT / string_agg
         .cast_int, .cast_float, .cast_text, .cast_decimal => null, // func_sql 的模板：CAST(x AS 各家的类型名)
         .substr => "substr", // 从 1 数、按字符
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat, .same => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
@@ -48,6 +49,7 @@ pub const sqlite_dialect = Dialect{
 // 日期存成 ISO 文本：strftime 取一部分、date(…, 'N days') 加天数、julianday 算天数（2440587.5 是 1970-01-01）
 fn sqlite_func_sql(f: Func) ?[]const u8 {
     return switch (f) {
+        .join_text => "group_concat($1, $2)",
         .year => "CAST(strftime('%Y', $1) AS INTEGER)",
         .month => "CAST(strftime('%m', $1) AS INTEGER)",
         .day => "CAST(strftime('%d', $1) AS INTEGER)",

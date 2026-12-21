@@ -494,6 +494,14 @@ pub fn GroupView(E: type, K: type) type {
             return 0;
         }
 
+        /// 组里的文字拼成一段（GROUP_CONCAT / string_agg）：sep 是字符串字面量；空的组是 null
+        pub fn join_text(self: GroupView(E, K), f: Fn(E) $R, sep: []const u8) ?[]const u8 {
+            _ = self;
+            _ = f;
+            _ = sep;
+            return null;
+        }
+
         pub fn sum(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
             _ = self;
             _ = f;
@@ -737,6 +745,13 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
         }
 
         pub fn min_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        /// select 里关系上的 join_text 的替身（推类型）：?[]const u8
+        pub fn join_text_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) ?[]const u8 {
             _ = self;
             _ = f;
             return null;

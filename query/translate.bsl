@@ -49,6 +49,7 @@ pub const Node = struct {
     n: i64 = 0,
     f: f64 = 0,
     s: []const u8 = "",
+    s2: []const u8 = "", // join_text 的分隔符
     op: BinOp = .eq,
     func: Func = .lower,
 };
@@ -101,6 +102,7 @@ const Related = struct {
     conds: []const u32 = &.{},
     orders: []const OrderTerm = &.{},
     offset: u64 = 0, // scalar：第几行
+    sep: []const u8 = "", // join_text 的分隔符
 };
 
 /// 标量子查询 (from p in u.posts [where …] [orderby …] select 值).first() / .at(i)：scalar_sub 节点按下标指过来
@@ -314,7 +316,7 @@ const Tr = struct {
             if (node.kind == .rel_agg) return error.unsupported_navigation;
             return self.json_sub(n, (try self.place(node.a)).json, count);
         }
-        var rd = Related{ .owner = node.a, .rel = node.s, .var_ = node.n as u32, .kind = if (node.kind == .rel_agg) .agg else if (count) .count else .exists, .func = node.func };
+        var rd = Related{ .owner = node.a, .rel = node.s, .var_ = node.n as u32, .kind = if (node.kind == .rel_agg) .agg else if (count) .count else .exists, .func = node.func, .sep = node.s2 };
         if (node.b != 0) {
             if (node.kind == .rel_agg) rd.value = node.b else rd.conds = mem.dupe(self.a, u32, &.{node.b - 1});
         }
@@ -381,7 +383,7 @@ const Tr = struct {
         const item: Expr = switch (rd.kind) {
             .exists => int_lit(1),
             .count => .count_star,
-            .agg => call(self.a, rd.func, &.{try self.expr(rd.value - 1)}), // SELECT max(值) FROM 目标 WHERE 外键 = 父键
+            .agg => if (rd.func == .join_text) call(self.a, .join_text, &.{ try self.expr(rd.value - 1), .{ .lit = .{ .text = rd.sep } } }) else call(self.a, rd.func, &.{try self.expr(rd.value - 1)}), // SELECT max(值) FROM 目标 WHERE 外键 = 父键
             .scalar => try self.expr(rd.value - 1),
         };
         var order = List(Order).init(self.a);
@@ -554,7 +556,7 @@ const Tr = struct {
             .in_many => in_list(a, try self.expr(node.a), mem.dupe(a, Expr, &.{try self.expr(node.b)}), node.n == 1),
             .substr => call(a, .substr, if (node.n == 0) &.{ try self.expr(node.a), try self.expr(node.b) } else &.{ try self.expr(node.a), try self.expr(node.b), try self.expr((node.n - 1) as u32) }),
             .cond => case_when(a, try self.expr(node.a), try self.expr(node.b), try self.expr(node.n as u32)),
-            .agg => if (node.func == .count) .count_star else call(a, node.func, &.{try self.expr(node.a)}),
+            .agg => if (node.func == .count) .count_star else if (node.func == .join_text) call(a, .join_text, &.{ try self.expr(node.a), .{ .lit = .{ .text = node.s2 } } }) else call(a, node.func, &.{try self.expr(node.a)}),
             .exists => try self.sub(n, false),
             .count, .rel_agg => try self.sub(n, true),
             .scalar_sub => try self.scalar_sub(n),

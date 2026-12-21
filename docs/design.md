@@ -322,6 +322,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
 出口同 easy-query 的 toList / firstOrNull / singleOrNull / count / any / toPageResult / toMap / toSQL）：
 
     const rows = try db.from(User).where(|u| => u.age >= min_age).order_by(|u| => u.name).select(|u| => .{ u.id, u.name }).to_list();
+    // 拼文字（GROUP_CONCAT / string_agg）：组里 g.join_text(|p| => p.title, "|")、关系上 u.posts.join_text(|p| => p.title, "、")
     // 空值过滤（对照 easy-query 的 where(条件, …)）：只看参数的条件在运行时按这次的值折掉——name 是 null 时这一截没了，SQL 里也不写
     const found = try db.from(User).where(|u| => (name == null or u.name == name) and (!only_vip or u.vip)).to_list();
     //   first / first_or_error / single / count / any / sum / min / max / avg / page(i, n) / to_map(.id) / stream / explain / to_sql

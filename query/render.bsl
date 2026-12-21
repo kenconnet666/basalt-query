@@ -144,6 +144,19 @@ const Printer = struct {
                     if (!t.contains(".") and !t.contains("e") and !t.contains("E") and !t.contains("n") and !t.contains("i")) self.put(".0");
                 },
                 .boolean => |x| self.put(if (x) "TRUE" else "FALSE"),
+                .text => |t| { // 编译期定的文字（join_text 的分隔符：MySQL 的 SEPARATOR 不收占位符）：单引号、里面的单引号翻倍
+                    self.put("'");
+                    var start: usize = 0;
+                    for ch, i in t, [0..) {
+                        if (ch == '\'') {
+                            self.put(t[start .. i + 1]);
+                            self.put("'");
+                            start = i + 1;
+                        }
+                    }
+                    self.put(t[start..]);
+                    self.put("'");
+                },
                 else => self.param(v),
             },
             .param => |i| {

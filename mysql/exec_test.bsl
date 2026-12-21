@@ -1770,8 +1770,33 @@ test "值对象（@Embed）：展开成带前缀的列，建表、写入、读�
     try #expect(again.work.!.city == "Milan" and again.work.!.zip.! == "20100" and again.home.city == "Rome");
 }
 
+const JtPost = query.Entity(query.table("jt_posts").fields(.{ .id = col.bigint().pk().auto(), .user_id = col.bigint().nullable(), .title = col.text(), .amount = col.bigint() }));
+const JtUser = query.Entity(query.table("jt_users").fields(.{ .id = col.bigint().pk().auto(), .name = col.text() }));
+
+test "拼文字（join_text）：组里、关系上；分隔符带单引号" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const setup = [_][]const u8{ "drop table if exists jt_posts", "drop table if exists jt_users", "create table jt_users(id bigint primary key auto_increment, name text)", "create table jt_posts(id bigint primary key auto_increment, user_id bigint null, title varchar(40) unique, amount bigint)" };
+    for sq in setup {
+        var r = try conn.query(sq);
+        r.deinit();
+    }
+    const orm = session(App, a, &conn);
+    _ = try orm.insert(JtUser).values(&.{ .{ .id = 0, .name = "u1" }, .{ .id = 0, .name = "u2" } }).execute();
+    _ = try orm.insert(JtPost).values(&.{ .{ .id = 0, .user_id = 1, .title = "a", .amount = 1 }, .{ .id = 0, .user_id = 1, .title = "b", .amount = 2 }, .{ .id = 0, .user_id = 2, .title = "c", .amount = 3 } }).execute();
+    const groups = try orm.from(JtPost).group_by(|p| => p.user_id).order_by(|g| => g.key).select(|g| => .{ .t = g.join_text(|p| => p.title, "|") }).to_list();
+    try #expect(groups.len == 2 and (groups[0].t.! == "a|b" or groups[0].t.! == "b|a") and groups[1].t.! == "c"); // 组里的先后没写排序时不定
+    const users = try orm.from(JtUser).order_by(|u| => u.id).select(|u| => .{ .t = u.posts.join_text(|p| => p.title, "'") }).to_list();
+    try #expect(users[0].t.! == "a'b" or users[0].t.! == "b'a");
+    try #expect(users[1].t.! == "c");
+}
+
 // 这个文件的实体之间的关系
-pub const App = query.Schema(.{ AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, GLineM, Kinds, Customer }, .{
+pub const App = query.Schema(.{ JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, GLineM, Kinds, Customer }, .{
+    .JtUser = .{ .posts = query.many(JtPost, .{ .to = .user_id }) },
     .AuthorN = .{ .posts = query.many(PostN, .{ .to = .author_id }) },
     .ArticleN = .{ .tags = query.many_to_many(TagN, .{ .through = PostTagN, .through_from = .post_id, .through_to = .tag_id }) },
     .SvUser = .{ .posts = query.many(SvPost, .{ .to = .user_id }) },

@@ -24,6 +24,7 @@ fn func_name(f: Func) ?[]const u8 {
         .max => "max",
         .avg => "avg",
         .count_distinct => null, // render 自己写 COUNT(DISTINCT x)
+        .join_text => null, // func_sql 的模板：GROUP_CONCAT / string_agg
         .cast_int, .cast_float, .cast_text, .cast_decimal => null, // func_sql 的模板：CAST(x AS 各家的类型名)
         .substr => "substr", // 从 1 数、按字符
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat, .same => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
@@ -56,6 +57,7 @@ pub const mysql_dialect = Dialect{
 
 fn mysql_func_sql(f: Func) ?[]const u8 {
     return switch (f) {
+        .join_text => "GROUP_CONCAT($1 SEPARATOR $2)",
         .year => "YEAR($1)",
         .month => "MONTH($1)",
         .day => "DAYOFMONTH($1)",

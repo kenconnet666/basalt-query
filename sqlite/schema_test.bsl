@@ -508,3 +508,17 @@ test "隐式子查询（对照 sub-query）：all（没有子行也算满足）�
     try #expect(rows[0].latest.! == "a2" and rows[0].second.! == "a2" and rows[0].writers == 1);
     try #expect(rows[1].second == null and rows[2].latest == null and rows[2].writers == 0);
 }
+
+test "拼文字（对照 joining）：组里、关系上（GROUP_CONCAT / string_agg），分隔符是字面量（带单引号也行）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    const groups = try db.from(Post).group_by(|p| => p.user_id).order_by(|g| => g.key).select(|g| => .{ .uid = g.key, .titles = g.join_text(|p| => p.title, "|") }).to_list();
+    try #expect(groups.len == 2 and groups[0].titles.! == "a1|a2" and groups[1].titles.! == "b1");
+    const users = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .titles = u.posts.join_text(|p| => p.title, "'") }).to_list();
+    try #expect(users[0].titles.! == "a1'a2" and users[1].titles.! == "b1");
+}
