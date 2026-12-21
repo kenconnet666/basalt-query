@@ -2,12 +2,14 @@
 结果行解码（ORM 自己的一份，同驱动的 sql.decode_owned）：按字段的次序一列一列读，文本拷进 a。比驱动多认实体：
 select 里整个实体（`.user = u`、`.company = u.company`、嵌套投影的 `select p`）编译器展开成它的每一列，这里按字段接着读回那个实体；
 `?实体`（多对一的导航，LEFT JOIN 没配上）看主键那一列，是 NULL 就整个是 null。
-实体 = 标了 @Table 的结构体（JSON 列的类型是普通的结构体：照旧是一列、按 JSON 读）。
+实体 = 标了 @Table 的结构体（JSON 列的类型是普通的结构体：照旧是一列、按 JSON 读）；实体里的值对象（@Embed）按它的字段接着读，
+可空的值对象每列都是 NULL 时是 null。
 *//
 
 import std.core.mem;
 import sql;
 import .attrs.{Table, View};
+import .meta.{embed_width, is_embed, FieldType};
 import .write.{pk_field};
 
 /// 一行
@@ -41,7 +43,7 @@ fn read_at(a: mem.Allocator, T: type, src: $S, i: *i32) !T {
             if (#has_decl(f.type, "is_nested")) {
                 #field(out, f.name) = .{};
             } else {
-                #field(out, f.name) = try read_at(a, f.type, src, i);
+                #field(out, f.name) = try read_field(a, T, f.name, src, i);
             }
         }
         return out;
@@ -58,7 +60,7 @@ fn read_at(a: mem.Allocator, T: type, src: $S, i: *i32) !T {
                     missing = (try sql.read_column(P, src, i.* + off)) == null;
                     break;
                 }
-                off += width(f.type);
+                off += field_width(E, f.name);
             }
             if (missing) {
                 i.* += width(E);
@@ -76,12 +78,55 @@ fn read_at(a: mem.Allocator, T: type, src: $S, i: *i32) !T {
     return sql.own(a, T, try sql.read_column(T, src, i.*));
 }
 
+// 结构体 Owner 的字段 name：值对象（@Embed）按子字段读，别的照 read_at
+fn read_field(a: mem.Allocator, Owner: type, comptime name: []const u8, src: $S, i: *i32) !FieldType(Owner, name) {
+    if (comptime is_embed(Owner, name)) {
+        return try read_embed(a, FieldType(Owner, name), src, i);
+    } else {
+        return try read_at(a, FieldType(Owner, name), src, i);
+    }
+}
+
+// 结构体 Owner 的字段 name 占几列
+fn field_width(Owner: type, comptime name: []const u8) i32 {
+    if (comptime is_embed(Owner, name)) {
+        return embed_width(FieldType(Owner, name)) as i32;
+    } else {
+        return width(FieldType(Owner, name));
+    }
+}
+
+// 值对象（@Embed 的字段）：子字段一列一列读；可空的每列都是 NULL 时是 null
+fn read_embed(a: mem.Allocator, T: type, src: $S, i: *i32) !T {
+    if (comptime #type_kind(T) == .optional) {
+        const E = #elem(T);
+        var off: i32 = 0;
+        var all_null = true;
+        for sf in #fields(E) {
+            const P = if (#type_kind(sf.type) == .optional) sf.type else ?sf.type;
+            if ((try sql.read_column(P, src, i.* + off)) != null) all_null = false;
+            off += 1;
+        }
+        if (all_null) {
+            i.* += off;
+            return null;
+        }
+        return try read_embed(a, E, src, i);
+    } else {
+        var out: T = undefined;
+        for sf in #fields(T) {
+            #field(out, sf.name) = try read_at(a, sf.type, src, i);
+        }
+        return out;
+    }
+}
+
 // T 占几列（同 read_at 的走法）
 fn width(T: type) i32 {
     if (comptime is_flat(T)) {
         var n: i32 = 0;
         for f in #fields(T) {
-            if (!#has_decl(f.type, "is_nested")) n += width(f.type);
+            if (!#has_decl(f.type, "is_nested")) n += field_width(T, f.name);
         }
         return n;
     }

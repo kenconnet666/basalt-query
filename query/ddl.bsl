@@ -6,7 +6,7 @@
     try create_table(a, &conn, Gadget);   // CREATE TABLE "t_gadget" ("id" … PRIMARY KEY, "name" VARCHAR(40) NOT NULL UNIQUE, …)
     try drop_table(a, &conn, Gadget);     // DROP TABLE IF EXISTS "t_gadget"
 
-还没做：同步（比对库里的表再改）、索引、外键、注释、生成列；嵌入（@Embed）的字段。
+值对象（@Embed）的字段展开成各列。还没做：同步（比对库里的表再改）、外键、注释、库里的默认值。
 *//
 
 import std.core.mem;
@@ -15,7 +15,7 @@ import std.core.time.{Date, DateTime};
 import std.core.bytes.{Uuid};
 import std.core.collections.{List};
 import sql.{is_decimal};
-import .meta.{MetaOf, Meta};
+import .meta.{MetaOf, Meta, EmbedOf, is_embed, FieldType};
 import .dialect.{Dialect, ColType};
 import .render.{Rendered, quote_ident};
 import .attrs.{Pk, Auto, Column, Encrypted, Embed, Generated, Index};
@@ -32,8 +32,9 @@ pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
     var inline_pk = false; // 单列的自增主键：主键写在列上
     var first = true;
     for f in #fields(E) {
-        comptime {
-            if (#attr(f, Embed) != null) #compile_error("create_table: embedded fields (@Embed) aren't supported yet");
+        if (#attr(f, Embed) != null) { // 值对象：它的每个字段一列（值对象可空时每列都可空）
+            embed_columns(&out, a, d, meta, E, f.name, &first);
+            continue;
         }
         if (meta.field(f.name)) |fm| {
             if (!first) out.append_slice(", ");
@@ -52,14 +53,7 @@ pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
                 out.append_slice(d.auto_pk);
                 inline_pk = true;
             } else {
-                const ct = comptime col_type(f.type, if (#attr(f, Column)) |c| c else Column{}, #attr(f, Encrypted) != null);
-                if (ct == .text and col_attr.length != 0) {
-                    out.append_slice(fmt.alloc_print(a, $"VARCHAR({col_attr.length})"));
-                } else if (ct == .text and (is_pk or col_attr.unique)) {
-                    out.append_slice(d.text_key); // 当键的文本：MySQL 的 TEXT 不能当键，要 VARCHAR
-                } else {
-                    out.append_slice(d.type_name(ct));
-                }
+                type_of_column(&out, a, d, comptime col_type(f.type, if (#attr(f, Column)) |c| c else Column{}, #attr(f, Encrypted) != null), col_attr, is_pk);
                 if (#type_kind(f.type) != .optional) out.append_slice(" NOT NULL");
                 if (col_attr.unique) out.append_slice(" UNIQUE");
                 if (is_pk) pks.push(fm.column);
@@ -118,6 +112,34 @@ pub fn create_index_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, ix: In
         out.append_slice(w);
     }
     return .{ .sql = out.to_owned_slice(), .params = &.{} };
+}
+
+// 实体 E 的值对象字段 name 的各列
+fn embed_columns(out: *List(u8), a: mem.Allocator, d: Dialect, meta: *const Meta, E: type, comptime name: []const u8, first: *bool) void {
+    if (comptime is_embed(E, name)) {
+        for sf in #fields(EmbedOf(FieldType(E, name))) {
+            const fm = meta.field(name ++ "." ++ sf.name).!;
+            if (!first.*) out.append_slice(", ");
+            first.* = false;
+            out.append_slice(quote_ident(a, d, fm.column));
+            out.push(' ');
+            const c: Column = if (#attr(sf, Column)) |x| x else .{};
+            type_of_column(out, a, d, comptime col_type(sf.type, if (#attr(sf, Column)) |x| x else Column{}, false), c, false);
+            if (!fm.nullable) out.append_slice(" NOT NULL");
+            if (c.unique) out.append_slice(" UNIQUE");
+        }
+    }
+}
+
+// 一列的类型名：文本列写了 length 是 VARCHAR(n)，当键 / 唯一的文本用方言的 text_key（MySQL 的 TEXT 不能当键），别的照方言的类型名
+fn type_of_column(out: *List(u8), a: mem.Allocator, d: Dialect, ct: ColType, c: Column, is_key: bool) void {
+    if (ct == .text and c.length != 0) {
+        out.append_slice(fmt.alloc_print(a, $"VARCHAR({c.length})"));
+    } else if (ct == .text and (is_key or c.unique)) {
+        out.append_slice(d.text_key);
+    } else {
+        out.append_slice(d.type_name(ct));
+    }
 }
 
 /// DROP TABLE IF EXISTS

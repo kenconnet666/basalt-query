@@ -2,9 +2,10 @@
 实体的元数据（表名、列、主键、关系）：在编译期读属性和 relations，造成一份放在只读段里的常量表，运行时的翻译（translate）按名字查它。
     const m = MetaOf(User).meta;       // m.table、m.fields、m.pk、m.rels
 关系的目标实体用函数取（`rel.target()`）：两个实体互相引用时常量表不会无限展开。
+值对象（`@Embed` 的结构体字段）展开成它的每个字段：fields 里叫 `字段.子字段`（home.city），列是前缀 + 子字段的列（前缀默认 `字段_`：home_city）。
 *//
 
-import .attrs.{Table, Pk, Column, SoftDelete, Version};
+import .attrs.{Table, Pk, Column, SoftDelete, Version, Embed};
 import .relations.{Kind};
 
 pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool, enc_key: []const u8 = "", json: bool = false, enc_det: bool = false, bytes: bool = false }; // enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本；bytes：.store = .bytes，二进制
@@ -39,6 +40,22 @@ pub const Meta = struct {
         return null;
     }
 
+    /// 值对象 path 的字段 name（fields 里叫 path.name；不拼字符串，编译期的校验也能用）
+    pub fn embedded_field(self: *const Meta, path: []const u8, name: []const u8) ?*const FieldMeta {
+        for *f in self.fields {
+            if (f.name.len == path.len + 1 + name.len and f.name[path.len] == '.' and f.name[0..path.len] == path and f.name[path.len + 1 ..] == name) return f;
+        }
+        return null;
+    }
+
+    /// name 是值对象（@Embed 的字段）：fields 里有 name.子字段
+    pub fn embedded(self: *const Meta, name: []const u8) bool {
+        for *f in self.fields {
+            if (f.name.len > name.len and f.name[name.len] == '.' and f.name[0..name.len] == name) return true;
+        }
+        return false;
+    }
+
     pub fn rel(self: *const Meta, name: []const u8) ?*const RelMeta {
         for *r in self.rels {
             if (r.name == name) return r;
@@ -49,9 +66,9 @@ pub const Meta = struct {
 
 pub fn MetaOf(E: type) type {
     return struct {
-        const n = #fields(E).len;
-        const fields_arr: [n]FieldMeta = comptime build_fields(E);
-        const pk_info: PkInfo(n) = comptime build_pk(E);
+        const n = comptime leaf_count(E);
+        const fields_arr: [n]FieldMeta = comptime build_fields(E, n);
+        const pk_info: PkInfo(#fields(E).len) = comptime build_pk(E);
         const table_buf: NameBuf = comptime build_table(E);
         const rels_arr: [comptime rel_count(E)]RelMeta = comptime build_rels(E);
         pub const meta: Meta = .{
@@ -98,17 +115,100 @@ fn default_table(comptime name: []const u8) NameBuf {
     return out;
 }
 
-// 带属性 A 的那个字段在 #fields(E) 里的下标；没有是 -1
+// 带属性 A 的那个字段在 Meta.fields 里的下标（值对象占它的字段数那么多个）；没有是 -1
 fn attr_field_index(E: type, A: type) i32 {
     comptime var r: i32 = -1;
     comptime {
         var i: i32 = 0;
         for f in #fields(E) {
             if (#attr(f, A)) |_| r = i;
-            i += 1;
+            i += if (#attr(f, Embed) != null) embed_width(f.type) as i32 else 1;
         }
     }
     return r;
+}
+
+/// 值对象字段的结构体（?Address 的 Address）
+pub fn EmbedOf(T: type) type {
+    return if (#type_kind(T) == .optional) #elem(T) else T;
+}
+
+/// 结构体 Row 的字段 name 的类型（to_map 的键、按字段名挑分支时取字段的类型）
+pub fn FieldType(Row: type, comptime name: []const u8) type {
+    for f in #fields(Row) {
+        if (f.name == name) return f.type;
+    }
+    #compile_error("the struct has no such field");
+}
+
+/// 实体 E 的字段 name 是不是值对象（@Embed）。按字段挑分支时写 `if (comptime is_embed(E, name))`：它只看实例的参数，分支按实例剪掉
+/// （直接写 `#attr(f, Embed) != null` 的分支照样要类型检查）
+pub fn is_embed(E: type, name: []const u8) bool {
+    for f in #fields(E) {
+        if (f.name == name) return #attr(f, Embed) != null;
+    }
+    return false;
+}
+
+/// 值对象占几列：它的字段数。对任何类型都成立（不是结构体的是 1）：按字段的属性挑的分支照样要类型检查，
+/// 只有按类型参数（`if (comptime …(T))`）分的才按实例剪掉，所以和值对象的结构有关的辅助函数都写成对任何类型都成立的
+pub fn embed_width(T: type) usize {
+    if (comptime #type_kind(EmbedOf(T)) == .struct_) {
+        return #fields(EmbedOf(T)).len;
+    } else {
+        return 1;
+    }
+}
+
+// Meta.fields 有几项：值对象是它的字段数，别的一个
+fn leaf_count(E: type) usize {
+    comptime var n: usize = 0;
+    comptime {
+        for f in #fields(E) {
+            n += if (#attr(f, Embed) != null) embed_width(f.type) else 1;
+        }
+    }
+    return n;
+}
+
+// 一个值对象的各列（定长：值对象至多 64 个字段）
+const Leaves = struct { fields: [64]FieldMeta, n: usize };
+
+// 实体 E 的值对象字段 name（类型 T）→ FieldMeta：名字是 name.子字段，列是前缀（@Embed 的 prefix，默认 name_）+ 子字段的列
+// （子字段可以写 @Column 改列名、存法）；值对象可空时每列都可空
+fn embed_leaves(E: type, T: type, comptime name: []const u8) Leaves {
+    comptime var out: Leaves = undefined;
+    out.n = 0;
+    if (comptime #type_kind(EmbedOf(T)) == .struct_) {
+        comptime {
+            if (#fields(EmbedOf(T)).len > 64) #compile_error("@Embed: a value object has at most 64 fields");
+            var prefix: []const u8 = name ++ "_";
+            for pf in #fields(E) {
+                if (pf.name == name) {
+                    if (#attr(pf, Embed)) |em| {
+                        if (em.prefix) |p| prefix = p;
+                    }
+                }
+            }
+            const nullable = #type_kind(T) == .optional;
+            for sf in #fields(EmbedOf(T)) {
+                if (#attr(sf, Embed) != null) #compile_error("@Embed: a value object inside a value object isn't supported");
+                if (#attr(sf, Encrypted) != null) #compile_error("@Embed: encrypted fields inside a value object aren't supported");
+                if (#attr(sf, Pk) != null) #compile_error("@Embed: the primary key can't be inside a value object");
+                var col: []const u8 = sf.name;
+                var json = false;
+                var bytes = false;
+                if (#attr(sf, Column)) |c| {
+                    if (c.name.len != 0) col = c.name;
+                    json = c.store == .json;
+                    bytes = c.store == .bytes;
+                }
+                out.fields[out.n] = .{ .name = name ++ "." ++ sf.name, .column = prefix ++ col, .nullable = nullable or #type_kind(sf.type) == .optional, .json, .bytes };
+                out.n += 1;
+            }
+        }
+    }
+    return out;
 }
 
 fn build_table(E: type) NameBuf {
@@ -124,10 +224,21 @@ fn build_table(E: type) NameBuf {
     return out;
 }
 
-fn build_fields(E: type) [#fields(E).len]FieldMeta {
-    comptime var fs: [#fields(E).len]FieldMeta = undefined;
+fn build_fields(E: type, comptime n: usize) [n]FieldMeta {
+    comptime var fs: [n]FieldMeta = undefined;
     comptime {
-        for f, i in #fields(E), [0..) {
+        var i: usize = 0;
+        for f in #fields(E) {
+            if (#attr(f, Embed)) |em| { // 值对象：每个子字段一列，名字是 字段.子字段，列是前缀（默认 字段_）+ 子字段的列
+                _ = em;
+                if (#type_kind(EmbedOf(f.type)) != .struct_) #compile_error("@Embed goes on a struct field (a value object)");
+                const leaves = embed_leaves(E, f.type, f.name);
+                for lf in leaves.fields[0..leaves.n] {
+                    fs[i] = lf;
+                    i += 1;
+                }
+                continue;
+            }
             var column: []const u8 = f.name;
             var json = false;
             var bytes = false;
@@ -140,6 +251,7 @@ fn build_fields(E: type) [#fields(E).len]FieldMeta {
             if (enc_key.len != 0 and f.type != []const u8 and f.type != ?[]const u8) #compile_error("@Encrypted goes on a text field ([]const u8 or ?[]const u8)");
             const enc_det = if (#attr(f, Encrypted)) |e| e.deterministic else false;
             fs[i] = .{ .name = f.name, .column = column, .nullable = #type_kind(f.type) == .optional, .enc_key, .json, .enc_det, .bytes };
+            i += 1;
         }
     }
     return fs;

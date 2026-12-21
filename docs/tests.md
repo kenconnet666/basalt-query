@@ -526,8 +526,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: embed (value objects) / 库里是普通的列，列名是"属性名_子属性名" | 待移植 |  |  |
-| sqlite: embed (value objects) / 读出来是嵌套对象；查询里 s.address.city 是一列 | 待移植 |  |  |
+| sqlite: embed (value objects) / 库里是普通的列，列名是"属性名_子属性名" | 已移植 | 三个包的“值对象（@Embed）” | 前缀默认 `字段_`，`@Embed(.{ .prefix })` 改；子字段可写 `@Column(.{ .name })` |
+| sqlite: embed (value objects) / 读出来是嵌套对象；查询里 s.address.city 是一列 | 已移植 | 同上 | 可空的值对象每列都是 NULL 时读回 null；单独用整个值对象（比较、单独选）是编译错误 |
 | sqlite: embed (value objects) / 更新时值对象可以只给其中几项；entity(row) 整行更新 | 待移植 |  |  |
 | sqlite: embed (value objects) / returning、列表请求的筛选排序认值对象的路径；save 照常 | 待移植 |  |  |
 | sqlite: embed (value objects) / 主键不能放进值对象；整行带值对象时不能当派生表 | 待移植 |  |  |

@@ -13,7 +13,7 @@ import query.win;
 import query.dates;
 import query.nulls;
 import query.grouping;
-import query.{Table, View, Generated, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, one_of_many, Encrypted, DataKey, Column};
+import query.{Table, View, Generated, Embed, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, one_of_many, Encrypted, DataKey, Column};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -1787,4 +1787,45 @@ test "各种类型：小整数、无符号、宽整数（u64 / i128 / u128 / i25
     try #expect(try count(a, &conn, from k in ks where k.w < 0 select k.id) == 1);
     const blob = raw[0..];
     try #expect(try count(a, &conn, from k in ks where k.h == blob select k.id) == 1);
+}
+
+const PostAddress = struct { city: []const u8, @Column(.{ .name = "postcode" }) zip: ?[]const u8 };
+
+@Table(.{ .name = "t_customer" })
+const Customer = struct {
+    @Pk id: i64,
+    name: []const u8,
+    @Embed home: PostAddress,
+    @Embed(.{ .prefix = "w_" }) work: ?PostAddress,
+};
+
+test "值对象（@Embed）：展开成带前缀的列，建表、写入、读回、按字段查、更新；可空的值对象每列都是 NULL 时读回 null" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    drop_table(a, &conn, Customer) catch {};
+    try create_table(a, &conn, Customer);
+    defer drop_table(a, &conn, Customer) catch {};
+    try insert(a, &conn, Customer, &.{
+        .{ .id = 1, .name = "ada", .home = .{ .city = "Paris", .zip = "75001" }, .work = .{ .city = "Lyon", .zip = null } },
+        .{ .id = 2, .name = "bob", .home = .{ .city = "Rome", .zip = null }, .work = null },
+    });
+    const cs = query.Source(Customer){};
+    const rows = try to_list(a, &conn, from c in cs orderby c.id select c);
+    try #expect(rows.len == 2 and rows[0].home.city == "Paris" and rows[0].home.zip.! == "75001");
+    try #expect(rows[0].work.!.city == "Lyon" and rows[0].work.!.zip == null);
+    try #expect(rows[1].home.city == "Rome" and rows[1].home.zip == null and rows[1].work == null);
+    const rome = try to_list(a, &conn, from c in cs where c.home.city == "Rome" select c.name);
+    try #expect(rome.len == 1 and rome[0] == "bob");
+    const no_work = try to_list(a, &conn, from c in cs where c.work.city == null select c.id);
+    try #expect(no_work.len == 1 and no_work[0] == 2);
+    const pairs = try to_list(a, &conn, from c in cs orderby c.home.city descending select .{ .n = c.name, .zip = c.home.zip });
+    try #expect(pairs[0].n == "bob" and pairs[1].zip.! == "75001");
+    var bob = rows[1];
+    bob.work = .{ .city = "Milan", .zip = "20100" };
+    try #expect(try update(a, &conn, Customer, bob) == 1);
+    const again = (try find(a, &conn, Customer, 2)).!;
+    try #expect(again.work.!.city == "Milan" and again.work.!.zip.! == "20100" and again.home.city == "Rome");
 }

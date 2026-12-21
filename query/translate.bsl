@@ -137,7 +137,10 @@ const Place = union(enum) {
     column: Expr,
     entity: Entity,
     json: JsonPlace, // JSON 列，或者它里面的一个路径（p.settings.profile）
+    embed: EmbedPlace, // 值对象（@Embed 的字段）：接着取它的字段（c.home.city）。整个实体的 select 由编译器展开成它的每个字段；单独选整个值对象是错
 };
+
+const EmbedPlace = struct { alias: []const u8, meta: *const Meta, path: []const u8 };
 
 const JsonPlace = struct { col: Expr, path: []const []const u8 = &.{} };
 
@@ -180,6 +183,10 @@ const Tr = struct {
             .field => {
                 const base = switch (try self.place(node.a)) {
                     .entity => |e| e,
+                    .embed => |em| { // 值对象的一个字段：fields 里叫 路径.字段
+                        const f = em.meta.embedded_field(em.path, node.s) ?? return error.unknown_member;
+                        return self.field_place(.{ .alias = em.alias, .meta = em.meta }, f);
+                    },
                     .column => return error.not_an_entity,
                     .json => |j| { // JSON 列里接着取：路径多一段
                         const path = mem.alloc(self.a, []const u8, j.path.len + 1);
@@ -188,24 +195,28 @@ const Tr = struct {
                         return .{ .json = .{ .col = j.col, .path = path } };
                     },
                 };
-                if (base.meta.field(node.s)) |f| {
-                    if (f.bytes) self.bytes_hit = true;
-                    if (f.json) return .{ .json = .{ .col = col_of(base.alias, f.column) } }; // JSON 列：后面可能接着取路径；取值时再看
-                    if (f.enc_key.len != 0) { // 加密的列：每次密文不同，当条件、排序、联接、算式都没意义
-                        if (!self.allow_enc and f.enc_det and self.det_ok) { // 确定性的：== / != 和值比
-                            self.det_hit = .{ .key = f.enc_key, .ad = enc_ad(self.a, base.meta, f) };
-                            return .{ .column = col_of(base.alias, f.column) };
-                        }
-                        if (!self.allow_enc) return error.encrypted_column_in_sql;
-                        self.enc_seen = .{ .key = f.enc_key, .ad = enc_ad(self.a, base.meta, f) };
-                    }
-                    return .{ .column = col_of(base.alias, f.column) };
-                }
+                if (base.meta.field(node.s)) |f| return self.field_place(base, f);
+                if (base.meta.embedded(node.s)) return .{ .embed = .{ .alias = base.alias, .meta = base.meta, .path = node.s } };
                 if (base.meta.rel(node.s)) |r| return .{ .entity = try self.navigate(base, r) };
                 return error.unknown_member;
             },
             else => return error.not_a_place,
         }
+    }
+
+    // 实体（或值对象）的一个字段所在的位置
+    fn field_place(self: *Tr, base: Entity, f: *const FieldMeta) !Place {
+        if (f.bytes) self.bytes_hit = true;
+        if (f.json) return .{ .json = .{ .col = col_of(base.alias, f.column) } }; // JSON 列：后面可能接着取路径；取值时再看
+        if (f.enc_key.len != 0) { // 加密的列：每次密文不同，当条件、排序、联接、算式都没意义
+            if (!self.allow_enc and f.enc_det and self.det_ok) { // 确定性的：== / != 和值比
+                self.det_hit = .{ .key = f.enc_key, .ad = enc_ad(self.a, base.meta, f) };
+                return .{ .column = col_of(base.alias, f.column) };
+            }
+            if (!self.allow_enc) return error.encrypted_column_in_sql;
+            self.enc_seen = .{ .key = f.enc_key, .ad = enc_ad(self.a, base.meta, f) };
+        }
+        return .{ .column = col_of(base.alias, f.column) };
     }
 
     // 沿一个关系走一步：belongs_to / has_one 连一张表（LEFT JOIN，只连一次）；has_many 要用 exists / count，不能这样走
@@ -429,6 +440,7 @@ const Tr = struct {
             .field => switch (try self.place(n)) {
                 .column => |c| c,
                 .entity => error.not_a_value,
+                .embed => error.embedded_not_a_value, // 整个值对象不是一个值：比较、排序、单独选写它的字段（c.home.city），要整个就选整个实体
                 .json => |j| self.json_value(j, node.n),
             },
             .int => .{ .lit = .{ .int = node.n } },
@@ -819,7 +831,8 @@ fn column_of(m: *const Meta, name: []const u8) []const u8 {
 // ---------------------------------------------------------------- 编译期校验（不分配）
 
 // 一个节点解出来的：meta 有值是个实体（可以接着取字段），meta 空且 code 是 0 是一列；code 不是 0 是出错（6 是还没绑定：下一遍再试）
-const Resolved = struct { meta: ?*const Meta, code: u8, json: bool = false }; // json：是 JSON 列（或它里面的路径），接着取字段不算错
+// json：是 JSON 列（或它里面的路径），接着取字段不算错；embed 不空：是这个实体（meta）的值对象，接着取它的字段
+const Resolved = struct { meta: ?*const Meta, code: u8, json: bool = false, embed: []const u8 = "" };
 
 // jb：绑到 JSON 数组元素上的内层变量（o.body.items.any(|i| => …) 的 i），它下面的字段不查
 fn resolve(tree: *const Tree, bound: *[8]?*const Meta, jb: *const [8]bool, n: u32) Resolved {
@@ -838,7 +851,12 @@ fn resolve(tree: *const Tree, bound: *[8]?*const Meta, jb: *const [8]bool, n: u3
         if (base.code != 0) return base;
         if (base.json) return .{ .meta = null, .code = 0, .json = true }; // JSON 列里接着取路径：字段名不查（JSON 里有什么编译期不知道）
         const m = base.meta ?? return .{ .meta = null, .code = 2 };
+        if (base.embed.len != 0) { // 值对象的字段
+            const f = m.embedded_field(base.embed, node.s) ?? return .{ .meta = null, .code = 1 };
+            return .{ .meta = null, .code = 0, .json = f.json };
+        }
         if (m.field(node.s)) |f| return .{ .meta = null, .code = 0, .json = f.json };
+        if (m.embedded(node.s)) return .{ .meta = m, .code = 0, .embed = node.s };
         if (m.rel(node.s)) |r| {
             if (r.kind == .has_many or r.kind == .many_to_many or r.kind == .path) return .{ .meta = null, .code = 4 };
             return .{ .meta = r.target(), .code = 0 };
@@ -849,7 +867,8 @@ fn resolve(tree: *const Tree, bound: *[8]?*const Meta, jb: *const [8]bool, n: u3
 }
 
 /// 编译期校验一棵树（tree.vars 已经填好各范围变量的实体）：字段名、关系名、导航的方式对不对。不分配，编译期能跑。
-/// 0 是对得上；1 字段或关系名不存在；2 在不是实体的东西上取字段；4 一对多 / 多对多的关系不能直接导航（用 any / count）
+/// 0 是对得上；1 字段或关系名不存在；2 在不是实体的东西上取字段；4 一对多 / 多对多的关系不能直接导航（用 any / count）；
+/// 5 整个值对象（@Embed）当一个值用
 pub fn check_tree(tree: *const Tree) u8 {
     var bound: [8]?*const Meta = undefined;
     var jb: [8]bool = undefined;
@@ -897,8 +916,17 @@ pub fn check_tree(tree: *const Tree) u8 {
         const r = resolve(tree, &bound, &jb, i as u32);
         if (r.code != 0 and r.code != 4) return r.code; // 4：先走了一对多的关系当字段用——下面单独报
         if (r.code == 4) return 4;
+        if (r.embed.len != 0 and !taken_further(tree, i as u32)) return 5; // 整个值对象当一个值用（比较、单独选）
     }
     return 0;
+}
+
+// 有别的字段节点以节点 n 为底（c.home 后面接着 .city）
+fn taken_further(tree: *const Tree, n: u32) bool {
+    for node in tree.nodes {
+        if (node.kind == .field and node.a == n) return true;
+    }
+    return false;
 }
 
 fn blk_in_sub(a: mem.Allocator, e: Expr, idx: u32, negate: bool) Expr {

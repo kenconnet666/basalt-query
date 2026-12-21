@@ -806,6 +806,7 @@ fn problem_message(code: u8) []const u8 {
     if (code == 1) return "this query names a field or relation its entity doesn't have";
     if (code == 2) return "this query takes a field of something that is not an entity";
     if (code == 4) return "this query navigates a relation in a way SQL can't (use any / count for one-to-many and many-to-many)";
+    if (code == 5) return "this query uses a whole embedded value object (@Embed) as one value: compare or select its fields (c.home.city), or select the whole entity";
     return "this query doesn't match its entities";
 }
 

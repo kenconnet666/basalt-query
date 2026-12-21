@@ -17,7 +17,7 @@ import sql;
 import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .render;
-import .meta.{MetaOf, PkType, RelTarget};
+import .meta.{MetaOf, PkType, RelTarget, FieldType};
 import .write.{update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col, col_of, int, bin};
@@ -883,14 +883,6 @@ fn only_row(Row: type, rows: []Row) !Row {
     if (rows.len == 0) return error.no_rows;
     if (rows.len > 1) return error.many_rows;
     return rows[0];
-}
-
-/// 结构体 Row 的字段 name 的类型（fetch_map 的键）
-pub fn FieldType(Row: type, comptime name: []const u8) type {
-    for f in #fields(Row) {
-        if (f.name == name) return f.type;
-    }
-    #compile_error("fetch_map: the row has no such field");
 }
 
 fn map_by(a: mem.Allocator, Row: type, rows: []Row, comptime key: []const u8) HashMap(FieldType(Row, key), Row) {

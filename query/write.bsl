@@ -25,20 +25,42 @@ import .crypt.{DataKey, EncCol, find_key, seal, seal_det};
 import .translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
 import .dialect.{Dialect};
-import .meta.{MetaOf, Meta, PkType};
+import .meta.{MetaOf, Meta, PkType, EmbedOf, is_embed};
 import .plan.{Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col, col_of, bin, in_list, case_on};
 import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select, SelectItem};
 import sql.{value_of};
 
 // 字段的值 → Value：@Column(.{ .store = .json }) 的写成 JSON 文本、.store = .bytes 的是二进制（null 都是 NULL），别的走 value_of（类型钩子照常）
+// 值对象（@Embed）不是一个值：拆成各列由 set_field 写；按字段名找主键、版本的循环会把它实例化，但走不到
 fn field_value(E: type, comptime name: []const u8, a: mem.Allocator, x: $T) Value {
     const st = comptime store_of(E, name);
-    if (st == .json or st == .bytes) {
+    if (comptime is_embed(E, name)) {
+        unreachable;
+    } else if (st == .json or st == .bytes) {
         const v = if (#type_kind(T) == .optional) (x ?? return .null_) else x;
         return if (st == .json) .{ .text = json_text(a, v) } else .{ .bytes = v };
+    } else {
+        return value_of(x);
     }
-    return value_of(x);
+}
+
+// 一个字段的值写进 Values：值对象（@Embed）拆成它的每个子字段（名字是 字段.子字段），null 的值对象每列都是 NULL；别的照 field_value
+fn set_field(E: type, v: *Values, comptime name: []const u8, a: mem.Allocator, x: $T) void {
+    if (comptime is_embed(E, name)) return set_embed(v, name, a, x);
+    v.set(name, field_value(E, name, a, x));
+}
+
+// 对任何类型都成立（见 meta.embed_width）：不是结构体的照一列写
+fn set_embed(v: *Values, comptime name: []const u8, a: mem.Allocator, x: $T) void {
+    if (comptime #type_kind(EmbedOf(T)) != .struct_) {
+        v.set(name, value_of(x));
+    } else if (comptime #type_kind(T) == .optional) {
+        if (x) |y| return set_embed(v, name, a, y);
+        for sf in #fields(EmbedOf(T)) { v.set(name ++ "." ++ sf.name, .null_); }
+    } else {
+        for sf in #fields(T) { v.set(name ++ "." ++ sf.name, field_value(T, sf.name, a, #field(x, sf.name))); }
+    }
 }
 
 fn store_of(E: type, name: []const u8) Store {
@@ -117,7 +139,7 @@ fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
         if ((#attr(f, Auto) == null and #attr(f, Generated) == null) or (with_pk and is_pk)) { // 生成列由数据库算，不写
             var x = #field(row, f.name);
             if (#attr(f, Default)) |dflt| x = with_default(f.type, x, dflt.by); // @Default(.{ .by = 函数 })：值是 0（没给）就调函数
-            v.set(f.name, field_value(E, f.name, a, x));
+            set_field(E, &v, f.name, a, x);
         }
     }
     const act = active_of(w);
@@ -360,7 +382,7 @@ pub fn update_only_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, comptime 
         } else if (#attr(f, OnUpdate)) |ou| {
             v.set(f.name, .{ .int = ou.by() });
         } else if (picked) {
-            v.set(f.name, field_value(E, f.name, a, x));
+            set_field(E, &v, f.name, a, x);
         }
     }
     const act = active_of(w);
@@ -381,7 +403,7 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
     if (sel.group.len != 0) return error.update_needs_a_single_table;
     const meta = MetaOf(E).get();
     var v = Values.init(a, meta);
-    for f in #fields(S) { v.set(f.name, field_value(E, f.name, a, #field(sets, f.name))); }
+    for f in #fields(S) { set_field(E, &v, f.name, a, #field(sets, f.name)); }
     const act = active_of(w);
     act.before_update(&v);
     try finish_values(a, meta, &v, w);
@@ -483,7 +505,7 @@ fn update_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
             } else if (#attr(f, OnUpdate)) |ou| {
                 v.set(f.name, .{ .int = ou.by() });
             } else {
-                v.set(f.name, field_value(E, f.name, a, x));
+                set_field(E, &v, f.name, a, x);
             }
         }
     }
@@ -645,7 +667,7 @@ pub fn unlink_stmt(E: type, a: mem.Allocator, d: Dialect, comptime fk: []const u
 /// 一行实体的所有字段 → Values（WriteEvent.before）
 pub fn values_of(E: type, a: mem.Allocator, row: E) Values {
     var v = Values.init(a, MetaOf(E).get());
-    for f in #fields(E) { v.set(f.name, field_value(E, f.name, a, #field(row, f.name))); }
+    for f in #fields(E) { set_field(E, &v, f.name, a, #field(row, f.name)); }
     return v;
 }
 
