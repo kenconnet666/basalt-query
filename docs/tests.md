@@ -314,7 +314,7 @@
 | ${name}: writes / deletes everything only with all() | 已移植 | sqlite/exec_test.bsl upsert 和 delete_where | 没写 where 报 no_where_condition，`.all()` 才是整张表 |
 | ${name}: writes / commits and rolls back transactions | 已移植 | 三个包 exec_test.bsl 的事务 |  |
 | ${name}: writes / serializes concurrent transactions that lock the same row | 已移植 | postgres / mysql 的 exec_test.bsl 末尾 | PG / MySQL：三个线程 |
-| ${name}: writes / lock() serializes read-modify-write on the same row and reports whether it exists | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / lock() serializes read-modify-write on the same row and reports whether it exists | 已移植 | postgres / mysql 的 exec_test.bsl 末尾 | PG / MySQL：三个线程；没有的行给 false |
 | ${name}: writes / afterCommit runs after commit only; afterRollback after rollback only | 已移植 | sqlite/exec_test.bsl 事务 |  |
 | ${name}: writes / expectRows throws its error and rolls back when the update hits another number of rows | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | if + return error，defer rollback |
 | ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 已移植 | 三个包的“upsert 的选项” | only_if_newer（只做“新的大才改”这一种条件） |
