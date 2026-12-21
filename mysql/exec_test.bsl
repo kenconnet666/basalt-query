@@ -599,6 +599,34 @@ test "insert_returning：读回整行（自增主键、库里的默认值、@Def
     try #expect(d2.id == d1.id + 1 and d2.created == 5);
 }
 
+@Table(.{ .name = "up_users" })
+const UpUser = struct { @Pk id: i64, name: []const u8, age: i64 };
+
+test "upsert 的选项：merge 指定字段、ignore、only_if_newer（照 easy-query-ts 的用例）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists up_users");
+    r0.deinit();
+    var r1 = try conn.query("create table up_users(id bigint primary key, name text, age bigint)");
+    r1.deinit();
+    const users = query.Source(UpUser){};
+    try upsert(a, &conn, UpUser, &.{ .{ .id = 1, .name = "alice", .age = 30 }, .{ .id = 2, .name = "bob", .age = 40 } });
+    // merge 指定的字段：只改 name，age 不动
+    try upsert(a, &conn, UpUser, &.{.{ .id = 1, .name = "alice2", .age = 99 }}, .{ .merge = &.{"name"} });
+    // ignore：冲突就什么也不做
+    try upsert(a, &conn, UpUser, &.{.{ .id = 2, .name = "ignored", .age = 1 }}, .{ .ignore = true });
+    const after = try fetch(a, &conn, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
+    try #expect(after[0].name == "alice2" and after[0].age == 30 and after[1].name == "bob" and after[1].age == 40);
+    // only_if_newer：新行的 age 不比现有的大就不改
+    try upsert(a, &conn, UpUser, &.{.{ .id = 1, .name = "older", .age = 20 }}, .{ .only_if_newer = "age" });
+    try upsert(a, &conn, UpUser, &.{.{ .id = 2, .name = "bob2", .age = 41 }}, .{ .only_if_newer = "age" });
+    const last = try fetch(a, &conn, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
+    try #expect(last[0].name == "alice2" and last[0].age == 30 and last[1].name == "bob2" and last[1].age == 41);
+}
+
 @Table(.{ .name = "people_enc" })
 const PersonEnc = struct {
     @Pk @Auto id: i64,

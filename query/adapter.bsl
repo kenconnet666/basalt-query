@@ -17,7 +17,7 @@ import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .render;
 import .meta.{MetaOf, PkType};
-import .write.{WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
+import .write.{UpsertOptions, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Assign, col, int, bin};
 import .tx.{TxHooks, TxOptions};
@@ -138,10 +138,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return reload(a, self.conn, E, id, w);
             }
 
-            pub fn upsert(self: *const Session, a: mem.Allocator, E: type, rows: []const E) !void {
+            pub fn upsert(self: *const Session, a: mem.Allocator, E: type, rows: []const E, opts: UpsertOptions = .{}) !void {
                 const w = try self.wctx(a, .{});
                 var n: u64 = 0;
-                for st in try upsert_stmts(E, a, d, rows, w) { n += (try run(a, self.conn, st)).affected; }
+                for st in try upsert_stmts(E, a, d, rows, w, opts) { n += (try run(a, self.conn, st)).affected; }
                 try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
             }
 
@@ -322,8 +322,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         }
 
         /// 写一行或几行：主键已经有就改成这一行的值
-        pub fn upsert(a: mem.Allocator, conn: *C, E: type, rows: []const E) !void {
-            for st in try upsert_stmts(E, a, d, rows) { _ = try run(a, conn, st); }
+        pub fn upsert(a: mem.Allocator, conn: *C, E: type, rows: []const E, opts: UpsertOptions = .{}) !void {
+            for st in try upsert_stmts(E, a, d, rows, .{}, opts) { _ = try run(a, conn, st); }
         }
 
         /// 真删（不管有没有 @SoftDelete），返回删了几行

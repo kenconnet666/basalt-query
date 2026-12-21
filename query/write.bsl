@@ -15,6 +15,7 @@ delete 先问 delete_as（内置的 softDelete 也在这里：改成 UPDATE）�
 *//
 
 import std.core.mem;
+import std.core.fmt;
 import std.core.collections.{List};
 import .attrs.{Auto, Default, OnUpdate, InsertOnly, Version, SoftDelete};
 import .crypt.{DataKey, EncCol, find_key, seal};
@@ -116,9 +117,23 @@ pub fn insert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
     return insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows });
 }
 
-/// UPSERT：INSERT 加冲突子句——主键已经有这一行就改成这一行的值（除主键和 `@Auto` 的字段）。和 insert 不同，主键由调用的人给
-/// （`@Auto` 的主键也写进去）；没有别的可改的列时冲突就什么也不做。拦截器的 before_insert 照常；冲突时的更新不带拦截器的条件
-pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: WriteCtx = .{}) ![]Rendered {
+/// upsert 的选项（对照 easy-query-ts 的 onConflict().merge() / ignore()、merge 的 onlyIf）
+pub const UpsertOptions = struct {
+    /// 冲突时改哪些字段（字段名）；空是主键、@Auto 以外的全部
+    merge: []const []const u8 = &.{},
+    /// 冲突就什么也不做（不改）
+    ignore: bool = false,
+    /// 按哪些字段判断冲突（要有唯一约束）；空是主键。MySQL 的 ON DUPLICATE KEY 按所有唯一键，这一项不用
+    conflict: []const []const u8 = &.{},
+    /// 新行的这个字段比现有的大才改（版本号、时间戳）：SQLite / PG 是 DO UPDATE … WHERE 表.列 < excluded.列，
+    /// MySQL 没有带条件的 upsert，每一列写成 IF(表.列 < new.列, new.c, c)，判断的那一列最后赋值
+    only_if_newer: []const u8 = "",
+};
+
+/// UPSERT：INSERT 加冲突子句——主键（或 opts.conflict）已经有这一行就改成这一行的值（除主键和 `@Auto` 的字段，或者 opts.merge 的那些）。
+/// 和 insert 不同，主键由调用的人给（`@Auto` 的主键也写进去）；没有可改的列、opts.ignore 时冲突就什么也不做。
+/// 拦截器的 before_insert 照常；冲突时的更新不带拦截器的条件
+pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: WriteCtx = .{}, opts: UpsertOptions = .{}) ![]Rendered {
     const meta = MetaOf(E).get();
     if (meta.pk.len == 0) return error.no_primary_key;
     if (rows.len == 0) return &.{};
@@ -126,23 +141,45 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
     defer vs.deinit();
     for row in rows { vs.push(try insert_values(E, a, meta, row, w, true)); }
     const ir = try insert_rows(a, meta, vs.items);
-    var updates = List([]const u8).init(a); // 冲突时要改的列：主键和 @Auto 以外的
-    for n, i in ir.names, [0..) {
-        var is_pk = false;
-        for name in meta.pk { if (name == n) is_pk = true; }
-        var auto = false;
-        for f in #fields(E) { if (f.name == n and #attr(f, Auto) != null) auto = true; }
-        if (!is_pk and !auto) updates.push(ir.columns[i]);
+    var updates = List([]const u8).init(a); // 冲突时要改的列
+    if (!opts.ignore) {
+        if (opts.merge.len != 0) {
+            for n in opts.merge { updates.push((meta.field(n) ?? return error.no_such_field).column); }
+        } else {
+            for n, i in ir.names, [0..) { // 主键和 @Auto 以外的
+                var is_pk = false;
+                for name in meta.pk { if (name == n) is_pk = true; }
+                var auto = false;
+                for f in #fields(E) { if (f.name == n and #attr(f, Auto) != null) auto = true; }
+                if (!is_pk and !auto) updates.push(ir.columns[i]);
+            }
+        }
+    }
+    const newer: []const u8 = if (opts.only_if_newer.len != 0) (meta.field(opts.only_if_newer) ?? return error.no_such_field).column else "";
+    if (newer.len != 0) { // 判断的那一列放到最后（MySQL 从左往右赋值：前面的列比较时它还是旧值）
+        var k: usize = 0;
+        var has = false;
+        while (k < updates.items.len) {
+            if (updates.items[k] == newer) {
+                _ = updates.remove(k);
+                has = true;
+            } else {
+                k += 1;
+            }
+        }
+        if (has) updates.push(newer);
     }
     const stmts = try insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows });
     const update_cols = updates.to_owned_slice();
+    const table = quote_ident(a, d, meta.table);
     var tail = List(u8).init(a);
     switch (d.conflict) {
         .on_conflict => {
             tail.append_slice(" ON CONFLICT (");
-            for name, i in meta.pk, [0..) {
+            const target = if (opts.conflict.len != 0) opts.conflict else meta.pk;
+            for name, i in target, [0..) {
                 if (i != 0) tail.append_slice(", ");
-                tail.append_slice(quote_ident(a, d, (meta.field(name) ?? return error.no_primary_key).column));
+                tail.append_slice(quote_ident(a, d, (meta.field(name) ?? return error.no_such_field).column));
             }
             if (update_cols.len == 0) {
                 tail.append_slice(") DO NOTHING");
@@ -155,22 +192,30 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
                     tail.append_slice(" = excluded.");
                     tail.append_slice(q);
                 }
+                if (newer.len != 0) {
+                    const q = quote_ident(a, d, newer);
+                    tail.append_slice(fmt.alloc_print(a, $" WHERE {table}.{q} < excluded.{q}"));
+                }
             }
         },
         .on_duplicate_key => {
             tail.append_slice(" AS new ON DUPLICATE KEY UPDATE ");
             if (update_cols.len == 0) {
+                // 没有别的可改：主键 = 主键，等于什么也不做（带上表名：有 AS new 时光写列名是有歧义的，MySQL 报 1052）
                 const q = quote_ident(a, d, (meta.field(meta.pk[0]) ?? return error.no_primary_key).column);
-                tail.append_slice(q);
-                tail.append_slice(" = ");
-                tail.append_slice(q); // 没有别的可改：主键 = 主键，等于什么也不做
+                tail.append_slice(fmt.alloc_print(a, $"{table}.{q} = {table}.{q}"));
             } else {
                 for c, i in update_cols, [0..) {
                     if (i != 0) tail.append_slice(", ");
                     const q = quote_ident(a, d, c);
                     tail.append_slice(q);
-                    tail.append_slice(" = new.");
-                    tail.append_slice(q);
+                    if (newer.len != 0) {
+                        const nq = quote_ident(a, d, newer);
+                        tail.append_slice(fmt.alloc_print(a, $" = IF({table}.{nq} < new.{nq}, new.{q}, {table}.{q})"));
+                    } else {
+                        tail.append_slice(" = new.");
+                        tail.append_slice(q);
+                    }
                 }
             }
         },

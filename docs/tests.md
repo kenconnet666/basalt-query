@@ -317,8 +317,8 @@
 | ${name}: writes / lock() serializes read-modify-write on the same row and reports whether it exists | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / afterCommit runs after commit only; afterRollback after rollback only | 已移植 | sqlite/exec_test.bsl 事务 |  |
 | ${name}: writes / expectRows throws its error and rolls back when the update hits another number of rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 已移植 | 三个包的“upsert 的选项” | only_if_newer（只做“新的大才改”这一种条件） |
+| ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 已移植 | 三个包的“upsert 的选项” | merge / ignore |
 | ${name}: upsert and interceptors / applies filters to the root, joins, subqueries, toList and writes | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / fills values before insert and update | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: windows and per-parent limits / computes row numbers, running totals, lag and global counts | 已移植 | 三个包的“窗口函数” | 框用默认的（有 order_by 时到当前行） |

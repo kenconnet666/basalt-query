@@ -43,8 +43,8 @@ pub fn delete(a: mem.Allocator, conn: *mysql.Conn, E: type, row: E) !u64 {
     return A.delete(a, conn, E, row);
 }
 
-pub fn upsert(a: mem.Allocator, conn: *mysql.Conn, E: type, rows: []const E) !void {
-    return A.upsert(a, conn, E, rows);
+pub fn upsert(a: mem.Allocator, conn: *mysql.Conn, E: type, rows: []const E, opts: query.UpsertOptions = .{}) !void {
+    return A.upsert(a, conn, E, rows, opts);
 }
 
 pub fn hard_delete(a: mem.Allocator, conn: *mysql.Conn, E: type, row: E) !u64 {
