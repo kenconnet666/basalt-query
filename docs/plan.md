@@ -59,6 +59,12 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：接口重构（用户定的，对照 easy-query-ts 的 db 和 Java 的 client）：会话拿着分配器（`sqlite.session(a, &conn)`）；读的出口在 `db.query(q)` 上
+  （to_list / first / single / count / page / to_map / to_sql……）；写实体是 `db.insert(E)` / `db.update(E)` / `db.delete(E)` 的构建器 + `execute()`
+  （values / value / on_conflict / return_id / return_entity；entity / entities / only / ignore_version；hard；每个都有拦截器的开关和 expect_rows）；
+  按条件写是 `db.query(q).update()` / `.set(…)` / `.delete()` / `.hard_delete()` / `.update_json(…)`，按条件删也认 @SoftDelete 了（原来是真删）。
+  去掉了适配包里的自由函数。`Query(R, E)` 的第二个参数改成根实体（`Q.Target`），按条件写从它拿实体的类型。
+  编译器顺手修了：类型里的类型函数在类型的位置上用不了（Session.query 返回 Bound(Q)）。下一步：实体声明改成 TS 式的构建链（不用注解）。
 - 2026-12-21：值对象（`@Embed`、`@Embed(.{ .prefix })`）：元数据把它展开成 `字段.子字段` 的列（前缀默认 `字段_`），读写、建表、查询（`c.home.city`、
   条件、排序、投影）、编译期校验都认；可空的值对象（`?Address`）每列都是 NULL 时读回 null；整个实体的 select 由编译器把值对象拆成各列；单独用整个值对象
   （比较、单独选）是编译错误。编译器为此放开了编译期代码里的 `++`（属性里的前缀拼列名）。三个真库测过。还没做：只更新值对象的几个子字段、值对象套值对象。

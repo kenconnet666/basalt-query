@@ -5,13 +5,12 @@ SQLite 的迁移 Backend（query.migrate 的 Backend 接口）：历史表 schem
     const report = try migrate.up(sqlite.Migrator, a, &m, files, .{});
 *//
 
+import sql;
 import std.core.mem;
 import std.core.fmt;
 import std.core.c;
 import sqlite;
-import query.{Rendered};
 import migrate.{Migration, Applied};
-import .exec.{all};
 
 pub const Migrator = struct {
     a: mem.Allocator,
@@ -24,7 +23,7 @@ pub const Migrator = struct {
 
     pub fn applied(self: *Migrator, a: mem.Allocator) ![]Applied {
         const Row = struct { kind: []const u8, version: i64, description: []const u8, checksum: []const u8, success: i64 };
-        const rows = try all(a, self.db, Rendered{ .sql = fmt.alloc_print(a, $"select kind, version, description, checksum, success from {self.history} order by rowid"), .params = &.{} }, Row);
+        const rows = try sql.all(a, self.db, fmt.alloc_print(a, $"select kind, version, description, checksum, success from {self.history} order by rowid"), &.{}, Row);
         const out = mem.alloc(a, Applied, rows.len);
         for r, i in rows, [0..) {
             out[i] = .{ .kind = if (r.kind == "R") .repeatable else .versioned, .version = r.version as u64, .description = r.description, .checksum = undefined, .success = r.success != 0 };

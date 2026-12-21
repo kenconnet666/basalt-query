@@ -295,6 +295,31 @@ pub fn delete_where_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, sel: S
     return delete(a, d, .{ .table = sel.from, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
 }
 
+/// 按条件删除（db.query(q).delete()）：实体有 @SoftDelete（而且软删除这个拦截器开着）时同按主键删一样改成更新——标记列写成已删除、
+/// @Version 的列加一，拦截器的 delete_as 补的列也写；不然是 DELETE。条件取查询的 where（带 orderby / take 时只动排在前面的）
+pub fn delete_where_plan(E: type, a: mem.Allocator, d: Dialect, sel: Select, w: WriteCtx = .{}) !Deleted {
+    if (sel.group.len != 0) return error.delete_needs_a_single_table;
+    const meta = MetaOf(E).get();
+    const act = active_of(w);
+    var v = Values.init(a, meta);
+    if (meta.soft_delete >= 0 and act.soft_delete_on()) {
+        for f in #fields(E) {
+            if (#attr(f, SoftDelete) != null) v.set(f.name, deleted_value(f.type));
+        }
+    }
+    act.delete_as(&v);
+    const ic = w.ic ?? bare(a, sel);
+    if (v.len() == 0) return .{ .r = try delete(a, d, .{ .table = sel.from, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic }), .soft = false };
+    try finish_values(a, meta, &v, w);
+    var sets = List(Assign).init(a);
+    sets.append_slice(try assigns_of(a, meta, &v));
+    if (meta.version >= 0) { // 版本列照常加一：读过这些行的人按旧版本改会对不上
+        const vcol = meta.fields[meta.version as usize].column;
+        sets.push(.{ .column = vcol, .value = bin(a, .add, col_of(sel.from.alias, vcol), .{ .lit = .{ .int = 1 } }) });
+    }
+    return .{ .r = try update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic }), .soft = true };
+}
+
 // 按条件删、改的条件：查询带了 orderby / take / skip 时只动排在前面的那几行——
 // `主键 IN (SELECT k FROM (SELECT 主键 AS k … ORDER BY … LIMIT n) x)`：各家都认的写法
 // （PostgreSQL 的 DELETE 没有 LIMIT；MySQL 不许 IN 子查询里有 LIMIT、也不许直接读正在改的表，套一层派生表就行）

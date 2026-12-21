@@ -6,12 +6,11 @@ success = false（plan 看到它就报 failed_before、停下，等人手工收�
     const report = try migrate.up(mysql.Migrator, a, &m, files, .{});
 *//
 
+import sql;
 import std.core.mem;
 import std.core.fmt;
 import mysql;
-import query.{Rendered};
 import migrate.{Migration, Applied, split_statements};
-import .exec.{all};
 
 const lock_name = "basalt_query_migrate";
 
@@ -20,8 +19,8 @@ pub const Migrator = struct {
     conn: *mysql.Conn,
     history: []const u8 = "schema_history",
 
-    fn exec(self: *Migrator, sql: []const u8) !void {
-        var r = try self.conn.query(sql);
+    fn exec(self: *Migrator, text: []const u8) !void {
+        var r = try self.conn.query(text);
         r.deinit();
     }
 
@@ -31,7 +30,7 @@ pub const Migrator = struct {
 
     pub fn applied(self: *Migrator, a: mem.Allocator) ![]Applied {
         const Row = struct { kind: []const u8, version: i64, description: []const u8, checksum: []const u8, success: bool };
-        const rows = try all(a, self.conn, Rendered{ .sql = fmt.alloc_print(a, $"select kind, version, description, checksum, success from {self.history} order by id"), .params = &.{} }, Row);
+        const rows = try sql.all(a, self.conn, fmt.alloc_print(a, $"select kind, version, description, checksum, success from {self.history} order by id"), &.{}, Row);
         const out = mem.alloc(a, Applied, rows.len);
         for r, i in rows, [0..) {
             out[i] = .{ .kind = if (r.kind == "R") .repeatable else .versioned, .version = r.version as u64, .description = r.description, .checksum = undefined, .success = r.success };

@@ -5,12 +5,11 @@ PostgreSQL 的迁移 Backend（query.migrate 的 Backend 接口）：历史表 s
     const report = try migrate.up(postgres.Migrator, a, &m, files, .{});
 *//
 
+import sql;
 import std.core.mem;
 import std.core.fmt;
 import postgres;
-import query.{Rendered};
 import migrate.{Migration, Applied};
-import .exec.{all};
 
 const lock_key = "7312090611"; // advisory lock 的键：固定的数（basalt-query 的迁移）
 
@@ -19,8 +18,8 @@ pub const Migrator = struct {
     conn: *postgres.Conn,
     history: []const u8 = "schema_history", // 历史表名（同一个库里几套迁移互不干扰）
 
-    fn exec(self: *Migrator, sql: []const u8) !void {
-        var r = try self.conn.query(sql);
+    fn exec(self: *Migrator, text: []const u8) !void {
+        var r = try self.conn.query(text);
         r.deinit();
     }
 
@@ -30,7 +29,7 @@ pub const Migrator = struct {
 
     pub fn applied(self: *Migrator, a: mem.Allocator) ![]Applied {
         const Row = struct { kind: []const u8, version: i64, description: []const u8, checksum: []const u8, success: bool };
-        const rows = try all(a, self.conn, Rendered{ .sql = fmt.alloc_print(a, $"select kind, version, description, checksum, success from {self.history} order by applied_at, version"), .params = &.{} }, Row);
+        const rows = try sql.all(a, self.conn, fmt.alloc_print(a, $"select kind, version, description, checksum, success from {self.history} order by applied_at, version"), &.{}, Row);
         const out = mem.alloc(a, Applied, rows.len);
         for r, i in rows, [0..) {
             out[i] = .{ .kind = if (r.kind == "R") .repeatable else .versioned, .version = r.version as u64, .description = r.description, .checksum = undefined, .success = r.success };

@@ -301,21 +301,38 @@ query.sqlite / query.postgres / query.mysql  ──→  query  ──→  sql（
 
 ## 9. 用法速查（2026-12-21）
 
-读（LINQ，三个库同一个写法；`fetch` 在各适配包里）：
+会话（2026-12-21，用户定的：对照 easy-query-ts 的 `db` 和 Java 的 client）：拿着分配器、连接、拦截器、数据密钥、事务，读写都经它。
+分四层：**读什么**写在 LINQ 里（条件、排序、投影、导航、嵌套列表、视图）；**这一条查询的开关**是查询值的方法（`with_deleted()`、
+`no_interceptor("tenant")`、`for_update()`、`take` / `skip`）；**怎么执行**是 `db.query(q)` 上的出口；**会话级的**在 `db` 上（`begin`、`with_interceptors`）。
 
+    var db = sqlite.session(a, &conn);                       // 选项：sqlite.session(a, &conn, .{ .interceptors = …, .keys = … })
     const users = query.Source(User){};
-    const rows = try sqlite.to_list(a, &db, from u in users where u.age >= min_age orderby u.name select .{ u.id, u.name });
 
-写（实体的值 → 语句；`@Auto` 的字段由数据库生成，insert 不写、update 不改；按主键定位）：
+读（出口同 easy-query 的 toList / firstOrNull / singleOrNull / count / any / toPageResult / toMap / toSQL）：
 
-    try sqlite.insert(a, &db, User, &.{ ada, bob });                 // 几行一次写（超过方言的参数上限自动拆成几条）
-    const id = try sqlite.insert_one(a, &db, User, ada);             // 返回新主键（SQLite last_insert_rowid、MySQL LAST_INSERT_ID、PG RETURNING）
-    const n = try sqlite.update(a, &db, User, ada);                  // 返回影响的行数
-    _ = try sqlite.delete(a, &db, User, ada);
-    try sqlite.upsert(a, &db, User, &.{ ada });                      // 主键已经有就改成这一行的值（主键由调用的人给）
-    _ = try sqlite.update_where(a, &db, User, .{ .age = null as ?i32 }, from u in users where u.id < 10 select u.id);  // 改的字段是匿名结构体，字段名对着实体编译期检查
-    _ = try sqlite.delete_where(a, &db, from u in users where u.age < 18 select u.id);   // 条件取查询的 where（选什么无所谓；有 join 报错）
-    _ = try sqlite.delete_where(a, &db, (from u in users select u.id).all());           // 没写 where 要加 all()，不然报 no_where_condition
+    const rows = try db.query(from u in users where u.age >= min_age orderby u.name select .{ u.id, u.name }).to_list();
+    //   first / first_or_error / single / count / any / sum / min / max / avg / page(i, n) / to_map("id") / stream / explain / to_sql
+    const u = try db.find(User, 1);                           // 按主键；find_or_error 没有报 no_rows
+
+写实体（同 easy-query-ts 的 db.insert / update / delete 和 Java 的 insertable / updatable / deletable：入口 + 选项 + execute）：
+
+    _ = try db.insert(User).values(&.{ ada, bob }).execute();                 // 几行一次写（超过方言的参数上限自动拆成几条），返回行数
+    const id = try db.insert(User).value(ada).return_id();                   // 新主键（SQLite last_insert_rowid、MySQL LAST_INSERT_ID、PG RETURNING）
+    const row = try db.insert(User).value(ada).return_entity();              // 读回整行（库里的默认值、@Default）
+    _ = try db.insert(User).values(&.{ada}).on_conflict(.{}).execute();     // upsert：主键已经有就改成这一行的值
+    _ = try db.update(User).entity(ada).execute();                           // 按主键；.only(&.{"name"})、.ignore_version()、.entities(&rows)（批量）
+    _ = try db.delete(User).entity(ada).execute();                           // @SoftDelete 的是标记删除；.hard() 真删
+    //   每个构建器：.no_interceptor("tenant") / .use_interceptor(…) / .expect_rows(n)（行数不对报 unexpected_rows）
+
+按条件写（表达式更新、表达式删除：条件和值都是 LINQ，同 EF Core 的 ExecuteUpdate / ExecuteDelete）：
+
+    _ = try db.query(from u in users where u.vip select .{ .score = u.score + 10 }).update();   // select 的字段是要改的列，值是 SET 的表达式
+    _ = try db.query(from u in users where u.age < 18 select u).set(.{ .status = "minor" });  // 改成给的值，字段名对着实体编译期检查
+    _ = try db.query(from u in users where u.age < 18 select u.id).delete();                  // @SoftDelete 的是标记删除；.hard_delete() 真删
+    _ = try db.query((from u in users select u.id).all()).delete();                            // 没写 where 要加 all()，不然报 no_where_condition
+
+其他：`db.save(P, parent, "rel", children, .{})` / `db.remove(E, key, &.{"rel"})`（聚合）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
+`db.create_table(E)` / `db.drop_table(E)`、`db.begin(.{})`（事务：`tx.session` 是带着事务的会话）。
 
 类型钩子（用户自己的类型当列用）：类型里写 `pub const DbType = i64;`（库里存什么）、`pub fn to_db(self) DbType`、`pub fn from_db(x: DbType) Self`（或 `!Self`）。
 读、写、条件里的参数都走它；可选的 `?Self` 的 NULL 是 null，不进钩子。
@@ -324,7 +341,7 @@ query.sqlite / query.postgres / query.mysql  ──→  query  ──→  sql（
 出错的语句会被忘掉重新准备）。
 
 行为属性（实体字段上，三个库都测过）：
-- `@SoftDelete deleted: bool`：`delete` 不真删、改成 `UPDATE … SET deleted = true`（有 `@Version` 的同时把版本加一）；读（根表、join 的 `ON`、导航的 `LEFT JOIN`、`any` / `count` 的子查询、嵌套投影的子查询）都只看没删的；要真删用 `hard_delete`（`query.write.hard_delete_stmt`）。
+- `@SoftDelete deleted: bool`：`delete` 不真删、改成 `UPDATE … SET deleted = true`（有 `@Version` 的同时把版本加一）；读（根表、join 的 `ON`、导航的 `LEFT JOIN`、`any` / `count` 的子查询、嵌套投影的子查询）都只看没删的；要真删用 `db.delete(E).entity(row).hard()`（按条件的是 `db.query(q).hard_delete()`）。
 - `@Version rev: u32`：`update` 写 `rev = 旧值 + 1`、`WHERE … AND rev = 旧值`；返回的影响行数是 0 就是别人先改过了（乐观锁冲突）；`delete` 同理。
 - 回收站：`(from … select …).with_deleted()`，这条查询的根表和显式 join 的表里已删的也读出来（导航、`any` / `count`、嵌套投影还是只看没删的；这条查询的 Plan 在运行时翻）。
 - `@InsertOnly`：`update` 不改这一列。`@Default(.{ .by = f })`：insert 时这一列是 0 就调 `f()`。`@OnUpdate(.{ .by = f })`：`update` 时这一列写 `f()` 的值（`f` 是 `fn () i64`）。
