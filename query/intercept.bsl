@@ -82,6 +82,23 @@ pub const Interceptor = interface {
         _ = self;
         _ = ev;
     }
+
+    /// 会话执行的每一条语句（读、写）执行完以后：SQL、参数、改了几行 / 读了几行、用了多久、出错了是什么（对照 easy-query-ts 的 onExecute）——
+    /// 慢查询日志、指标、调试。不能报错（只看）
+    fn on_execute(self: *Self, ev: *const ExecEvent) void {
+        _ = self;
+        _ = ev;
+    }
+};
+
+/// 执行了的一条语句
+pub const ExecEvent = struct {
+    sql: []const u8,
+    params: []const Value,
+    affected: u64 = 0, // 写：改了几行
+    rows: usize = 0, // 读：读到几行
+    elapsed_ns: u64 = 0,
+    failed: ?anyerror = null,
 };
 
 /// 一次写入写了什么
@@ -391,6 +408,14 @@ pub const Active = struct {
             if (x.wants_before()) return true;
         }
         return false;
+    }
+
+    pub fn on_execute(self: *const Active, ev: *const ExecEvent) void {
+        for i in self.list {
+            if (!self.on(i)) continue;
+            var x = i;
+            x.on_execute(ev);
+        }
     }
 
     pub fn after_write(self: *const Active, ev: *const WriteEvent) !void {

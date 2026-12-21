@@ -10,6 +10,7 @@ SQLite / MySQL 看 Exec.last_insert_id）、SQL 怎么写。
 *//
 
 import std.core.mem;
+import std.core.time;
 import std.core.fmt;
 import std.core.collections.{List};
 import sql;
@@ -97,6 +98,17 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return out.to_owned_slice();
             }
 
+            // 执行一条写的语句，报给拦截器的 on_execute（SQL、参数、改了几行、用了多久、出错了没有）
+            fn exec(self: *const Session, a: mem.Allocator, w: WriteCtx, r: Rendered) !sql.Exec {
+                const t0 = time.Instant.now();
+                const res = run(a, self.conn, r) catch |e| {
+                    if (w.ic) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .elapsed_ns = time.Instant.now().since(t0).ns, .failed = e });
+                    return e;
+                };
+                if (w.ic) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .affected = res.affected, .elapsed_ns = time.Instant.now().since(t0).ns });
+                return res;
+            }
+
             fn event(self: *const Session, w: WriteCtx, ev: WriteEvent) !void {
                 var x = ev;
                 x.values = w.seen.!.items;
@@ -125,7 +137,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             pub fn insert(self: *const Session, a: mem.Allocator, E: type, rows: []const E) !void {
                 const w = try self.wctx(a, .{});
                 var n: u64 = 0;
-                for st in try insert_stmts(E, a, d, rows, w) { n += (try run(a, self.conn, st)).affected; }
+                for st in try insert_stmts(E, a, d, rows, w) { n += (try self.exec(a, w, st)).affected; }
                 try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
             }
 
@@ -209,7 +221,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     switch (opts.removed) {
                         .keep => {},
                         .delete => _ = try self.delete(a, Child, e),
-                        .unlink => _ = (try run(a, self.conn, try unlink_stmt(Child, a, d, fk, e, w))).affected,
+                        .unlink => _ = (try self.exec(a, w, try unlink_stmt(Child, a, d, fk, e, w))).affected,
                     }
                 }
                 return .{ .parent = p, .children = out.to_owned_slice() };
@@ -218,14 +230,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             pub fn upsert(self: *const Session, a: mem.Allocator, E: type, rows: []const E, opts: UpsertOptions = .{}) !void {
                 const w = try self.wctx(a, .{});
                 var n: u64 = 0;
-                for st in try upsert_stmts(E, a, d, rows, w, opts) { n += (try run(a, self.conn, st)).affected; }
+                for st in try upsert_stmts(E, a, d, rows, w, opts) { n += (try self.exec(a, w, st)).affected; }
                 try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
             }
 
             pub fn update(self: *const Session, a: mem.Allocator, E: type, row: E) !u64 {
                 const w = try self.wctx(a, .{});
                 const before = try self.before_of(a, E, row, w);
-                const n = (try run(a, self.conn, try update_stmt(E, a, d, row, w))).affected;
+                const n = (try self.exec(a, w, try update_stmt(E, a, d, row, w))).affected;
                 try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n, .before = before });
                 return n;
             }
@@ -233,7 +245,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             /// 按主键只改这几个字段（update_only_stmt），返回改了几行
             pub fn update_only(self: *const Session, a: mem.Allocator, E: type, row: E, comptime fields: []const []const u8) !u64 {
                 const w = try self.wctx(a, .{});
-                const n = (try run(a, self.conn, try update_only_stmt(E, a, d, row, fields, w))).affected;
+                const n = (try self.exec(a, w, try update_only_stmt(E, a, d, row, fields, w))).affected;
                 try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
                 return n;
             }
@@ -242,7 +254,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             pub fn update_many(self: *const Session, a: mem.Allocator, E: type, rows: []const E) !u64 {
                 const w = try self.wctx(a, .{});
                 var n: u64 = 0;
-                for st in try update_many_stmts(E, a, d, rows, w) { n += (try run(a, self.conn, st)).affected; }
+                for st in try update_many_stmts(E, a, d, rows, w) { n += (try self.exec(a, w, st)).affected; }
                 try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
                 return n;
             }
@@ -251,7 +263,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const w = try self.wctx(a, .{});
                 const before = try self.before_of(a, E, row, w);
                 const dp = try delete_plan(E, a, d, row, w);
-                const n = (try run(a, self.conn, dp.r)).affected;
+                const n = (try self.exec(a, w, dp.r)).affected;
                 try self.event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .soft = dp.soft, .before = before });
                 return n;
             }
@@ -259,7 +271,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             pub fn hard_delete(self: *const Session, a: mem.Allocator, E: type, row: E) !u64 {
                 const w = try self.wctx(a, .{});
                 const before = try self.before_of(a, E, row, w);
-                const n = (try run(a, self.conn, try hard_delete_stmt(E, a, d, row, w))).affected;
+                const n = (try self.exec(a, w, try hard_delete_stmt(E, a, d, row, w))).affected;
                 try self.event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .before = before });
                 return n;
             }
@@ -269,7 +281,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 try q.check_bulk();
                 const sel = try q.plan(a);
                 const w = try self.wctx(a, sel.toggle);
-                const n = (try run(a, self.conn, try delete_where_stmt(a, d, q.metas[0](), sel, w))).affected;
+                const n = (try self.exec(a, w, try delete_where_stmt(a, d, q.metas[0](), sel, w))).affected;
                 try self.event(w, .{ .kind = .delete, .table = sel.from.name, .affected = n });
                 return n;
             }
@@ -279,7 +291,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 try q.check_bulk();
                 const sel = try q.plan(a);
                 const w = try self.wctx(a, sel.toggle);
-                const n = (try run(a, self.conn, try update_json_stmt(E, a, d, field, edits, sel, w))).affected;
+                const n = (try self.exec(a, w, try update_json_stmt(E, a, d, field, edits, sel, w))).affected;
                 try self.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
                 return n;
             }
@@ -288,7 +300,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 try q.check_bulk();
                 const sel = try q.plan(a);
                 const w = try self.wctx(a, sel.toggle);
-                const n = (try run(a, self.conn, try update_where_stmt(E, a, d, sets, sel, w))).affected;
+                const n = (try self.exec(a, w, try update_where_stmt(E, a, d, sets, sel, w))).affected;
                 try self.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
                 return n;
             }
@@ -522,7 +534,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             try ic.check();
             if (Q.has_nested) return fetch_nested(Ops, a, conn, q, ic);
             sel.ic = ic;
-            return all_decrypted(a, conn, try select(a, d, sel), Q.Row, sel.items, keys);
+            const r = try select(a, d, sel);
+            if (s == null) return all_decrypted(a, conn, r, Q.Row, sel.items, keys);
+            const t0 = time.Instant.now(); // 会话上的读：报给拦截器的 on_execute
+            const rows = all_decrypted(a, conn, r, Q.Row, sel.items, keys) catch |e| {
+                ic.on_execute(&.{ .sql = r.sql, .params = r.params, .elapsed_ns = time.Instant.now().since(t0).ns, .failed = e });
+                return e;
+            };
+            ic.on_execute(&.{ .sql = r.sql, .params = r.params, .rows = rows.len, .elapsed_ns = time.Instant.now().since(t0).ns });
+            return rows;
         }
 
         // 结果里有 @Encrypted 的列：游标外面包一层，读那几列时先解密（会话上没有那把密钥报 key_missing）；没有就照常

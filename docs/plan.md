@@ -59,6 +59,8 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：执行钩子：拦截器加默认方法 `on_execute(ev: *const ExecEvent)`（SQL、参数、改了几行 / 读了几行、用了多少纳秒、出错了是什么；对照 easy-query-ts 的 onExecute），
+  会话上的 fetch 和各种写都报（自己定的：挂在已有的拦截器上，不另起一套回调）。没报的：insert_one / insert_returning 的主键、读回整行，stream，嵌套投影。SQLite 测过。
 - 2026-12-21：`stream(a, conn, q)`（会话上也有）：一行一行读（驱动的游标是流式的），`var rows = try stream(…); defer rows.deinit(); while (try rows.next()) |r| …`；
   解码同 fetch（解密、JSON 列），包装每一行现做（指着游标，不放进按值返回的结构体）。嵌套投影不行（编译错误）。三个真库测过。
 - 2026-12-21：两个 from（cross join，每一对，条件写在 where 里）：编译器当 ON 恒真的内连接（拦截器的条件照常进 ON），库不用改。三个真库测过。

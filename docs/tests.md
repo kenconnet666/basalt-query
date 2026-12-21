@@ -411,7 +411,7 @@
 | ${name}: explicit joins / rejects joins after select and joins without a condition | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: native SQL and execution hooks / runs db.sql with bound values, expanded arrays and quoted identifiers | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: native SQL and execution hooks / rejects undefined values and empty arrays instead of sending a broken statement | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: native SQL and execution hooks / reports every statement to onExecute, with rows, duration and errors | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: native SQL and execution hooks / reports every statement to onExecute, with rows, duration and errors | 已移植 | sqlite/exec_test.bsl 执行钩子 | 拦截器的 on_execute |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / aggregates a whole query without groupBy | 已移植 | collect count / sum / min / max / avg |  |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / returns null for aggregates over no rows | 已移植 | 没有行时 sum / min / max / avg 是 null |  |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / refuses aggregates combined with limit | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

@@ -1362,6 +1362,46 @@ test "按 JSON 数组的元素过滤：o.body.items.any(|i| => …) / count()（
     try #expect(none.len == 1 and none[0] == 3);
 }
 
+// 执行钩子：记下看到的语句
+const Spy = struct {
+    count: usize = 0,
+    reads: usize = 0,
+    writes: u64 = 0,
+    failed: usize = 0,
+    last_sql: []const u8 = "",
+    pub fn name(self: *Spy) []const u8 {
+        _ = self;
+        return "spy";
+    }
+    pub fn on_execute(self: *Spy, ev: *const query.ExecEvent) void {
+        self.count += 1;
+        self.reads += ev.rows;
+        self.writes += ev.affected;
+        if (ev.failed != null) self.failed += 1;
+        self.last_sql = ev.sql;
+    }
+};
+
+test "执行钩子：会话的每条语句报给拦截器的 on_execute（SQL、读了几行、改了几行、出错）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table up_users(id integer primary key, name text, age integer)");
+    const users = query.Source(UpUser){};
+    var spy = Spy{};
+    const ics = [_]query.Interceptor{&spy as query.Interceptor};
+    const s = session(&db, .{ .interceptors = ics[0..] });
+    try s.insert(a, UpUser, &.{ .{ .id = 1, .name = "a", .age = 1 }, .{ .id = 2, .name = "b", .age = 2 } });
+    try #expect(spy.count == 1 and spy.writes == 2 and spy.last_sql.starts_with("INSERT"));
+    const got = try s.fetch(a, from u in users select u.id);
+    try #expect(got.len == 2 and spy.count == 2 and spy.reads == 2 and spy.last_sql.starts_with("SELECT"));
+    // 出错的语句也报（主键冲突）
+    if (s.insert(a, UpUser, &.{.{ .id = 1, .name = "dup", .age = 0 }})) |_| try #expect(false) else |_| {}
+    try #expect(spy.count == 3 and spy.failed == 1);
+}
+
 @Table(.{ .name = "people_enc" })
 const PersonEnc = struct {
     @Pk @Auto id: i64,

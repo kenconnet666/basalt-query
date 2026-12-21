@@ -160,6 +160,7 @@ query/intercept.bsl）。拦截器是一个接口，`name` 必须给，其余方
 | `before_insert(row: *Values)` / `before_update(set: *Values)` | 插入的每一行、更新的 set（实体更新、update_where）在加密、渲染之前：`set` / `fill` / `remove` 按字段名改值 |
 | `delete_as(set: *Values)` | 删除前问：放了值就改成 UPDATE 这些列（逻辑删除、删除人） |
 | `after_write(ev: *const WriteEvent)` | 写入成功之后：种类、表、影响行数、是不是改成了逻辑删除、写了什么（`ev.values`：拦截器处理完、加密之前的明文）、改之前的整行（`ev.before`） |
+| `on_execute(ev: *const ExecEvent)` | 会话执行的每条语句（读、写）执行完以后：SQL、参数、改了几行 / 读了几行、用了多久、出错了没有（慢查询日志、指标） |
 | `wants_before()` | true：按实体 update / delete 之前先按主键读一次原来的整行（多一条 SELECT）；按条件的 update_where / delete_where 不给 |
 | `enabled()` / `protected()` | 默认关着（要 use 才生效）/ 受保护（全关时还在，只能按名字关） |
 
