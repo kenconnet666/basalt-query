@@ -59,6 +59,8 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：两层的嵌套投影（用户 → 帖子（带作者的导航）→ 评论）：一层一条 `IN` 子查询；有下一层的子查询多选子行自己的主键（驱动加 `decode_keyed2_owned`），
+  `fetch_nested` 改成按类型递归的 `attach`；`Nested(R, E)` 带上子行的实体；`plan_nested` 的基可以是外一层嵌套投影的变量（`var_meta`）。三个真库测过。
 - 2026-12-21：select 里的多对一导航（`u.company.name`，LEFT JOIN，`?T`）、关系上的聚合（`u.posts.count()` / `count(|p| => …)` / `sum` / `min` / `max` / `avg`，标量子查询）、
   套着的对象（`.stats = .{ … }` 拆成列，驱动的 `sql.decode` 按新内建 `#is_anon` 拼回）：编译器在 lambda 里换成只为推类型的替身（`Src.nav_of` / `sum_of`……），ORM 加 `rel_agg` 节点。
   原来这些在 select 里都只报一个“推不出类型”。三个真库测过（easy-query-ts 的 selects nullable navigations, aggregates and nested objects）。

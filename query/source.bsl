@@ -279,10 +279,11 @@ pub fn Query(R: type, K: type) type {
             return count_rows(a, try c.plan(a));
         }
 
-        /// 结果行里字段 name 对应的嵌套投影是树里的第几项
-        pub fn nested_index(self: *const Query(R, K), name: []const u8) ?usize {
+        /// 范围变量 owner（主查询是 0，两层的是外一层嵌套投影的变量号）的行里字段 name 对应的嵌套投影是树里的第几项
+        pub fn nested_index(self: *const Query(R, K), name: []const u8, owner: i64) ?usize {
             for t, i in self.tree.nested, [0..) {
-                if (t.field == name) return i;
+                const o = self.tree.nodes[t.owner];
+                if (t.field == name and o.kind == .var_ and o.n == owner) return i;
             }
             return null;
         }
@@ -309,21 +310,27 @@ pub fn Opt(T: type) type {
     return ?T;
 }
 
-/// 嵌套投影的占位类型（select 里 `.posts = from p in u.posts select …` 在结果行里的字段）：items 是子查询的结果
-pub fn Nested(R: type) type {
+/// 嵌套投影的占位类型（select 里 `.posts = from p in u.posts select …` 在结果行里的字段）：items 是子查询的结果；
+/// E 是子行的实体（子行下面还有一层时按它的主键拼孙行）
+pub fn Nested(R: type, E: type) type {
     return struct {
         pub const Item = R;
+        pub const Entity = E;
         pub const is_nested = true;
         items: []const R = &.{},
     };
 }
 
-/// Nested(R) 的 R（类型函数：循环里的 f.type 不能直接点出里面的类型）
+/// Nested(R, E) 的 R、E（类型函数：循环里的 f.type 不能直接点出里面的类型）
 pub fn ItemOf(N: type) type {
     return N.Item;
 }
 
-fn has_nested_field(R: type) bool {
+pub fn EntityOf(N: type) type {
+    return N.Entity;
+}
+
+pub fn has_nested_field(R: type) bool {
     if (#type_kind(R) != .struct_) return false;
     for f in #fields(R) {
         if (#has_decl(f.type, "is_nested")) return true;
@@ -588,7 +595,7 @@ fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
         }
 
         /// 嵌套投影的占位：结果行里这个字段的类型是 Nested(子查询每行的类型)，值由适配器的第二条查询填
-        pub fn nest(self: Src(E, opt, skip), f: Fn(Entity) $R) Nested(R) {
+        pub fn nest(self: Src(E, opt, skip), f: Fn(Entity) $R) Nested(R, E) {
             _ = self;
             _ = f;
             return .{};

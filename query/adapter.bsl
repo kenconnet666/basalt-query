@@ -520,6 +520,17 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
                 return out.to_owned_slice();
             }
+
+            /// 同 rows，外键后面再读一列子行自己的主键（两层的嵌套投影）
+            pub fn rows2(a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, Own: type) ![]sql.Keyed2(Row, Key, Own) {
+                var cur = try conn.cursor(r.sql, r.params);
+                defer cur.deinit();
+                var out = List(sql.Keyed2(Row, Key, Own)).init(a);
+                while (try cur.next()) {
+                    out.push(try sql.decode_keyed2_owned(a, Row, Key, Own, &cur));
+                }
+                return out.to_owned_slice();
+            }
         };
 
         /// 跑一个 LINQ 写出来的查询（query.Query(R, K)；有嵌套投影的再发子查询拼回）

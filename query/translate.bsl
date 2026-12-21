@@ -549,9 +549,9 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
 pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const Value, params: []const Value) !Select {
     const term = tree.nested[ti];
     var t = Tr{ .a = a, .tree = tree, .params = params, .joins = List(Join).init(a), .seen = List(Seen).init(a), .bound = List(InnerVar).init(a), .next_alias = tree.vars.len };
-    const root = tree.vars[0].meta();
     const owner = tree.nodes[term.owner];
-    if (owner.kind != .var_ or owner.n != 0) return error.unsupported_nested_owner;
+    if (owner.kind != .var_) return error.unsupported_nested_owner;
+    const root = try var_meta(tree, owner.n); // 关系的基：主查询的实体，或者外一层嵌套投影的目标实体（两层）
     const r = root.rel(term.rel) ?? return error.unknown_member;
     if (r.kind != .has_many and r.kind != .many_to_many) return error.unsupported_navigation;
     const m2m = r.kind == .many_to_many;
@@ -569,6 +569,10 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     }
     const fk = if (m2m) col_of(mid_alias, column_of(mid, r.through_from[0])) else col_of(alias, column_of(target, r.to[0]));
     items.push(.{ .expr = fk });
+    if (nested_children(tree, term.var_)) { // 子行下面还有一层：再选子行自己的主键（解码成 Keyed2 的 own，孙行按它拼回）
+        if (target.pk.len != 1) return error.nested_needs_single_pk;
+        items.push(.{ .expr = col_of(alias, column_of(target, target.pk[0])) });
+    }
     const key_exprs = mem.alloc(a, Expr, keys.len);
     for k, i in keys, [0..) {
         key_exprs[i] = .{ .value = k };
@@ -601,6 +605,29 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
         .order = order.to_owned_slice(),
         .auto_alias = true,
     };
+}
+
+// 范围变量 n 的实体：0 是主查询的；嵌套投影的变量是它那一项的关系的目标（外一层的再往上找）
+fn var_meta(tree: *const Tree, n: i64) !*const Meta {
+    if (n == 0) return tree.vars[0].meta();
+    for term in tree.nested {
+        if (term.var_ as i64 != n) continue;
+        const owner = tree.nodes[term.owner];
+        if (owner.kind != .var_ or owner.n == n) return error.unsupported_nested_owner;
+        const base = try var_meta(tree, owner.n);
+        const r = base.rel(term.rel) ?? return error.unknown_member;
+        return r.target();
+    }
+    return error.unsupported_nested_owner;
+}
+
+/// 范围变量 v（嵌套投影的）下面还有没有嵌套投影
+pub fn nested_children(tree: *const Tree, v: u32) bool {
+    for term in tree.nested {
+        const owner = tree.nodes[term.owner];
+        if (owner.kind == .var_ and owner.n == v as i64) return true;
+    }
+    return false;
 }
 
 // 每个父行最多 n 条（参照 easy-query-ts 的 per-parent limit、linq2db 的做法）：子查询里按外键分区编号，外面只要编号 <= n 的

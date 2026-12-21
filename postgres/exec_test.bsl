@@ -1087,6 +1087,7 @@ const DnPost = struct {
 
     pub const relations = comptime .{
         .comments = has_many(DnComment, .{ .to = &.{"post_id"} }),
+        .user = belongs_to(DnUser, .{ .from = &.{"user_id"} }),
     };
 };
 
@@ -1099,7 +1100,7 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     const a = arena.allocator();
     var conn = open(testing.allocator()) ?? return;
     defer conn.close();
-    var r0 = try conn.query("drop table if exists dn_comments; drop table if exists dn_posts; drop table if exists dn_users; drop table if exists dn_companies; create table dn_companies(id bigint primary key, name text); create table dn_users(id bigint primary key, company_id bigint, name text, age bigint); create table dn_posts(id bigint primary key, user_id bigint, title text); create table dn_comments(id bigint primary key, post_id bigint, body text); insert into dn_companies values (1, 'acme'), (2, 'globex'); insert into dn_users values (1, 1, 'alice', 30), (2, 2, 'bob', 17), (3, null, 'carol', 40); insert into dn_posts values (1, 1, 'hi'), (2, 2, 'yo'); insert into dn_comments values (1, 1, 'nice')");
+    var r0 = try conn.query("drop table if exists dn_comments; drop table if exists dn_posts; drop table if exists dn_users; drop table if exists dn_companies; create table dn_companies(id bigint primary key, name text); create table dn_users(id bigint primary key, company_id bigint, name text, age bigint); create table dn_posts(id bigint primary key, user_id bigint, title text); create table dn_comments(id bigint primary key, post_id bigint, body text); insert into dn_companies values (1, 'acme'), (2, 'globex'); insert into dn_users values (1, 1, 'alice', 30), (2, 2, 'bob', 17), (3, null, 'carol', 40); insert into dn_posts values (1, 1, 'hi'), (2, 2, 'yo'); insert into dn_comments values (1, 1, 'nice'), (2, 1, 'thanks')");
     r0.deinit();
     const users = query.Source(DnUser){};
     const companies = query.Source(DnCompany){};
@@ -1120,4 +1121,18 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     try #expect(stats.len == 3 and stats[0].company.! == "acme" and stats[2].company == null);
     try #expect(stats[0].stats.posts == 1 and stats[0].stats.hi == 1 and stats[1].stats.hi == 0 and stats[2].stats.posts == 0);
     try #expect(stats[0].stats.max.! == "hi" and stats[2].stats.max == null);
+    // 两层的嵌套投影：用户 → 帖子（带作者的导航）→ 评论；一层一条 IN 子查询
+    const trees = try fetch(a, &conn, from u in users orderby u.id select .{
+        .name = u.name,
+        .posts = from p in u.posts orderby p.id descending select .{
+            .title = p.title,
+            .author = p.user.name,
+            .comments = from c in p.comments orderby c.id select .{ .body = c.body },
+        },
+    });
+    try #expect(trees.len == 3 and trees[0].posts.items.len == 1 and trees[2].posts.items.len == 0);
+    const first_post = trees[0].posts.items[0];
+    try #expect(first_post.title == "hi" and first_post.author.! == "alice" and first_post.comments.items.len == 2);
+    try #expect(first_post.comments.items[0].body == "nice" and first_post.comments.items[1].body == "thanks");
+    try #expect(trees[1].posts.items[0].comments.items.len == 0);
 }

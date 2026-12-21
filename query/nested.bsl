@@ -11,7 +11,8 @@ import std.core.collections.{HashMap};
 import .plan.{Value};
 import .intercept.{Active};
 import .render.{select};
-import .source.{ItemOf};
+import .source.{ItemOf, EntityOf, has_nested_field};
+import .meta.{PkType};
 import sql.{value_of};
 
 // 键是文本时拷一份（驱动给的文本只到下一次取行前有效）
@@ -25,45 +26,78 @@ pub fn fetch_nested(Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Act
     sel.ic = ic;
     const main = try Ops.rows(a, conn, try select(a, Ops.dialect, sel), Q.Row, Q.Key);
     const out = mem.alloc(a, Q.Row, main.len);
-    const keys = mem.alloc(a, Value, main.len);
-    var parent_of = HashMap(Q.Key, usize){}; // 父键 → 父行的下标
-    defer parent_of.deinit(a);
+    const own = mem.alloc(a, Q.Key, main.len);
     for m, i in main, [0..) {
         out[i] = m.row;
-        keys[i] = value_of(m.key);
-        parent_of.put(a, m.key, i);
+        own[i] = m.key;
     }
-    if (main.len == 0) return out;
-    for f in #fields(Q.Row) {
+    try attach(Ops, a, conn, q, ic, Q.Row, Q.Key, out, own, 0);
+    return out;
+}
+
+// 给 rows（它们自己的键是 own，范围变量号是 owner：主查询 0）填上 Row 里的每个嵌套投影：一项一条子查询（外键 IN (own…)），
+// 子行下面还有一层时子查询多选子行自己的主键，先给子行填好（递归）再按外键分到父行
+fn attach(Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Active, Row: type, Key: type, rows: []Row, own: []const Key, owner: i64) !void {
+    if (rows.len == 0) return;
+    const keys = mem.alloc(a, Value, rows.len);
+    var parent_of = HashMap(Key, usize){}; // 父键 → 父行的下标
+    defer parent_of.deinit(a);
+    for k, i in own, [0..) {
+        keys[i] = value_of(k);
+        parent_of.put(a, k, i);
+    }
+    for f in #fields(Row) {
         if (#has_decl(f.type, "is_nested")) {
-            const ti = q.nested_index(f.name) ?? return error.nested_unmapped;
+            const ti = q.nested_index(f.name, owner) ?? return error.nested_unmapped;
             const Item = ItemOf(f.type);
             var csel = try q.plan_nested(a, ti, keys);
             csel.ic = ic;
-            const child = try Ops.rows(a, conn, try select(a, Ops.dialect, csel), Item, Q.Key);
+            const r = try select(a, Ops.dialect, csel);
+            var items: []Item = &.{};
+            var fks: []Key = &.{};
+            if (has_nested_field(Item)) {
+                const Own = PkType(EntityOf(f.type));
+                const child = try Ops.rows2(a, conn, r, Item, Key, Own);
+                items = mem.alloc(a, Item, child.len);
+                fks = mem.alloc(a, Key, child.len);
+                const child_own = mem.alloc(a, Own, child.len);
+                for c, i in child, [0..) {
+                    items[i] = c.row;
+                    fks[i] = c.key;
+                    child_own[i] = c.own;
+                }
+                try attach(Ops, a, conn, q, ic, Item, Own, items, child_own, q.tree.nested[ti].var_);
+            } else {
+                const child = try Ops.rows(a, conn, r, Item, Key);
+                items = mem.alloc(a, Item, child.len);
+                fks = mem.alloc(a, Key, child.len);
+                for c, i in child, [0..) {
+                    items[i] = c.row;
+                    fks[i] = c.key;
+                }
+            }
             // 每个父行有几个子行，再按子行出现的顺序填
-            const counts = mem.alloc(a, usize, main.len);
-            for i in [0..main.len) {
+            const counts = mem.alloc(a, usize, rows.len);
+            for i in [0..rows.len) {
                 counts[i] = 0;
             }
-            for c in child {
-                if (parent_of.get(c.key)) |pi| counts[pi] += 1;
+            for k in fks {
+                if (parent_of.get(k)) |pi| counts[pi] += 1;
             }
-            const groups = mem.alloc(a, []Item, main.len);
-            for i in [0..main.len) {
+            const groups = mem.alloc(a, []Item, rows.len);
+            for i in [0..rows.len) {
                 groups[i] = mem.alloc(a, Item, counts[i]);
                 counts[i] = 0;
             }
-            for c in child {
-                if (parent_of.get(c.key)) |pi| {
-                    groups[pi][counts[pi]] = c.row;
+            for k, ci in fks, [0..) {
+                if (parent_of.get(k)) |pi| {
+                    groups[pi][counts[pi]] = items[ci];
                     counts[pi] += 1;
                 }
             }
-            for i in [0..main.len) {
-                #field(out[i], f.name) = .{ .items = groups[i] };
+            for i in [0..rows.len) {
+                #field(rows[i], f.name) = .{ .items = groups[i] };
             }
         }
     }
-    return out;
 }
