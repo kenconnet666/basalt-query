@@ -38,5 +38,6 @@ pub const postgres_dialect = Dialect{
     .func_name = func_name,
     .offset_needs_limit = false,
     .func_sql = ansi_func_sql,
+    .json_style = .postgres,
     .max_params = 65535,
 };

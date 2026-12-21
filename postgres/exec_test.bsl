@@ -830,6 +830,23 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     try #expect(try update(a, &conn, Pref, first) == 1);
     const again = try fetch(a, &conn, from p in prefs where p.id == 1 select p.settings);
     try #expect(again[0].level == 5 and again[0].theme == "light");
+    // 改 JSON 的一部分（一条 UPDATE）：换值（字符串按 JSON 写，带引号的也对）、数组后面加、先加一个键再删掉
+    const edits = [_]query.JsonEdit{
+        query.JsonEdit.set(a, &.{"level"}, 7 as i64),
+        query.JsonEdit.set(a, &.{"theme"}, "it's \"b\""),
+        query.JsonEdit.append(a, &.{"tags"}, "z"),
+        query.JsonEdit.set(a, &.{"note"}, "tmp"),
+    };
+    try #expect(try update_json(a, &conn, Pref, "settings", edits[0..], from p in prefs where p.id == 1 select p.id) == 1);
+    const edited = try fetch(a, &conn, from p in prefs where p.id == 1 select p.settings);
+    try #expect(edited[0].level == 7 and edited[0].theme == "it's \"b\"" and edited[0].tags.len == 3 and edited[0].tags[2] == "z");
+    const drop = [_]query.JsonEdit{query.JsonEdit.remove(&.{"note"})};
+    _ = try update_json(a, &conn, Pref, "settings", drop[0..], from p in prefs where p.id == 1 select p.id);
+    const raw = try all(a, &conn, .{ .sql = "select settings from j_prefs where id = 1", .params = &.{} }, []const u8);
+    try #expect(raw.len == 1 and !raw[0].contains("note") and raw[0].contains("level"));
+    // 路径里只认字母、数字、下划线
+    const bad = [_]query.JsonEdit{query.JsonEdit.remove(&.{"x'; drop"})};
+    if (update_json(a, &conn, Pref, "settings", bad[0..], from p in prefs where p.id == 1 select p.id)) |_| try #expect(false) else |_| {}
 }
 
 @Table(.{ .name = "people_enc" })

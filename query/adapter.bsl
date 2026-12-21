@@ -17,7 +17,7 @@ import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .render;
 import .meta.{MetaOf, PkType, RelTarget};
-import .write.{update_many_stmts, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
+import .write.{update_many_stmts, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col, int, bin};
 import .translate.{hook_of};
@@ -261,6 +261,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return n;
             }
 
+            /// 按条件改 JSON 列的几处（update_json_stmt），返回改了几行
+            pub fn update_json(self: *const Session, a: mem.Allocator, E: type, comptime field: []const u8, edits: []const JsonEdit, q: $Q) !u64 {
+                try q.check_bulk();
+                const sel = try q.plan(a);
+                const w = try self.wctx(a, sel.toggle);
+                const n = (try run(a, self.conn, try update_json_stmt(E, a, d, field, edits, sel, w))).affected;
+                try self.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
+                return n;
+            }
+
             pub fn update_where(self: *const Session, a: mem.Allocator, E: type, sets: $S, q: $Q) !u64 {
                 try q.check_bulk();
                 const sel = try q.plan(a);
@@ -430,6 +440,13 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             try q.check_bulk();
             const sel = try q.plan(a);
             return (try run(a, conn, try delete_where_stmt(a, d, q.metas[0](), sel))).affected;
+        }
+
+        /// 按条件改 JSON 列的几处（json_set / jsonb_set / JSON_SET，一条 UPDATE），返回改了几行
+        pub fn update_json(a: mem.Allocator, conn: *C, E: type, comptime field: []const u8, edits: []const JsonEdit, q: $Q) !u64 {
+            try q.check_bulk();
+            const sel = try q.plan(a);
+            return (try run(a, conn, try update_json_stmt(E, a, d, field, edits, sel))).affected;
         }
 
         /// 按条件批量更新：sets 是要改的字段（`.{ .price = … }`），条件取一个查询的 where；返回改了几行

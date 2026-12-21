@@ -26,7 +26,7 @@ import .translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
 import .dialect.{Dialect};
 import .meta.{MetaOf, Meta, PkType};
-import .plan.{Expr, Assign, Value, InList, col, col_of, bin, in_list, case_on};
+import .plan.{Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col, col_of, bin, in_list, case_on};
 import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select, SelectItem};
 import sql.{value_of};
@@ -284,6 +284,47 @@ fn bulk_where(a: mem.Allocator, meta: *const Meta, sel: Select) !?Expr {
     const l = mem.create(a, InList);
     l.* = .{ .expr = col_of(sel.from.alias, pk), .items = &.{}, .sel = outer };
     return .{ .in_list = l };
+}
+
+/// 改 JSON 列的一处（update_json）：路径是几段键（只认字母、数字、下划线），值写成 JSON（字符串、数字、结构体都按 JSON 写进去）
+pub const JsonEdit = struct {
+    op: JsonOp,
+    path: []const []const u8,
+    value: []const u8 = "", // JSON 文本
+
+    /// 路径上换成 v（没有就加上）
+    pub fn set(a: mem.Allocator, path: []const []const u8, v: $T) JsonEdit {
+        return .{ .op = .set, .path, .value = json_text(a, v) };
+    }
+
+    /// 路径上的数组后面加一个 v
+    pub fn append(a: mem.Allocator, path: []const []const u8, v: $T) JsonEdit {
+        return .{ .op = .append, .path, .value = json_text(a, v) };
+    }
+
+    /// 删掉路径上的成员
+    pub fn remove(path: []const []const u8) JsonEdit {
+        return .{ .op = .remove, .path };
+    }
+};
+
+/// 按条件改 JSON 列 field 的几处（一条 UPDATE：编辑一层层套在列上）；条件取一个查询的 where（同 update_where）
+pub fn update_json_stmt(E: type, a: mem.Allocator, d: Dialect, comptime field: []const u8, edits: []const JsonEdit, sel: Select, w: WriteCtx = .{}) !Rendered {
+    comptime {
+        if (!is_json_field(E, field)) #compile_error("update_json: the field must be a JSON column (@Column(.{ .store = .json }))");
+    }
+    if (sel.joins.len != 0 or sel.group.len != 0) return error.update_needs_a_single_table;
+    if (edits.len == 0) return error.nothing_to_update;
+    const meta = MetaOf(E).get();
+    const c = (meta.field(field) ?? return error.no_such_field).column;
+    var e: Expr = col_of(sel.from.alias, c);
+    for ed in edits {
+        const j = mem.create(a, JsonEditExpr);
+        j.* = .{ .base = e, .op = ed.op, .path = ed.path, .value = ed.value };
+        e = .{ .json_edit = j };
+    }
+    const sets = mem.dupe(a, Assign, &.{.{ .column = c, .value = e }});
+    return update(a, d, .{ .table = sel.from, .sets = sets, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
 }
 
 /// 按条件批量 UPDATE：sets 是要改的字段（匿名结构体，字段名要是实体的字段：`.{ .price = Money{ .cents = 0 }, .note = null }`），

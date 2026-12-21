@@ -65,6 +65,11 @@ pub fn delete_where(a: mem.Allocator, conn: *postgres.Conn, q: $Q) !u64 {
     return A.delete_where(a, conn, q);
 }
 
+/// 按条件改 JSON 列的几处（一条 UPDATE），返回改了几行
+pub fn update_json(a: mem.Allocator, conn: *postgres.Conn, E: type, comptime field: []const u8, edits: []const query.JsonEdit, q: $Q) !u64 {
+    return A.update_json(a, conn, E, field, edits, q);
+}
+
 pub fn update_where(a: mem.Allocator, conn: *postgres.Conn, E: type, sets: $S, q: $Q) !u64 {
     return A.update_where(a, conn, E, sets, q);
 }

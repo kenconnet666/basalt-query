@@ -42,6 +42,7 @@ pub const mysql_dialect = Dialect{
     .conflict = .on_duplicate_key,
     .begin = mysql_begin,
     .func_sql = mysql_func_sql,
+    .json_style = .mysql,
 };
 
 fn mysql_func_sql(f: Func) ?[]const u8 {

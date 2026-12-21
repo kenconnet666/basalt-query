@@ -7,7 +7,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, bin};
+import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, bin};
 import .intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
 
@@ -225,6 +225,7 @@ const Printer = struct {
                 }
                 self.put(")");
             },
+            .json_edit => |j| self.json_edit(j),
             .case_on => |c| {
                 self.put("CASE ");
                 self.expr(c.subject);
@@ -246,6 +247,69 @@ const Printer = struct {
                 self.put(" ELSE ");
                 self.expr(c.otherwise);
                 self.put(" END");
+            },
+        }
+    }
+
+    // 改 JSON 的一部分：路径只认字母、数字、下划线（直接写进 SQL），值走参数（JSON 文本）
+    fn json_edit(self: *Printer, j: *const JsonEditExpr) void {
+        for seg in j.path {
+            if (!safe_json_key(seg)) {
+                self.fail("a JSON path segment may only have letters, digits and '_'");
+                return;
+            }
+        }
+        const val = Value{ .text = j.value };
+        switch (self.d.json_style) {
+            .sqlite, .mysql => {
+                const my = self.d.json_style == .mysql;
+                self.put(switch (j.op) {
+                    .set => if (my) "JSON_SET(" else "json_set(",
+                    .remove => if (my) "JSON_REMOVE(" else "json_remove(",
+                    .append => if (my) "JSON_ARRAY_APPEND(" else "json_insert(",
+                });
+                self.expr(j.base);
+                self.put(", '$");
+                for seg in j.path {
+                    self.put(".");
+                    self.put(seg);
+                }
+                if (j.op == .append and !my) self.put("[#]"); // SQLite：数组的末尾
+                self.put("'");
+                if (j.op != .remove) {
+                    self.put(if (my) ", CAST(" else ", json(");
+                    self.param(val);
+                    self.put(if (my) " AS JSON))" else "))");
+                } else {
+                    self.put(")");
+                }
+            },
+            .postgres => {
+                switch (j.op) {
+                    .set, .append => {
+                        self.put(if (j.op == .set) "jsonb_set(" else "jsonb_insert(");
+                        self.expr(j.base);
+                        self.put(", '{");
+                        for seg, i in j.path, [0..) {
+                            if (i != 0) self.put(",");
+                            self.put(seg);
+                        }
+                        if (j.op == .append) self.put(",-1"); // 数组的最后一个后面
+                        self.put("}', CAST(");
+                        self.param(val);
+                        self.put(if (j.op == .append) " AS jsonb), true)" else " AS jsonb))");
+                    },
+                    .remove => {
+                        self.put("(");
+                        self.expr(j.base);
+                        self.put(" #- '{");
+                        for seg, i in j.path, [0..) {
+                            if (i != 0) self.put(",");
+                            self.put(seg);
+                        }
+                        self.put("}')");
+                    },
+                }
             },
         }
     }
@@ -491,4 +555,14 @@ pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
         at = end;
     }
     return out.to_owned_slice();
+}
+
+// JSON 路径的一段能不能直接写进 SQL：只有字母、数字、下划线
+fn safe_json_key(s: []const u8) bool {
+    if (s.len == 0) return false;
+    for c in s {
+        const ok = (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_';
+        if (!ok) return false;
+    }
+    return true;
 }

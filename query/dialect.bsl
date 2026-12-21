@@ -39,11 +39,15 @@ pub const Dialect = struct {
     func_sql: *const fn (Func) ?[]const u8 = no_func_sql,
     /// 开事务的语句（按顺序跑，空的跳过）：隔离级别、只读各家写法不同
     begin: *const fn (TxOptions) [3][]const u8 = ansi_begin,
+    /// UPDATE 里改 JSON 的一部分怎么写（json_set / jsonb_set / JSON_SET）
+    json_style: JsonStyle = .sqlite,
     /// Tx.lock 怎么锁一行：SELECT … FOR UPDATE，或者（SQLite 这类没有行锁的）把主键写回自己的 UPDATE 拿写锁
     row_lock: RowLock = .for_update,
 };
 
 pub const RowLock = enum { for_update, write_back };
+
+pub const JsonStyle = enum { sqlite, postgres, mysql };
 
 pub fn no_func_sql(f: Func) ?[]const u8 {
     _ = f;
