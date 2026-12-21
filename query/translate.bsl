@@ -475,7 +475,7 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
 // 每个父行最多 n 条（参照 easy-query-ts 的 per-parent limit、linq2db 的做法）：子查询里按外键分区编号，外面只要编号 <= n 的
 //   SELECT x.c0, …, x.ck FROM (SELECT …, fk AS ck, ROW_NUMBER() OVER (PARTITION BY fk ORDER BY …) AS rn FROM … WHERE …) x WHERE x.rn <= n ORDER BY x.rn
 // （三家都有窗口函数：SQLite 3.25 起、MySQL 8 起）
-fn per_parent_limit(a: mem.Allocator, n: Expr, items: []const SelectItem, fk: Expr, from: TableRef, joins: []const Join, where: Expr, order: []const Order) !Select {
+fn per_parent_limit(a: mem.Allocator, n: Expr, items: []const SelectItem, fk: Expr, from: TableRef, joins: []const Join, where: Expr, order: []const Order) Select {
     const inner_items = mem.alloc(a, SelectItem, items.len + 1);
     const outer_items = mem.alloc(a, SelectItem, items.len);
     for it, i in items, [0..) {
