@@ -343,12 +343,12 @@
 | ${name}: many-to-many and composite relations / matches composite foreign keys on every column | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / saves a new parent together with its children | 已移植 | 三个包的 save |  |
 | ${name}: save, returnEntity, batch updates and write hooks / updates only the given columns of an existing parent and deletes removed children | 部分移植 | 三个包的 save | 删掉没列的子行做了；只改给了的列、孙行没做（结构体的字段都有值） |
-| ${name}: save, returnEntity, batch updates and write hooks / refuses to guess what to do with removed children and unknown navigations | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / refuses to guess what to do with removed children and unknown navigations | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | 关系名、unlink 要外键可空：编译错误 |
 | ${name}: save, returnEntity, batch updates and write hooks / matches children by a business key and keeps the rest | 已移植 | 三个包的 save |  |
-| ${name}: save, returnEntity, batch updates and write hooks / saves a many-to-one target first and nested children after the parent | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / saves a many-to-one target first and nested children after the parent | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | 事务里组合 insert_returning / save |
 | ${name}: save, returnEntity, batch updates and write hooks / unlinks removed children whose foreign key is nullable | 已移植 | 三个包的 save |  |
 | ${name}: save, returnEntity, batch updates and write hooks / rolls the whole save back when a child fails | 已移植 | 三个包的 save |  |
-| ${name}: save, returnEntity, batch updates and write hooks / removes a row with the children it owns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / removes a row with the children it owns | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | session.remove |
 | ${name}: save, returnEntity, batch updates and write hooks / returns the whole inserted row | 已移植 | 三个包的 insert_returning |  |
 | ${name}: save, returnEntity, batch updates and write hooks / updates a batch of entities by primary key | 已移植 | update_many（三个包、write_test 的 SQL 文本） |  |
 | ${name}: save, returnEntity, batch updates and write hooks / merges a batch of entity updates into one statement per written column set | 已移植 | update_many（三个包、write_test 的 SQL 文本） |  |

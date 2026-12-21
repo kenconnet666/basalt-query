@@ -1097,6 +1097,16 @@ fn bump_then_expect(a: mem.Allocator, s: $Ses, users: $U, other: i64) !void {
     try tx.commit();
 }
 
+// 先存多对一的目标（公司），再存父行和第一层（用户和帖子），再用帖子带回的主键存第二层（评论）；一个事务里，哪一步出错整个回滚
+fn save_tree(a: mem.Allocator, s: $Ses) !void {
+    var tx = try s.begin(a, .{});
+    defer tx.rollback();
+    const co = try tx.session.insert_returning(a, DnCompany, .{ .id = 3, .name = "initech" });
+    const saved = try tx.session.save(a, DnUser, .{ .id = 5, .company_id = co.id, .name = "erin", .age = 1 }, "posts", &.{.{ .id = 10, .user_id = 0, .title = "p1" }}, .{});
+    _ = try tx.session.save(a, DnPost, saved.children[0], "comments", &.{ .{ .id = 10, .post_id = 0, .body = "c1" }, .{ .id = 11, .post_id = 0, .body = "c2" } }, .{});
+    try tx.commit();
+}
+
 @Table(.{ .name = "dn_companies" })
 const DnCompany = struct {
     @Pk id: i64,
@@ -1244,6 +1254,15 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     if (bump_then_expect(a, dn_s, users, -1)) |_| try #expect(false) else |e| try #expect(e == error.not_exactly_one);
     const after = try fetch(a, &conn, from u in users where u.id == 1 select u.age);
     try #expect(after[0] == 9);
+    // 存一棵：公司 → 用户和帖子 → 帖子的评论
+    try save_tree(a, dn_s);
+    const erin = try fetch(a, &conn, from u in users where u.id == 5 select .{ .company = u.company.name, .with_comments = u.posts.count(|p| => p.comments.any(|c| => c.id > 0)) });
+    try #expect(erin.len == 1 and erin[0].company.! == "initech" and erin[0].with_comments == 1);
+    // 删一行和它拥有的子行：帖子 1 和它的两条评论；再删一次给 false
+    try #expect(try dn_s.remove(a, DnPost, 1, &.{"comments"}));
+    try #expect(!(try dn_s.remove(a, DnPost, 1, &.{"comments"})));
+    try #expect(try scalar(a, &conn, (from c in dn_comments where c.post_id == 1 select c.id).count()) == 0);
+    try #expect(try scalar(a, &conn, (from c in dn_comments select c.id).count()) == 2);
 }
 
 @Table(.{ .name = "lk_users" })

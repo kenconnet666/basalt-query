@@ -27,6 +27,7 @@ import .source.{Page, field_names_any};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
 import .crypt.{DataKey, ColXform, Decrypting};
+import .attrs.{Auto};
 
 pub fn Adapter(C: type, comptime d: Dialect) type {
     return struct {
@@ -192,6 +193,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 comptime {
                     if (#field(P.relations, rel).kind != .has_many) #compile_error("save: the relation must be has_many");
                     if (#field(P.relations, rel).to.len != 1) #compile_error("save: the relation needs a single foreign key column (to)");
+                    // 移除的子行写 NULL：外键要可空（不然只能 keep / delete，不替你猜）
+                    if (opts.removed == .unlink and !field_is_optional(RelTarget(P, rel), #field(P.relations, rel).to[0])) #compile_error("save: removed = .unlink writes NULL into the foreign key, but it can't be null; use .keep or .delete");
                 }
                 const fk = comptime #field(P.relations, rel).to[0];
                 const ppk = comptime pk_field(P);
@@ -246,6 +249,39 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     }
                 }
                 return .{ .parent = p, .children = out.to_owned_slice() };
+            }
+
+            /// 删一行和它拥有的子行（对照 easy-query 的 remove(E, key, { include })）：owned 里列的一对多关系的子行先按外键删
+            /// （@SoftDelete 的照常是逻辑删除），再删这一行；这一行不在给 false。不在事务里时自己开一个：哪一步出错整个回滚
+            pub fn remove(self: *const Session, a: mem.Allocator, E: type, key: PkType(E), comptime owned: []const []const u8) !bool {
+                if (self.hooks == null) {
+                    var tx = try self.begin(a, .{});
+                    defer tx.rollback();
+                    const r = try tx.session.remove(a, E, key, owned);
+                    try tx.commit();
+                    return r;
+                }
+                const meta = MetaOf(E).get();
+                const pk_col = (meta.field(comptime pk_field(E)) ?? return error.no_primary_key).column;
+                const w = try self.wctx(a, .{});
+                const sel = Select{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = bin(a, .and_, bin(a, .eq, col(pk_col), .{ .value = value_of(key) }), hook_of(a, meta, "")), .ic = w.ic };
+                const rows = try all_decrypted(a, self.conn, try select(a, d, sel), E, sel.items, self.keys);
+                if (rows.len == 0) return false;
+                for rel in comptime owned {
+                    comptime {
+                        if (#field(E.relations, rel).kind != .has_many) #compile_error("remove: owned children come through has_many relations");
+                        if (#field(E.relations, rel).to.len != 1) #compile_error("remove: the relation needs a single foreign key column (to)");
+                    }
+                    const Child = RelTarget(E, rel);
+                    const cmeta = MetaOf(Child).get();
+                    const fk_col = (cmeta.field(comptime #field(E.relations, rel).to[0]) ?? return error.no_such_field).column;
+                    const pkey = comptime if (#field(E.relations, rel).from.len == 1) #field(E.relations, rel).from[0] else pk_field(E);
+                    const csel = Select{ .items = &.{}, .from = .{ .name = cmeta.table }, .where = bin(a, .eq, col(fk_col), .{ .value = value_of(#field(rows[0], pkey)) }), .ic = w.ic };
+                    const n = (try self.exec(a, w, try delete_where_stmt(a, d, cmeta, csel, w))).affected;
+                    try self.event(w, .{ .kind = .delete, .table = cmeta.table, .affected = n });
+                }
+                _ = try self.delete(a, E, rows[0]);
+                return true;
             }
 
             pub fn upsert(self: *const Session, a: mem.Allocator, E: type, rows: []const E, opts: UpsertOptions = .{}) !void {
@@ -462,6 +498,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return (try sql.one(a, conn, text, stmts[0].params, PkType(E))) ?? return error.no_row_returned;
             }
             const r = try run(a, conn, stmts[0]);
+            const pkf = comptime pk_field(E);
+            if (comptime !pk_is_auto(E)) return #field(row, pkf); // 主键是写进去的（不是 @Auto）：就是它
+            if (#type_kind(PkType(E)) == .int) {
+                if (#field(row, pkf) != 0) return #field(row, pkf); // @Auto 但写了值
+            }
             return (r.last_insert_id ?? return error.no_insert_id) as PkType(E);
         }
 
@@ -681,6 +722,22 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return if (rows.len > 0) rows[0] else null;
         }
     };
+}
+
+// 主键是不是 @Auto（库里生成）
+fn pk_is_auto(E: type) bool {
+    for f in #fields(E) {
+        if (f.name == pk_field(E)) return #attr(f, Auto) != null;
+    }
+    return false;
+}
+
+// 实体的字段 name 是不是可空的（编译期）
+fn field_is_optional(T: type, comptime name: []const u8) bool {
+    for f in #fields(T) {
+        if (f.name == name) return #type_kind(f.type) == .optional;
+    }
+    return false;
 }
 
 // update_set：select 的行是结构体、每个字段实体里都有
