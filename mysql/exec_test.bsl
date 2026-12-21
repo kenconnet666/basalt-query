@@ -600,6 +600,16 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
     try #expect(ranked_page.total == 4 and ranked_page.rows.len == 1 and ranked_page.rows[0] == 4);
     const first_two = try fetch(a, &conn, from t in (from p in posts orderby p.id select .{ .id = p.id }).take(2) orderby t.id descending select t.id);
     try #expect(first_two.len == 2 and first_two[0] == 2 and first_two[1] == 1);
+    // CTE：起了名字的查询（WITH），一个建在另一个上面；递归的（WITH RECURSIVE）也能和实体 join
+    const big_cte = try (from p in posts where p.amount > 1.0 select .{ .user_id = p.user_id, .amount = p.amount }).cte(a, "big");
+    const totals = try (from b in big_cte group b by b.user_id into g select .{ .user_id = g.key, .total = g.sum(|x| => x.amount) }).cte(a, "totals");
+    const tot = try fetch(a, &conn, from t in totals orderby t.user_id select .{ .user_id = t.user_id, .total = t.total });
+    try #expect(tot.len == 2 and tot[0].total.! == 2010.5 and tot[1].total.! == 4.25);
+    const seq = try query.recursive(a, "seq", from p in posts where p.id == 1 select .{ .n = p.id }, |s| => from x in s where x.n < 5 select .{ .n = x.n + 1 });
+    const ns = try fetch(a, &conn, from s in seq orderby s.n select s.n);
+    try #expect(ns.len == 5 and ns[0] == 1 and ns[4] == 5);
+    const hit = try fetch(a, &conn, from p in posts join s in seq on p.id equals s.n orderby p.id select p.id);
+    try #expect(hit.len == 4);
     // 分页带总行数：第 2 页每页 3 行只剩 1 行；超出最后一页是空的；分组的总数数的是组（包成派生表）；去重的也是
     const pg = try page(a, &conn, from p in posts where p.id > 0 orderby p.id select p.id, 2, 3);
     try #expect(pg.total == 4 and pg.rows.len == 1 and pg.rows[0] == 4);

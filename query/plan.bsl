@@ -15,6 +15,7 @@ pub const TableRef = struct {
     name: []const u8,
     alias: []const u8 = "",
     sub: ?*const Select = null,
+    cte: ?*const CteDef = null, // 起了名字的查询（WITH）：表写成 name，定义由顶层的 SELECT 收到 WITH 里
     json_array: ?*const JsonGet = null, // JSON 数组的元素当表（每个元素一行，列叫 value）：SQLite json_each、PG jsonb_array_elements、MySQL JSON_TABLE
 };
 
@@ -128,6 +129,15 @@ pub const Select = struct {
     bound: []const Value = &.{}, // param(i) 的值：编译期翻好的 Plan 在运行时填上这一项
     ic: ?*const Active = null, // 生效的拦截器（会话在运行时填上；没有时只有内置的 softDelete）
     toggle: Toggle = .{}, // 这条查询自己的开关（no_interceptor / with_deleted），会话叠在它前面
+};
+
+/// WITH 里的一项（q.cte(a, "big") / query.recursive(a, "seq", 锚点, |s| => …) 给的）：计划好的查询（带着它自己的参数）、列名；
+/// 递归的有 step（UNION ALL 接在锚点后面，它的 from 是这一项自己）。它依赖的别的 CTE 在 sel 的 from / join 里
+pub const CteDef = struct {
+    name: []const u8,
+    sel: Select,
+    names: []const []const u8,
+    step: ?Select = null,
 };
 
 pub const InSub = struct { expr: Expr, idx: u32, negate: bool = false };

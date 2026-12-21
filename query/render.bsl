@@ -7,7 +7,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin};
+import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin, CteDef};
 import .intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
 import sql.{value_of};
@@ -586,6 +586,40 @@ const Printer = struct {
     }
 
     // EXISTS 里的子查询：select 的列是常量 1；标量子查询：列照常渲染（COUNT(*) 加上 AS "v"）
+    // WITH [RECURSIVE] a(列…) AS (…), b(…) AS (…)：这条语句（from、join、派生表、UNION 的成员里）用到的 CTE，依赖的排在前面、同名的只写一次
+    fn with_clause(self: *Printer, sel: Select) void {
+        var all = List(*const CteDef).init(self.a);
+        defer all.deinit();
+        collect_ctes(&all, sel, null);
+        if (all.items.len == 0) return;
+        var rec = false;
+        for c in all.items {
+            if (c.step != null) rec = true;
+        }
+        self.put(if (rec) "WITH RECURSIVE " else "WITH ");
+        const saved = self.bound;
+        for c, i in all.items, [0..) {
+            if (i != 0) self.put(", ");
+            self.ident(c.name);
+            self.put("(");
+            for n, k in c.names, [0..) {
+                if (k != 0) self.put(", ");
+                self.ident(n);
+            }
+            self.put(") AS (");
+            self.bound = c.sel.bound;
+            self.select_body(c.sel, false);
+            if (c.step) |st| {
+                self.put(" UNION ALL ");
+                self.bound = st.bound;
+                self.select_body(st, false);
+            }
+            self.put(")");
+        }
+        self.bound = saved;
+        self.put(" ");
+    }
+
     fn select_body(self: *Printer, sel: Select, exists_form: bool) void {
         self.put(if (sel.distinct_rows and !exists_form) "SELECT DISTINCT " else "SELECT ");
         if (exists_form) {
@@ -654,8 +688,34 @@ const Printer = struct {
     }
 };
 
+// sel 里用到的 CTE（先收它依赖的）；self_ref 是正在收的那个递归 CTE（step 里引用它自己，不再往下走）
+fn collect_ctes(out: *List(*const CteDef), sel: Select, self_ref: ?*const CteDef) void {
+    collect_table(out, sel.from, self_ref);
+    for j in sel.joins {
+        collect_table(out, j.table, self_ref);
+    }
+    for u in sel.unions {
+        collect_ctes(out, u.sel.*, self_ref);
+    }
+}
+
+fn collect_table(out: *List(*const CteDef), t: TableRef, self_ref: ?*const CteDef) void {
+    if (t.sub) |s| collect_ctes(out, s.*, self_ref);
+    const c = t.cte ?? return;
+    if (self_ref) |r| {
+        if (r == c) return;
+    }
+    for x in out.items {
+        if (x == c or x.name == c.name) return;
+    }
+    collect_ctes(out, c.sel, c);
+    if (c.step) |st| collect_ctes(out, st, c);
+    out.push(c);
+}
+
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
     var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle, .subs = sel.subs };
+    p.with_clause(sel);
     p.put(if (sel.distinct_rows) "SELECT DISTINCT " else "SELECT ");
     for it, i in sel.items, [0..) {
         if (i != 0) p.put(", ");

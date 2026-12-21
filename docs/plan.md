@@ -59,6 +59,10 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：CTE：`try q.cte(a, "big")` 起名（当源、join 进来时写成名字，定义提到 `WITH big(列…) AS (…)`），建的时候就计划好，所以能一层层建在别的 CTE 上；
+  `try query.recursive(a, "seq", 锚点, |s| => from x in s where … select …)` 是 `WITH RECURSIVE`（UNION ALL），也能和实体 join。顶层 SELECT 收 from / join / 派生表 / UNION 里用到的 CTE、
+  按依赖排、同名只写一次（UPDATE / DELETE 的条件里还不认）。查询 / CTE 当源也能 group（GroupSrc 带着 sub）。顺手：两层的派生表（查询的查询）原来会丢掉里面那一层，现在报
+  nested_derived_needs_cte（让先起名）。三个真库测过。
 - 2026-12-21：`update_set(a, conn, E, from u in users where … select .{ .age = u.age + 1, .name = "x" })`（会话上也有）：按条件改、值是表达式——select 的字段名是要改的字段，
   值翻成 SET 的表达式（这张表自己的列、参数、函数）；拦截器补的值接在后面，加密的列不能这样改。expectRows 在 basalt 里是 `if (n != 1) return error…`，事务的 defer rollback 兜住（补了测试）。三个真库测过。
 - 2026-12-21：显式连接补齐：三张表、条件在连进来的表上再数 / 分页；连进来的表上的导航（编译器记下 join 变量的源，select 里的替身共用 `src_of`）；

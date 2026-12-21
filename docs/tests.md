@@ -389,8 +389,8 @@
 | ${name}: subqueries, derived tables, unions and CTEs / filters on window results through a derived table (QUALIFY) | 已移植 | 三个包的测试 | 查询当源 |
 | ${name}: subqueries, derived tables, unions and CTEs / unions and unionAlls queries, aligning columns by name | 已移植 | 三个包的“空值也能比的相等”后半 | union_all / union_distinct；列对齐靠行类型一样（编译期） |
 | ${name}: subqueries, derived tables, unions and CTEs / rejects unions whose members differ in columns or carry ordering | 已移植 | 三个包的“空值也能比的相等”后半 | 行类型不一样是编译错误；成员有排序、分页报 union_member_ordered |
-| ${name}: subqueries, derived tables, unions and CTEs / registers CTEs and joins them with real entities, chaining one on another | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: subqueries, derived tables, unions and CTEs / runs recursive CTEs | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / registers CTEs and joins them with real entities, chaining one on another | 已移植 | 三个包的窗口函数测试 | q.cte(a, 名字) |
+| ${name}: subqueries, derived tables, unions and CTEs / runs recursive CTEs | 已移植 | 三个包的窗口函数测试 | query.recursive |
 | ${name}: function library (official func/*) / string functions: pad, trim, compare, notStartsWith, text template | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / math functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / date functions: parts, format, add, diff, now | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

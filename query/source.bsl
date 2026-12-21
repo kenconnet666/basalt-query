@@ -9,7 +9,7 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
-import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join};
+import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
 import .translate.{translate_sym, apply_agg, distinct_agg, plan_nested, check_tree, Tree, Var, Agg, count_rows, any_rows, alias_name};
@@ -64,7 +64,19 @@ pub fn Query(R: type, K: type) type {
 
         // 这条查询当别的查询的一部分（派生表、UNION 的成员）：编译期的计划、自己的参数、take / skip
         pub fn as_sub(self: Query(R, K)) SubPlan {
-            return .{ .base = self.base, .params = self.params, .toggle = self.toggle, .limit = self.tree.limit, .offset = self.tree.offset, .agg = self.tree.agg, .names = comptime field_names_any(R), .nunions = self.nunions };
+            return .{ .base = self.base, .params = self.params, .toggle = self.toggle, .limit = self.tree.limit, .offset = self.tree.offset, .agg = self.tree.agg, .names = comptime field_names_any(R), .nunions = self.nunions, .nested_source = self.sub != null or self.join_subs[0] != null or self.join_subs[1] != null };
+        }
+
+        /// 起个名字（WITH 名字 AS (…)，对照 easy-query 的 db.with）：当数据源、join 进来时写成名字，定义提到语句最前面；
+        /// 现在就计划好（带着它自己的源、join 的查询），所以 CTE 能一层层建在别的 CTE 上。a 要活到用完它的查询执行完
+        pub fn cte(self: Query(R, K), a: mem.Allocator, name: []const u8) !Cte(R) {
+            comptime {
+                if (#type_kind(R) != .struct_) #compile_error("a CTE selects named columns: select .{ .n = … }");
+                if (has_nested) #compile_error("a query with a nested projection can't be a CTE");
+            }
+            const def = mem.create(a, CteDef);
+            def.* = .{ .name = name, .sel = try self.plan(a), .names = comptime field_names_any(R) };
+            return .{ .def = def };
         }
 
         /// 读的时候锁住读到的行直到事务结束（SELECT … FOR UPDATE；在事务里用）。SQLite 没有行锁，报 unsupported
@@ -239,6 +251,12 @@ pub fn Query(R: type, K: type) type {
             return .{ .q = self };
         }
 
+        /// from t in (查询) group …：分组的源是这条查询（派生表）
+        pub fn group_by(self: Query(R, K), f: Fn(R) $K2) GroupSrc(R, K2) {
+            _ = f;
+            return .{ .sub = self.as_sub() };
+        }
+
         pub fn run_query(self: Query(R, K), comptime tree: Tree, params: []const Value, f: Fn(R) $R2, subs: []const SubPlan = &.{}) Query(R2, PkType(R)) {
             _ = f;
             comptime {
@@ -323,6 +341,61 @@ pub fn Query(R: type, K: type) type {
             return plan_nested(a, &t, ti, keys, self.params);
         }
     };
+}
+
+/// 起了名字的查询（Query.cte / recursive 给的）：当数据源（from s in big）、join 进来（join t in totals on …）时写成名字
+pub fn Cte(R: type) type {
+    return struct {
+        def: *const CteDef,
+        pub const Row = R;
+        pub const Entity = R;
+        pub const skips: []const []const u8 = &.{};
+
+        pub fn meta() *const Meta {
+            return MetaOf(R).get();
+        }
+
+        pub fn param(self: Cte(R), v: $T) Value {
+            _ = self;
+            return value_of(v);
+        }
+
+        pub fn as_sub(self: Cte(R)) SubPlan {
+            return .{ .base = self.def.sel, .params = &.{}, .names = self.def.names, .cte = self.def };
+        }
+
+        pub fn left(self: Cte(R)) LeftQuery(Cte(R)) {
+            return .{ .q = self };
+        }
+
+        pub fn group_by(self: Cte(R), f: Fn(R) $K2) GroupSrc(R, K2) {
+            _ = f;
+            return .{ .sub = self.as_sub() };
+        }
+
+        pub fn run_query(self: Cte(R), comptime tree: Tree, params: []const Value, f: Fn(R) $R2, subs: []const SubPlan = &.{}) Query(R2, PkType(R)) {
+            _ = f;
+            comptime {
+                const code = tree_problem(tree, &.{Cte(R).meta});
+                if (code != 0) #compile_error(problem_message(code));
+            }
+            return with_subs(Query(R2, PkType(R)), .{ .tree = tree, .base = comptime base_plan(tree, &.{Cte(R).meta}), .params = params, .metas = .{ Cte(R).meta, Cte(R).meta, Cte(R).meta }, .nmetas = 1, .sub = self.as_sub() }, subs);
+        }
+    };
+}
+
+/// 递归的 CTE（WITH RECURSIVE，对照 easy-query 的 withRecursive）：锚点 UNION ALL 递归部分，递归部分的源是它自己——
+/// `try query.recursive(a, "seq", from c in companies where c.id == 1 select .{ .n = c.id }, |s| => from x in s where x.n < 5 select .{ .n = x.n + 1 })`
+pub fn recursive(a: mem.Allocator, name: []const u8, anchor: $Q, step: Fn(Cte(Q.Row)) $Q2) !Cte(Q.Row) {
+    comptime {
+        if (Q2.Row != Q.Row) #compile_error("recursive: the recursive part selects the same row type as the anchor");
+    }
+    const def = mem.create(a, CteDef);
+    def.* = .{ .name = name, .sel = try anchor.plan(a), .names = comptime field_names_any(Q.Row) };
+    const me = Cte(Q.Row){ .def = def };
+    const rec = step(me);
+    def.step = try rec.plan(a);
+    return me;
 }
 
 /// left join 进来的查询（Query.left() 给的）：范围变量是 ?行；元数据、计划同那条查询
@@ -423,6 +496,7 @@ pub fn GroupView(E: type, K: type) type {
 /// group_by 返回的源：Entity 是 GroupView，run_query 收 select 的 lambda（参数是 g）
 fn GroupSrc(E: type, K: type) type {
     return struct {
+        sub: ?SubPlan = null, // 分组的是一条查询 / CTE（from b in big group …）：plan 时当派生表
         pub const Entity = GroupView(E, K);
 
         pub fn meta() *const Meta {
@@ -441,7 +515,7 @@ fn GroupSrc(E: type, K: type) type {
                 const code = tree_problem(tree, &.{GroupSrc(E, K).meta});
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .base = comptime base_plan(tree, &.{GroupSrc(E, K).meta}), .params = params, .metas = .{ GroupSrc(E, K).meta, GroupSrc(E, K).meta, GroupSrc(E, K).meta }, .nmetas = 1 };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{GroupSrc(E, K).meta}), .params = params, .metas = .{ GroupSrc(E, K).meta, GroupSrc(E, K).meta, GroupSrc(E, K).meta }, .nmetas = 1, .sub = self.sub };
         }
     };
 }
@@ -514,8 +588,12 @@ pub const SubPlan = struct {
     agg: Agg = .none,
     names: []const []const u8, // 内层结果行的字段名：派生表的列名
     nunions: u8 = 0, // 它自己接了几个 UNION（当 UNION 的成员时不支持再套）
+    nested_source: bool = false, // 它自己的源也是一条查询（或者 join 了查询）：只带着编译期的计划会丢掉那一层，要先 cte(a, 名字)
+    cte: ?*const CteDef = null, // 起了名字的查询：表写成名字，定义进 WITH
 
     fn derived(self: SubPlan, a: mem.Allocator, alias: []const u8) !TableRef {
+        if (self.cte) |c| return .{ .name = c.name, .alias, .cte = c };
+        if (self.nested_source) return error.nested_derived_needs_cte; // from t in (查询的查询)：先 q.cte(a, "名字")
         if (self.agg != .none) return error.aggregate_as_source; // 聚合只剩一行一列，当数据源没有意义
         if (self.nunions != 0) return error.union_as_source; // 还没做：UNION 当派生表
         var inner = self.base;
