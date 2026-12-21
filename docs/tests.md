@@ -295,7 +295,7 @@
 | ${name}: queries / reads rows with decoded values | 已移植 | 端到端、类型钩子、Date / Uuid 的测试 |  |
 | ${name}: queries / escapes LIKE wildcards in the searched text | 已移植 | 三个包的“?? / if / % / 字符串……”测试 | contains("%") 照字面找；修了 MySQL 的 ESCAPE |
 | ${name}: queries / filters through navigations and implicit subqueries | 已移植 | 导航的 LEFT JOIN、any / count 的测试 |  |
-| ${name}: queries / selects nullable navigations, aggregates and nested objects | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / selects nullable navigations, aggregates and nested objects | 已移植 | 三个包的“条件的组合；导航套导航的子查询”后半 | 替身推类型、rel_agg、#is_anon 拼回 |
 | ${name}: queries / assembles object trees with toList, nested two levels | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / includes navigations on whole rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / groups with conditional aggregates and having | 已移植 | group … into g 的测试（HAVING） |  |

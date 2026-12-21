@@ -37,6 +37,7 @@ pub const NodeKind = enum {
     in_many, // x in ids（运行时的切片）：a = 值，b = 一串值的参数，n = 1 是 not in
     substr, // s[i..j]：a = 字符串，b = 开始（从 1 数），n = 长度的节点号 + 1（0 是到结尾）
     cond, // if (c) x else y：a = 条件，b = 成立时的值，n = 不成立时的值（节点号）
+    rel_agg, // 关系上的聚合 u.posts.sum(|p| => …) / min / max / avg：func，n / a / s 同 exists，b = 值的节点号 + 1（标量子查询）
     agg, // group 以后的聚合 g.count() / sum(f) / min(f) / max(f) / avg(f)：func 是 count / sum / min / max / avg，a 是 f 的函数体（count 没有）
 };
 
@@ -197,7 +198,7 @@ const Tr = struct {
         const node = self.tree.nodes[n];
         const base = switch (try self.place(node.a)) {
             .entity => |e| e,
-            .json => |j| return self.json_sub(n, j, count),
+            .json => |j| return if (node.kind == .rel_agg) error.unsupported_navigation else self.json_sub(n, j, count), // JSON 数组上只有 any / count
             .column => return error.not_an_entity,
         };
         const r = base.meta.rel(node.s) ?? return error.unknown_member;
@@ -237,12 +238,14 @@ const Tr = struct {
                 i += 1;
             }
         }
-        if (node.b != 0) {
+        var item: Expr = if (count) .count_star else int(1);
+        if (node.kind == .rel_agg) { // b 是值：SELECT max(值) FROM 目标 WHERE 外键 = 父键
+            item = call(self.a, node.func, &.{try self.expr(node.b - 1)});
+        } else if (node.b != 0) {
             const extra = try self.expr(node.b - 1);
             cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
         }
         cond = and_live(self.a, cond, hook_skipping(self.a, target, alias, r.skip_interceptors)); // 拦截器的条件（@SoftDelete 的“没删”、tenant……）：多对多时目标是 alias 那张表
-        const item: Expr = if (count) .count_star else int(1);
         const nav_joins = self.joins.items[joins_at..]; // 条件里的导航连的表
         var all_joins = List(Join).init(self.a);
         if (mid_join) |j| all_joins.push(j);
@@ -336,7 +339,7 @@ const Tr = struct {
             .cond => case_when(a, try self.expr(node.a), try self.expr(node.b), try self.expr(node.n as u32)),
             .agg => if (node.func == .count) .count_star else call(a, node.func, &.{try self.expr(node.a)}),
             .exists => try self.sub(n, false),
-            .count => try self.sub(n, true),
+            .count, .rel_agg => try self.sub(n, true),
         };
     }
 };
@@ -683,7 +686,7 @@ pub fn check_tree(tree: *const Tree) u8 {
             if (term.var_ < 8) bound[term.var_ as usize] = r.target();
         }
         for node in tree.nodes {
-            if (node.kind != .exists and node.kind != .count) continue;
+            if (node.kind != .exists and node.kind != .count and node.kind != .rel_agg) continue;
             const owner = resolve(tree, &bound, &jb, node.a);
             if (owner.code == 6) continue;
             if (owner.code != 0) return owner.code;

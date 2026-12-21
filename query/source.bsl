@@ -553,6 +553,40 @@ fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
             return .{};
         }
 
+        /// select 里经过多对一关系的字段（u.company.name）的替身：编译器换成 源.rel("company").nav_of(|t| => t.name)，只为推类型；
+        /// 是 ?R（LEFT JOIN：没有关联的行时是 null）
+        pub fn nav_of(self: Src(E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        /// select 里关系上的聚合的替身（编译器换进 lambda 的体，只为推结果的类型；值是标量子查询算的）：
+        /// u.posts.sum(|p| => p.amount) / min / max 是 ?R（没有相关的行时是 null），avg 是 ?f64
+        pub fn sum_of(self: Src(E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn min_of(self: Src(E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn max_of(self: Src(E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn avg_of(self: Src(E, opt, skip), f: Fn(Entity) $R) ?f64 {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
         /// 嵌套投影的占位：结果行里这个字段的类型是 Nested(子查询每行的类型)，值由适配器的第二条查询填
         pub fn nest(self: Src(E, opt, skip), f: Fn(Entity) $R) Nested(R) {
             _ = self;

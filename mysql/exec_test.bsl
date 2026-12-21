@@ -1126,4 +1126,13 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     try #expect(with_comments.len == 1 and with_comments[0] == "acme");
     const with_posts = try fetch(a, &conn, from c in companies where c.users.any(|u| => u.posts.count() > 0) orderby c.id select c.name);
     try #expect(with_posts.len == 2);
+    // 可空的导航、带条件的聚合、关系上的 max、套着的对象
+    const stats = try fetch(a, &conn, from u in users orderby u.id select .{
+        .name = u.name,
+        .company = u.company.name,
+        .stats = .{ .posts = u.posts.count(), .hi = u.posts.count(|p| => p.title == "hi"), .max = u.posts.max(|p| => p.title) },
+    });
+    try #expect(stats.len == 3 and stats[0].company.! == "acme" and stats[2].company == null);
+    try #expect(stats[0].stats.posts == 1 and stats[0].stats.hi == 1 and stats[1].stats.hi == 0 and stats[2].stats.posts == 0);
+    try #expect(stats[0].stats.max.! == "hi" and stats[2].stats.max == null);
 }
