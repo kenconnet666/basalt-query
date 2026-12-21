@@ -331,9 +331,9 @@
 | ${name}: functions and CASE / casts and nullIfs | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / builds CASE WHEN with literal and expression branches | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | if (c) a else b |
 | ${name}: functions and CASE / uses CASE inside conditions and aggregates | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | where 里的 if；聚合里没测 |
-| ${name}: extension column types / round-trips decimal.js, 64-bit integers and every @internationalized/date type | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: extension column types / compares and filters with the extension types | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: extension column types / does exact arithmetic and aggregates on Decimal and bigint | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: extension column types / round-trips decimal.js, 64-bit integers and every @internationalized/date type | 已移植 | 三个包的十进制列测试 | d64 / i64；日期时间见 Date / DateTime 的测试 |
+| ${name}: extension column types / compares and filters with the extension types | 已移植 | 三个包的十进制列测试 | 和 d64 的变量比 |
+| ${name}: extension column types / does exact arithmetic and aggregates on Decimal and bigint | 已移植 | 三个包的十进制列测试 | PG / MySQL 精确；SQLite 按 REAL |
 | ${name}: extension column types / adds days and diffs dates on @internationalized/date columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / relations on any condition: manyOn / oneOn (official navigate/dotcolumn, many2many2) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / path relations: a de-duplicated bridge over several navigations | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

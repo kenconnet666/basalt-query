@@ -1485,3 +1485,29 @@ test "@Version：批量改每行带旧版本（加密的列照常加密）、拿
     const gone = try s.fetch(a, (from d in docs where d.id == 2 select .{ .deleted = d.deleted, .version = d.version }).with_deleted());
     try #expect(gone.len == 1 and gone[0].deleted and gone[0].version == 2);
 }
+
+@Table(.{ .name = "ext_rows" })
+const ExtRow = struct { @Pk id: i64, amount: d64, big: i64 };
+
+test "十进制列（d64）：往返、和十进制的值比、精确的算式和求和（0.10 + 0.20 是 0.30）；64 位整数原样往返" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists ext_rows; create table ext_rows(id bigint primary key, amount numeric(18,2), big bigint)");
+    r0.deinit();
+    try insert(a, &conn, ExtRow, &.{ .{ .id = 1, .amount = 0.10, .big = 9007199254740993 }, .{ .id = 2, .amount = 0.20, .big = 2 } });
+    const exts = query.Source(ExtRow){};
+    const back = try fetch(a, &conn, from e in exts orderby e.id select e);
+    try #expect(back[0].amount == 0.1 and back[0].big == 9007199254740993 and back[1].amount == 0.2);
+    const lim: d64 = 0.15;
+    try #expect(try scalar(a, &conn, (from e in exts where e.amount > lim select e.id).count()) == 1);
+    const total = try scalar(a, &conn, (from e in exts select e.amount).sum());
+    try #expect(total.! == 0.3);
+    try #expect((try scalar(a, &conn, (from e in exts select e.amount).max())).! == 0.2);
+    const step: d64 = 1.05;
+    const rows = try fetch(a, &conn, from e in exts orderby e.id select .{ .doubled = e.amount * 2, .shifted = e.amount + step, .next = e.big + 1 });
+    try #expect(rows[0].doubled == 0.2 and rows[0].shifted == 1.15 and rows[0].next == 9007199254740994 and rows[1].shifted == 1.25);
+    try #expect((try scalar(a, &conn, (from e in exts select e.big).sum())).! == 9007199254740995);
+}

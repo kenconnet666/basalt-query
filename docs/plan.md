@@ -59,6 +59,9 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：十进制列（d64 / d128）：驱动的 `Value.dec` 按文本送，PG numeric、MySQL DECIMAL 读回精确（0.10 + 0.20 的 SUM 是 0.30、`e.amount * 2`、`+ 1.05` 都精确）；
+  SQLite 没有十进制：建成 numeric 的列按 REAL 存、比，往返和比较对，算式和求和不精确（文档写明；要精确存文本、别在 SQL 里算）。
+  64 位整数（i64）原样往返（2^53 + 1）。顺手 std 的 JSON 认十进制（按数的文本原样读写），ORM 的 JSON 列里也能放十进制。三个真库测过。
 - 2026-12-21：`session.update_ignoring_version(a, E, row)`：按主键改、不管 @Version（不带版本条件、版本列不动；WriteCtx.ignore_version）。
   @Version 补了测试：批量改每行带旧版本、加密的列照常加密，拿着旧版本改到 0 行；表达式改（update_set）不换版本；删除带版本条件，逻辑删除顺带换版本。三个真库测过。
 - 2026-12-21：枚举列：存成员名的文本（驱动的 `value_of`），读回时按名字找成员、库里是不认识的值报 `bad_value`（不悄悄当成哪个成员）；可空的也行。

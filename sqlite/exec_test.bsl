@@ -1872,3 +1872,22 @@ test "@Version：批量改每行带旧版本（加密的列照常加密）、拿
     const gone = try s.fetch(a, (from d in docs where d.id == 2 select .{ .deleted = d.deleted, .version = d.version }).with_deleted());
     try #expect(gone.len == 1 and gone[0].deleted and gone[0].version == 2);
 }
+
+@Table(.{ .name = "ext_rows" })
+const ExtRow = struct { @Pk id: i64, amount: d64, big: i64 };
+
+test "十进制列（d64）：往返、和十进制的值比；64 位整数原样往返（SQLite 没有十进制：按 REAL 存、比，算式和求和不精确）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table ext_rows(id integer primary key, amount numeric, big integer)");
+    try insert(a, &db, ExtRow, &.{ .{ .id = 1, .amount = 10.50, .big = 9007199254740993 }, .{ .id = 2, .amount = 0.25, .big = 1 } });
+    const exts = query.Source(ExtRow){};
+    const back = try fetch(a, &db, from e in exts orderby e.id select e);
+    try #expect(back[0].amount == 10.5 and back[0].big == 9007199254740993 and back[1].amount == 0.25);
+    const lim: d64 = 5;
+    try #expect(try scalar(a, &db, (from e in exts where e.amount > lim select e.id).count()) == 1);
+    try #expect(try scalar(a, &db, (from e in exts where e.big == 9007199254740993 select e.id).count()) == 1);
+}
