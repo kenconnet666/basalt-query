@@ -3,6 +3,6 @@ query.mysql：MySQL 的方言（dialect.bsl）+ 经 basalt-sql-drive 的 mysql �
 *//
 
 pub import .dialect.{mysql_dialect};
-pub import .exec.{all, run, fetch, scalar, fetch_one, insert, insert_one, insert_returning, upsert, update, update_where, delete, hard_delete, delete_where, session};
+pub import .exec.{all, run, fetch, scalar, fetch_one, insert, insert_one, insert_returning, save, upsert, update, update_where, delete, hard_delete, delete_where, session};
 pub import .migrator.{Migrator};
 pub import .verify.{verify};

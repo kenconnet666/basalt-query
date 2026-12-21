@@ -17,7 +17,7 @@ delete 先问 delete_as（内置的 softDelete 也在这里：改成 UPDATE）�
 import std.core.mem;
 import std.core.fmt;
 import std.core.collections.{List};
-import .attrs.{Auto, Default, OnUpdate, InsertOnly, Version, SoftDelete};
+import .attrs.{Auto, Default, OnUpdate, InsertOnly, Version, SoftDelete, Pk};
 import .crypt.{DataKey, EncCol, find_key, seal};
 import .translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
@@ -380,12 +380,43 @@ pub fn key_select(E: type, a: mem.Allocator, key: PkType(E), w: WriteCtx = .{}) 
 }
 
 // 实体的全部列（按字段的先后，解码成 E），加密的列标上要解密
-fn entity_items(a: mem.Allocator, meta: *const Meta) []const SelectItem {
+pub fn entity_items(a: mem.Allocator, meta: *const Meta) []const SelectItem {
     var items = List(SelectItem).init(a);
     for *f in meta.fields {
         items.push(.{ .expr = col(f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null });
     }
     return items.to_owned_slice();
+}
+
+/// save 的选项（对照 easy-query-ts 的 db.save(…, { include: { posts: { key, removed } } })）
+pub const SaveOptions = struct {
+    /// 子行按哪个字段对上库里已有的（业务键）；空是子实体的主键
+    key: []const u8 = "",
+    /// 库里有、这次列表里没有的子行：keep 留着、delete 删掉（@SoftDelete 照常是逻辑删除）、unlink 把外键写成 NULL（外键要可空）
+    removed: Removed = .keep,
+};
+
+pub const Removed = enum { keep, delete, unlink };
+
+/// save 的结果：存好的父行（新插的带上主键）和子行（新插的带上主键、外键都是父行的）
+pub fn Saved(P: type, C: type) type {
+    return struct { parent: P, children: []C };
+}
+
+/// 实体的主键字段名（编译期；没标 @Pk 时是 id）
+pub fn pk_field(T: type) []const u8 {
+    for f in #fields(T) {
+        if (#attr(f, Pk) != null) return f.name;
+    }
+    return "id";
+}
+
+/// UPDATE 子表 SET 外键 = NULL WHERE 主键 = …（save 的 removed = .unlink）；带拦截器的条件
+pub fn unlink_stmt(E: type, a: mem.Allocator, d: Dialect, comptime fk: []const u8, row: E, w: WriteCtx = .{}) !Rendered {
+    const meta = MetaOf(E).get();
+    const col_name = (meta.field(fk) ?? return error.no_such_field).column;
+    const sets = mem.dupe(a, Assign, &.{.{ .column = col_name, .value = .{ .value = .null_ } }});
+    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = sets, .where = try row_where(E, a, row), .ic = w.ic });
 }
 
 /// 一行实体的所有字段 → Values（WriteEvent.before）

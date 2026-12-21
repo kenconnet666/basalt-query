@@ -17,11 +17,11 @@ pub import .plan.{Value, Hook, TableRef, Col, BinOp, Expr, Bin, Func, Call, InLi
 pub import .dialect.{Dialect, Caps, Placeholder, ConflictStyle, RowLock, ansi, ansi_begin, isolation_sql, ansi_func_sql, no_func_sql};
 pub import .tx.{TxOptions, Isolation, TxHooks};
 pub import .render.{Rendered, select, insert, update, delete, quote_ident};
-pub import .meta.{MetaOf, Meta, FieldMeta, RelMeta, PkType};
+pub import .meta.{MetaOf, Meta, FieldMeta, RelMeta, PkType, RelTarget};
 pub import .translate.{translate, check_tree, Agg, Tree, Node, NodeKind, Var, OrderTerm, JoinTerm};
 pub import .source.{Source, Query, Nested};
 pub import sql.{value_of};
-pub import .write.{UpsertOptions, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select};
+pub import .write.{UpsertOptions, SaveOptions, Removed, Saved, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select};
 pub import .verify.{DbColumn, Problem, Issue, compare_columns};
 pub import sql.{Pool};
 pub import .adapter.{Adapter};

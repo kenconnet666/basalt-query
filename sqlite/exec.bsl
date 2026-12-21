@@ -27,6 +27,11 @@ pub fn insert(a: mem.Allocator, conn: *sqlite.Db, E: type, rows: []const E) !voi
 }
 
 /// 插一行、读回整行（库里的默认值、自增的主键）
+/// 存一个父行和它一个一对多关系（rel）的子行：按 opts.key 对上库里已有的子行，改、插、按 opts.removed 处理不在列表里的；整个在一个事务里
+pub fn save(a: mem.Allocator, conn: *sqlite.Db, P: type, parent: P, comptime rel: []const u8, children: []const query.RelTarget(P, rel), comptime opts: query.SaveOptions) !query.Saved(P, query.RelTarget(P, rel)) {
+    return A.save(a, conn, P, parent, rel, children, opts);
+}
+
 pub fn insert_returning(a: mem.Allocator, conn: *sqlite.Db, E: type, row: E) !E {
     return A.insert_returning(a, conn, E, row);
 }

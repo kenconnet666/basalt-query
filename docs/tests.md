@@ -341,13 +341,13 @@
 | ${name}: many-to-many and composite relations / builds object trees through the junction table, with per-parent limits | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / works from the other side too | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / matches composite foreign keys on every column | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / saves a new parent together with its children | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / updates only the given columns of an existing parent and deletes removed children | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / saves a new parent together with its children | 已移植 | 三个包的 save |  |
+| ${name}: save, returnEntity, batch updates and write hooks / updates only the given columns of an existing parent and deletes removed children | 部分移植 | 三个包的 save | 删掉没列的子行做了；只改给了的列、孙行没做（结构体的字段都有值） |
 | ${name}: save, returnEntity, batch updates and write hooks / refuses to guess what to do with removed children and unknown navigations | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / matches children by a business key and keeps the rest | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / matches children by a business key and keeps the rest | 已移植 | 三个包的 save |  |
 | ${name}: save, returnEntity, batch updates and write hooks / saves a many-to-one target first and nested children after the parent | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / unlinks removed children whose foreign key is nullable | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / rolls the whole save back when a child fails | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / unlinks removed children whose foreign key is nullable | 已移植 | 三个包的 save |  |
+| ${name}: save, returnEntity, batch updates and write hooks / rolls the whole save back when a child fails | 已移植 | 三个包的 save |  |
 | ${name}: save, returnEntity, batch updates and write hooks / removes a row with the children it owns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / returns the whole inserted row | 已移植 | 三个包的 insert_returning |  |
 | ${name}: save, returnEntity, batch updates and write hooks / updates a batch of entities by primary key | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

@@ -16,10 +16,11 @@ import sql;
 import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .render;
-import .meta.{MetaOf, PkType};
-import .write.{UpsertOptions, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
+import .meta.{MetaOf, PkType, RelTarget};
+import .write.{UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
-import .plan.{SelectItem, Assign, col, int, bin};
+import .plan.{SelectItem, Select, Assign, col, int, bin};
+import .translate.{hook_of};
 import .tx.{TxHooks, TxOptions};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
@@ -136,6 +137,77 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const id = try insert_one_in(a, self.conn, E, row, w);
                 try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
                 return reload(a, self.conn, E, id, w);
+            }
+
+            /// 存一个父行和它一个一对多关系（rel）的子行（对照 easy-query-ts 的 db.save）：
+            /// 父行的 @Auto 主键是 0 就插（读回主键），不然按主键改（没改到行就插）；子行的外键写成父行的键，按 opts.key（默认主键）对上库里已有的——
+            /// 对上的改、没对上的插，库里有、列表里没有的按 opts.removed 处理。不在事务里时自己开一个：哪一步出错整个回滚
+            pub fn save(self: *const Session, a: mem.Allocator, P: type, parent: P, comptime rel: []const u8, children: []const RelTarget(P, rel), comptime opts: SaveOptions) !Saved(P, RelTarget(P, rel)) {
+                if (self.hooks == null) {
+                    var tx = try self.begin(a, .{});
+                    defer tx.rollback();
+                    const r = try tx.session.save(a, P, parent, rel, children, opts);
+                    try tx.commit();
+                    return r;
+                }
+                const Child = RelTarget(P, rel);
+                comptime {
+                    if (#field(P.relations, rel).kind != .has_many) #compile_error("save: the relation must be has_many");
+                    if (#field(P.relations, rel).to.len != 1) #compile_error("save: the relation needs a single foreign key column (to)");
+                }
+                const fk = comptime #field(P.relations, rel).to[0];
+                const ppk = comptime pk_field(P);
+                const pkey = comptime if (#field(P.relations, rel).from.len == 1) #field(P.relations, rel).from[0] else ppk;
+                const cpk = comptime pk_field(Child);
+                const key = comptime if (opts.key.len != 0) opts.key else cpk;
+                // 父行
+                var p = parent;
+                var is_new = false;
+                if (#type_kind(#TypeOf(#field(p, ppk))) == .int) is_new = #field(p, ppk) == 0;
+                if (is_new) {
+                    p = try self.insert_returning(a, P, p);
+                } else if (try self.update(a, P, p) == 0) {
+                    try self.insert(a, P, &.{p});
+                }
+                const parent_key = #field(p, pkey);
+                // 库里已有的子行
+                const w = try self.wctx(a, .{});
+                const cmeta = MetaOf(Child).get();
+                const fk_col = (cmeta.field(fk) ?? return error.no_such_field).column;
+                const sel = Select{ .items = entity_items(a, cmeta), .from = .{ .name = cmeta.table }, .where = bin(a, .and_, bin(a, .eq, col(fk_col), .{ .value = value_of(parent_key) }), hook_of(a, cmeta, "")), .ic = w.ic };
+                const existing = try all_decrypted(a, self.conn, try select(a, d, sel), Child, sel.items, self.keys);
+                const used = mem.alloc(a, bool, existing.len);
+                for *u in used { u.* = false; }
+                var out = List(Child).init(a);
+                for c in children {
+                    var x = c;
+                    #field(x, fk) = parent_key;
+                    var hit: ?usize = null;
+                    for e, i in existing, [0..) {
+                        if (!used[i] and #field(e, key) == #field(x, key)) {
+                            hit = i;
+                            break;
+                        }
+                    }
+                    if (hit) |i| {
+                        used[i] = true;
+                        #field(x, cpk) = #field(existing[i], cpk); // 按业务键对上的：用库里那行的主键改
+                        _ = try self.update(a, Child, x);
+                        out.push(x);
+                    } else {
+                        if (#type_kind(#TypeOf(#field(x, cpk))) == .int and #field(x, cpk) != 0 and key != cpk) #field(x, cpk) = 0; // 业务键没对上：当新行插（主键让库里生成）
+                        out.push(try self.insert_returning(a, Child, x));
+                    }
+                }
+                for e, i in existing, [0..) {
+                    if (used[i]) continue;
+                    switch (opts.removed) {
+                        .keep => {},
+                        .delete => _ = try self.delete(a, Child, e),
+                        .unlink => _ = (try run(a, self.conn, try unlink_stmt(Child, a, d, fk, e, w))).affected,
+                    }
+                }
+                return .{ .parent = p, .children = out.to_owned_slice() };
             }
 
             pub fn upsert(self: *const Session, a: mem.Allocator, E: type, rows: []const E, opts: UpsertOptions = .{}) !void {
@@ -283,6 +355,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         /// 写一行，返回新行的主键（要求实体恰好一个主键列；RETURNING 或者自增列的新值）
         pub fn insert_one(a: mem.Allocator, conn: *C, E: type, row: E) !PkType(E) {
             return insert_one_in(a, conn, E, row, .{});
+        }
+
+        /// 存一个父行和它一个一对多关系的子行（见 Session.save）：没有拦截器的会话上做
+        pub fn save(a: mem.Allocator, conn: *C, P: type, parent: P, comptime rel: []const u8, children: []const RelTarget(P, rel), comptime opts: SaveOptions) !Saved(P, RelTarget(P, rel)) {
+            const s = session(conn, .{});
+            return s.save(a, P, parent, rel, children, opts);
         }
 
         /// 插一行、读回整行（库里的默认值、@Default 的值、自增的主键）。按主键再读一次：三家写法一样，加密的列也照常解密

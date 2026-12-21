@@ -640,6 +640,55 @@ test "upsert 的选项：merge 指定字段、ignore、only_if_newer（照 easy-
     try #expect(last[0].name == "alice2" and last[0].age == 30 and last[1].name == "bob2" and last[1].age == 41);
 }
 
+@Table(.{ .name = "sv_posts" })
+const SvPost = struct { @Pk @Auto id: i64, user_id: ?i64, title: []const u8, amount: i64 };
+
+@Table(.{ .name = "sv_users" })
+const SvUser = struct {
+    @Pk @Auto id: i64,
+    name: []const u8,
+
+    pub const relations = comptime .{
+        .posts = has_many(SvPost, .{ .to = &.{"user_id"} }),
+    };
+};
+
+test "save：父行和子行一起存（新的读回主键、子行外键跟上）、按主键 / 业务键对上、删掉 / 断开 / 留着列表里没有的、出错整个回滚" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists sv_posts; drop table if exists sv_users; create table sv_users(id bigserial primary key, name text); create table sv_posts(id bigserial primary key, user_id bigint, title text unique, amount bigint)");
+    r0.deinit();
+    const posts = query.Source(SvPost){};
+    // 新的父行：插进去、读回主键，子行的 user_id 跟上
+    const kids = [_]SvPost{ .{ .id = 0, .user_id = null, .title = "p1", .amount = 1 }, .{ .id = 0, .user_id = null, .title = "p2", .amount = 2 } };
+    const r1 = try save(a, &conn, SvUser, .{ .id = 0, .name = "dave" }, "posts", kids[0..], .{});
+    try #expect(r1.parent.id != 0 and r1.children.len == 2 and r1.children[0].user_id.! == r1.parent.id and r1.children[1].id != 0);
+    const uid = r1.parent.id;
+    // 按主键对上：改 p1，p2 不在列表里，删掉
+    const keep1 = [_]SvPost{.{ .id = r1.children[0].id, .user_id = null, .title = "p1x", .amount = 10 }};
+    _ = try save(a, &conn, SvUser, .{ .id = uid, .name = "dave2" }, "posts", keep1[0..], .{ .removed = .delete });
+    const t1 = try fetch(a, &conn, from p in posts where p.user_id == uid orderby p.id select p.title);
+    try #expect(t1.len == 1 and t1[0] == "p1x");
+    // 按业务键（title）对上：p1x 改金额、fresh 是新的；列表里没有的留着
+    const by_title = [_]SvPost{ .{ .id = 0, .user_id = null, .title = "fresh", .amount = 5 }, .{ .id = 0, .user_id = null, .title = "p1x", .amount = 99 } };
+    _ = try save(a, &conn, SvUser, .{ .id = uid, .name = "dave2" }, "posts", by_title[0..], .{ .key = "title" });
+    const t2 = try fetch(a, &conn, from p in posts where p.user_id == uid orderby p.title select .{ .title = p.title, .amount = p.amount });
+    try #expect(t2.len == 2 and t2[0].title == "fresh" and t2[1].title == "p1x" and t2[1].amount == 99);
+    // 断开：列表里只有 fresh，p1x 的 user_id 写成 NULL（行还在）
+    const only_fresh = [_]SvPost{.{ .id = 0, .user_id = null, .title = "fresh", .amount = 6 }};
+    _ = try save(a, &conn, SvUser, .{ .id = uid, .name = "dave2" }, "posts", only_fresh[0..], .{ .key = "title", .removed = .unlink });
+    const t3 = try fetch(a, &conn, from p in posts where p.title == "p1x" select .{ .user_id = p.user_id });
+    try #expect(t3.len == 1 and t3[0].user_id == null);
+    // 出错（title 唯一，两个子行重名）：整个回滚，父行也没插进去
+    const users = query.Source(SvUser){};
+    const dup = [_]SvPost{ .{ .id = 0, .user_id = null, .title = "same", .amount = 1 }, .{ .id = 0, .user_id = null, .title = "same", .amount = 2 } };
+    if (save(a, &conn, SvUser, .{ .id = 0, .name = "eve" }, "posts", dup[0..], .{})) |_| try #expect(false) else |_| {}
+    try #expect((try fetch(a, &conn, from u in users where u.name == "eve" select u.id)).len == 0);
+}
+
 @Table(.{ .name = "people_enc" })
 const PersonEnc = struct {
     @Pk @Auto id: i64,
