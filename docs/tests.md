@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 274 |
+| 待移植 | 272 |
 | 重写 | 31 |
 | 暂缓 | 80 |
 | 不适合 | 15 |
-| 已移植 | 30 |
+| 已移植 | 32 |
 
 ## 按区域
 
@@ -51,8 +51,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 1 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 18 | query.Merge(Accounts, Content) |
-| 核心 | 待移植 | 83 |  |
+| 核心 | 已移植 | 20 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 81 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -495,8 +495,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: changes / withVersion / 只 set 变了的列；没有变化不发语句；按列的类型比较 | 待移植 |  |  |
-| sqlite: changes / withVersion / 带版本列时按 before 的版本定位，写入下一个版本；旧的 before 再保存就抛错 | 待移植 |  |  |
+| sqlite: changes / withVersion / 只 set 变了的列；没有变化不发语句；按列的类型比较 | 已移植 | sqlite/schema_test.bsl 只改变了的列 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| sqlite: changes / withVersion / 带版本列时按 before 的版本定位，写入下一个版本；旧的 before 再保存就抛错 | 已移植 | sqlite/schema_test.bsl 只改变了的列 | 改不到时配 expect_rows(1) 报 unexpected_rows |
 | sqlite: changes / withVersion / 表达式更新 withVersion：条件带版本、写入下一个；版本对不上就抛错 | 待移植 |  |  |
 | sqlite: changes / withVersion / 自定义版本规则：UUID 版本 | 待移植 |  |  |
 

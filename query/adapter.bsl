@@ -19,7 +19,7 @@ import .render.{Rendered, select, quote_ident};
 import .render;
 import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf, key_values};
 import .model.entity.{Field, tag_names};
-import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns};
+import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond};
 import .translate.{hook_of, enc_ad, Tree};
@@ -392,6 +392,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const a = self.a;
                     const w = try self.wctx(a, t);
                     const n = (try self.exec(w, try update_only_stmt(E, a, d, row, fields, w))).affected;
+                    try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
+                    return n;
+                }
+
+                fn update_picked(self: *const Session, E: type, row: E, names: []const []const u8, t: Toggle) !u64 {
+                    const a = self.a;
+                    const w = try self.wctx(a, t);
+                    const n = (try self.exec(w, try update_fields_stmt(E, a, d, row, names, w))).affected;
                     try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
                     return n;
                 }
@@ -834,6 +842,23 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         ignore_ver: bool = false,
                         toggle: Toggle = .{},
                         expect: ?u64 = null,
+                        picked: ?[]const []const u8 = null, // changes 算出来的、变了的字段（运行时的）
+
+                        /// 只改 before 到 after 之间变了的字段（对照 easy-query 的 changes(before, after)）：没变的不发语句（改了 0 行）；
+                        /// 有 @Version 的按 before 的版本定位、写下一个版本（before 旧了改不到，配 expect_rows(1) 报错）；主键变了报 primary_key_changed
+                        pub fn changes(self: Update(E, fields), before: E, after: E) !Update(E, fields) {
+                            comptime {
+                                if (fields.len != 0) #compile_error("changes: the changed fields are picked from before / after; drop only(…)");
+                            }
+                            var x = self;
+                            x.picked = try changed_fields(E, self.s.a, before, after);
+                            var row = after;
+                            for f in #fields(E) {
+                                if (#attr(f, Version) != null) #field(row, f.name) = #field(before, f.name);
+                            }
+                            x.rows = mem.dupe(self.s.a, E, &.{row});
+                            return x;
+                        }
 
                         /// 改一行（拷进会话的分配器）
                         pub fn entity(self: Update(E, fields), row: E) Update(E, fields) {
@@ -888,7 +913,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// 改，返回改了几行（@Version 的实体版本对不上的行不算）
                         pub fn execute(self: Update(E, fields)) !u64 {
                             var n: u64 = 0;
-                            if (comptime fields.len != 0) {
+                            if (self.picked) |names| { // changes：只改变了的；没变的不发语句
+                                if (names.len != 0) {
+                                    for r in self.rows { n += try self.s.update_picked(E, r, names, self.toggle); }
+                                }
+                            } else if (comptime fields.len != 0) {
                                 for r in self.rows { n += try self.s.update_fields(E, r, fields, self.toggle); }
                             } else if (self.rows.len > 1 and !self.ignore_ver) {
                                 n = try self.s.update_rows(E, self.rows, self.toggle);

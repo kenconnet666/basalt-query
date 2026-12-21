@@ -255,3 +255,43 @@ test "护栏：max_rows（没写 take 的读超了报错）、hard_delete = .for
     try #expect(try db.delete(Role).entity(role).hard().execute() == 1);
     try #expect(try db.from(Note).where(|n| => n.id == 1).delete() == 1); // 有逻辑删除的照常（是标记删除）
 }
+
+pub const VDoc = query.Entity(query.table("sc_vdocs").fields(.{
+    .id = col.bigint().pk().auto(),
+    .title = col.text(),
+    .rev = col.of(i64).version(),
+}));
+
+test "只改变了的列（对照 changes(before, after)）：没变不发语句、主键不能变、带版本时按 before 的版本定位" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+
+    const before = (try db.find(User, 1)).!;
+    var same = before;
+    same.name = mem.dupe(a, u8, before.name); // 内容一样的另一份文本：算没变
+    try #expect(try (try db.update(User).changes(before, same)).execute() == 0);
+    var renamed = before;
+    renamed.name = "ada2";
+    try #expect(try (try db.update(User).changes(before, renamed)).execute() == 1);
+    const got = (try db.find(User, 1)).!;
+    try #expect(got.name == "ada2" and got.company_id.! == 1);
+    var moved = before;
+    moved.id = 2;
+    if (db.update(User).changes(before, moved)) |_| try #expect(false) else |e| try #expect(e == error.primary_key_changed);
+
+    try db.create_table(VDoc);
+    _ = try db.insert(VDoc).values(&.{.{ .id = 0, .title = "a", .rev = 0 }}).execute();
+    const v0 = (try db.find(VDoc, 1)).!;
+    var v1 = v0;
+    v1.title = "b";
+    try #expect(try (try db.update(VDoc).changes(v0, v1)).execute() == 1);
+    try #expect((try db.find(VDoc, 1)).!.rev == 1);
+    var stale = v0;
+    stale.title = "c";
+    if ((try db.update(VDoc).changes(v0, stale)).expect_rows(1).execute()) |_| try #expect(false) else |e| try #expect(e == error.unexpected_rows); // 拿着旧版本改不到
+}

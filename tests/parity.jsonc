@@ -33,5 +33,7 @@
   "packages/test/test/transaction-hooks.test.ts::保存点回滚：它登记的提交后的事丢掉、回滚后的事马上执行；成功的保存点并进外层": {"status": "ported", "ours": "sqlite/exec_test.bsl 事务", "note": ""},
   "packages/test/test/relations.test.ts::renders a many-to-many any() as a subquery that joins the junction table": {"status": "ported", "ours": "query/translate_test.bsl many_to_many 的 any", "note": ""},
   "packages/test/test/interceptor-toggles.test.ts::全关时受保护的租户仍在；之后的 use 再打开；Db 级与语句级叠加": {"status": "ported", "ours": "query/intercept_test 开关、sqlite/exec_test.bsl 拦截器", "note": ""},
-  "packages/test/test/interceptor-toggles.test.ts::只在一个导航、一张 join 的表上关": {"status": "ported", "ours": "sqlite/exec_test.bsl 拦截器", "note": "源.skipping(\"softDelete\")、关系的 .skip = &.{\"softDelete\"}"}
+  "packages/test/test/interceptor-toggles.test.ts::只在一个导航、一张 join 的表上关": {"status": "ported", "ours": "sqlite/exec_test.bsl 拦截器", "note": "源.skipping(\"softDelete\")、关系的 .skip = &.{\"softDelete\"}"},
+  "packages/test/test/changes.test.ts::只 set 变了的列；没有变化不发语句；按列的类型比较": {"status": "ported", "ours": "sqlite/schema_test.bsl 只改变了的列", "note": "db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比"},
+  "packages/test/test/changes.test.ts::带版本列时按 before 的版本定位，写入下一个版本；旧的 before 再保存就抛错": {"status": "ported", "ours": "sqlite/schema_test.bsl 只改变了的列", "note": "改不到时配 expect_rows(1) 报 unexpected_rows"}
 }

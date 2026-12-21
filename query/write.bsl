@@ -396,6 +396,11 @@ pub fn update_only_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, comptime 
             if (!found) #compile_error("update_only: the entity has no such field");
         }
     }
+    return update_fields_stmt(E, a, d, row, fields, w);
+}
+
+/// 同 update_only_stmt，要改的字段是运行时的名字（changes 算出来的）
+pub fn update_fields_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, fields: []const []const u8, w: WriteCtx = .{}) !Rendered {
     const meta = MetaOf(E).get();
     var v = Values.init(a, meta);
     for f in #fields(E) {
@@ -414,6 +419,48 @@ pub fn update_only_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, comptime 
     act.before_update(&v);
     try finish_values(a, meta, &v, w);
     return update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = w.ic });
+}
+
+/// 两行之间变了的字段（对照 easy-query 的 changes(before, after)）：按值比（文本比内容、结构体 / 可空 / 切片逐个比）；
+/// 主键、版本列不算（版本按 before 的定位、写下一个）；主键变了报 primary_key_changed
+pub fn changed_fields(E: type, a: mem.Allocator, before: E, after: E) ![]const []const u8 {
+    var out = List([]const u8).init(a);
+    for f in #fields(E) {
+        const same = deep_eq(f.type, #field(before, f.name), #field(after, f.name));
+        if (#attr(f, Pk) != null) {
+            if (!same) return error.primary_key_changed;
+        } else if (#attr(f, Version) == null and !same) {
+            out.push(f.name);
+        }
+    }
+    return out.to_owned_slice();
+}
+
+// 按值相等：文本、切片逐个元素；结构体逐个字段；可空的都空或者都有且相等
+fn deep_eq(T: type, x: T, y: T) bool {
+    switch (#type_kind(T)) {
+        .optional => {
+            if (x) |xv| {
+                if (y) |yv| return deep_eq(#TypeOf(xv), xv, yv);
+                return false;
+            }
+            return y == null;
+        },
+        .slice => {
+            if (x.len != y.len) return false;
+            for e, i in x, [0..) {
+                if (!deep_eq(#TypeOf(e), e, y[i])) return false;
+            }
+            return true;
+        },
+        .struct_ => {
+            for f in #fields(T) {
+                if (!deep_eq(f.type, #field(x, f.name), #field(y, f.name))) return false;
+            }
+            return true;
+        },
+        else => return x == y,
+    }
 }
 
 /// 按条件批量 UPDATE：sets 是要改的字段（匿名结构体，字段名要是实体的字段：`.{ .price = Money{ .cents = 0 }, .note = null }`），
