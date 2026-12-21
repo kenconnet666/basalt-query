@@ -59,5 +59,6 @@
   "packages/test/test/transaction-hooks.test.ts::lock()：SQLite 用一条把主键写回自己的 UPDATE 拿写锁，不经拦截器": {"status": "ported", "ours": "sqlite/exec_test.bsl 事务", "note": "tx.lock(E, key)"},
   "packages/test/test/interceptor-toggles.test.ts::默认关着的拦截器按需打开": {"status": "ported", "ours": "sqlite/exec_test.bsl 拦截器", "note": "enabled() 给 false，查询上 use_interceptor(\"dept\") 才生效"},
   "packages/test/test/interceptor-toggles.test.ts::filter 拿到语句种类：只给改、删加的条件不进查询": {"status": "ported", "ours": "sqlite/exec_test.bsl 拦截器", "note": "Filter.kind（.select / .update / .delete）"},
-  "packages/test/test/interceptor-toggles.test.ts::名字写错在编译期报出来": {"status": "defer", "ours": "", "note": "拦截器按名字（字符串）开关：会话上登记的是运行时的值；要编译期查得把拦截器也做成类型参数，以后再说"}
+  "packages/test/test/interceptor-toggles.test.ts::名字写错在编译期报出来": {"status": "defer", "ours": "", "note": "拦截器按名字（字符串）开关：会话上登记的是运行时的值；要编译期查得把拦截器也做成类型参数，以后再说"},
+  "packages/test/test/embed.test.ts::更新时值对象可以只给其中几项；entity(row) 整行更新": {"status": "ported", "ours": "sqlite/schema_test.bsl 值对象", "note": ".set(.{ .addr = .{ .city = \"z\" } }) 只改给的那几列"}
 }

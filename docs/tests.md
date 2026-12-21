@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 248 |
+| 待移植 | 247 |
 | 重写 | 31 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 52 |
+| 已移植 | 53 |
 
 ## 按区域
 
@@ -52,8 +52,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 38 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 60 |  |
+| 核心 | 已移植 | 39 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 59 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -532,7 +532,7 @@
 |---|---|---|---|
 | sqlite: embed (value objects) / 库里是普通的列，列名是"属性名_子属性名" | 已移植 | sqlite/exec_test.bsl 值对象（@Embed） | col.embed(Address).prefix("h_")，默认前缀 字段名_ |
 | sqlite: embed (value objects) / 读出来是嵌套对象；查询里 s.address.city 是一列 | 已移植 | sqlite/exec_test.bsl 值对象（@Embed） |  |
-| sqlite: embed (value objects) / 更新时值对象可以只给其中几项；entity(row) 整行更新 | 待移植 |  |  |
+| sqlite: embed (value objects) / 更新时值对象可以只给其中几项；entity(row) 整行更新 | 已移植 | sqlite/schema_test.bsl 值对象 | .set(.{ .addr = .{ .city = "z" } }) 只改给的那几列 |
 | sqlite: embed (value objects) / returning、列表请求的筛选排序认值对象的路径；save 照常 | 待移植 |  |  |
 | sqlite: embed (value objects) / 主键不能放进值对象；整行带值对象时不能当派生表 | 待移植 |  |  |
 

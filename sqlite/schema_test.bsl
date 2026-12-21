@@ -437,3 +437,29 @@ test "提交以后的钩子出错：数据已经提交，错误给调用方，�
     try #expect(ran == 1);
     try #expect(try db.from(Role).where(|r| => r.name == "ops").count() == 1);
 }
+
+const Addr = struct { city: []const u8, street: []const u8 };
+
+pub const Shop = query.Entity(query.table("sc_shops").fields(.{
+    .id = col.bigint().pk().auto(),
+    .name = col.text(),
+    .addr = col.embed(Addr),
+}));
+
+test "值对象（对照 embed）：按条件改时只给其中几项；整行改；按值对象的路径筛、排" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try db.create_table(Shop);
+    _ = try db.insert(Shop).values(&.{ .{ .id = 0, .name = "s1", .addr = .{ .city = "x", .street = "a" } }, .{ .id = 0, .name = "s2", .addr = .{ .city = "y", .street = "b" } } }).execute();
+    try #expect(try db.from(Shop).where(|s| => s.id == 1).set(.{ .addr = .{ .city = "z" } }) == 1); // 只改 city，street 不动
+    var s1 = (try db.find(Shop, 1)).!;
+    try #expect(s1.addr.city == "z" and s1.addr.street == "a");
+    s1.addr = .{ .city = "w", .street = "c" };
+    try #expect(try db.update(Shop).entity(s1).execute() == 1);
+    const names = try db.from(Shop).where(|s| => s.addr.street != "").order_by_desc(|s| => s.addr.city).select(|s| => s.name).to_list();
+    try #expect(names.len == 2 and names[0] == "s2" and names[1] == "s1"); // y 在 w 前面
+}
