@@ -26,5 +26,12 @@
   "packages/test/test/path.test.ts::经几条路径到达同一个目标只算一次": { "status": "ported", "ours": "sqlite/schema_test.bsl 直达关系", "note": "外层从目标表出发、路径是 EXISTS 条件；嵌套投影用 DISTINCT" },
   "packages/test/test/path.test.ts::多对一的直达关系等同于一段段访问导航，共用同样的 JOIN": { "status": "ported", "ours": "sqlite/schema_test.bsl 直达关系", "note": "段段多对一的像多对一一样点列，JOIN 和一段段点的共用" },
   "packages/test/test/guards.test.ts::hardDelete: 'forbid'：没有逻辑删除的实体要显式 hard()": { "status": "ported", "ours": "sqlite/schema_test.bsl 护栏", "note": "session(…, .{ .hard_delete = .forbid })：db.delete(E).entity(x).hard()、按条件的 .hard_delete()；报 hard_delete_forbidden" },
-  "packages/test/test/guards.test.ts::maxRows：没写 limit 的 toList 超了就报错；limit、toPage 不受限": { "status": "ported", "ours": "sqlite/schema_test.bsl 护栏", "note": "session(…, .{ .max_rows = n })：报 too_many_rows" }
+  "packages/test/test/guards.test.ts::maxRows：没写 limit 的 toList 超了就报错；limit、toPage 不受限": { "status": "ported", "ours": "sqlite/schema_test.bsl 护栏", "note": "session(…, .{ .max_rows = n })：报 too_many_rows" },
+  "packages/test/test/embed.test.ts::库里是普通的列，列名是\"属性名_子属性名\"": {"status": "ported", "ours": "sqlite/exec_test.bsl 值对象（@Embed）", "note": "col.embed(Address).prefix(\"h_\")，默认前缀 字段名_"},
+  "packages/test/test/embed.test.ts::读出来是嵌套对象；查询里 s.address.city 是一列": {"status": "ported", "ours": "sqlite/exec_test.bsl 值对象（@Embed）", "note": ""},
+  "packages/test/test/one-of-many.test.ts::像一对一一样点列：最新的、最贵的，没有子项时为 null": {"status": "ported", "ours": "sqlite/schema_test.bsl、exec_test.bsl 嵌套投影", "note": "query.one_of_many(Post, .{ .to = .user_id, .order_by = .id, .descending = true })"},
+  "packages/test/test/transaction-hooks.test.ts::保存点回滚：它登记的提交后的事丢掉、回滚后的事马上执行；成功的保存点并进外层": {"status": "ported", "ours": "sqlite/exec_test.bsl 事务", "note": ""},
+  "packages/test/test/relations.test.ts::renders a many-to-many any() as a subquery that joins the junction table": {"status": "ported", "ours": "query/translate_test.bsl many_to_many 的 any", "note": ""},
+  "packages/test/test/interceptor-toggles.test.ts::全关时受保护的租户仍在；之后的 use 再打开；Db 级与语句级叠加": {"status": "ported", "ours": "query/intercept_test 开关、sqlite/exec_test.bsl 拦截器", "note": ""},
+  "packages/test/test/interceptor-toggles.test.ts::只在一个导航、一张 join 的表上关": {"status": "ported", "ours": "sqlite/exec_test.bsl 拦截器", "note": "源.skipping(\"softDelete\")、关系的 .skip = &.{\"softDelete\"}"}
 }

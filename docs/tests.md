@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 281 |
+| 待移植 | 274 |
 | 重写 | 31 |
 | 暂缓 | 80 |
 | 不适合 | 15 |
-| 已移植 | 23 |
+| 已移植 | 30 |
 
 ## 按区域
 
@@ -26,8 +26,8 @@
 | 建表 | 不适合 | 2 | code-first 建表（我们不做） |
 | 快照 | 重写 | 2 | 实体快照 / 差异；写法按 basalt 重写 |
 | 性能 | 重写 | 2 | 性能测试：改成 bench 块，不放进单元测试 |
-| 拦截器 | 已移植 | 2 | session(…, .{ .hard_delete = .forbid })：db.delete(E).entity(x).hard()、按条件的 .hard_delete()；报 hard_delete_forbidden |
-| 拦截器 | 待移植 | 8 |  |
+| 拦截器 | 已移植 | 4 | session(…, .{ .hard_delete = .forbid })：db.delete(E).entity(x).hard()、按条件的 .hard_delete()；报 hard_delete_forbidden |
+| 拦截器 | 待移植 | 6 |  |
 | 方言：ClickHouse | 暂缓 | 1 | 以后做 ClickHouse 方言时移植 |
 | 方言：DB2 | 暂缓 | 4 | 以后做 DB2 方言时移植 |
 | 方言：Doris | 暂缓 | 1 | 以后做 Doris 时移植 |
@@ -51,8 +51,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 1 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 13 | query.Merge(Accounts, Content) |
-| 核心 | 待移植 | 88 |  |
+| 核心 | 已移植 | 18 | query.Merge(Accounts, Content) |
+| 核心 | 待移植 | 83 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -529,8 +529,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: embed (value objects) / 库里是普通的列，列名是"属性名_子属性名" | 待移植 |  |  |
-| sqlite: embed (value objects) / 读出来是嵌套对象；查询里 s.address.city 是一列 | 待移植 |  |  |
+| sqlite: embed (value objects) / 库里是普通的列，列名是"属性名_子属性名" | 已移植 | sqlite/exec_test.bsl 值对象（@Embed） | col.embed(Address).prefix("h_")，默认前缀 字段名_ |
+| sqlite: embed (value objects) / 读出来是嵌套对象；查询里 s.address.city 是一列 | 已移植 | sqlite/exec_test.bsl 值对象（@Embed） |  |
 | sqlite: embed (value objects) / 更新时值对象可以只给其中几项；entity(row) 整行更新 | 待移植 |  |  |
 | sqlite: embed (value objects) / returning、列表请求的筛选排序认值对象的路径；save 照常 | 待移植 |  |  |
 | sqlite: embed (value objects) / 主键不能放进值对象；整行带值对象时不能当派生表 | 待移植 |  |  |
@@ -573,10 +573,10 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: interceptor toggles / 全关时受保护的租户仍在；之后的 use 再打开；Db 级与语句级叠加 | 待移植 |  |  |
+| sqlite: interceptor toggles / 全关时受保护的租户仍在；之后的 use 再打开；Db 级与语句级叠加 | 已移植 | query/intercept_test 开关、sqlite/exec_test.bsl 拦截器 |  |
 | sqlite: interceptor toggles / 默认关着的拦截器按需打开 | 待移植 |  |  |
 | sqlite: interceptor toggles / filter 拿到语句种类：只给改、删加的条件不进查询 | 待移植 |  |  |
-| sqlite: interceptor toggles / 只在一个导航、一张 join 的表上关 | 待移植 |  |  |
+| sqlite: interceptor toggles / 只在一个导航、一张 join 的表上关 | 已移植 | sqlite/exec_test.bsl 拦截器 | 源.skipping("softDelete")、关系的 .skip = &.{"softDelete"} |
 | sqlite: interceptor toggles / 名字写错在编译期报出来 | 待移植 |  |  |
 
 ### `packages/test/test/json-functions.test.ts`（核心）
@@ -635,7 +635,7 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: r.oneOfMany / 像一对一一样点列：最新的、最贵的，没有子项时为 null | 待移植 |  |  |
+| sqlite: r.oneOfMany / 像一对一一样点列：最新的、最贵的，没有子项时为 null | 已移植 | sqlite/schema_test.bsl、exec_test.bsl 嵌套投影 | query.one_of_many(Post, .{ .to = .user_id, .order_by = .id, .descending = true }) |
 | sqlite: r.oneOfMany / where 在取之前过滤，不是把取到的那条再筛掉 | 待移植 |  |  |
 | sqlite: r.oneOfMany / 能放进条件、排序，也能接着导航 | 待移植 |  |  |
 | sqlite: r.oneOfMany / include 带出整行，一条语句，不把父行乘出好几倍 | 待移植 |  |  |
@@ -717,7 +717,7 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| relations: SQL text / renders a many-to-many any() as a subquery that joins the junction table | 待移植 |  |  |
+| relations: SQL text / renders a many-to-many any() as a subquery that joins the junction table | 已移植 | query/translate_test.bsl many_to_many 的 any |  |
 | relations: definition checks / rejects composite foreign keys whose column counts differ | 待移植 |  |  |
 | relations: definition checks / rejects unknown columns in any position of a composite key | 待移植 |  |  |
 | relations: definition checks / needs a primary key when many-to-many leaves from / to out | 待移植 |  |  |
@@ -855,7 +855,7 @@
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
 | sqlite: transaction hooks and lock / 钩子只能在事务里登记 | 待移植 |  |  |
-| sqlite: transaction hooks and lock / 保存点回滚：它登记的提交后的事丢掉、回滚后的事马上执行；成功的保存点并进外层 | 待移植 |  |  |
+| sqlite: transaction hooks and lock / 保存点回滚：它登记的提交后的事丢掉、回滚后的事马上执行；成功的保存点并进外层 | 已移植 | sqlite/exec_test.bsl 事务 |  |
 | sqlite: transaction hooks and lock / 提交后的钩子出错：数据已提交，错误抛给调用方；别的钩子照常执行 | 待移植 |  |  |
 | sqlite: transaction hooks and lock / begin()：commit 后执行提交后的事，离开作用域自动回滚时执行回滚后的事 | 待移植 |  |  |
 | sqlite: transaction hooks and lock / lock()：SQLite 用一条把主键写回自己的 UPDATE 拿写锁，不经拦截器 | 待移植 |  |  |
