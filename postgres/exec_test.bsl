@@ -358,5 +358,8 @@ test "行为属性：软删除读不到、乐观锁冲突返回 0 行、@Default
     try #expect((try delete(a, &conn, Note, .{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 0, .deleted = false })) == 1);
     const live = try fetch(a, &conn, from n in notes orderby n.id select n.title);
     try #expect(live.len == 1 and live[0] == "one!");
+    // 回收站：with_deleted() 把已删的也读出来
+    const all_notes = try fetch(a, &conn, (from n in notes orderby n.id select n.title).with_deleted());
+    try #expect(all_notes.len == 2 and all_notes[1] == "two");
     try #expect((try hard_delete(a, &conn, Note, .{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 1, .deleted = false })) == 1);
 }

@@ -570,6 +570,13 @@ test "软删除的读侧：any / count / 嵌套投影 / join 都只看没删的"
     // join：已删的文章不参与
     const joined = try fetch(a, &db, from u in authors join p in posts on u.id equals p.author_id orderby p.id select .{ .name = u.name, .title = p.title });
     try #expect(joined.len == 1 and joined[0].title == "live");
+    // 回收站：with_deleted() 把已删的也读出来（条件、排序、take 照常）
+    const all_posts = try fetch(a, &db, (from p in posts orderby p.id select p.title).with_deleted());
+    try #expect(all_posts.len == 3 and all_posts[1] == "dead");
+    const dead = try fetch(a, &db, (from p in posts where p.gone == true orderby p.id select p.title).with_deleted().take(1));
+    try #expect(dead.len == 1 and dead[0] == "dead");
+    const total = try scalar(a, &db, (from p in posts select p.id).with_deleted().count());
+    try #expect(total == 3);
     // 嵌套投影：ada 的 posts 里只有没删的、bob 的是空
     const nested = try fetch(a, &db, from u in authors orderby u.id select .{ .name = u.name, .posts = from p in u.posts select .{ .title = p.title } });
     try #expect(nested.len == 2 and nested[0].posts.items.len == 1 and nested[0].posts.items[0].title == "live" and nested[1].posts.items.len == 0);

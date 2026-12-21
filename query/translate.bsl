@@ -82,6 +82,8 @@ pub const Tree = struct {
     limit: ?u64 = null,
     offset: ?u64 = null,
     agg: Agg = .none,
+    /// 根表和显式 join 的表不过滤 @SoftDelete 已删的行（Query.with_deleted()：回收站）；导航、any / count、嵌套投影还是只看没删的
+    include_deleted: bool = false,
 };
 
 // 一条链解出来的东西：一列，或者一个实体（还能接着取字段）
@@ -333,7 +335,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     // 显式 join 先连：后面的条件、排序、导航都可能用到它们的列；别名是 t{变量号}
     for jt in tree.joins {
         const m = tree.vars[jt.var_ as usize].meta();
-        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = and_live(a, try t.expr(jt.on), live_cond(a, m, alias_name(a, jt.var_ as usize))).! });
+        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = (if (tree.include_deleted) try t.expr(jt.on) else and_live(a, try t.expr(jt.on), live_cond(a, m, alias_name(a, jt.var_ as usize))).!) });
     }
     var items = List(SelectItem).init(a);
     if (tree.select.len == 0) {
@@ -355,7 +357,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
         const e = try t.expr(n);
         where = if (where) |w| bin(a, .and_, w, e) else e;
     }
-    where = and_live(a, where, live_cond(a, root, "t0")); // 根表有 @SoftDelete：只看没删的
+    if (!tree.include_deleted) where = and_live(a, where, live_cond(a, root, "t0")); // 根表有 @SoftDelete：只看没删的
     var group = List(Expr).init(a);
     var having: ?Expr = null;
     if (tree.group != 0) {

@@ -274,6 +274,7 @@ query.sqlite / query.postgres / query.mysql  ──→  query  ──→  std
 行为属性（实体字段上，三个库都测过）：
 - `@SoftDelete deleted: bool`：`delete` 不真删、改成 `UPDATE … SET deleted = true`（有 `@Version` 的同时把版本加一）；读（根表、join 的 `ON`、导航的 `LEFT JOIN`、`any` / `count` 的子查询、嵌套投影的子查询）都只看没删的；要真删用 `hard_delete`（`query.write.hard_delete_stmt`）。
 - `@Version rev: u32`：`update` 写 `rev = 旧值 + 1`、`WHERE … AND rev = 旧值`；返回的影响行数是 0 就是别人先改过了（乐观锁冲突）；`delete` 同理。
+- 回收站：`(from … select …).with_deleted()`，这条查询的根表和显式 join 的表里已删的也读出来（导航、`any` / `count`、嵌套投影还是只看没删的；这条查询的 Plan 在运行时翻）。
 - `@InsertOnly`：`update` 不改这一列。`@Default(.{ .by = f })`：insert 时这一列是 0 就调 `f()`。`@OnUpdate(.{ .by = f })`：`update` 时这一列写 `f()` 的值（`f` 是 `fn () i64`）。
 
 整棵 LINQ 树在**编译期**翻成 Plan（参数留占位，运行时只填参数和 take / skip / 聚合）；字段名、关系名写错是编译错误。

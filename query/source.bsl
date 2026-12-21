@@ -13,7 +13,7 @@ import std.core.time;
 import std.core.bytes;
 import .plan.{Value, Select};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
-import .translate.{translate_sym, apply_agg, plan_nested, check_tree, Tree, Var, Agg};
+import .translate.{translate, translate_sym, apply_agg, plan_nested, check_tree, Tree, Var, Agg};
 
 const MetaFn = *const fn () *const Meta;
 
@@ -33,6 +33,14 @@ pub fn Query(R: type, K: type) type {
         pub fn take(self: Query(R, K), n: u64) Query(R, K) {
             var q = self;
             q.tree.limit = n;
+            return q;
+        }
+
+        /// 回收站：这条查询的根表和显式 join 的表里，@SoftDelete 已删的行也读出来（导航、any / count、嵌套投影还是只看没删的）。
+        /// 这条查询的 Plan 在运行时翻（编译期翻好的那份带着“没删”的条件）
+        pub fn with_deleted(self: Query(R, K)) Query(R, K) {
+            var q = self;
+            q.tree.include_deleted = true;
             return q;
         }
 
@@ -86,6 +94,10 @@ pub fn Query(R: type, K: type) type {
         }
 
         pub fn plan(self: *const Query(R, K), a: mem.Allocator) !Select {
+            if (self.tree.include_deleted) {
+                const t = self.with_vars(a);
+                return translate(a, &t, self.params);
+            }
             var sel = self.base;
             sel.bound = self.params;
             if (self.tree.agg != .none) return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
