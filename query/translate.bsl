@@ -8,7 +8,7 @@
 
 import std.core.collections.{List};
 import std.core.mem;
-import .plan.{Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not_, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
+import .plan.{Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
 import .meta.{Meta, RelMeta};
 
 pub const NodeKind = enum {
@@ -234,7 +234,7 @@ const Tr = struct {
             .null_ => .{ .value = .null_ },
             .param => if (self.symbolic) .{ .param = node.n as u32 } else .{ .value = if (self.params.len == 0) .null_ else self.params[node.n as usize] }, // 编译期校验时没有参数的值（params 是空的）：当 null
             .bin => bin(a, node.op, try self.expr(node.a), try self.expr(node.b)),
-            .not => not_(a, try self.expr(node.a)),
+            .not => not(a, try self.expr(node.a)),
             .is_null => is_null(a, try self.expr(node.a)),
             .is_not_null => is_not_null(a, try self.expr(node.a)),
             .call => call(a, node.func, if (node.a == node.b) &.{try self.expr(node.a)} else &.{ try self.expr(node.a), try self.expr(node.b) }),

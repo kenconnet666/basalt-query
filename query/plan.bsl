@@ -106,7 +106,7 @@ pub fn bin(a: mem.Allocator, op: BinOp, lhs: Expr, rhs: Expr) Expr {
     return .{ .bin = n };
 }
 
-pub fn not_(a: mem.Allocator, x: Expr) Expr {
+pub fn not(a: mem.Allocator, x: Expr) Expr {
     const n = mem.create(a, Expr);
     n.* = x;
     return .{ .not = n };
