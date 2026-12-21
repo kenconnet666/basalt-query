@@ -92,6 +92,9 @@ const Place = union(enum) {
 
 const Entity = struct { alias: []const u8, meta: *const Meta };
 
+// 子查询里绑定的内层范围变量
+const InnerVar = struct { var_: u32, ent: Entity };
+
 const Tr = struct {
     a: mem.Allocator,
     tree: *const Tree,
@@ -99,8 +102,9 @@ const Tr = struct {
     joins: List(Join),
     // 已经展开过的关系：基的别名 + 关系名 → 目标的别名（同一条导航只连一次）
     seen: List(Seen),
-    bound: List(Bound), // 子查询里绑定的内层范围变量
+    bound: List(InnerVar), // 子查询里绑定的内层范围变量
     next_alias: usize,
+    symbolic: bool = false, // 参数不取值、留 Expr.param(i) 的占位（编译期翻：运行时的值还没有）
 
     fn place(self: *Tr, n: u32) !Place {
         const node = self.tree.nodes[n];
@@ -225,7 +229,7 @@ const Tr = struct {
             .text => .{ .value = .{ .text = node.s } },
             .boolean => .{ .value = .{ .boolean = node.n != 0 } },
             .null_ => .{ .value = .null_ },
-            .param => .{ .value = if (self.params.len == 0) .null_ else self.params[node.n as usize] }, // 编译期校验时没有参数的值（params 是空的）：当 null
+            .param => if (self.symbolic) .{ .param = node.n as u32 } else .{ .value = if (self.params.len == 0) .null_ else self.params[node.n as usize] }, // 编译期校验时没有参数的值（params 是空的）：当 null
             .bin => bin(a, node.op, try self.expr(node.a), try self.expr(node.b)),
             .not => not_(a, try self.expr(node.a)),
             .is_null => is_null(a, try self.expr(node.a)),
@@ -242,7 +246,6 @@ const Tr = struct {
     }
 };
 
-const Bound = struct { var_: u32, ent: Entity };
 
 const Seen = struct { base: []const u8, rel: []const u8, alias: []const u8 };
 
@@ -268,8 +271,50 @@ fn alias_name(a: mem.Allocator, i: usize) []const u8 {
     return buf.to_owned_slice();
 }
 
+/// 聚合：只剩一列（count 是 COUNT(*)，别的包在选的第一个值外面）
+fn agg_items(a: mem.Allocator, items: List(SelectItem), agg: Agg, no_select: bool) !List(SelectItem) {
+    var e: Expr = .count_star;
+    if (agg != .count) {
+        if (no_select) return error.aggregate_needs_a_value;
+        const f: Func = switch (agg) {
+            .sum => .sum,
+            .min => .min,
+            .max => .max,
+            else => .avg,
+        };
+        e = call(a, f, &.{items.items[0].expr});
+    }
+    var out = List(SelectItem).init(a);
+    out.push(.{ .expr = e });
+    return out;
+}
+
+/// 在翻好的 Plan（没聚合）上加聚合：Query.sum() / count() 这些在运行时调，Plan 是编译期翻好的，聚合在这里套上去
+/// （选的值包进聚合函数，排序和分页不要；嵌套投影的父键仍跟在后面）。no_select：树里没写 select（只有 count 行）
+pub fn apply_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool, nested: bool) !Select {
+    var items = List(SelectItem).init(a);
+    for it in base.items { items.push(it); }
+    var out = try agg_items(a, items, agg, no_select);
+    if (nested) out.push(base.items[base.items.len - 1]);
+    var s = base;
+    s.items = out.to_owned_slice();
+    s.order = &.{};
+    s.limit = null;
+    s.offset = null;
+    return s;
+}
+
+/// 参数留占位（Expr.param）的翻译：编译期跑，结果是常量的 Plan；运行时把 Select.bound 填上参数的值再渲染
+pub fn translate_sym(a: mem.Allocator, tree: *const Tree) !Select {
+    return translate_with(a, tree, &.{}, true);
+}
+
 pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Select {
-    var t = Tr{ .a = a, .tree = tree, .params = params, .joins = List(Join).init(a), .seen = List(Seen).init(a), .bound = List(Bound).init(a), .next_alias = tree.vars.len };
+    return translate_with(a, tree, params, false);
+}
+
+fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, symbolic: bool) !Select {
+    var t = Tr{ .symbolic = symbolic, .a = a, .tree = tree, .params = params, .joins = List(Join).init(a), .seen = List(Seen).init(a), .bound = List(InnerVar).init(a), .next_alias = tree.vars.len };
     // 变量的别名是 t0、t1 …；变量里第 1 个起是显式 join 的表（它们的 on 另行处理，这一步只有 from + 导航）
     const root = tree.vars[0].meta();
     // 显式 join 先连：后面的条件、排序、导航都可能用到它们的列；别名是 t{变量号}
@@ -287,21 +332,7 @@ pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Se
             items.push(.{ .expr = try t.expr(n) });
         }
     }
-    if (tree.agg != .none) { // 聚合：只剩一列（count 是 COUNT(*)，别的包在选的那个值外面），排序和分页不要
-        var e: Expr = .count_star;
-        if (tree.agg != .count) {
-            if (tree.select.len == 0) return error.aggregate_needs_a_value;
-            const f: Func = switch (tree.agg) {
-                .sum => .sum,
-                .min => .min,
-                .max => .max,
-                else => .avg,
-            };
-            e = call(a, f, &.{items.items[0].expr});
-        }
-        items = List(SelectItem).init(a);
-        items.push(.{ .expr = e });
-    }
+    if (tree.agg != .none) items = try agg_items(a, items, tree.agg, tree.select.len == 0);
     if (tree.nested.len > 0) { // 嵌套投影要的父键：紧跟在选的列后面（解码时读成 Key）
         if (root.pk.len != 1) return error.nested_needs_single_pk;
         items.push(.{ .expr = col_of("t0", column_of(root, root.pk[0])) });
@@ -343,7 +374,7 @@ pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Se
 /// 第 ti 个嵌套投影的子查询：select 子查询的列 + 外键（解码时读成 Key），where 外键 IN (keys) 再加子查询自己的条件
 pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const Value, params: []const Value) !Select {
     const term = tree.nested[ti];
-    var t = Tr{ .a = a, .tree = tree, .params = params, .joins = List(Join).init(a), .seen = List(Seen).init(a), .bound = List(Bound).init(a), .next_alias = tree.vars.len };
+    var t = Tr{ .a = a, .tree = tree, .params = params, .joins = List(Join).init(a), .seen = List(Seen).init(a), .bound = List(InnerVar).init(a), .next_alias = tree.vars.len };
     const root = tree.vars[0].meta();
     const owner = tree.nodes[term.owner];
     if (owner.kind != .var_ or owner.n != 0) return error.unsupported_nested_owner;

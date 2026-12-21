@@ -29,3 +29,4 @@
 - 2026-12-20：SQL 数据源的聚合（`collect count / sum / min / max / avg / first`：`Query` 上同名方法改 `Tree.agg`，适配器 `scalar` / `fetch_one`）、一列的结果（`select p.name` 直接得到 `[]const u8`，`std.db.decode` 认标量行类型）、`group … into g`（GROUP BY / HAVING，`g.key`、`g.count()`、`g.sum(|x| => …)`、`min` / `max` / `avg`；`GroupView` 只用来推类型）都做了，三个库真库测过。顺手修了 `translate` 里一处指着栈上临时数组返回的悬空切片。
 - 2026-12-20：`group` 可以接一个 `join`（`GroupView2`，聚合的 lambda 收两个范围变量），SQLite 真库测过。
 - 2026-12-20：嵌套投影也认多对多（子查询从中间表出发连目标表，外键列是中间表里的 through_from），三个库真库测过。
+- 2026-12-20：整棵查询树在**编译期**翻成 Plan：`run_query` / `run_join` 在编译期跑 `translate_sym`，参数留 `Expr.param(i)` 占位，结果是常量的 `Select`；`Query.plan` 在运行时只填 `Select.bound`（参数）、`limit` / `offset`，聚合用 `apply_agg` 套在上面（`translate` 的聚合也走同一个函数）；渲染时 `.param(i)` 按下标取 `bound`。嵌套投影的子查询（父键是运行时的值）仍在运行时翻。要的编译器能力（编译期分配、接口值、`*const T` 物化）在 basalt 里做了（`run/comptime_alloc`）。三个数据库的测试数量和结果同改之前。

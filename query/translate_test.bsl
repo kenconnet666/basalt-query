@@ -153,3 +153,52 @@ test "many_to_many 的 any：从中间表出发连目标表的相关子查询" {
     const x = try select(a, ansi, try translate(a, &tree, &.{}));
     try #expect(x.sql == "SELECT t0.\"title\" AS \"c0\" FROM \"articles\" t0 WHERE EXISTS (SELECT 1 FROM \"post_tags\" t1 INNER JOIN \"tags\" t2 ON t2.\"id\" = t1.\"tag_id\" WHERE t1.\"post_id\" = t0.\"id\" AND t2.\"label\" = ?)");
 }
+
+// 编译期翻：参数留 Expr.param 占位，运行时把 Select.bound 填上再渲染；SQL 和参数要和运行时翻译的一样
+const ct_nodes = [_]Node{
+    .{ .kind = .var_, .n = 0 }, // 0 u
+    .{ .kind = .field, .a = 0, .s = "age" }, // 1
+    .{ .kind = .param, .n = 0 }, // 2
+    .{ .kind = .bin, .op = .ge, .a = 1, .b = 2 }, // 3
+    .{ .kind = .field, .a = 0, .s = "name" }, // 4
+    .{ .kind = .field, .a = 0, .s = "company" }, // 5
+    .{ .kind = .field, .a = 5, .s = "name" }, // 6
+    .{ .kind = .param, .n = 1 }, // 7
+    .{ .kind = .bin, .op = .eq, .a = 6, .b = 7 }, // 8
+};
+const ct_tree = Tree{
+    .nodes = ct_nodes[0..],
+    .vars = &.{.{ .name = "u", .meta = user_meta }},
+    .wheres = &.{ 3, 8 },
+    .orders = &.{.{ .node = 4, .desc = true }},
+    .select = &.{4},
+    .limit = 5,
+};
+
+fn plan_at_compile_time() Select {
+    var buf: [1]u8 = undefined;
+    var fb = mem.FixedBuffer.init(&buf);
+    return translate_sym(fb.allocator(), &ct_tree) catch #panic("translate failed");
+}
+
+const ct_plan: Select = comptime plan_at_compile_time();
+
+test "编译期翻出的 Plan：param 占位，运行时填参数，渲染的 SQL 和参数同运行时翻译的一样" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const vals = [_]Value{ .{ .int = 18 }, .{ .text = "acme" } };
+    var sel = ct_plan;
+    sel.bound = &vals;
+    const x1 = try select(a, ansi, sel);
+    const rt = try translate(a, &ct_tree, &vals);
+    const x2 = try select(a, ansi, rt);
+    try #expect(x1.sql == x2.sql);
+    try #expect(x1.params.len == 2 and x1.params[0].int == 18 and x1.params[1].text == "acme");
+    try #expect(x1.params.len == x2.params.len);
+    // 同一个编译期的 Plan 换一组参数
+    const vals2 = [_]Value{ .{ .int = 40 }, .null_ };
+    sel.bound = &vals2;
+    const x3 = try select(a, ansi, sel);
+    try #expect(x3.params[0].int == 40);
+}

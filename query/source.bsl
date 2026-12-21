@@ -13,7 +13,7 @@ import std.core.time;
 import std.core.bytes;
 import .plan.{Value, Select};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
-import .translate.{translate, plan_nested, check_tree, Tree, Var, Agg};
+import .translate.{translate_sym, apply_agg, plan_nested, check_tree, Tree, Var, Agg};
 
 const MetaFn = *const fn () *const Meta;
 
@@ -24,6 +24,7 @@ pub fn Query(R: type, K: type) type {
         pub const Key = K; // 嵌套投影的父键 / 外键列的类型（实体的主键类型）
         pub const has_nested = comptime has_nested_field(R); // 结果行里有没有嵌套投影的占位字段（Nested）
         tree: Tree,
+        base: Select, // tree 在编译期翻好的 Plan（参数是占位）；take / skip / 聚合在运行时作用在它上面
         params: []const Value,
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
         nmetas: usize,
@@ -81,12 +82,16 @@ pub fn Query(R: type, K: type) type {
         fn aggregate(self: Query(R, K), R2: type, kind: Agg) Query(R2, K) {
             var t = self.tree;
             t.agg = kind;
-            return .{ .tree = t, .params = self.params, .metas = self.metas, .nmetas = self.nmetas };
+            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas };
         }
 
         pub fn plan(self: *const Query(R, K), a: mem.Allocator) !Select {
-            const t = self.with_vars(a);
-            return translate(a, &t, self.params);
+            var sel = self.base;
+            sel.bound = self.params;
+            if (self.tree.agg != .none) return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
+            sel.limit = self.tree.limit;
+            sel.offset = self.tree.offset;
+            return sel;
         }
 
         /// 结果行里字段 name 对应的嵌套投影是树里的第几项
@@ -190,7 +195,7 @@ fn GroupSrc(E: type, K: type) type {
                 const code = tree_problem(tree, &.{GroupSrc(E, K).meta});
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .params = params, .metas = .{ GroupSrc(E, K).meta, GroupSrc(E, K).meta, GroupSrc(E, K).meta }, .nmetas = 1 };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{GroupSrc(E, K).meta}), .params = params, .metas = .{ GroupSrc(E, K).meta, GroupSrc(E, K).meta, GroupSrc(E, K).meta }, .nmetas = 1 };
         }
     };
 }
@@ -248,7 +253,7 @@ fn GroupSrc2(S0: type, S1: type, K: type) type {
                 const code = tree_problem(tree, &.{ S0.meta, S1.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .params = params, .metas = .{ S0.meta, S1.meta, S1.meta }, .nmetas = 2 };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{ S0.meta, S1.meta }), .params = params, .metas = .{ S0.meta, S1.meta, S1.meta }, .nmetas = 2 };
         }
     };
 }
@@ -315,7 +320,7 @@ fn Src(E: type, comptime opt: bool) type {
                 const code = tree_problem(tree, &.{Src(E, opt).meta});
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .params = params, .metas = .{ Src(E, opt).meta, Src(E, opt).meta, Src(E, opt).meta }, .nmetas = 1 };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{Src(E, opt).meta}), .params = params, .metas = .{ Src(E, opt).meta, Src(E, opt).meta, Src(E, opt).meta }, .nmetas = 1 };
         }
 
         /// from … join o in 另一个源 on … equals …：lambda 的两个参数是两个实体（可空的源里是 ?实体）
@@ -327,7 +332,7 @@ fn Src(E: type, comptime opt: bool) type {
                 const code = tree_problem(tree, &.{ Src(E, opt).meta, O1.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .params = params, .metas = .{ Src(E, opt).meta, O1.meta, O1.meta }, .nmetas = 2 };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt).meta, O1.meta }), .params = params, .metas = .{ Src(E, opt).meta, O1.meta, O1.meta }, .nmetas = 2 };
         }
 
         /// 两个 join
@@ -340,9 +345,20 @@ fn Src(E: type, comptime opt: bool) type {
                 const code = tree_problem(tree, &.{ Src(E, opt).meta, O1.meta, O2.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .params = params, .metas = .{ Src(E, opt).meta, O1.meta, O2.meta }, .nmetas = 3 };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt).meta, O1.meta, O2.meta }), .params = params, .metas = .{ Src(E, opt).meta, O1.meta, O2.meta }, .nmetas = 3 };
         }
     };
+}
+
+// 树在编译期翻成 Plan（参数留 Expr.param 占位）：跑的是和运行时同一个 translate，只是分配器是个占位（解释器把分配落在求值的格子上）
+fn base_plan(tree: Tree, metas: []const MetaFn) Select {
+    var vars: [3]Var = undefined;
+    for m, i in metas, [0..) { vars[i] = .{ .name = "", .meta = m }; }
+    var t = tree;
+    t.vars = vars[0..metas.len];
+    var buf: [1]u8 = undefined;
+    var fb = mem.FixedBuffer.init(&buf);
+    return translate_sym(fb.allocator(), &t) catch #panic("query: translating the query failed at compile time");
 }
 
 // 编译期校验出错时的消息（tree_problem 给的码）；#compile_error 放在调用处的 comptime 块里：写在普通函数里一分析就会触发

@@ -17,6 +17,7 @@ const Printer = struct {
     d: *const Dialect,
     out: List(u8),
     params: List(Value),
+    bound: []const Value = &.{}, // Expr.param(i) 的值（Select.bound）
     failed: ?[]const u8 = null,
 
     fn put(self: *Printer, s: []const u8) void {
@@ -64,6 +65,14 @@ const Printer = struct {
                 self.ident(c.name);
             },
             .value => |v| {
+                if (v == .null_) self.put("NULL") else self.param(v);
+            },
+            .param => |i| {
+                if (i as usize >= self.bound.len) {
+                    self.fail("a query parameter has no value (Select.bound is too short)");
+                    return;
+                }
+                const v = self.bound[i as usize];
                 if (v == .null_) self.put("NULL") else self.param(v);
             },
             .bin => |b| {
@@ -238,7 +247,7 @@ const Printer = struct {
 
 
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound };
     p.put("SELECT ");
     for it, i in sel.items, [0..) {
         if (i != 0) p.put(", ");

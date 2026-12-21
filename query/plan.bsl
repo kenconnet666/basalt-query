@@ -30,6 +30,7 @@ pub const BinOp = enum { eq, ne, lt, le, gt, ge, and_, or_, add, sub, mul, div }
 pub const Expr = union(enum) {
     col: Col,
     value: Value, // 渲染成占位符（值进参数列表，不拼进文本）
+    param: u32, // 第 i 个运行时的参数（Select.bound[i]）：编译期翻好的 Plan 里参数的值还没有，渲染时才取
     bin: *const Bin,
     not: *const Expr,
     is_null: *const Expr,
@@ -76,6 +77,7 @@ pub const Select = struct {
     limit: ?u64 = null,
     offset: ?u64 = null,
     auto_alias: bool = false, // 没写别名的列按 c0、c1 … 加
+    bound: []const Value = &.{}, // param(i) 的值：编译期翻好的 Plan 在运行时填上这一项
 };
 
 /// 写入：INSERT 一条语句多行（行里每个值是 Expr：参数、函数、默认值……）
