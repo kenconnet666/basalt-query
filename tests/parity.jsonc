@@ -56,5 +56,8 @@
   "packages/test/test/transaction-hooks.test.ts::钩子只能在事务里登记": {"status": "ported", "ours": "", "note": "after_commit / after_rollback / lock 只在 Tx 上有：会话上调是编译错误"},
   "packages/test/test/transaction-hooks.test.ts::提交后的钩子出错：数据已提交，错误抛给调用方；别的钩子照常执行": {"status": "ported", "ours": "sqlite/schema_test.bsl 提交以后的钩子出错", "note": ""},
   "packages/test/test/transaction-hooks.test.ts::begin()：commit 后执行提交后的事，离开作用域自动回滚时执行回滚后的事": {"status": "ported", "ours": "sqlite/exec_test.bsl 事务", "note": "var tx = try db.begin(.{}); defer tx.rollback();"},
-  "packages/test/test/transaction-hooks.test.ts::lock()：SQLite 用一条把主键写回自己的 UPDATE 拿写锁，不经拦截器": {"status": "ported", "ours": "sqlite/exec_test.bsl 事务", "note": "tx.lock(E, key)"}
+  "packages/test/test/transaction-hooks.test.ts::lock()：SQLite 用一条把主键写回自己的 UPDATE 拿写锁，不经拦截器": {"status": "ported", "ours": "sqlite/exec_test.bsl 事务", "note": "tx.lock(E, key)"},
+  "packages/test/test/interceptor-toggles.test.ts::默认关着的拦截器按需打开": {"status": "ported", "ours": "sqlite/exec_test.bsl 拦截器", "note": "enabled() 给 false，查询上 use_interceptor(\"dept\") 才生效"},
+  "packages/test/test/interceptor-toggles.test.ts::filter 拿到语句种类：只给改、删加的条件不进查询": {"status": "ported", "ours": "sqlite/exec_test.bsl 拦截器", "note": "Filter.kind（.select / .update / .delete）"},
+  "packages/test/test/interceptor-toggles.test.ts::名字写错在编译期报出来": {"status": "defer", "ours": "", "note": "拦截器按名字（字符串）开关：会话上登记的是运行时的值；要编译期查得把拦截器也做成类型参数，以后再说"}
 }

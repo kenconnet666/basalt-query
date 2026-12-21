@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 251 |
+| 待移植 | 248 |
 | 重写 | 31 |
-| 暂缓 | 80 |
+| 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 50 |
+| 已移植 | 52 |
 
 ## 按区域
 
@@ -26,8 +26,9 @@
 | 建表 | 不适合 | 2 | code-first 建表（我们不做） |
 | 快照 | 重写 | 2 | 实体快照 / 差异；写法按 basalt 重写 |
 | 性能 | 重写 | 2 | 性能测试：改成 bench 块，不放进单元测试 |
-| 拦截器 | 已移植 | 4 | session(…, .{ .hard_delete = .forbid })：db.delete(E).entity(x).hard()、按条件的 .hard_delete()；报 hard_delete_forbidden |
-| 拦截器 | 待移植 | 6 |  |
+| 拦截器 | 暂缓 | 1 | 拦截器按名字（字符串）开关：会话上登记的是运行时的值；要编译期查得把拦截器也做成类型参数，以后再说 |
+| 拦截器 | 已移植 | 6 | session(…, .{ .hard_delete = .forbid })：db.delete(E).entity(x).hard()、按条件的 .hard_delete()；报 hard_delete_forbidden |
+| 拦截器 | 待移植 | 3 |  |
 | 方言：ClickHouse | 暂缓 | 1 | 以后做 ClickHouse 方言时移植 |
 | 方言：DB2 | 暂缓 | 4 | 以后做 DB2 方言时移植 |
 | 方言：Doris | 暂缓 | 1 | 以后做 Doris 时移植 |
@@ -574,10 +575,10 @@
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
 | sqlite: interceptor toggles / 全关时受保护的租户仍在；之后的 use 再打开；Db 级与语句级叠加 | 已移植 | query/intercept_test 开关、sqlite/exec_test.bsl 拦截器 |  |
-| sqlite: interceptor toggles / 默认关着的拦截器按需打开 | 待移植 |  |  |
-| sqlite: interceptor toggles / filter 拿到语句种类：只给改、删加的条件不进查询 | 待移植 |  |  |
+| sqlite: interceptor toggles / 默认关着的拦截器按需打开 | 已移植 | sqlite/exec_test.bsl 拦截器 | enabled() 给 false，查询上 use_interceptor("dept") 才生效 |
+| sqlite: interceptor toggles / filter 拿到语句种类：只给改、删加的条件不进查询 | 已移植 | sqlite/exec_test.bsl 拦截器 | Filter.kind（.select / .update / .delete） |
 | sqlite: interceptor toggles / 只在一个导航、一张 join 的表上关 | 已移植 | sqlite/exec_test.bsl 拦截器 | 源.skipping("softDelete")、关系的 .skip = &.{"softDelete"} |
-| sqlite: interceptor toggles / 名字写错在编译期报出来 | 待移植 |  |  |
+| sqlite: interceptor toggles / 名字写错在编译期报出来 | 暂缓 |  | 拦截器按名字（字符串）开关：会话上登记的是运行时的值；要编译期查得把拦截器也做成类型参数，以后再说 |
 
 ### `packages/test/test/json-functions.test.ts`（核心）
 
