@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 283 |
+| 待移植 | 281 |
 | 重写 | 31 |
 | 暂缓 | 80 |
 | 不适合 | 15 |
-| 已移植 | 21 |
+| 已移植 | 23 |
 
 ## 按区域
 
@@ -26,7 +26,8 @@
 | 建表 | 不适合 | 2 | code-first 建表（我们不做） |
 | 快照 | 重写 | 2 | 实体快照 / 差异；写法按 basalt 重写 |
 | 性能 | 重写 | 2 | 性能测试：改成 bench 块，不放进单元测试 |
-| 拦截器 | 待移植 | 10 |  |
+| 拦截器 | 已移植 | 2 | session(…, .{ .hard_delete = .forbid })：db.delete(E).entity(x).hard()、按条件的 .hard_delete()；报 hard_delete_forbidden |
+| 拦截器 | 待移植 | 8 |  |
 | 方言：ClickHouse | 暂缓 | 1 | 以后做 ClickHouse 方言时移植 |
 | 方言：DB2 | 暂缓 | 4 | 以后做 DB2 方言时移植 |
 | 方言：Doris | 暂缓 | 1 | 以后做 Doris 时移植 |
@@ -565,8 +566,8 @@
 | sqlite: column guards / $onDelete：逻辑删除时一并写入删除人 | 待移植 |  |  |
 | sqlite: column guards / 插入值与 $default 可以是库里生成的 sql 片段 | 待移植 |  |  |
 | sqlite: column guards / 加密列上的 like：可分段的策略加密后匹配，不可分段的报错 | 待移植 |  |  |
-| sqlite: column guards / hardDelete: 'forbid'：没有逻辑删除的实体要显式 hard() | 待移植 |  |  |
-| sqlite: column guards / maxRows：没写 limit 的 toList 超了就报错；limit、toPage 不受限 | 待移植 |  |  |
+| sqlite: column guards / hardDelete: 'forbid'：没有逻辑删除的实体要显式 hard() | 已移植 | sqlite/schema_test.bsl 护栏 | session(…, .{ .hard_delete = .forbid })：db.delete(E).entity(x).hard()、按条件的 .hard_delete()；报 hard_delete_forbidden |
+| sqlite: column guards / maxRows：没写 limit 的 toList 超了就报错；limit、toPage 不受限 | 已移植 | sqlite/schema_test.bsl 护栏 | session(…, .{ .max_rows = n })：报 too_many_rows |
 
 ### `packages/test/test/interceptor-toggles.test.ts`（拦截器）
 

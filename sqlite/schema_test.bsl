@@ -224,3 +224,34 @@ test "直达关系（path）：一对多的 count / 嵌套投影、多对一的�
     const peers = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .n = u.peers.count() }).to_list();
     try #expect(peers[0].n == 2 and peers[1].n == 2); // ada：admin、dev 两条路都到 ada 自己，只算一次
 }
+
+pub const Note = query.Entity(query.table("sc_notes").fields(.{
+    .id = col.bigint().pk().auto(),
+    .body = col.text(),
+    .deleted = col.boolean().soft_delete(),
+}));
+
+test "护栏：max_rows（没写 take 的读超了报错）、hard_delete = .forbid（没有逻辑删除的要显式 hard）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const open = session(App, a, &conn);
+    try seed(&open);
+    try open.create_table(Note);
+    _ = try open.insert(Note).values(&.{ .{ .id = 0, .body = "x", .deleted = false }, .{ .id = 0, .body = "y", .deleted = false } }).execute();
+
+    const db = session(App, a, &conn, .{ .max_rows = 2, .hard_delete = .forbid });
+    if (db.from(Post).to_list()) |_| try #expect(false) else |e| try #expect(e == error.too_many_rows);
+    try #expect((try db.from(User).to_list()).len == 2);
+    try #expect((try db.from(Post).take(3).to_list()).len == 3);
+    try #expect((try db.from(Post).page(1, 10)).rows.len == 3);
+
+    if (db.from(Post).where(|p| => p.id == 1).delete()) |_| try #expect(false) else |e| try #expect(e == error.hard_delete_forbidden);
+    try #expect(try db.from(Post).where(|p| => p.id == 1).hard_delete() == 1);
+    const role = (try db.find(Role, 1)).!;
+    if (db.delete(Role).entity(role).execute()) |_| try #expect(false) else |e| try #expect(e == error.hard_delete_forbidden);
+    try #expect(try db.delete(Role).entity(role).hard().execute() == 1);
+    try #expect(try db.from(Note).where(|n| => n.id == 1).delete() == 1); // 有逻辑删除的照常（是标记删除）
+}

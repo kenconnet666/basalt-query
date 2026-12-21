@@ -48,7 +48,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
         /// 会话：拦截器（intercept.bsl：tenant、touch、自己写的）和数据密钥（@Encrypted）都挂在上面，读写都经它
         pub fn session(Sch: type, a: mem.Allocator, conn: *C, opts: SessionOptions = .{}) SessionOf(Sch) {
-            return .{ .a, .conn, .interceptors = opts.interceptors, .keys = opts.keys };
+            return .{ .a, .conn, .interceptors = opts.interceptors, .keys = opts.keys, .max_rows = opts.max_rows, .hard_delete = opts.hard_delete };
         }
 
         /// 会话的类型：Sch 是关系图（query.Schema(…)：db.from(User) 的导航、save / remove 的关系按它找；query.NoSchema 时读实体上的 relations）
@@ -62,6 +62,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 keys: []const DataKey = &.{},
                 toggle: Toggle = .{},
                 hooks: ?*TxHooks = null, // 在事务里：WriteEvent.after_commit 登记到这里
+                max_rows: u64 = 0, // 护栏（SessionOptions 的说明）
+                hard_delete: HardDelete = .allow,
 
                 /// 开事务：返回的 Tx 用 defer 收尾（没提交就回滚），tx.session 是带着这个事务的会话（tx.bsl）
                 pub fn begin(self: *const Session, opts: TxOptions) !Tx {
@@ -87,7 +89,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 /// 换一张关系图（对照 easy-query 的 mount）：同一个连接、事务、拦截器和密钥，关系按 G2 找——
                 /// 在事务里 `tx.session.with_schema(query.Merge(Accounts, Content))` 写的也在这个事务里
                 pub fn with_schema(self: *const Session, G2: type) SessionOf(G2) {
-                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .hooks = self.hooks };
+                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .hooks = self.hooks, .max_rows = self.max_rows, .hard_delete = self.hard_delete };
                 }
 
                 /// 链式查询的起点（同 easy-query-ts 的 db.queryable(E)）：`db.from(User).where(|u| => …).order_by(|u| => …).select(|u| => …).to_list()`；
@@ -597,6 +599,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 全部结果行（有嵌套投影的再发子查询拼回）
                         pub fn to_list(self: Bound(Q)) ![]Q.Row {
+                            if (self.s.max_rows != 0 and self.q.tree.limit == null and self.q.tree.agg == .none) { // 护栏：没写 take 的读超了就报错（多取一行看超没超）
+                                const rows = try fetch_in(self.s.a, self.s.conn, self.q.take(self.s.max_rows + 1), self.s.reads(), self.s.keys);
+                                if (rows.len > self.s.max_rows) return error.too_many_rows;
+                                return rows;
+                            }
                             return fetch_in(self.s.a, self.s.conn, self.q, self.s.reads(), self.s.keys);
                         }
 
@@ -671,6 +678,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 按条件删除（表达式删除：条件取查询的 where，选什么无所谓）：@SoftDelete 的实体同按主键删一样是标记删除；返回删了几行
                         pub fn delete(self: Bound(Q)) !u64 {
+                            if (self.s.hard_delete == .forbid and !has_soft_delete(Q.Target)) return error.hard_delete_forbidden; // 要真删写 .hard_delete()
+                            return self.delete_rows();
+                        }
+
+                        fn delete_rows(self: Bound(Q)) !u64 {
                             const a = self.s.a;
                             try self.q.check_bulk();
                             const sel = try self.q.plan(a);
@@ -685,7 +697,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         pub fn hard_delete(self: Bound(Q)) !u64 {
                             var b = self;
                             b.q = self.q.no_interceptor(soft_delete_name);
-                            return b.delete();
+                            return b.delete_rows();
                         }
 
                         /// 按条件改、值是表达式：`db.query(from u in users where u.name == "alice" select .{ .age = u.age + 1 }).update()`——
@@ -942,6 +954,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 删，返回删了几行（@SoftDelete 的是标记删除）
                         pub fn execute(self: Delete(E)) !u64 {
+                            if (self.s.hard_delete == .forbid and !self.really and !has_soft_delete(E)) return error.hard_delete_forbidden; // 要真删写 .hard()
                             var n: u64 = 0;
                             for r in self.rows { n += try self.s.delete_row(E, r, self.toggle, self.really); }
                             return expected(self.expect, n);
@@ -1036,7 +1049,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         const Reads = struct { interceptors: []const Interceptor, toggle: Toggle, keys: []const DataKey };
 
         /// 会话的选项
-        pub const SessionOptions = struct { interceptors: []const Interceptor = &.{}, keys: []const DataKey = &.{} };
+        /// 会话的选项。护栏（对照 easy-query 的 maxRows / hardDelete）：max_rows 不是 0 时没写 take 的 to_list 超了报 too_many_rows
+        /// （take、page、first 不受限）；hard_delete = .forbid 时没有逻辑删除的实体要显式 .hard() / .hard_delete() 才删，不然报 hard_delete_forbidden
+        pub const SessionOptions = struct { interceptors: []const Interceptor = &.{}, keys: []const DataKey = &.{}, max_rows: u64 = 0, hard_delete: HardDelete = .allow };
+
+        pub const HardDelete = enum { allow, forbid };
 
         fn reload(a: mem.Allocator, conn: *C, E: type, id: PkType(E), w: WriteCtx) !E {
             const sel = try key_select(E, a, id, w);
@@ -1265,4 +1282,9 @@ pub fn RowStream(Rows: type, Row: type) type {
             if (self.report) |ic| ic.on_execute(&.{ .sql = self.r.sql, .params = self.r.params, .rows = self.n, .elapsed_ns = time.Instant.now().since(self.t0).ns, .failed = self.failed });
         }
     };
+}
+
+// 实体有没有逻辑删除的列（@SoftDelete / col.….soft_delete()）
+fn has_soft_delete(E: type) bool {
+    return MetaOf(E).get().soft_delete >= 0;
 }

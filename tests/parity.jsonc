@@ -24,5 +24,7 @@
   "packages/test/test/compose.test.ts::重名在调用处就报类型错误，运行时也拦住": { "status": "ported", "ours": "", "note": "两组的图里有同一个实体是编译错误（query.Merge 里 #compile_error）" },
   "packages/test/test/path.test.ts::一对多的直达关系：count、any、toList 与普通导航一样用": { "status": "ported", "ours": "sqlite/schema_test.bsl 直达关系", "note": "query.path(Post, query.via(.users, .posts))：count / any / 嵌套投影" },
   "packages/test/test/path.test.ts::经几条路径到达同一个目标只算一次": { "status": "ported", "ours": "sqlite/schema_test.bsl 直达关系", "note": "外层从目标表出发、路径是 EXISTS 条件；嵌套投影用 DISTINCT" },
-  "packages/test/test/path.test.ts::多对一的直达关系等同于一段段访问导航，共用同样的 JOIN": { "status": "ported", "ours": "sqlite/schema_test.bsl 直达关系", "note": "段段多对一的像多对一一样点列，JOIN 和一段段点的共用" }
+  "packages/test/test/path.test.ts::多对一的直达关系等同于一段段访问导航，共用同样的 JOIN": { "status": "ported", "ours": "sqlite/schema_test.bsl 直达关系", "note": "段段多对一的像多对一一样点列，JOIN 和一段段点的共用" },
+  "packages/test/test/guards.test.ts::hardDelete: 'forbid'：没有逻辑删除的实体要显式 hard()": { "status": "ported", "ours": "sqlite/schema_test.bsl 护栏", "note": "session(…, .{ .hard_delete = .forbid })：db.delete(E).entity(x).hard()、按条件的 .hard_delete()；报 hard_delete_forbidden" },
+  "packages/test/test/guards.test.ts::maxRows：没写 limit 的 toList 超了就报错；limit、toPage 不受限": { "status": "ported", "ours": "sqlite/schema_test.bsl 护栏", "note": "session(…, .{ .max_rows = n })：报 too_many_rows" }
 }
