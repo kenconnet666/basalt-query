@@ -23,7 +23,8 @@ fn func_name(f: Func) ?[]const u8 {
         .min => "min",
         .max => "max",
         .avg => "avg",
-        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days => null, // 日期：func_sql 的模板
+        .substr => "substr", // 从 1 数、按字符
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat => null, // 日期、拼接：func_sql 的模板
     };
 }
 

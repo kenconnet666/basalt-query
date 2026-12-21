@@ -33,12 +33,16 @@ pub const Expr = union(enum) {
     exists: *const Exists,
     subquery: *const Select, // 标量子查询
     case_expr: *const Case, // CASE WHEN … THEN … ELSE … END（查询里的 if (c) a else b）
+    row_number: *const Window, // ROW_NUMBER() OVER (PARTITION BY … ORDER BY …)（嵌套投影的每个父行取前 n 条）
     count_star, // COUNT(*)
 };
 
 pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
 
 pub const Case = struct { cond: Expr, then: Expr, otherwise: Expr };
+
+/// 窗口：分区和排序
+pub const Window = struct { partition: []const Expr = &.{}, order: []const Order = &.{} };
 
 /// 拦截器的占位：这张表（别名）是哪个实体、哪种语句
 pub const Hook = struct {
@@ -51,7 +55,7 @@ pub const Hook = struct {
 /// 中性的函数名（每个方言自己映射成 SQL，没有的是错误）
 /// 两个值的 least / greatest（查询里的 x.min(y) / x.max(y)）和聚合的 min / max 是不同的函数；octet_length 是字节数（同内存里的 s.len）
 /// 日期的：year … second 取一部分（Date / DateTime 的同名字段），add_days(d, n)、to_days(d)（1970-01-01 起的天数）同 std.core.time.Date 的方法
-pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, count, sum, min, max, avg };
+pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, substr, concat, count, sum, min, max, avg };
 
 pub const Call = struct { func: Func, args: []const Expr };
 

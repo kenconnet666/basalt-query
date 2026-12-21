@@ -32,6 +32,7 @@ pub const NodeKind = enum {
     exists, // 一对多的关系里有没有满足条件的：n = 内层范围变量号，a = 关系的基（实体），s = 关系名，b = 条件的节点号 + 1（0 是没有条件）
     count, // 同上，数一数有几个（标量子查询）
     group_key, // group … into g 以后的 g.key：就是 GROUP BY 的那个键表达式（Tree.group）
+    substr, // s[i..j]：a = 字符串，b = 开始（从 1 数），n = 长度的节点号 + 1（0 是到结尾）
     cond, // if (c) x else y：a = 条件，b = 成立时的值，n = 不成立时的值（节点号）
     agg, // group 以后的聚合 g.count() / sum(f) / min(f) / max(f) / avg(f)：func 是 count / sum / min / max / avg，a 是 f 的函数体（count 没有）
 };
@@ -64,6 +65,7 @@ pub const NestedTerm = struct {
     select: []const u32,
     wheres: []const u32 = &.{},
     orders: []const OrderTerm = &.{},
+    limit: u32 = 0, // (from …).take(n)：每个父行最多 n 条，n 的节点号 + 1（0 是不限）
 };
 
 /// 整个查询的聚合（collect count / sum / min / max / avg）：结果只有一行一列；none 是普通查询
@@ -251,6 +253,7 @@ const Tr = struct {
             .starts_with => starts_with(a, try self.expr(node.a), node.s),
             .ends_with => ends_with(a, try self.expr(node.a), node.s),
             .group_key => try self.expr(self.tree.group - 1),
+            .substr => call(a, .substr, if (node.n == 0) &.{ try self.expr(node.a), try self.expr(node.b) } else &.{ try self.expr(node.a), try self.expr(node.b), try self.expr((node.n - 1) as u32) }),
             .cond => case_when(a, try self.expr(node.a), try self.expr(node.b), try self.expr(node.n as u32)),
             .agg => if (node.func == .count) .count_star else call(a, node.func, &.{try self.expr(node.a)}),
             .exists => try self.sub(n, false),
@@ -458,12 +461,38 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for j in t.joins.items {
         all_joins.push(j);
     }
+    if (term.limit != 0) return per_parent_limit(a, try t.expr(term.limit - 1), items.items, fk, .{ .name = mid.table, .alias = mid_alias }, all_joins.to_owned_slice(), where, order.to_owned_slice());
     return .{
         .items = items.to_owned_slice(),
         .from = .{ .name = mid.table, .alias = mid_alias },
         .joins = all_joins.to_owned_slice(),
         .where = where,
         .order = order.to_owned_slice(),
+        .auto_alias = true,
+    };
+}
+
+// 每个父行最多 n 条（参照 easy-query-ts 的 per-parent limit、linq2db 的做法）：子查询里按外键分区编号，外面只要编号 <= n 的
+//   SELECT x.c0, …, x.ck FROM (SELECT …, fk AS ck, ROW_NUMBER() OVER (PARTITION BY fk ORDER BY …) AS rn FROM … WHERE …) x WHERE x.rn <= n ORDER BY x.rn
+// （三家都有窗口函数：SQLite 3.25 起、MySQL 8 起）
+fn per_parent_limit(a: mem.Allocator, n: Expr, items: []const SelectItem, fk: Expr, from: TableRef, joins: []const Join, where: Expr, order: []const Order) !Select {
+    const inner_items = mem.alloc(a, SelectItem, items.len + 1);
+    const outer_items = mem.alloc(a, SelectItem, items.len);
+    for it, i in items, [0..) {
+        const name = fmt.alloc_print(a, $"c{i}");
+        inner_items[i] = .{ .expr = it.expr, .alias = name, .enc = it.enc };
+        outer_items[i] = .{ .expr = col_of("x", name), .enc = it.enc };
+    }
+    const w = mem.create(a, Window);
+    w.* = .{ .partition = mem.dupe(a, Expr, &.{fk}), .order = order };
+    inner_items[items.len] = .{ .expr = .{ .row_number = w }, .alias = "rn" };
+    const inner = mem.create(a, Select);
+    inner.* = .{ .items = inner_items, .from = from, .joins = joins, .where = where };
+    return .{
+        .items = outer_items,
+        .from = .{ .name = "", .alias = "x", .sub = inner },
+        .where = bin(a, .le, col_of("x", "rn"), n),
+        .order = mem.dupe(a, Order, &.{.{ .expr = col_of("x", "rn") }}),
         .auto_alias = true,
     };
 }

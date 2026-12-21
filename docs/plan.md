@@ -53,4 +53,6 @@
 - 2026-12-21：查询里的 `??`（COALESCE）、`if (c) a else b`（CASE）、`%`、`s.trim()` / `trim_start` / `trim_end`、`s.len`（字节数）、`s.to_lower_ascii(a)` / `to_upper_ascii(a)`、
   `x.abs()`、`x.min(y)` / `x.max(y)`（LEAST / GREATEST）翻成 SQL（编译器 query_sql.bsl 出节点，Plan 加 CASE、`%`、函数白名单）；结果行里 `[]u8` 的字段也能读
   （驱动的 `sql.decode_owned`）。顺手修了 MySQL 驱动读负的整数会停下（二进制协议的有符号整数用 as 转、查范围）。三个真库测过。日期也做了：`d.year` / `month` / `day` / `hour` / `minute` / `second`、`d.add_days(n)`、`d.to_days()`（方言的 `func_sql` 模板）；负的整数字面量直接进 SQL。
-  还没做：`substr`（内存按字节、SQL 按字符，非 ASCII 对不齐，要先定）、拼接（插值字符串的类型是 fmt.Interp，结果行里放不了，要先定写法）。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。
+  截取和拼接也做了（用户 2026-12-21 同意的写法）：`s[i..j]` / `s[i..]` 翻成按字符的 `substr`（只有 ASCII 时和内存一致），`fmt.alloc_print(a, $"…")` 翻成 `||` / `CONCAT`。
+- 2026-12-21：嵌套投影每个父行最多 n 条：`.posts = (from p in u.posts orderby … select …).take(n)`，翻成子查询里 `ROW_NUMBER() OVER (PARTITION BY 外键 ORDER BY …)`、
+  外面套派生表取 `rn <= n`（参照 easy-query-ts 的 per-parent limit、linq2db；三家都有窗口函数）。Plan 加了 `Expr.row_number`（窗口）。三个真库测过。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。

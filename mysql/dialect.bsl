@@ -23,7 +23,8 @@ fn func_name(f: Func) ?[]const u8 {
         .min => "min",
         .max => "max",
         .avg => "avg",
-        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days => null, // 日期：func_sql 的模板
+        .substr => "substr", // 从 1 数、按字符
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat => null, // 日期、拼接：func_sql 的模板
     };
 }
 
@@ -51,6 +52,7 @@ fn mysql_func_sql(f: Func) ?[]const u8 {
         .second => "SECOND($1)",
         .add_days => "DATE_ADD($1, INTERVAL $2 DAY)",
         .to_days => "DATEDIFF($1, '1970-01-01')",
+        .concat => "CONCAT($1, $2)",
         else => null,
     };
 }

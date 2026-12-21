@@ -22,7 +22,8 @@ fn func_name(f: Func) ?[]const u8 {
         .min => "min",
         .max => "max",
         .avg => "avg",
-        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days => null, // 日期：func_sql 的模板
+        .substr => "substr", // 从 1 数、按字符
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat => null, // 日期、拼接：func_sql 的模板
     };
 }
 
@@ -50,6 +51,7 @@ fn sqlite_func_sql(f: Func) ?[]const u8 {
         .second => "CAST(strftime('%S', $1) AS INTEGER)",
         .add_days => "date($1, ($2) || ' days')",
         .to_days => "CAST(julianday($1) - 2440587.5 AS INTEGER)",
+        .concat => "($1 || $2)",
         else => null,
     };
 }

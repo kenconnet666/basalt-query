@@ -58,6 +58,7 @@ pub fn ansi_func_sql(f: Func) ?[]const u8 {
         .second => "CAST(EXTRACT(SECOND FROM $1) AS INTEGER)",
         .add_days => "($1 + CAST($2 AS INTEGER))",
         .to_days => "($1 - DATE '1970-01-01')",
+        .concat => "($1 || $2)",
         else => null,
     };
 }
@@ -95,7 +96,8 @@ fn ansi_func(f: Func) ?[]const u8 {
         .min => "min",
         .max => "max",
         .avg => "avg",
-        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days => null, // 日期：func_sql 的模板
+        .substr => "substr", // 从 1 数、按字符
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat => null, // 日期、拼接：func_sql 的模板
     };
 }
 

@@ -190,6 +190,19 @@ const Printer = struct {
                 self.put(")");
             },
             .count_star => self.put("COUNT(*)"),
+            .row_number => |w| {
+                self.put("ROW_NUMBER() OVER (");
+                for p, i in w.partition, [0..) {
+                    self.put(if (i == 0) "PARTITION BY " else ", ");
+                    self.expr(p);
+                }
+                for o, i in w.order, [0..) {
+                    self.put(if (i == 0) (if (w.partition.len != 0) " ORDER BY " else "ORDER BY ") else ", ");
+                    self.expr(o.expr);
+                    if (o.desc) self.put(" DESC");
+                }
+                self.put(")");
+            },
             .case_expr => |c| {
                 self.put("CASE WHEN ");
                 self.expr(c.cond);

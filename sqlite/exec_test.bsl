@@ -1,6 +1,7 @@
 // Plan → SQL → 真 SQLite（:memory:）→ 结构体：端到端
 import std.core.testing;
 import std.core.mem;
+import std.core.fmt;
 import std.core.time;
 import std.core.bytes;
 import sqlite;
@@ -309,6 +310,12 @@ test "LINQ：嵌套投影（一对多的子列表，两条查询）" {
     try #expect(rows[0].name == "ada" and rows[0].posts.items.len == 2 and rows[0].posts.items[0].title == "a-second" and rows[0].posts.items[1].title == "z-first");
     try #expect(rows[1].name == "bob" and rows[1].posts.items.len == 1 and rows[1].posts.items[0].title == "only");
     try #expect(rows[2].name == "cy" and rows[2].posts.items.len == 0);
+    // 每个父行最多 n 条（ROW_NUMBER() OVER (PARTITION BY 外键)）：ada 只要排在前面的一篇
+    const top1 = try fetch(a, &db, from u in authors orderby u.name select .{ .name = u.name, .posts = (from p in u.posts orderby p.title descending select .{ .title = p.title }).take(1) });
+    try #expect(top1[0].posts.items.len == 1 and top1[0].posts.items[0].title == "z-first" and top1[1].posts.items.len == 1 and top1[2].posts.items.len == 0);
+    const n: u64 = 2;
+    const top2 = try fetch(a, &db, from u in authors orderby u.name select .{ .name = u.name, .posts = (from p in u.posts orderby p.title select .{ .title = p.title }).take(n) });
+    try #expect(top2[0].posts.items.len == 2 and top2[0].posts.items[0].title == "a-second");
 }
 
 test "LINQ：聚合 collect count / sum / min / max / avg / first，和一列的结果（select p.name）" {
@@ -659,6 +666,11 @@ test "LINQ：?? / if / % / 字符串和数的方法翻成 SQL（COALESCE、CASE�
     // 条件里也能用
     const trimmed = try fetch(a, &db, from p in people where p.name.trim() == "Ada" select p.id);
     try #expect(trimmed.len == 1 and trimmed[0] == 1);
+    // 截取（按字符，从 0 数、左闭右开，同 s[i..j]）和拼接（fmt.alloc_print 的插值）
+    const cut = try fetch(a, &db, from p in people orderby p.id select .{ .head = p.name[0..2], .rest = p.name[1..], .label = fmt.alloc_print(a, $"{p.name}#{p.id}!") });
+    try #expect(cut[1].head == "Bo" and cut[1].rest == "ob" and cut[1].label == "Bob#2!" and cut[2].label == "Cy#3!");
+    const by_head = try fetch(a, &db, from p in people where p.name[0..1] == "C" select p.id);
+    try #expect(by_head.len == 1 and by_head[0] == 3);
     const mid = try fetch(a, &db, from p in people where (if (p.nick == null) 0 else 1) == 1 select p.id);
     try #expect(mid.len == 1 and mid[0] == 2);
 }
