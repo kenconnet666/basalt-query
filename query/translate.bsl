@@ -147,7 +147,7 @@ const Tr = struct {
             on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
             i += 1;
         }
-        self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = on.! });
+        self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, live_cond(self.a, target, alias)).! });
         self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
         return .{ .alias = alias, .meta = target };
     }
@@ -200,6 +200,7 @@ const Tr = struct {
             const extra = try self.expr(node.b - 1);
             cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
         }
+        cond = and_live(self.a, cond, live_cond(self.a, target, alias)); // 目标实体有 @SoftDelete：已删的不算（多对多：目标是 alias 那张表）
         const item: Expr = if (count) .count_star else int(1);
         const nav_joins = self.joins.items[joins_at..]; // 条件里的导航连的表
         var all_joins = List(Join).init(self.a);
@@ -248,6 +249,18 @@ const Tr = struct {
 
 
 const Seen = struct { base: []const u8, rel: []const u8, alias: []const u8 };
+
+/// `@SoftDelete` 的实体：读（根表、联接、导航、子查询）一律只看没删的行——这个别名下的“没删”条件；没有这个属性的实体是 null
+fn live_cond(a: mem.Allocator, meta: *const Meta, alias: []const u8) ?Expr {
+    if (meta.soft_delete < 0) return null;
+    return bin(a, .eq, col_of(alias, meta.fields[meta.soft_delete as usize].column), .{ .value = .{ .boolean = false } });
+}
+
+// 条件 w 再加上“没删”（有就 AND 上）
+fn and_live(a: mem.Allocator, w: ?Expr, live: ?Expr) ?Expr {
+    const l = live ?? return w;
+    return if (w) |x| bin(a, .and_, x, l) else l;
+}
 
 fn alias_name(a: mem.Allocator, i: usize) []const u8 {
     var buf = List(u8).init(a);
@@ -320,7 +333,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     // 显式 join 先连：后面的条件、排序、导航都可能用到它们的列；别名是 t{变量号}
     for jt in tree.joins {
         const m = tree.vars[jt.var_ as usize].meta();
-        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = try t.expr(jt.on) });
+        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = and_live(a, try t.expr(jt.on), live_cond(a, m, alias_name(a, jt.var_ as usize))).! });
     }
     var items = List(SelectItem).init(a);
     if (tree.select.len == 0) {
@@ -342,6 +355,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
         const e = try t.expr(n);
         where = if (where) |w| bin(a, .and_, w, e) else e;
     }
+    where = and_live(a, where, live_cond(a, root, "t0")); // 根表有 @SoftDelete：只看没删的
     var group = List(Expr).init(a);
     var having: ?Expr = null;
     if (tree.group != 0) {
@@ -403,6 +417,7 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for n in term.wheres {
         where = bin(a, .and_, where, try t.expr(n));
     }
+    where = and_live(a, where, live_cond(a, target, alias)).!; // 子查询的目标表有 @SoftDelete：已删的不拼回去
     var order = List(Order).init(a);
     for o in term.orders {
         order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });

@@ -1,11 +1,12 @@
 // Plan → SQL → 真 SQLite（:memory:）→ 结构体：端到端
 import std.core.testing;
+import std.io;
 import std.core.mem;
 import std.core.time;
 import std.core.bytes;
 import sqlite;
 import query;
-import query.{Select, col, int, text, bin, Pk, Auto, has_many, many_to_many, Table};
+import query.{Select, col, int, text, bin, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Table};
 import .dialect.{sqlite_dialect};
 
 const Row = struct { name: []const u8, age: ?i64 };
@@ -481,4 +482,95 @@ test "写入：upsert（没有就插、有就改）和 delete_where（按 LINQ �
     try #expect(changed == 3); // tea（100）、a、b
     const notes = try fetch(a, &db, from g in gadgets orderby g.id select .{ .id = g.id, .note = g.note, .price = g.price });
     try #expect(notes.len == 4 and notes[0].note.! == "cheap" and notes[0].price.cents == 1 and notes[3].note == null and notes[3].price.cents == 5000);
+}
+
+// 行为属性：@SoftDelete / @Version / @Default / @OnUpdate / @InsertOnly
+fn clock() i64 {
+    return 1700000000;
+}
+
+@Table(.{ .name = "notes" })
+const Note = struct {
+    @Pk @Auto id: i64,
+    title: []const u8,
+    @InsertOnly author: []const u8,
+    @Default(.{ .by = clock }) created: i64,
+    @OnUpdate(.{ .by = clock }) touched: i64,
+    @Version rev: i64,
+    @SoftDelete deleted: bool,
+};
+
+test "行为属性：软删除读不到、乐观锁冲突返回 0 行、@Default / @OnUpdate / @InsertOnly" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table notes(id integer primary key autoincrement, title text, author text, created integer, touched integer, rev integer, deleted integer)");
+    const id1 = try insert_one(a, &db, Note, .{ .id = 0, .title = "one", .author = "ada", .created = 0, .touched = 0, .rev = 0, .deleted = false });
+    const id2 = try insert_one(a, &db, Note, .{ .id = 0, .title = "two", .author = "bob", .created = 77, .touched = 0, .rev = 0, .deleted = false });
+    const notes = query.Source(Note){};
+    // @Default：created 是 0 用函数的值、给了值用给的
+    const made = try fetch(a, &db, from n in notes orderby n.id select .{ .id = n.id, .created = n.created });
+    try #expect(made.len == 2 and made[0].created == 1700000000 and made[1].created == 77);
+    // update：@InsertOnly 的 author 不改、@OnUpdate 的 touched 写函数的值、@Version 的 rev 加一
+    try #expect((try update(a, &db, Note, .{ .id = id1, .title = "one!", .author = "MALLORY", .created = 0, .touched = 0, .rev = 0, .deleted = false })) == 1);
+    const after = (try fetch_one(a, &db, from n in notes where n.id == id1 select .{ .title = n.title, .author = n.author, .touched = n.touched, .rev = n.rev })).!;
+    try #expect(after.title == "one!" and after.author == "ada" and after.touched == 1700000000 and after.rev == 1);
+    // 乐观锁：用旧版本（rev = 0）再改一次 → 没更新到行
+    try #expect((try update(a, &db, Note, .{ .id = id1, .title = "stale", .author = "", .created = 0, .touched = 0, .rev = 0, .deleted = false })) == 0);
+    // 软删除：delete 不真删、读不到了
+    try #expect((try delete(a, &db, Note, .{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 0, .deleted = false })) == 1);
+    const live = try fetch(a, &db, from n in notes orderby n.id select n.title);
+    try #expect(live.len == 1 and live[0] == "one!");
+    var raw = try db.prepare("select count(*) from notes");
+    defer raw.finalize();
+    _ = try raw.step();
+    try #expect((try raw.row(i64)) == 2); // 行还在表里
+    // 真删
+    try #expect((try hard_delete(a, &db, Note, .{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 1, .deleted = false })) == 1);
+}
+
+// 软删除的读侧：已删的行在 any / count 的子查询、嵌套投影、join、导航里都不算
+const SPost = struct { @Pk id: i64, author_id: i64, title: []const u8, @SoftDelete gone: bool };
+
+const SAuthor = struct {
+    @Pk id: i64,
+    name: []const u8,
+
+    pub const relations = comptime .{
+        .posts = has_many(SPost, .{ .to = &.{"author_id"} }),
+    };
+};
+
+test "软删除的读侧：any / count / 嵌套投影 / join 都只看没删的" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table s_authors(id integer primary key, name text)");
+    try db.exec("create table s_posts(id integer primary key, author_id integer, title text, gone integer)");
+    try db.exec("insert into s_authors values (1, 'ada'), (2, 'bob')");
+    // ada：一篇没删一篇已删；bob：只有一篇已删
+    try db.exec("insert into s_posts values (1, 1, 'live', 0), (2, 1, 'dead', 1), (3, 2, 'dead2', 1)");
+    const authors = query.Source(SAuthor){};
+    const posts = query.Source(SPost){};
+    // 直接查：已删的读不到
+    const titles = try fetch(a, &db, from p in posts orderby p.id select p.title);
+    try #expect(titles.len == 1 and titles[0] == "live");
+    // count：ada 是 1、bob 是 0（已删的不算）
+    const one = try fetch(a, &db, from u in authors where u.posts.count() == 1 select u.name);
+    try #expect(one.len == 1 and one[0] == "ada");
+    const none = try fetch(a, &db, from u in authors where u.posts.count() == 0 select u.name);
+    try #expect(none.len == 1 and none[0] == "bob");
+    // any：bob 没有没删的文章
+    const has = try fetch(a, &db, from u in authors where u.posts.any(|p| => p.title == "dead2") select u.name);
+    try #expect(has.len == 0);
+    // join：已删的文章不参与
+    const joined = try fetch(a, &db, from u in authors join p in posts on u.id equals p.author_id orderby p.id select .{ .name = u.name, .title = p.title });
+    try #expect(joined.len == 1 and joined[0].title == "live");
+    // 嵌套投影：ada 的 posts 里只有没删的、bob 的是空
+    const nested = try fetch(a, &db, from u in authors orderby u.id select .{ .name = u.name, .posts = from p in u.posts select .{ .title = p.title } });
+    try #expect(nested.len == 2 and nested[0].posts.items.len == 1 and nested[0].posts.items[0].title == "live" and nested[1].posts.items.len == 0);
 }

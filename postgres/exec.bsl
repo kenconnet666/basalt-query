@@ -96,6 +96,14 @@ pub fn upsert(a: mem.Allocator, conn: *postgres.Conn, E: type, rows: []const E) 
     for st in try query.upsert_stmts(E, a, postgres_dialect, rows) { try run(a, conn, st); }
 }
 
+/// 真删（不管有没有 @SoftDelete），返回删了几行
+pub fn hard_delete(a: mem.Allocator, conn: *postgres.Conn, E: type, row: E) !u64 {
+    const r = try query.hard_delete_stmt(E, a, postgres_dialect, row);
+    var res = try conn.query_params(r.sql, param_texts(a, r.params));
+    defer res.deinit();
+    return affected(res.tag);
+}
+
 /// 按条件批量删除：条件取一个查询的 where（选什么无所谓），返回删了几行
 pub fn delete_where(a: mem.Allocator, conn: *postgres.Conn, q: $Q) !u64 {
     const sel = try q.plan(a);

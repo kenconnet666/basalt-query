@@ -89,3 +89,47 @@ test "UPSERT：ON CONFLICT（ansi）；没有可改的列时 DO NOTHING；MySQL 
     const s3 = try upsert_stmts(Product, a, my, &.{p});
     try #expect(s3[0].sql == "INSERT INTO `products` (`id`, `name`, `price`, `note`) VALUES (?, ?, ?, NULL) AS new ON DUPLICATE KEY UPDATE `name` = new.`name`, `price` = new.`price`, `note` = new.`note`");
 }
+
+// 行为属性：@Default / @OnUpdate / @InsertOnly / @Version / @SoftDelete
+fn stamp() i64 {
+    return 1700000000;
+}
+
+const Doc = struct {
+    @Pk @Auto id: i64,
+    title: []const u8,
+    @InsertOnly created_by: []const u8,
+    @Default(.{ .by = stamp }) created_at: i64,
+    @OnUpdate(.{ .by = stamp }) updated_at: i64,
+    @Version rev: u32,
+    @SoftDelete deleted: bool,
+};
+
+test "行为属性：INSERT 的 @Default（0 就调函数）、UPDATE 不写 @InsertOnly、@OnUpdate 写函数的值、@Version 写旧值 + 1 并带旧版本条件" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const fresh = Doc{ .id = 0, .title = "t", .created_by = "ada", .created_at = 0, .updated_at = 0, .rev = 0, .deleted = false };
+    const ins = try insert_stmts(Doc, a, ansi, &.{fresh});
+    try #expect(ins[0].sql == "INSERT INTO \"docs\" (\"title\", \"created_by\", \"created_at\", \"updated_at\", \"rev\", \"deleted\") VALUES (?, ?, ?, ?, ?, ?)");
+    try #expect(ins[0].params[2].int == 1700000000); // created_at 是 0：用 @Default 的函数
+    const given = Doc{ .id = 0, .title = "t", .created_by = "ada", .created_at = 42, .updated_at = 0, .rev = 0, .deleted = false };
+    const ins2 = try insert_stmts(Doc, a, ansi, &.{given});
+    try #expect(ins2[0].params[2].int == 42); // 给了值就用给的
+    const row = Doc{ .id = 7, .title = "u", .created_by = "ada", .created_at = 5, .updated_at = 5, .rev = 3, .deleted = false };
+    const u = try update_stmt(Doc, a, ansi, row);
+    try #expect(u.sql == "UPDATE \"docs\" SET \"title\" = ?, \"created_at\" = ?, \"updated_at\" = ?, \"rev\" = ?, \"deleted\" = ? WHERE \"id\" = ? AND \"rev\" = ?");
+    try #expect(u.params[2].int == 1700000000 and u.params[3].int == 4 and u.params[5].int == 7 and u.params[6].int == 3);
+}
+
+test "行为属性：@SoftDelete 的实体 delete 变成 UPDATE（deleted = true、版本 + 1），hard_delete 才真删" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const row = Doc{ .id = 7, .title = "u", .created_by = "ada", .created_at = 5, .updated_at = 5, .rev = 3, .deleted = false };
+    const d = try delete_stmt(Doc, a, ansi, row);
+    try #expect(d.sql == "UPDATE \"docs\" SET \"rev\" = ?, \"deleted\" = ? WHERE \"id\" = ? AND \"rev\" = ?");
+    try #expect(d.params[0].int == 4 and d.params[1].boolean and d.params[2].int == 7 and d.params[3].int == 3);
+    const h = try hard_delete_stmt(Doc, a, ansi, row);
+    try #expect(h.sql == "DELETE FROM \"docs\" WHERE \"id\" = ? AND \"rev\" = ?");
+}

@@ -38,3 +38,4 @@
   - `orderby` 的键是 `?T` 时：SQL 可以（NULL 排最前或最后看数据库：SQLite / MySQL 最前、PostgreSQL 最后）；内存里 `?T` 没有 `<`，是编译错误，要先 `where … != null` 或取值。
   - `left join` 的变量在 `orderby` 的键里：内存里不做空值传播（要写 `o?.id`），SQL 里照常。
   - SQL 对 `orderby` 键相同的几行不定先后；内存里是源的顺序。
+- 2026-12-21：行为属性做了（实体字段上的 `@SoftDelete`：delete 改成更新、读的各处自动过滤；`@Version`：乐观锁；`@InsertOnly` / `@Default` / `@OnUpdate`），`Meta` 记 `soft_delete` / `version` 的字段下标；SQLite / PostgreSQL / MySQL 真库测过。还没做：`@Encrypted`、`@Scope`（租户这类实体级的自动条件）、`noInterceptor(.soft_delete)`（单条查询里绕开软删除）。

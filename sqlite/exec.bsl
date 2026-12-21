@@ -80,6 +80,12 @@ pub fn upsert(a: mem.Allocator, conn: *sqlite.Db, E: type, rows: []const E) !voi
     for st in try query.upsert_stmts(E, a, sqlite_dialect, rows) { try run(a, conn, st); }
 }
 
+/// 真删（不管有没有 @SoftDelete），返回删了几行
+pub fn hard_delete(a: mem.Allocator, conn: *sqlite.Db, E: type, row: E) !u64 {
+    try run(a, conn, try query.hard_delete_stmt(E, a, sqlite_dialect, row));
+    return conn.changes() as u64;
+}
+
 /// 按条件批量删除：条件取一个查询的 where（选什么无所谓），返回删了几行
 pub fn delete_where(a: mem.Allocator, conn: *sqlite.Db, q: $Q) !u64 {
     const sel = try q.plan(a);

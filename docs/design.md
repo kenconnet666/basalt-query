@@ -271,6 +271,11 @@ query.sqlite / query.postgres / query.mysql  ──→  query  ──→  std
 语句缓存：带参数的查询按 SQL 文本缓存预备语句（SQLite 每连接 32 条、PostgreSQL 和 MySQL 的 `Options.statement_cache` 默认 64 条，0 是关掉；淘汰最久没用的，
 出错的语句会被忘掉重新准备）。
 
+行为属性（实体字段上，三个库都测过）：
+- `@SoftDelete deleted: bool`：`delete` 不真删、改成 `UPDATE … SET deleted = true`（有 `@Version` 的同时把版本加一）；读（根表、join 的 `ON`、导航的 `LEFT JOIN`、`any` / `count` 的子查询、嵌套投影的子查询）都只看没删的；要真删用 `hard_delete`（`query.write.hard_delete_stmt`）。
+- `@Version rev: u32`：`update` 写 `rev = 旧值 + 1`、`WHERE … AND rev = 旧值`；返回的影响行数是 0 就是别人先改过了（乐观锁冲突）；`delete` 同理。
+- `@InsertOnly`：`update` 不改这一列。`@Default(.{ .by = f })`：insert 时这一列是 0 就调 `f()`。`@OnUpdate(.{ .by = f })`：`update` 时这一列写 `f()` 的值（`f` 是 `fn () i64`）。
+
 整棵 LINQ 树在**编译期**翻成 Plan（参数留占位，运行时只填参数和 take / skip / 聚合）；字段名、关系名写错是编译错误。
 
 测试：每个适配包的 `diff_test.bsl` 是差分测试——同一份数据、同一条查询，一次对内存数组、一次对真数据库，结果必须一样（已知的语义差异记在 plan.md）。

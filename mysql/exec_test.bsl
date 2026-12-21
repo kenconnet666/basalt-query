@@ -6,7 +6,7 @@ import std.core.bytes;
 import std.io;
 import mysql;
 import query;
-import query.{Table, Pk, Auto, has_many, many_to_many};
+import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -309,4 +309,45 @@ test "写入：upsert（没有就插、有就改）和 delete_where（按 LINQ �
     try #expect(changed == 3); // tea（100）、a、b
     const notes = try fetch(a, &conn, from g in gadgets_up orderby g.id select .{ .id = g.id, .note = g.note, .price = g.price });
     try #expect(notes.len == 4 and notes[0].note.! == "cheap" and notes[0].price.cents == 1 and notes[3].note == null and notes[3].price.cents == 5000);
+}
+
+// 行为属性：@SoftDelete / @Version / @Default / @OnUpdate / @InsertOnly（真库）
+fn clock() i64 {
+    return 1700000000;
+}
+
+@Table(.{ .name = "beh_notes" })
+const Note = struct {
+    @Pk @Auto id: i64,
+    title: []const u8,
+    @InsertOnly author: []const u8,
+    @Default(.{ .by = clock }) created: i64,
+    @OnUpdate(.{ .by = clock }) touched: i64,
+    @Version rev: i64,
+    @SoftDelete deleted: bool,
+};
+
+test "行为属性：软删除读不到、乐观锁冲突返回 0 行、@Default / @OnUpdate / @InsertOnly" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists beh_notes");
+    r0.deinit();
+    var rc = try conn.query("create table beh_notes(id bigint primary key auto_increment, title varchar(40), author varchar(40), created bigint, touched bigint, rev bigint, deleted boolean)");
+    rc.deinit();
+    const id1 = try insert_one(a, &conn, Note, .{ .id = 0, .title = "one", .author = "ada", .created = 0, .touched = 0, .rev = 0, .deleted = false });
+    const id2 = try insert_one(a, &conn, Note, .{ .id = 0, .title = "two", .author = "bob", .created = 77, .touched = 0, .rev = 0, .deleted = false });
+    const notes = query.Source(Note){};
+    const made = try fetch(a, &conn, from n in notes orderby n.id select .{ .id = n.id, .created = n.created });
+    try #expect(made.len == 2 and made[0].created == 1700000000 and made[1].created == 77);
+    try #expect((try update(a, &conn, Note, .{ .id = id1, .title = "one!", .author = "MALLORY", .created = 0, .touched = 0, .rev = 0, .deleted = false })) == 1);
+    const after = (try fetch_one(a, &conn, from n in notes where n.id == id1 select .{ .title = n.title, .author = n.author, .touched = n.touched, .rev = n.rev })).!;
+    try #expect(after.title == "one!" and after.author == "ada" and after.touched == 1700000000 and after.rev == 1);
+    try #expect((try update(a, &conn, Note, .{ .id = id1, .title = "stale", .author = "", .created = 0, .touched = 0, .rev = 0, .deleted = false })) == 0);
+    try #expect((try delete(a, &conn, Note, .{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 0, .deleted = false })) == 1);
+    const live = try fetch(a, &conn, from n in notes orderby n.id select n.title);
+    try #expect(live.len == 1 and live[0] == "one!");
+    try #expect((try hard_delete(a, &conn, Note, .{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 1, .deleted = false })) == 1);
 }

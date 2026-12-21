@@ -4,7 +4,7 @@
 关系的目标实体用函数取（`rel.target()`）：两个实体互相引用时常量表不会无限展开。
 *//
 
-import .attrs.{Table, Pk, Column};
+import .attrs.{Table, Pk, Column, SoftDelete, Version};
 import .relations.{Kind};
 
 pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool };
@@ -26,6 +26,8 @@ pub const Meta = struct {
     pk: []const []const u8,
     fields: []const FieldMeta,
     rels: []const RelMeta,
+    soft_delete: i32 = -1, // @SoftDelete 的字段（fields 里的下标）；没有是 -1
+    version: i32 = -1, // @Version 的字段（fields 里的下标）；没有是 -1
 
     pub fn field(self: *const Meta, name: []const u8) ?*const FieldMeta {
         for *f in self.fields {
@@ -54,6 +56,8 @@ pub fn MetaOf(E: type) type {
             .pk = pk_info.names[0..pk_info.count],
             .fields = fields_arr[0..],
             .rels = rels_arr[0..],
+            .soft_delete = comptime attr_field_index(E, SoftDelete),
+            .version = comptime attr_field_index(E, Version),
         };
 
         pub fn get() *const Meta {
@@ -89,6 +93,19 @@ fn default_table(comptime name: []const u8) NameBuf {
         out.len = n + 1;
     }
     return out;
+}
+
+// 带属性 A 的那个字段在 #fields(E) 里的下标；没有是 -1
+fn attr_field_index(E: type, A: type) i32 {
+    comptime var r: i32 = -1;
+    comptime {
+        var i: i32 = 0;
+        for f in #fields(E) {
+            if (#attr(f, A)) |_| r = i;
+            i += 1;
+        }
+    }
+    return r;
 }
 
 fn build_table(E: type) NameBuf {
