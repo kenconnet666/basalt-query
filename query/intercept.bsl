@@ -70,6 +70,12 @@ pub const Interceptor = interface {
         _ = set;
     }
 
+    /// true：按实体 update / delete 之前先按主键把原来的整行读出来，after_write 的 ev.before 里给（审计要改之前的值；多一条 SELECT）
+    fn wants_before(self: *Self) bool {
+        _ = self;
+        return false;
+    }
+
     /// 写入语句执行成功之后：审计日志、发事件、失效缓存。报错会让这次写入的调用报错（在事务里由调用的人回滚）
     fn after_write(self: *Self, ev: *const WriteEvent) !void {
         _ = self;
@@ -86,6 +92,16 @@ pub const WriteEvent = struct {
     affected: u64,
     soft: bool = false, // delete 改写成了 update（逻辑删除）
     rows: usize = 0, // insert：写了几行
+    /// 写了什么（拦截器处理完、加密之前的明文）：insert 每行一份；update、update_where 是 set；逻辑删除是改的那几列；真删是空的
+    values: []const Values = &.{},
+    /// 改之前的整行（按实体的 update / delete，有拦截器 wants_before 时；没读到行是空的）
+    before: []const Values = &.{},
+
+    /// 第 i 份 values 里这个字段的值
+    pub fn get(self: *const WriteEvent, i: usize, field: []const u8) ?Value {
+        if (i >= self.values.len) return null;
+        return self.values[i].get(field);
+    }
 };
 
 /// 交给 filter 的：这张表（别名）是哪个实体、哪种语句；条件写进 conds（AND 起来）
@@ -181,6 +197,16 @@ pub const Values = struct {
 
     pub fn len(self: *const Values) usize {
         return self.names.items.len;
+    }
+
+    /// 复制一份（之后改原来的不影响这一份）
+    pub fn clone(self: *const Values) Values {
+        var out = Values.init(self.a, self.meta);
+        for n, i in self.names.items, [0..) {
+            out.names.push(n);
+            out.values.push(self.values.items[i]);
+        }
+        return out;
     }
 };
 
@@ -343,6 +369,16 @@ pub const Active = struct {
             var x = i;
             x.delete_as(set);
         }
+    }
+
+    /// 生效的拦截器里有没有要改之前整行的
+    pub fn wants_before(self: *const Active) bool {
+        for i in self.list {
+            if (!self.on(i)) continue;
+            var x = i;
+            if (x.wants_before()) return true;
+        }
+        return false;
     }
 
     pub fn after_write(self: *const Active, ev: *const WriteEvent) !void {

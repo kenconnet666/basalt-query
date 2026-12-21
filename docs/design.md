@@ -158,7 +158,8 @@ query/intercept.bsl）。拦截器是一个接口，`name` 必须给，其余方
 | `filter(f: *Filter)` | 读、改、删时每个表引用一次（根表、显式 join 的 ON、导航的 LEFT JOIN、any / count 和嵌套投影的子查询、按主键 / 按条件的 update、delete）；`f.kind` 是语句种类，`f.eq(字段, 值)` / `f.add(条件)` 加条件，实体没有这个字段时 `eq` 不加 |
 | `before_insert(row: *Values)` / `before_update(set: *Values)` | 插入的每一行、更新的 set（实体更新、update_where）在加密、渲染之前：`set` / `fill` / `remove` 按字段名改值 |
 | `delete_as(set: *Values)` | 删除前问：放了值就改成 UPDATE 这些列（逻辑删除、删除人） |
-| `after_write(ev: *const WriteEvent)` | 写入成功之后：种类、表、影响行数、是不是改成了逻辑删除 |
+| `after_write(ev: *const WriteEvent)` | 写入成功之后：种类、表、影响行数、是不是改成了逻辑删除、写了什么（`ev.values`：拦截器处理完、加密之前的明文）、改之前的整行（`ev.before`） |
+| `wants_before()` | true：按实体 update / delete 之前先按主键读一次原来的整行（多一条 SELECT）；按条件的 update_where / delete_where 不给 |
 | `enabled()` / `protected()` | 默认关着（要 use 才生效）/ 受保护（全关时还在，只能按名字关） |
 
 ```zig

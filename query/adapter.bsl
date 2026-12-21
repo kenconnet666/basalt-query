@@ -16,11 +16,10 @@ import sql;
 import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .meta.{MetaOf, PkType};
-import .write.{insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, hard_delete_stmt, delete_where_stmt};
+import .write.{WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, values_of};
 import .nested.{fetch_nested, own_key};
 import .plan.{SelectItem};
-import .intercept.{Interceptor, Active, Toggle};
-import .write.{WriteCtx, delete_plan};
+import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
 import .crypt.{DataKey, EncCol, Decrypting};
 
 pub fn Adapter(C: type, comptime d: Dialect) type {
@@ -63,8 +62,27 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return x;
             }
 
-            fn wctx(self: *const Session, a: mem.Allocator) !WriteCtx {
-                return .{ .ic = try self.active(a, .{}), .keys = self.keys };
+            // 写入要的：生效的拦截器、密钥，和记下写了什么的地方（WriteEvent.values）
+            fn wctx(self: *const Session, a: mem.Allocator, t: Toggle) !WriteCtx {
+                const seen = mem.create(a, List(Values));
+                seen.* = List(Values).init(a);
+                return .{ .ic = try self.active(a, t), .keys = self.keys, .seen = seen };
+            }
+
+            // 有拦截器要改之前的整行：按主键读出来（读不到是空的）
+            fn before_of(self: *const Session, a: mem.Allocator, E: type, row: E, w: WriteCtx) ![]const Values {
+                if (!w.ic.!.wants_before()) return &.{};
+                const sel = try row_select(E, a, row, w);
+                const old = try all_decrypted(a, self.conn, try select(a, d, sel), E, sel.items, self.keys);
+                var out = List(Values).init(a);
+                for r in old { out.push(values_of(E, a, r)); }
+                return out.to_owned_slice();
+            }
+
+            fn event(w: WriteCtx, ev: WriteEvent) !void {
+                var x = ev;
+                x.values = w.seen.!.items;
+                try w.ic.!.after_write(&x);
             }
 
             pub fn fetch(self: *const Session, a: mem.Allocator, q: $Q) ![]Q.Row {
@@ -81,61 +99,65 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             }
 
             pub fn insert(self: *const Session, a: mem.Allocator, E: type, rows: []const E) !void {
-                const w = try self.wctx(a);
+                const w = try self.wctx(a, .{});
                 var n: u64 = 0;
                 for st in try insert_stmts(E, a, d, rows, w) { n += (try run(a, self.conn, st)).affected; }
-                try w.ic.!.after_write(&.{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
+                try event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
             }
 
             pub fn insert_one(self: *const Session, a: mem.Allocator, E: type, row: E) !PkType(E) {
-                const w = try self.wctx(a);
+                const w = try self.wctx(a, .{});
                 const id = try insert_one_in(a, self.conn, E, row, w);
-                try w.ic.!.after_write(&.{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
+                try event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
                 return id;
             }
 
             pub fn upsert(self: *const Session, a: mem.Allocator, E: type, rows: []const E) !void {
-                const w = try self.wctx(a);
+                const w = try self.wctx(a, .{});
                 var n: u64 = 0;
                 for st in try upsert_stmts(E, a, d, rows, w) { n += (try run(a, self.conn, st)).affected; }
-                try w.ic.!.after_write(&.{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
+                try event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
             }
 
             pub fn update(self: *const Session, a: mem.Allocator, E: type, row: E) !u64 {
-                const w = try self.wctx(a);
+                const w = try self.wctx(a, .{});
+                const before = try self.before_of(a, E, row, w);
                 const n = (try run(a, self.conn, try update_stmt(E, a, d, row, w))).affected;
-                try w.ic.!.after_write(&.{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
+                try event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n, .before = before });
                 return n;
             }
 
             pub fn delete(self: *const Session, a: mem.Allocator, E: type, row: E) !u64 {
-                const w = try self.wctx(a);
+                const w = try self.wctx(a, .{});
+                const before = try self.before_of(a, E, row, w);
                 const dp = try delete_plan(E, a, d, row, w);
                 const n = (try run(a, self.conn, dp.r)).affected;
-                try w.ic.!.after_write(&.{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .soft = dp.soft });
+                try event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .soft = dp.soft, .before = before });
                 return n;
             }
 
             pub fn hard_delete(self: *const Session, a: mem.Allocator, E: type, row: E) !u64 {
-                const w = try self.wctx(a);
+                const w = try self.wctx(a, .{});
+                const before = try self.before_of(a, E, row, w);
                 const n = (try run(a, self.conn, try hard_delete_stmt(E, a, d, row, w))).affected;
-                try w.ic.!.after_write(&.{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n });
+                try event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .before = before });
                 return n;
             }
 
+            /// 按条件删、改：WriteEvent.before 不给（要读的行数事先不知道）
             pub fn delete_where(self: *const Session, a: mem.Allocator, q: $Q) !u64 {
                 const sel = try q.plan(a);
-                const w = WriteCtx{ .ic = try self.active(a, sel.toggle), .keys = self.keys };
+                const w = try self.wctx(a, sel.toggle);
                 const n = (try run(a, self.conn, try delete_where_stmt(a, d, sel, w))).affected;
-                try w.ic.!.after_write(&.{ .kind = .delete, .table = sel.from.name, .affected = n });
+                try event(w, .{ .kind = .delete, .table = sel.from.name, .affected = n });
                 return n;
             }
 
             pub fn update_where(self: *const Session, a: mem.Allocator, E: type, sets: $S, q: $Q) !u64 {
                 const sel = try q.plan(a);
-                const w = WriteCtx{ .ic = try self.active(a, sel.toggle), .keys = self.keys };
+                const w = try self.wctx(a, sel.toggle);
                 const n = (try run(a, self.conn, try update_where_stmt(E, a, d, sets, sel, w))).affected;
-                try w.ic.!.after_write(&.{ .kind = .update, .table = sel.from.name, .affected = n });
+                try event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
                 return n;
             }
         };

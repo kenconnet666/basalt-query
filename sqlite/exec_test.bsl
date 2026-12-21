@@ -713,6 +713,54 @@ test "拦截器：租户（受保护）、自己写的条件和逻辑删除、�
     try #expect((try fetch(a, &db, from o in orders select o.total)).len == 5);
 }
 
+// 审计：要改之前的整行，记下“哪一列从什么改成了什么”
+const Changes = struct {
+    total_before: i64 = -1,
+    total_after: i64 = -1,
+    inserted: usize = 0,
+    deleted_soft: bool = false,
+    pub fn name(self: *Changes) []const u8 {
+        _ = self;
+        return "changes";
+    }
+    pub fn wants_before(self: *Changes) bool {
+        _ = self;
+        return true;
+    }
+    pub fn after_write(self: *Changes, ev: *const query.WriteEvent) !void {
+        switch (ev.kind) {
+            .insert => self.inserted += ev.values.len,
+            .update => {
+                if (ev.before.len == 1) self.total_before = ev.before[0].get("total").!.int;
+                self.total_after = ev.get(0, "total").!.int;
+            },
+            .delete => self.deleted_soft = ev.soft and ev.get(0, "deleted_by") != null,
+        }
+    }
+};
+
+test "拦截器：after_write 拿到写了什么（明文）和改之前的整行" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table scoped_orders(id integer primary key, tenant_id integer, dept integer, total integer, deleted_by text)");
+    const orders = query.Source(ScopedOrder){};
+    var ch = Changes{};
+    var mark = Audit{ .who = "bob" };
+    const ics = [_]query.Interceptor{ &ch as query.Interceptor, &mark as query.Interceptor };
+    const s = session(&db, .{ .interceptors = ics[0..] });
+    try s.insert(a, ScopedOrder, &.{ .{ .id = 0, .tenant_id = 1, .dept = 1, .total = 10 }, .{ .id = 0, .tenant_id = 1, .dept = 1, .total = 20 } });
+    try #expect(ch.inserted == 2);
+    var row = (try s.fetch(a, from o in orders where o.total == 10 select o))[0];
+    row.total = 15;
+    try #expect(try s.update(a, ScopedOrder, row) == 1);
+    try #expect(ch.total_before == 10 and ch.total_after == 15);
+    try #expect(try s.delete(a, ScopedOrder, row) == 1);
+    try #expect(ch.deleted_soft);
+}
+
 @Table(.{ .name = "people_enc" })
 const PersonEnc = struct {
     @Pk @Auto id: i64,

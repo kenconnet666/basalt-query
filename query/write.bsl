@@ -17,14 +17,14 @@ delete 先问 delete_as（内置的 softDelete 也在这里：改成 UPDATE）�
 import std.core.mem;
 import std.core.collections.{List};
 import .attrs.{Auto, Default, OnUpdate, InsertOnly, Version, SoftDelete};
-import .crypt.{DataKey, find_key, seal};
+import .crypt.{DataKey, EncCol, find_key, seal};
 import .translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
 import .dialect.{Dialect};
 import .meta.{MetaOf, Meta};
 import .plan.{Expr, Assign, Value, col, bin};
 import .render.{Rendered, insert, update, delete, quote_ident};
-import .plan.{Select};
+import .plan.{Select, SelectItem};
 import sql.{value_of};
 
 fn with_default(T: type, v: T, by: *const fn () i64) T {
@@ -39,7 +39,17 @@ fn bumped(T: type, v: T) Value {
 }
 
 /// 写入要的：生效的拦截器（会话给；没有时只有内置的 softDelete）、数据密钥（@Encrypted）
-pub const WriteCtx = struct { ic: ?*const Active = null, keys: []const DataKey = &.{} };
+pub const WriteCtx = struct {
+    ic: ?*const Active = null,
+    keys: []const DataKey = &.{},
+    seen: ?*List(Values) = null, // 给了就记下写了什么（拦截器处理完、加密之前的明文；WriteEvent.values）
+};
+
+// 记下这份值（明文），再加密
+fn finish_values(a: mem.Allocator, meta: *const Meta, v: *Values, w: WriteCtx) !void {
+    if (w.seen) |s| s.push(v.clone());
+    try seal_values(a, meta, v, w.keys);
+}
 
 fn active_of(w: WriteCtx) Active {
     if (w.ic) |x| return x.*;
@@ -76,7 +86,7 @@ fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
     }
     const act = active_of(w);
     act.before_insert(&v);
-    try seal_values(a, meta, &v, w.keys);
+    try finish_values(a, meta, &v, w);
     return v;
 }
 
@@ -198,7 +208,7 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
     for f in #fields(S) { v.set(f.name, value_of(#field(sets, f.name))); }
     const act = active_of(w);
     act.before_update(&v);
-    try seal_values(a, meta, &v, w.keys);
+    try finish_values(a, meta, &v, w);
     return update(a, d, .{ .table = sel.from, .sets = try assigns_of(a, meta, &v), .where = sel.where, .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
 }
 
@@ -268,7 +278,7 @@ pub fn update_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
     }
     const act = active_of(w);
     act.before_update(&v);
-    try seal_values(a, meta, &v, w.keys);
+    try finish_values(a, meta, &v, w);
     return update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = w.ic });
 }
 
@@ -289,8 +299,25 @@ pub fn delete_plan(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
     }
     act.delete_as(&v);
     if (v.len() == 0) return .{ .r = try delete(a, d, .{ .table = .{ .name = meta.table }, .where = try row_where(E, a, row), .ic = w.ic }), .soft = false };
-    try seal_values(a, meta, &v, w.keys);
+    try finish_values(a, meta, &v, w);
     return .{ .r = try update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = w.ic }), .soft = true };
+}
+
+/// 按主键（和拦截器的条件）读出这一行现在的样子：所有列，加密的列标上要解密（WriteEvent.before）
+pub fn row_select(E: type, a: mem.Allocator, row: E, w: WriteCtx = .{}) !Select {
+    const meta = MetaOf(E).get();
+    var items = List(SelectItem).init(a);
+    for *f in meta.fields {
+        items.push(.{ .expr = col(f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null });
+    }
+    return .{ .items = items.to_owned_slice(), .from = .{ .name = meta.table }, .where = try row_where(E, a, row), .ic = w.ic };
+}
+
+/// 一行实体的所有字段 → Values（WriteEvent.before）
+pub fn values_of(E: type, a: mem.Allocator, row: E) Values {
+    var v = Values.init(a, MetaOf(E).get());
+    for f in #fields(E) { v.set(f.name, value_of(#field(row, f.name))); }
+    return v;
 }
 
 pub fn delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = .{}) !Rendered {

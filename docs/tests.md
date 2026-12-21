@@ -903,8 +903,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: write events / 审计拦截器按 kind 拿到各自的字段 | 待移植 |  |  |
-| sqlite: write events / 声明 before 的拦截器拿到改之前的整行 | 待移植 |  |  |
+| sqlite: write events / 审计拦截器按 kind 拿到各自的字段 | 已移植 | sqlite/exec_test.bsl after_write |  |
+| sqlite: write events / 声明 before 的拦截器拿到改之前的整行 | 已移植 | 同上 |  |
 
 ### `packages/test/test/write-regressions.test.ts`（核心）
 
