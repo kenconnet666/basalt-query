@@ -117,5 +117,21 @@
   "packages/test/src/suite.ts::joining: in groups, on navigations and on group joins": {"status": "ported", "ours": "三个库：g.join_text(|p| => p.title, \"|\")、u.posts.join_text(…)", "note": "GROUP_CONCAT / string_agg；分隔符是字符串字面量。还没做：拼的先后（orderBy）、groupJoin 那一种"},
   "packages/test/src/suite.ts::date functions: parts, format, add, diff, now": {"status": "ported", "ours": "三个库的 exec_test.bsl 日期函数", "note": "std.core.time 的方法照写：add_seconds / minutes / hours / days / months / years、seconds_until、days_until、weekday、day_of_year。还没做：按格式成文字（format）、now()"},
   "packages/test/src/suite.ts::window value functions: firstValue / lastValue / nthValue": {"status": "ported", "ours": "三个库的 exec_test.bsl 窗口函数", "note": "win.first_value / last_value / nth_value(v, n, over)"},
-  "packages/test/src/suite.ts::greatest / least ignore NULL": {"status": "rewrite", "note": "basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL"}
+  "packages/test/src/suite.ts::greatest / least ignore NULL": {"status": "rewrite", "note": "basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL"},
+  "packages/test/src/suite.ts::compares null-safely": {"status": "ported", "ours": "三个库的 exec_test.bsl 空值也能比的相等：query.nulls.same"},
+  "packages/test/src/suite.ts::truncates dates to a unit": {"status": "ported", "ours": "三个库的 exec_test.bsl 日期截断：query.dates"},
+  "packages/test/src/suite.ts::locks rows with NOWAIT and SKIP LOCKED": {"status": "ported", "ours": "postgres / mysql 的 exec_test.bsl：for_update_nowait / for_update_skip_locked"},
+  "packages/test/src/suite.ts::rolls up subtotals and a grand total": {"status": "ported", "ours": "三个库的 exec_test.bsl 窗口函数那条里的 grouping.rollup（SQLite 没有：报错）"},
+  "packages/test/src/suite.ts::cubes every combination of the keys": {"status": "ported", "ours": "postgres 的 exec_test.bsl grouping.cube（MySQL、SQLite 没有：报错）"},
+  "packages/test/src/suite.ts::streams rows in batches without loading everything first": {"status": "ported", "ours": "三个库的 exec_test.bsl 执行钩子：stream"},
+  "packages/test/src/suite.ts::reports every statement to onExecute, with rows, duration and errors": {"status": "ported", "ours": "三个库的 exec_test.bsl 执行钩子：on_execute"},
+  "packages/test/src/suite.ts::explains a query where the dialect can": {"status": "ported", "ours": "三个库的 exec_test.bsl explain"},
+  "packages/test/src/suite.ts::merges only when the condition on the current and incoming rows holds": {"status": "ported", "ours": "三个库的 exec_test.bsl upsert 的选项：only_if_newer"},
+  "packages/test/src/suite.ts::upserts by merging, defaulting the merged columns, and ignoring": {"status": "ported", "ours": "三个库的 exec_test.bsl upsert 的选项：merge 指定字段、ignore"},
+  "packages/test/src/suite.ts::applies filters to the root, joins, subqueries, toList and writes": {"status": "ported", "ours": "三个库的 exec_test.bsl 拦截器：租户、自己写的条件和逻辑删除"},
+  "packages/test/src/suite.ts::fills values before insert and update": {"status": "ported", "ours": "三个库的 exec_test.bsl 行为属性：@Default / @OnUpdate；拦截器的 before_insert / before_update"},
+  "packages/test/src/suite.ts::joins three tables, filters on joined tables and pages": {"status": "ported", "ours": "三个库的 exec_test.bsl LINQ：join 和 left join 组合（三张表）"},
+  "packages/test/src/suite.ts::aggregates a whole query without groupBy": {"status": "ported", "ours": "三个库的 exec_test.bsl 聚合 count / sum / min / max / avg / first"},
+  "packages/test/src/suite.ts::does arithmetic on decimal columns with numbers, decimal text and other columns": {"status": "ported", "ours": "三个库的 exec_test.bsl 十进制列（d64）"},
+  "packages/test/src/suite.ts::begins a transaction manually and rolls back unless committed": {"status": "ported", "ours": "三个库的 exec_test.bsl 事务：var tx = try db.begin(.{}); defer tx.rollback();"}
 }

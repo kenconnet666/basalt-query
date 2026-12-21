@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 190 |
+| 待移植 | 174 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 109 |
+| 已移植 | 125 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 56 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 72 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 67 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 51 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -307,7 +307,7 @@
 | ${name}: queries / groups with conditional aggregates and having | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / pages with a total count | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 分页和空值（page） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / reuses builders without leaking state | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / explains a query where the dialect can | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / explains a query where the dialect can | 已移植 | 三个库的 exec_test.bsl explain | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / likes ignoring case and matches regular expressions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / combines and / or / not helpers | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 条件的组合（and / or / !） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / uses dialect functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -323,10 +323,10 @@
 | ${name}: writes / lock() serializes read-modify-write on the same row and reports whether it exists | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / afterCommit runs after commit only; afterRollback after rollback only | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 事务 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / expectRows throws its error and rolls back when the update hits another number of rows | 已移植 | sqlite/schema_test.bsl 按条件写：expect_rows 报 unexpected_rows，事务 defer 回滚 | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: upsert and interceptors / applies filters to the root, joins, subqueries, toList and writes | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: upsert and interceptors / fills values before insert and update | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 已移植 | 三个库的 exec_test.bsl upsert 的选项：only_if_newer | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 已移植 | 三个库的 exec_test.bsl upsert 的选项：merge 指定字段、ignore | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: upsert and interceptors / applies filters to the root, joins, subqueries, toList and writes | 已移植 | 三个库的 exec_test.bsl 拦截器：租户、自己写的条件和逻辑删除 | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: upsert and interceptors / fills values before insert and update | 已移植 | 三个库的 exec_test.bsl 行为属性：@Default / @OnUpdate；拦截器的 before_insert / before_update | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: windows and per-parent limits / computes row numbers, running totals, lag and global counts | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: windows and per-parent limits / takes the first row and the top n per parent | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: JSON edits / sets, removes, merges and appends inside a JSON column in one UPDATE | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -369,14 +369,14 @@
 | ${name}: code-first sync / renames, adds and indexes columns of an existing table and lists what it will not change | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: table sharding / routes inserts by the sharding key and prunes the tables a query reads | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: table sharding / prunes month tables by range and updates or deletes table by table | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / compares null-safely | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / truncates dates to a unit | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / locks rows with NOWAIT and SKIP LOCKED | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / rolls up subtotals and a grand total | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / cubes every combination of the keys | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: streaming, cancellation and transactions / streams rows in batches without loading everything first | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / compares null-safely | 已移植 | 三个库的 exec_test.bsl 空值也能比的相等：query.nulls.same | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / truncates dates to a unit | 已移植 | 三个库的 exec_test.bsl 日期截断：query.dates | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / locks rows with NOWAIT and SKIP LOCKED | 已移植 | postgres / mysql 的 exec_test.bsl：for_update_nowait / for_update_skip_locked | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / rolls up subtotals and a grand total | 已移植 | 三个库的 exec_test.bsl 窗口函数那条里的 grouping.rollup（SQLite 没有：报错） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / cubes every combination of the keys | 已移植 | postgres 的 exec_test.bsl grouping.cube（MySQL、SQLite 没有：报错） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: streaming, cancellation and transactions / streams rows in batches without loading everything first | 已移植 | 三个库的 exec_test.bsl 执行钩子：stream | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: streaming, cancellation and transactions / streams inside a transaction and reports the streamed rows to onExecute | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 已移植 | 三个库的 exec_test.bsl 事务：var tx = try db.begin(.{}); defer tx.rollback(); | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: streaming, cancellation and transactions / stops waiting when the signal is aborted | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: views / reuses and nests projections | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / turns delete into an update and hides soft-deleted rows | 已移植 | 三个库的 exec_test.bsl 行为属性：软删除；软删除的读侧 | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -410,18 +410,18 @@
 | ${name}: explicit joins / right joins: keeps every row of the new table, earlier tables become nullable | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl right join | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / joins a subquery as a derived table (official sub-query/join-sub-query) | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 查询值当数据源、join 进来的派生表 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / cross joins: every pair, conditions in where | 已移植 | sqlite/exec_test.bsl cross_join | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / joins three tables, filters on joined tables and pages | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / joins three tables, filters on joined tables and pages | 已移植 | 三个库的 exec_test.bsl LINQ：join 和 left join 组合（三张表） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / uses navigations of a joined table | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / groups and aggregates across joined tables | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl join 以后 group | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / joins the same entity twice only when columns are named by select | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / rejects joins after select and joins without a condition | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: native SQL and execution hooks / runs db.sql with bound values, expanded arrays and quoted identifiers | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: native SQL and execution hooks / rejects undefined values and empty arrays instead of sending a broken statement | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: native SQL and execution hooks / reports every statement to onExecute, with rows, duration and errors | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: root aggregates, decimal arithmetic and insert chunking / aggregates a whole query without groupBy | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: native SQL and execution hooks / reports every statement to onExecute, with rows, duration and errors | 已移植 | 三个库的 exec_test.bsl 执行钩子：on_execute | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: root aggregates, decimal arithmetic and insert chunking / aggregates a whole query without groupBy | 已移植 | 三个库的 exec_test.bsl 聚合 count / sum / min / max / avg / first | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / returns null for aggregates over no rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / refuses aggregates combined with limit | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: root aggregates, decimal arithmetic and insert chunking / does arithmetic on decimal columns with numbers, decimal text and other columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: root aggregates, decimal arithmetic and insert chunking / does arithmetic on decimal columns with numbers, decimal text and other columns | 已移植 | 三个库的 exec_test.bsl 十进制列（d64） | 同一批用例在各方言的真库上跑（suite.ts） |
 
 ### `packages/test/test/adhoc.test.ts`（核心）
 
