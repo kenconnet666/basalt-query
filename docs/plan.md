@@ -59,6 +59,8 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：查询计划：`explain(a, conn, q)`（会话上也有）给一行一行的文字；方言的 `explain` 前缀和读哪一列（SQLite `EXPLAIN QUERY PLAN` 读 detail、
+  PG `EXPLAIN`、MySQL `EXPLAIN FORMAT=TREE`：8.0.16 起），不支持的方言报 explain_unsupported。三个真库测过。顺手：查询里的浮点字面量（`p.amount > 1.0`）编译器当 f64 参数（原来推不出类型）。
 - 2026-12-21：分页带总行数：`page(a, conn, q, index, size)`（会话上也有；对照 easy-query 的 toPageResult，index 从 1 数）给 `Page(Row){ total, rows }`：
   总数另发一条 COUNT(*)（去掉排序、take / skip、锁；分组、去重、UNION 的包成派生表再数），超出最后一页不再查；聚合查询不能分页。三个真库测过。
 - 2026-12-21：原生 SQL：`sql_query(a, conn, "… where id in (?) and name <> ?", .{ ids, "x" }, Row)` / `sql_exec`（render.raw）：? 依次换成方言的占位符，

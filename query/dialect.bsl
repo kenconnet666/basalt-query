@@ -34,6 +34,9 @@ pub const Dialect = struct {
     like_escape: []const u8 = "'\\'",
     /// 只有 OFFSET 时补的 LIMIT（SQLite 认 -1；MySQL 要一个很大的数，官方文档写的是 18446744073709551615）
     no_limit: []const u8 = "-1",
+    /// 看查询计划：加在 SELECT 前面的话（null 是不支持）和结果里读哪一列（每行一段文字）
+    explain: ?[]const u8 = null,
+    explain_col: i32 = 0,
     /// 一条语句最多几个绑定参数（超过要拆：INSERT 按行拆，IN 列表太长是错误）
     max_params: u32 = 32766,
     conflict: ConflictStyle = .on_conflict,

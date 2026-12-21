@@ -140,6 +140,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return (try self.fetch(a, q))[0];
             }
 
+            /// 查询计划（带拦截器的条件）：见 Adapter.explain
+            pub fn explain(self: *const Session, a: mem.Allocator, q: $Q) ![]const []const u8 {
+                return explain_in(a, self.conn, q, self);
+            }
+
             /// 分页带总行数（带拦截器的条件）：见 Adapter.page
             pub fn page(self: *const Session, a: mem.Allocator, q: $Q, index: u64, size: u64) !Page(Q.Row) {
                 return page_in(a, self.conn, q, index, size, self, self.keys);
@@ -570,6 +575,33 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             };
             ic.on_execute(&.{ .sql = r.sql, .params = r.params, .rows = rows.len, .elapsed_ns = time.Instant.now().since(t0).ns });
             return rows;
+        }
+
+        /// 查询计划（对照 easy-query 的 explain）：方言能看的（Dialect.explain）在 SELECT 前面加 EXPLAIN …，结果拆成一行一行的文字（拷进 a）；
+        /// 方言不支持报 explain_unsupported。只看主查询（嵌套投影的子查询不算）
+        pub fn explain(a: mem.Allocator, conn: *C, q: $Q) ![]const []const u8 {
+            return explain_in(a, conn, q, null);
+        }
+
+        fn explain_in(a: mem.Allocator, conn: *C, q: $Q, s: ?*const Session) ![]const []const u8 {
+            const pre = d.explain ?? return error.explain_unsupported;
+            var sel = try q.plan(a);
+            sel.ic = try active(a, s, sel.toggle);
+            const r = try select(a, d, sel);
+            var cur = try conn.cursor(fmt.alloc_print(a, $"{pre}{r.sql}"), r.params);
+            defer cur.deinit();
+            var out = List([]const u8).init(a);
+            while (try cur.next()) {
+                const text = try sql.read_column([]const u8, &cur, d.explain_col);
+                var start: usize = 0;
+                for ch, i in text, [0..) {
+                    if (ch != '\n') continue;
+                    if (i > start) out.push(mem.dupe(a, u8, text[start..i]));
+                    start = i + 1;
+                }
+                if (text.len > start) out.push(mem.dupe(a, u8, text[start..]));
+            }
+            return out.to_owned_slice();
         }
 
         /// 分页（对照 easy-query 的 toPageResult）：第 index 页（从 1 数）、每页 size 行，带上不分页时一共几行。

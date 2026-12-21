@@ -36,6 +36,8 @@ pub const sqlite_dialect = Dialect{
     .caps = .{ .full_join = true, .right_join = true, .returning = true, .window = true },
     .func_name = func_name,
     .offset_needs_limit = true,
+    .explain = "EXPLAIN QUERY PLAN ", // 结果是 id、parent、notused、detail：读 detail
+    .explain_col = 3,
     .begin = sqlite_begin,
     .func_sql = sqlite_func_sql,
     .row_lock = .write_back, // 没有行锁：同一时刻只有一个写者，UPDATE 一下就拿到写锁

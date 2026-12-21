@@ -608,6 +608,13 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
     const users = try page(a, &conn, (from p in posts orderby p.user_id select p.user_id).distinct_rows(), 1, 10);
     try #expect(users.total == 2 and users.rows.len == 2);
     if (page(a, &conn, from p in posts select p.id, 0, 3)) |_| try #expect(false) else |e| try #expect(e == error.page_out_of_range);
+    // 查询计划：方言的 EXPLAIN，拆成一行一行的文字（全表扫描）
+    const plan_lines = try explain(a, &conn, from p in posts where p.amount > 1.0 select p.title);
+    var scans = false;
+    for line in plan_lines {
+        if (line.contains("Scan")) scans = true;
+    }
+    try #expect(plan_lines.len > 0 and scans);
     // 框：前一行到当前行的和、当前行到最后的和
     const framed = try fetch(a, &conn, from p in posts orderby p.id select .{
         .moving = win.sum(p.amount, win.over().order_by(p.id).rows(.{ .preceding = 1 }, .current_row)),

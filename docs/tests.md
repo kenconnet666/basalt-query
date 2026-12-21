@@ -301,7 +301,7 @@
 | ${name}: queries / groups with conditional aggregates and having | 已移植 | group … into g 的测试（HAVING） |  |
 | ${name}: queries / pages with a total count | 已移植 | 三个包的窗口函数测试（page） | 分组、去重的总数包成派生表 |
 | ${name}: queries / reuses builders without leaking state | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / explains a query where the dialect can | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / explains a query where the dialect can | 已移植 | 三个包的窗口函数测试（explain） | 方言的 EXPLAIN 前缀和列 |
 | ${name}: queries / likes ignoring case and matches regular expressions | 部分移植 | 三个包的“?? / if / % / 字符串……”测试 | 不分大小写：to_lower_ascii(a).contains(…)；正则没做（SQLite 没有自带的 REGEXP） |
 | ${name}: queries / combines and / or / not helpers | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / uses dialect functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

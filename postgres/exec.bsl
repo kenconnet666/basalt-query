@@ -103,6 +103,11 @@ pub fn page(a: mem.Allocator, conn: *postgres.Conn, q: $Q, index: u64, size: u64
     return A.page(a, conn, q, index, size);
 }
 
+/// 查询计划：一行一行的文字
+pub fn explain(a: mem.Allocator, conn: *postgres.Conn, q: $Q) ![]const []const u8 {
+    return A.explain(a, conn, q);
+}
+
 pub fn fetch(a: mem.Allocator, conn: *postgres.Conn, q: $Q) ![]Q.Row {
     return A.fetch(a, conn, q);
 }
