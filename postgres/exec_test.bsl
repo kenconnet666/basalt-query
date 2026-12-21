@@ -558,6 +558,10 @@ test "LINQ：日期的年月日、add_days、to_days 翻成 SQL" {
     try #expect(in_2027.len == 1 and in_2027[0] == "review");
     const late = try fetch(a, &conn, from e in days_t where e.day.add_days(-30).month == 1 select e.title);
     try #expect(late.len == 1 and late[0] == "review");
+    // 两个日期差几天：to_days 相减（基准日在外面算好当参数）
+    const base_day = (time.Date{ .year = 2026, .month = 12, .day = 18 }).to_days();
+    const diffs = try fetch(a, &conn, from e in days_t orderby e.day select .{ .diff = e.day.to_days() - base_day, .plus = e.day.add_days(30).month });
+    try #expect(diffs[0].diff == 2 and diffs[0].plus == 1 and diffs[1].plus == 3);
 }
 
 @Table(.{ .name = "win_posts" })
