@@ -899,6 +899,38 @@ test "update_only 只改给的列；按条件改、删的条件里有导航（�
     try #expect((try fetch(a, &conn, from o in orders select o.id)).len == 1);
 }
 
+const JItem = struct { sku: []const u8, qty: i64 };
+const JBody = struct { items: []const JItem };
+
+@Table(.{ .name = "j_orders" })
+const JOrder = struct { @Pk id: i64, @Column(.{ .store = .json }) body: JBody };
+
+test "按 JSON 数组的元素过滤：o.body.items.any(|i| => …) / count()（json_each / jsonb_array_elements / JSON_TABLE）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const setup = [_][]const u8{ "drop table if exists j_orders", "create table j_orders(id bigint primary key, body json)" };
+    for sq in setup {
+        var rr = try conn.query(sq);
+        rr.deinit();
+    }
+    const jorders = query.Source(JOrder){};
+    const items1 = [_]JItem{ .{ .sku = "A1", .qty = 1 }, .{ .sku = "B2", .qty = 5 } };
+    const items2 = [_]JItem{.{ .sku = "A1", .qty = 3 }};
+    try insert(a, &conn, JOrder, &.{ .{ .id = 1, .body = .{ .items = items1[0..] } }, .{ .id = 2, .body = .{ .items = items2[0..] } }, .{ .id = 3, .body = .{ .items = &.{} } } });
+    // 数组里有某个元素满足条件（字符串、整数各一个）
+    const a1 = try fetch(a, &conn, from o in jorders where o.body.items.any(|i| => i.sku == "A1") orderby o.id select o.id);
+    try #expect(a1.len == 2 and a1[0] == 1 and a1[1] == 2);
+    const big: i64 = 5;
+    const many = try fetch(a, &conn, from o in jorders where o.body.items.any(|i| => i.qty >= big) select o.id);
+    try #expect(many.len == 1 and many[0] == 1);
+    // 数组里有几个
+    const none = try fetch(a, &conn, from o in jorders where o.body.items.count() == 0 select o.id);
+    try #expect(none.len == 1 and none[0] == 3);
+}
+
 @Table(.{ .name = "people_enc" })
 const PersonEnc = struct {
     @Pk @Auto id: i64,

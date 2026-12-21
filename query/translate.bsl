@@ -9,7 +9,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
+import .plan.{JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
 import .meta.{Meta, RelMeta, FieldMeta};
 
 pub const NodeKind = enum {
@@ -111,7 +111,7 @@ const JsonPlace = struct { col: Expr, path: []const []const u8 = &.{} };
 const Entity = struct { alias: []const u8, meta: *const Meta };
 
 // 子查询里绑定的内层范围变量
-const InnerVar = struct { var_: u32, ent: Entity };
+const InnerVar = struct { var_: u32, ent: Entity = undefined, json: ?JsonPlace = null }; // json：JSON 数组的 any / count 里的元素
 
 const Tr = struct {
     a: mem.Allocator,
@@ -133,7 +133,10 @@ const Tr = struct {
         switch (node.kind) {
             .var_ => {
                 for bd in self.bound.items {
-                    if (bd.var_ == node.n as u32) return .{ .entity = bd.ent };
+                    if (bd.var_ == node.n as u32) {
+                        if (bd.json) |j| return .{ .json = j };
+                        return .{ .entity = bd.ent };
+                    }
                 }
                 const i = node.n as usize;
                 return .{ .entity = .{ .alias = alias_name(self.a, i), .meta = self.tree.vars[i].meta() } };
@@ -192,7 +195,8 @@ const Tr = struct {
         const node = self.tree.nodes[n];
         const base = switch (try self.place(node.a)) {
             .entity => |e| e,
-            .column, .json => return error.not_an_entity,
+            .json => |j| return self.json_sub(n, j, count),
+            .column => return error.not_an_entity,
         };
         const r = base.meta.rel(node.s) ?? return error.unknown_member;
         if (r.kind != .has_many and r.kind != .many_to_many) return error.unsupported_navigation;
@@ -249,6 +253,29 @@ const Tr = struct {
         self.seen.items = self.seen.items[0..seen_at];
         self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
         return if (count) subquery(self.a, sel) else exists(self.a, sel, false);
+    }
+
+    // JSON 数组的 any / count（对照 easy-query-ts 的 jsonSome）：数组的元素当表，lambda 的参数是元素（元素的 JSON 在 alias.value 里）——
+    //   EXISTS (SELECT 1 FROM json_each(t0.body, '$.items') t3 WHERE json_extract(t3.value, '$.sku') = ?)，PG / MySQL 换成 jsonb_array_elements / JSON_TABLE
+    fn json_sub(self: *Tr, n: u32, owner: JsonPlace, count: bool) !Expr {
+        const node = self.tree.nodes[n];
+        const a = self.a;
+        const alias = alias_name(a, self.next_alias);
+        self.next_alias += 1;
+        const path = mem.alloc(a, []const u8, owner.path.len + 1);
+        for p, i in owner.path, [0..) { path[i] = p; }
+        path[owner.path.len] = node.s;
+        const src = mem.create(a, JsonGet);
+        src.* = .{ .col = owner.col, .path = path };
+        const mark = self.bound.items.len;
+        self.bound.push(.{ .var_ = node.n as u32, .json = .{ .col = col_of(alias, "value") } });
+        defer self.bound.items = self.bound.items[0..mark];
+        var cond: ?Expr = null;
+        if (node.b != 0) cond = try self.expr(node.b - 1);
+        const sel = mem.create(a, Select);
+        sel.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = if (count) .count_star else int(1) }}), .from = .{ .name = "", .alias = alias, .json_array = src }, .where = cond };
+        if (count) return .{ .subquery = sel };
+        return exists(a, sel.*, false);
     }
 
     // JSON 列（路径是空的）或者它里面一个路径上的值（按叶子的类型 kind 取）
@@ -583,18 +610,20 @@ fn column_of(m: *const Meta, name: []const u8) []const u8 {
 // 一个节点解出来的：meta 有值是个实体（可以接着取字段），meta 空且 code 是 0 是一列；code 不是 0 是出错（6 是还没绑定：下一遍再试）
 const Resolved = struct { meta: ?*const Meta, code: u8, json: bool = false }; // json：是 JSON 列（或它里面的路径），接着取字段不算错
 
-fn resolve(tree: *const Tree, bound: *[8]?*const Meta, n: u32) Resolved {
+// jb：绑到 JSON 数组元素上的内层变量（o.body.items.any(|i| => …) 的 i），它下面的字段不查
+fn resolve(tree: *const Tree, bound: *[8]?*const Meta, jb: *const [8]bool, n: u32) Resolved {
     const node = tree.nodes[n];
     if (node.kind == .var_) {
         const v = node.n as usize;
         if (v < tree.vars.len) return .{ .meta = tree.vars[v].meta(), .code = 0 };
         if (v < 8) {
+            if (jb[v]) return .{ .meta = null, .code = 0, .json = true };
             if (bound[v] != null) return .{ .meta = bound[v], .code = 0 };
         }
         return .{ .meta = null, .code = 6 };
     }
     if (node.kind == .field) {
-        const base = resolve(tree, bound, node.a);
+        const base = resolve(tree, bound, jb, node.a);
         if (base.code != 0) return base;
         if (base.json) return .{ .meta = null, .code = 0, .json = true }; // JSON 列里接着取路径：字段名不查（JSON 里有什么编译期不知道）
         const m = base.meta ?? return .{ .meta = null, .code = 2 };
@@ -612,13 +641,15 @@ fn resolve(tree: *const Tree, bound: *[8]?*const Meta, n: u32) Resolved {
 /// 0 是对得上；1 字段或关系名不存在；2 在不是实体的东西上取字段；4 一对多 / 多对多的关系不能直接导航（用 any / count）
 pub fn check_tree(tree: *const Tree) u8 {
     var bound: [8]?*const Meta = undefined;
+    var jb: [8]bool = undefined;
     for i in [0..8) {
         bound[i] = null;
+        jb[i] = false;
     }
     // any / count 的内层变量绑到关系的目标上；内层的节点排在外层前面，嵌套时要多走几遍
     for _ in [0..4) {
         for term in tree.nested {
-            const owner = resolve(tree, &bound, term.owner);
+            const owner = resolve(tree, &bound, &jb, term.owner);
             if (owner.code == 6) continue;
             if (owner.code != 0) return owner.code;
             const m = owner.meta ?? return 2;
@@ -628,9 +659,13 @@ pub fn check_tree(tree: *const Tree) u8 {
         }
         for node in tree.nodes {
             if (node.kind != .exists and node.kind != .count) continue;
-            const owner = resolve(tree, &bound, node.a);
+            const owner = resolve(tree, &bound, &jb, node.a);
             if (owner.code == 6) continue;
             if (owner.code != 0) return owner.code;
+            if (owner.json) { // JSON 列里的数组：内层变量是元素
+                if (node.n < 8) jb[node.n as usize] = true;
+                continue;
+            }
             const m = owner.meta ?? return 2;
             const r = m.rel(node.s) ?? return 1;
             if (r.kind != .has_many and r.kind != .many_to_many) return 4;
@@ -639,7 +674,7 @@ pub fn check_tree(tree: *const Tree) u8 {
     }
     for node, i in tree.nodes, [0..) {
         if (node.kind != .field) continue;
-        const r = resolve(tree, &bound, i as u32);
+        const r = resolve(tree, &bound, &jb, i as u32);
         if (r.code != 0 and r.code != 4) return r.code; // 4：先走了一对多的关系当字段用——下面单独报
         if (r.code == 4) return 4;
     }

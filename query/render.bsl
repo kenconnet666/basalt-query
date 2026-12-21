@@ -52,6 +52,45 @@ const Printer = struct {
     }
 
     fn table(self: *Printer, t: TableRef) void {
+        if (t.json_array) |j| { // JSON 数组的元素当表：每个元素一行，列叫 value
+            for seg in j.path {
+                if (!safe_json_key(seg)) {
+                    self.fail("a JSON path segment may only have letters, digits and '_'");
+                    return;
+                }
+            }
+            switch (self.d.json_style) {
+                .sqlite => {
+                    self.put("json_each(");
+                    self.expr(j.col);
+                    self.json_dollar_path(j.path);
+                    self.put(")");
+                },
+                .postgres => {
+                    self.put("jsonb_array_elements(");
+                    self.expr(j.col);
+                    self.put(" #> '{");
+                    for seg, i in j.path, [0..) {
+                        if (i != 0) self.put(",");
+                        self.put(seg);
+                    }
+                    self.put("}')");
+                },
+                .mysql => {
+                    self.put("JSON_TABLE(");
+                    self.expr(j.col);
+                    self.put(", '$");
+                    for seg in j.path {
+                        self.put(".");
+                        self.put(seg);
+                    }
+                    self.put("[*]' COLUMNS (value JSON PATH '$'))");
+                },
+            }
+            self.put(" ");
+            self.put(t.alias);
+            return;
+        }
         if (t.sub) |sub| { // 派生表：里面的 param(i) 取它自己的参数（当数据源的内层查询有自己的一份）
             const saved = self.bound;
             self.bound = sub.bound;

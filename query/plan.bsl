@@ -11,7 +11,12 @@ import sql;
 pub const Value = sql.Value;
 
 /// 表；sub 不是 null 时是派生表 `(SELECT …) alias`（name 不用）
-pub const TableRef = struct { name: []const u8, alias: []const u8 = "", sub: ?*const Select = null };
+pub const TableRef = struct {
+    name: []const u8,
+    alias: []const u8 = "",
+    sub: ?*const Select = null,
+    json_array: ?*const JsonGet = null, // JSON 数组的元素当表（每个元素一行，列叫 value）：SQLite json_each、PG jsonb_array_elements、MySQL JSON_TABLE
+};
 
 /// 列：table 是表的别名（没有别名的单表查询留空）
 pub const Col = struct { table: []const u8 = "", name: []const u8 };

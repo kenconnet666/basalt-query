@@ -324,7 +324,7 @@
 | ${name}: windows and per-parent limits / computes row numbers, running totals, lag and global counts | 已移植 | 三个包的“窗口函数” | 框用默认的（有 order_by 时到当前行） |
 | ${name}: windows and per-parent limits / takes the first row and the top n per parent | 已移植 | 三个包的嵌套投影测试 | 嵌套投影的 (from …).take(n) |
 | ${name}: JSON edits / sets, removes, merges and appends inside a JSON column in one UPDATE | 部分移植 | 三个包的 JSON 列测试（update_json） | set / remove / append 做了，merge 没做 |
-| ${name}: JSON edits / filters by the elements of a JSON array with jsonSome | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: JSON edits / filters by the elements of a JSON array with jsonSome | 已移植 | 三个包的“按 JSON 数组的元素过滤” | o.body.items.any(…) / count() |
 | ${name}: functions and CASE / runs string functions | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | trim、len、lower、s[i..j]、fmt.alloc_print 拼接 |
 | ${name}: functions and CASE / runs math functions | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | %、abs、least / greatest |
 | ${name}: functions and CASE / adds days and months and diffs dates | 已移植 | 三个包的“日期的年月日、add_days、to_days” | 加月份没做（std 的 Date 没有 add_months） |
