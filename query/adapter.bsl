@@ -17,13 +17,13 @@ import sql;
 import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .render;
-import .meta.{MetaOf, PkType, RelTarget, FieldType};
+import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType};
 import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col, col_of, int, bin};
-import .translate.{hook_of, enc_ad};
+import .translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
-import .source.{Page, Opt, field_names_any};
+import .source.{Page, Opt, field_names_any, Source, Src, Query, Nested, GroupSrc, SubPlan, appended};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
@@ -83,7 +83,13 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return s;
             }
 
-            /// 一条查询（LINQ 写的 from … select …）：出口方法在返回的 Bound 上——`db.query(q).to_list()`、`.first()`、`.count()`、`.delete()`……
+            /// 链式查询的起点（同 easy-query-ts 的 db.queryable(E)）：`db.from(User).where(|u| => …).order_by(|u| => …).select(|u| => …).to_list()`；
+            /// 子句由编译器拼成查询、编译期翻成 SQL 计划（basalt 的 query_chain.bsl），出口接在链后面（Bound）
+            pub fn from(self: *const Session, E: type) From(Source(E)) {
+                return .{ .s = self.*, .src = .{} };
+            }
+
+            /// 一条已经写好的查询值（Query）接上这个会话：出口方法在返回的 Bound 上
             pub fn query(self: *const Session, q: $Q) Bound(Q) {
                 return .{ .s = self.*, .q = q };
             }
@@ -411,11 +417,155 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         /// 会话上的一条查询（Session.query 给的）：会话的一份拷贝和查询本身，按值传，所以能连着写 `db.query(q).to_list()`。
         /// 读的出口（同 easy-query 的 toList / firstOrNull / singleOrNull / count / any / sum / toPageResult / toMap / toSQL）和按条件写的出口
         /// （同 EF Core 的 ExecuteDelete / ExecuteUpdate：delete、update、set、update_json）。读到的行、渲染的 SQL 都拷进会话的分配器
+        /// db.from(E) 给的：链式查询的数据源（带着会话）。编译器在它上面认 Entity / run_query（同 query.Source），
+        /// 翻译时调的 param / rel / nav_of / left / nest / group_by 这些转给里面的源；run_query 给带着会话的 Bound
+        pub fn From(S: type) type {
+            return struct {
+                s: Session,
+                src: S,
+
+                pub const Entity = S.Entity;
+                pub const Base = S.Base;
+                pub const skips = S.skips;
+                pub const optional = S.optional;
+
+                pub fn meta() *const Meta {
+                    return S.meta();
+                }
+
+                /// 这张表上关掉一个拦截器（只在这条查询的这个源上）
+                pub fn skipping(self: From(S), comptime name: []const u8) From(Src(S.Base, S.optional, comptime appended(S.skips, name))) {
+                    return .{ .s = self.s, .src = self.src.skipping(name) };
+                }
+
+                pub fn left(self: From(S)) From(Src(S.Base, true, S.skips)) {
+                    return .{ .s = self.s, .src = self.src.left() };
+                }
+
+                pub fn rel(self: From(S), comptime name: []const u8) Src(RelTarget(S.Base, name), false, &.{}) {
+                    return self.src.rel(name);
+                }
+
+                pub fn nav_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
+                    return self.src.nav_of(f);
+                }
+
+                pub fn nest(self: From(S), f: Fn(Entity) $R) Nested(R, S.Base) {
+                    return self.src.nest(f);
+                }
+
+                pub fn grouped_by(self: From(S), f: Fn(Entity) $K) Grouped(GroupSrc(S.Base, K)) {
+                    return .{ .s = self.s, .src = self.src.grouped_by(f) };
+                }
+
+                pub fn param(self: From(S), v: $T) Value {
+                    return self.src.param(v);
+                }
+
+                pub fn run_query(self: From(S), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
+                    return .{ .s = self.s, .q = self.src.run_query(tree, params, f, subs) };
+                }
+
+                pub fn run_join(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
+                    return .{ .s = self.s, .q = self.src.run_join(tree, params, o1, f, subs) };
+                }
+
+                pub fn run_join3(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
+                    return .{ .s = self.s, .q = self.src.run_join3(tree, params, o1, o2, f, subs) };
+                }
+            };
+        }
+
+        /// From.grouped_by 给的：分组以后的源（编译器翻 group_by 以后的子句时用），run_query 给带着会话的 Bound
+        pub fn Grouped(G: type) type {
+            return struct {
+                s: Session,
+                src: G,
+
+                pub const Entity = G.Entity;
+
+                pub fn meta() *const Meta {
+                    return G.meta();
+                }
+
+                pub fn param(self: Grouped(G), v: $T) Value {
+                    return self.src.param(v);
+                }
+
+                pub fn run_query(self: Grouped(G), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Bound(Query(R, G.Base)) {
+                    return .{ .s = self.s, .q = self.src.run_query(tree, params, f) };
+                }
+            };
+        }
+
         pub fn Bound(Q: type) type {
             return struct {
                 s: Session,
                 q: Q,
                 expect: ?u64 = null, // expect_rows(n)：按条件写改到的行数不是 n 报 unexpected_rows
+
+                // ---- 运行时的修饰（转给查询值；子句由编译器拼好了，这些接在后面）
+                fn with_q(self: Bound(Q), q: Q) Bound(Q) {
+                    var b = self;
+                    b.q = q;
+                    return b;
+                }
+
+                pub fn take(self: Bound(Q), n: u64) Bound(Q) {
+                    return self.with_q(self.q.take(n));
+                }
+
+                pub fn skip(self: Bound(Q), n: u64) Bound(Q) {
+                    return self.with_q(self.q.skip(n));
+                }
+
+                /// SELECT DISTINCT
+                pub fn distinct_rows(self: Bound(Q)) Bound(Q) {
+                    return self.with_q(self.q.distinct_rows());
+                }
+
+                /// 回收站：@SoftDelete 已删的也读出来
+                pub fn with_deleted(self: Bound(Q)) Bound(Q) {
+                    return self.with_q(self.q.with_deleted());
+                }
+
+                pub fn no_interceptor(self: Bound(Q), name: []const u8) Bound(Q) {
+                    return self.with_q(self.q.no_interceptor(name));
+                }
+
+                pub fn use_interceptor(self: Bound(Q), name: []const u8) Bound(Q) {
+                    return self.with_q(self.q.use_interceptor(name));
+                }
+
+                pub fn with_interceptors(self: Bound(Q), t: Toggle) Bound(Q) {
+                    return self.with_q(self.q.with_interceptors(t));
+                }
+
+                pub fn for_update(self: Bound(Q)) Bound(Q) {
+                    return self.with_q(self.q.for_update());
+                }
+
+                pub fn for_share(self: Bound(Q)) Bound(Q) {
+                    return self.with_q(self.q.for_share());
+                }
+
+                pub fn for_update_nowait(self: Bound(Q)) Bound(Q) {
+                    return self.with_q(self.q.for_update_nowait());
+                }
+
+                pub fn for_update_skip_locked(self: Bound(Q)) Bound(Q) {
+                    return self.with_q(self.q.for_update_skip_locked());
+                }
+
+                /// 按条件写时明确要整张表（没写 where 的 delete / update 要它）
+                pub fn all(self: Bound(Q)) Bound(Q) {
+                    return self.with_q(self.q.all());
+                }
+
+                /// x in 子查询：子查询的计划（编译器在外层查询里取它）
+                pub fn as_sub(self: Bound(Q)) SubPlan {
+                    return self.q.as_sub();
+                }
 
                 /// 按条件写（delete / update / set / update_json）改到的行数要正好是 n，不是报 unexpected_rows（同 expectRows）
                 pub fn expect_rows(self: Bound(Q), n: u64) Bound(Q) {

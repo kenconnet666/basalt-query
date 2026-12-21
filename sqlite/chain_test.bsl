@@ -1,0 +1,85 @@
+// 链式查询（用户 2026-12-21 定：去掉 from … select，改成 easy-query-ts 式的链；编译器把子句链拼成查询、编译期翻成 SQL 计划）
+import std.core.testing;
+import std.core.mem;
+import sqlite;
+import query.{Pk, Auto, Table, has_many, belongs_to};
+
+@Table(.{ .name = "ch_users" })
+const ChUser = struct {
+    @Pk @Auto id: i64,
+    name: []const u8,
+    age: i32,
+    dept: []const u8,
+
+    pub const relations = comptime .{
+        .posts = has_many(ChPost, .{ .to = &.{"user_id"} }),
+    };
+};
+
+@Table(.{ .name = "ch_posts" })
+const ChPost = struct {
+    @Pk @Auto id: i64,
+    user_id: i64,
+    title: []const u8,
+    published: bool,
+
+    pub const relations = comptime .{
+        .user = belongs_to(ChUser, .{ .from = &.{"user_id"} }),
+    };
+};
+
+fn seed(db: *const A.Session) !void {
+    try db.create_table(ChUser);
+    try db.create_table(ChPost);
+    _ = try db.insert(ChUser).values(&.{
+        .{ .id = 0, .name = "ada", .age = 36, .dept = "eng" },
+        .{ .id = 0, .name = "bob", .age = 17, .dept = "ops" },
+        .{ .id = 0, .name = "cy", .age = 52, .dept = "eng" },
+    }).execute();
+    _ = try db.insert(ChPost).values(&.{
+        .{ .id = 0, .user_id = 1, .title = "a1", .published = true },
+        .{ .id = 0, .user_id = 1, .title = "a2", .published = false },
+        .{ .id = 0, .user_id = 3, .title = "c1", .published = true },
+    }).execute();
+}
+
+test "链式：where / order_by / then_by / select、出口、join、group_by、嵌套投影、按条件写" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(a, &conn);
+    try seed(&db);
+
+    const min_age: i32 = 18;
+    const adults = try db.from(ChUser).where(|u| => u.age >= min_age).order_by(|u| => u.dept).then_by_desc(|u| => u.age).select(|u| => u.name).to_list();
+    try #expect(adults.len == 2 and adults[0] == "cy" and adults[1] == "ada");
+
+    const n = try db.from(ChUser).where(|u| => u.dept == "eng").count();
+    try #expect(n == 2);
+    const first = (try db.from(ChUser).order_by(|u| => u.age).select(|u| => .{ .name = u.name, .age = u.age }).first()).!;
+    try #expect(first.name == "bob" and first.age == 17);
+    const whole = try db.from(ChUser).where(|u| => u.name == "cy").to_list(); // 没写 select：整行
+    try #expect(whole.len == 1 and whole[0].age == 52);
+
+    // join：lambda 的参数是两个范围变量
+    const pairs = try db.from(ChUser).join(db.from(ChPost), |u, p| => u.id == p.user_id).where(|u, p| => p.published).order_by(|u, p| => p.title).select(|u, p| => .{ .who = u.name, .what = p.title }).to_list();
+    try #expect(pairs.len == 2 and pairs[0].who == "ada" and pairs[1].what == "c1");
+
+    // group_by：后面的 lambda 的参数是分组
+    const by_dept = try db.from(ChUser).group_by(|u| => u.dept).order_by(|g| => g.key).select(|g| => .{ .dept = g.key, .n = g.count(), .oldest = g.max(|x| => x.age) }).to_list();
+    try #expect(by_dept.len == 2 and by_dept[0].dept == "eng" and by_dept[0].n == 2 and by_dept[0].oldest.! == 52);
+
+    // 关系上的链：嵌套投影
+    const with_posts = try db.from(ChUser).where(|u| => u.dept == "eng").order_by(|u| => u.id).select(|u| => .{ .name = u.name, .titles = u.posts.where(|p| => p.published).order_by(|p| => p.title).select(|p| => p.title) }).to_list();
+    try #expect(with_posts.len == 2 and with_posts[0].titles.items.len == 1 and with_posts[0].titles.items[0] == "a1" and with_posts[1].titles.items[0] == "c1");
+
+    // 按条件写：表达式更新、改成给的值、删除
+    try #expect(try db.from(ChUser).where(|u| => u.dept == "ops").select(|u| => .{ .age = u.age + 1 }).update() == 1);
+    try #expect(try db.from(ChUser).where(|u| => u.age < 20).set(.{ .dept = "intern" }) == 1);
+    const bob = (try db.from(ChUser).where(|u| => u.dept == "intern").first()).!;
+    try #expect(bob.name == "bob" and bob.age == 18);
+    try #expect(try db.from(ChPost).where(|p| => !p.published).delete() == 1);
+    try #expect(try db.from(ChPost).where(|p| => p.user_id > 0).count() == 2);
+}

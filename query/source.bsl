@@ -253,7 +253,7 @@ pub fn Query(R: type, E: type) type {
         }
 
         /// from t in (查询) group …：分组的源是这条查询（派生表）
-        pub fn group_by(self: Query(R, E), f: Fn(R) $K2) GroupSrc(R, K2) {
+        pub fn grouped_by(self: Query(R, E), f: Fn(R) $K2) GroupSrc(R, K2) {
             _ = f;
             return .{ .sub = self.as_sub() };
         }
@@ -371,7 +371,7 @@ pub fn Cte(R: type) type {
             return .{ .q = self };
         }
 
-        pub fn group_by(self: Cte(R), f: Fn(R) $K2) GroupSrc(R, K2) {
+        pub fn grouped_by(self: Cte(R), f: Fn(R) $K2) GroupSrc(R, K2) {
             _ = f;
             return .{ .sub = self.as_sub() };
         }
@@ -497,10 +497,11 @@ pub fn GroupView(E: type, K: type) type {
 }
 
 /// group_by 返回的源：Entity 是 GroupView，run_query 收 select 的 lambda（参数是 g）
-fn GroupSrc(E: type, K: type) type {
+pub fn GroupSrc(E: type, K: type) type {
     return struct {
         sub: ?SubPlan = null, // 分组的是一条查询 / CTE（from b in big group …）：plan 时当派生表
         pub const Entity = GroupView(E, K);
+        pub const Base = E; // 分组前的实体（查询的根实体）
 
         pub fn meta() *const Meta {
             return MetaOf(E).get();
@@ -617,7 +618,7 @@ pub const SubPlan = struct {
 };
 
 // 编译期：xs 后面接上 x（skipping 的名字表）
-fn appended(xs: []const []const u8, x: []const u8) []const []const u8 {
+pub fn appended(xs: []const []const u8, x: []const u8) []const []const u8 {
     var buf: [1]u8 = undefined;
     var fb = mem.FixedBuffer.init(&buf);
     const out = mem.alloc(fb.allocator(), []const u8, xs.len + 1);
@@ -657,7 +658,7 @@ pub fn Source(E: type) type {
 
 // opt：这个范围变量可空（left join 的右边、right join 的左边）：lambda 里它是 ?Entity，用 `源.left()` 得到；
 // skip：这张表上关掉的拦截器（`源.skipping("softDelete")`），只作用于这个范围变量的那张表
-fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
+pub fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
     return struct {
         pub const Entity = if (opt) ?E else E;
         pub const Base = E; // 实体本身（Entity 在可空的源里是 ?E）
@@ -669,6 +670,7 @@ fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
 
         /// 同一个源，但在 lambda 里是 ?实体（left join 的连接变量、right join 前面的变量）
         pub const skips = skip;
+        pub const optional = opt; // 可空的源（left join 的右边）
 
         /// 只在这张表上关掉拦截器 name（对照 easy-query-ts 的“只在一张 join 的表上关”）：`join u in users.skipping("softDelete") on …`
         pub fn skipping(self: Src(E, opt, skip), comptime name: []const u8) Src(E, opt, comptime appended(skip, name)) {
@@ -729,7 +731,7 @@ fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
         }
 
         /// group o by 键 into g：分组以后的源（lambda 里 g 是 GroupView：g.key、g.count()、g.sum(|x| => …) 的类型从这来；运行时不构造）
-        pub fn group_by(self: Src(E, opt, skip), f: Fn(Entity) $K) GroupSrc(E, K) {
+        pub fn grouped_by(self: Src(E, opt, skip), f: Fn(Entity) $K) GroupSrc(E, K) {
             _ = self;
             _ = f;
             return .{};
