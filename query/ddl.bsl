@@ -141,8 +141,17 @@ fn col_type(T: type, c: Column, encrypted: bool) ColType {
     if (T == DateTime) return .datetime;
     if (T == Uuid) return .uuid;
     if (comptime is_decimal(T)) return .decimal;
-    if (#type_kind(T) == .int) return if (#bits(T) <= 32 and #is_signed(T)) .int else .bigint;
-    if (#type_kind(T) == .float) return .float;
+    if (#type_kind(T) == .int) {
+        const b = #bits(T);
+        const s = #is_signed(T);
+        if (b <= 31 or (b == 32 and s)) return .int;
+        if (b <= 63 or (b == 64 and s)) return .bigint;
+        if (b <= 64) return .uint64;
+        if (b <= 128) return .int128;
+        if (b <= 256) return .int256;
+        #compile_error("query: an integer wider than 256 bits doesn't map to a column (give the type a DbType hook)");
+    }
+    if (#type_kind(T) == .float) return if (#bits(T) > 64) .wide_float else .float;
     if (#type_kind(T) == .enum_) return .text; // 成员名
     if (T == []const u8 or T == []u8) return .text;
     if (#has_decl(T, "DbType")) return col_type(T.DbType, c, false);

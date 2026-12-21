@@ -2083,9 +2083,17 @@ const Kinds = struct {
     lv: ?Level,
     @Column(.{ .store = .bytes }) h: []const u8,
     @Column(.{ .store = .bytes }) h2: ?[]const u8,
+    u: u64,
+    w: i128,
+    x: u128,
+    y: ?i256,
+    fh: f16,
+    fb: bf16,
+    fx: f80,
+    fq: ?f128,
 };
 
-test "各种类型：小整数、无符号、f32、distinct、二进制（带 0 字节）建表、写入、读回、当条件" {
+test "各种类型：小整数、无符号、宽整数（u64 / i128 / u128 / i256 的边界值）、f16 / bf16 / f32 / f80 / f128、distinct、二进制（带 0 字节）建表、写入、读回、当条件" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
@@ -2095,9 +2103,13 @@ test "各种类型：小整数、无符号、f32、distinct、二进制（带 0 
     try create_table(a, &db, Kinds);
     defer drop_table(a, &db, Kinds) catch {};
     const raw = [_]u8{ 0, 1, 2, 254, 255 };
+    const one: i256 = 1;
+    const big_y: i256 = -(one << 200); // 61 位十进制：MySQL 的 DECIMAL(65, 0) 放得下
+    const third80: f80 = 1.0 / 3.0;
+    const third128: f128 = 1.0 / 3.0; // 比 f64 多出来的精度要原样回来
     try insert(a, &db, Kinds, &.{
-        .{ .id = 1, .a = -5, .b = 200, .c = -30000, .e = 4000000000, .f = 1.5, .g = 2.5 as Meters, .lv = 7 as Level, .h = raw[0..], .h2 = null },
-        .{ .id = 2, .a = 127, .b = 0, .c = 1, .e = 0, .f = -0.25, .g = 0.5 as Meters, .lv = null, .h = "", .h2 = raw[1..3] },
+        .{ .id = 1, .a = -5, .b = 200, .c = -30000, .e = 4000000000, .f = 1.5, .g = 2.5 as Meters, .lv = 7 as Level, .h = raw[0..], .h2 = null, .u = 18446744073709551615, .w = -170141183460469231731687303715884105728, .x = 340282366920938463463374607431768211455, .y = big_y, .fh = 0.1, .fb = 0.1, .fx = third80, .fq = third128 },
+        .{ .id = 2, .a = 127, .b = 0, .c = 1, .e = 0, .f = -0.25, .g = 0.5 as Meters, .lv = null, .h = "", .h2 = raw[1..3], .u = 5, .w = 12, .x = 0, .y = null, .fh = -2, .fb = 65280, .fx = -1e4000, .fq = null },
     });
     const ks = query.Source(Kinds){};
     const rows = try to_list(a, &db, from k in ks orderby k.id select k);
@@ -2109,6 +2121,16 @@ test "各种类型：小整数、无符号、f32、distinct、二进制（带 0 
     const lim: Meters = 1.0;
     try #expect(try count(a, &db, from k in ks where k.g > lim select k.id) == 1);
     try #expect(try count(a, &db, from k in ks where k.e > 3000000000 select k.id) == 1);
+    try #expect(rows[0].u == 18446744073709551615 and rows[0].w == -170141183460469231731687303715884105728 and rows[0].x == 340282366920938463463374607431768211455 and rows[0].y.! == big_y);
+    try #expect(rows[1].u == 5 and rows[1].w == 12 and rows[1].x == 0 and rows[1].y == null);
+    try #expect(rows[0].fh == 0.1 and rows[0].fb == 0.1 and rows[0].fx == third80 and rows[0].fq.! == third128);
+    try #expect(rows[1].fh == -2 and rows[1].fb == 65280 and rows[1].fx == -1e4000 and rows[1].fq == null);
+    const u_lim: u64 = 9300000000000000000;
+    try #expect(try count(a, &db, from k in ks where k.u > u_lim select k.id) == 1);
+    const w_max: u64 = 18446744073709551615;
+    try #expect(try count(a, &db, from k in ks where k.u == w_max select k.id) == 1);
+    // SQLite 没有比 i64 宽的整数：比 i64 还小的负数存成文本，文本又排在所有整数后面，和整数比大小不对（文档里写着）；放得进 i64 的照常
+    try #expect(try count(a, &db, from k in ks where k.w > 0 and k.w < 100 select k.id) == 1);
     const blob = raw[0..];
     try #expect(try count(a, &db, from k in ks where k.h == blob select k.id) == 1);
 }

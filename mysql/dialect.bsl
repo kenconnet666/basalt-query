@@ -95,7 +95,11 @@ fn mysql_type_name(t: ColType) []const u8 {
     return switch (t) {
         .int => "INT",
         .bigint => "BIGINT",
+        .uint64 => "BIGINT UNSIGNED",
+        .int128 => "DECIMAL(39, 0)",
+        .int256 => "DECIMAL(65, 0)", // DECIMAL 最多 65 位：超过 10^65 的值库里报错（不悄悄截断）
         .float => "DOUBLE",
+        .wide_float => "VARCHAR(64)", // f80 / f128：DOUBLE 只有 f64 的精度、DECIMAL 放不下它的范围，存最短的十进制文本
         .bool_ => "BOOLEAN",
         .text => "TEXT",
         .decimal => "DECIMAL(38, 10)",

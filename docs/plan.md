@@ -61,7 +61,10 @@
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
 - 2026-12-21：类型映射查漏：distinct 类型的列（const Meters = distinct f64）读写、建表、当条件；二进制列（@Column(.{ .store = .bytes })）
   带 0 字节往返——sql.Value 加 bytes（SQLite 绑 BLOB、PG 写成 \x 十六进制并按 RowDescription 的类型解回字节、MySQL 原样），查询里和值比较也按二进制送；
-  小整数、无符号、f32、可空的 distinct 一起测过。接着做：u64 全范围、i128 / u128 和更宽的整数、f16 / f80 / f128 的映射。
+  小整数、无符号、f32、可空的 distinct 一起测过。
+- 2026-12-21：宽类型一直做到能放进库里的上限：u64 全范围、i128 / u128、到 256 位的 iN / uN（PG NUMERIC、MySQL BIGINT UNSIGNED / DECIMAL、SQLite 补零的文本），
+  f16 / bf16 / f80 / f128（f80 / f128 精确：PG NUMERIC、别家存文本）；映射表和取舍在驱动仓库 docs/design.md 第 3 节。顺带补了 std（parse_float 认四种宽浮点和
+  Infinity / NaN）、运行时（f80 ↔ f128 的 __extendxftf2 / __trunctfxf2）、编译器（f64 / f128 → bf16 不调库函数，先向奇数舍入到 f32）。
 - 2026-12-21：建表补生成列和索引：`@Generated(.{ .sql = "qty * price" })`（GENERATED ALWAYS AS (…) STORED；insert / update / upsert 不写它）、
   实体上的 `pub const indexes = [_]query.Index{ .{ .name, .columns / .expressions, .unique, .where } }`（CREATE [UNIQUE] INDEX，表达式写成 ((…))，
   部分索引 MySQL 报 partial_index_unsupported——先渲染完所有语句再执行，不建半截）。三个真库测过。

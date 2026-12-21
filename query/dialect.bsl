@@ -22,8 +22,9 @@ pub const ConflictStyle = enum { on_conflict, on_duplicate_key };
 
 pub const GroupingStyle = enum { none, standard, mysql };
 
-/// 建表时一列的类型（query/ddl.bsl 按字段的类型定，各方言给自己的类型名）
-pub const ColType = enum { int, bigint, float, bool_, text, decimal, date, datetime, uuid, json, bytes };
+/// 建表时一列的类型（query/ddl.bsl 按字段的类型定，各方言给自己的类型名）。
+/// 放不进 BIGINT 的整数分三档：uint64（u64）、int128（65 … 128 位）、int256（129 … 256 位）；wide_float 是 f80 / f128（要精确：PG NUMERIC，别家存文本）
+pub const ColType = enum { int, bigint, uint64, int128, int256, float, wide_float, bool_, text, decimal, date, datetime, uuid, json, bytes };
 
 pub const Dialect = struct {
     name: []const u8,
@@ -73,10 +74,12 @@ pub fn no_func_sql(f: Func) ?[]const u8 {
 }
 
 /// ANSI / PostgreSQL 的日期函数（EXTRACT、date + 整数、date - date）
-/// SQLite 的类型名（类型亲和性：日期、UUID、JSON 都存文本）
+/// SQLite 的类型名（类型亲和性：日期、UUID、JSON 都存文本）。宽整数不写类型（BLOB 亲和，值原样存）：
+/// 放得进 i64 的是整数、放不进的是十进制文本——写 INTEGER / NUMERIC 的话，大的文本会被转成 REAL、丢精度
 pub fn sqlite_type_name(t: ColType) []const u8 {
     return switch (t) {
         .int, .bigint, .bool_ => "INTEGER",
+        .uint64, .int128, .int256, .wide_float => "",
         .float => "REAL",
         .decimal => "NUMERIC",
         .bytes => "BLOB",

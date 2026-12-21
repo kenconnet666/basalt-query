@@ -52,7 +52,11 @@ fn pg_type_name(t: ColType) []const u8 {
     return switch (t) {
         .int => "INTEGER",
         .bigint => "BIGINT",
+        .uint64 => "NUMERIC(20, 0)", // PostgreSQL 没有无符号整数
+        .int128 => "NUMERIC(39, 0)",
+        .int256 => "NUMERIC(78, 0)",
         .float => "DOUBLE PRECISION",
+        .wide_float => "NUMERIC", // f80 / f128 的十进制精确存（REAL / DOUBLE 只有 f64 的精度）
         .bool_ => "BOOLEAN",
         .text => "TEXT",
         .decimal => "NUMERIC",
