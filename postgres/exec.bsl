@@ -7,7 +7,7 @@
 import std.core.mem;
 import postgres;
 import query;
-import query.{Rendered, PkType};
+import query.{Rendered, PkType, ScopeValue};
 import sql;
 import .dialect.{postgres_dialect};
 
@@ -52,6 +52,11 @@ pub fn delete_where(a: mem.Allocator, conn: *postgres.Conn, q: $Q) !u64 {
 
 pub fn update_where(a: mem.Allocator, conn: *postgres.Conn, E: type, sets: $S, q: $Q) !u64 {
     return A.update_where(a, conn, E, sets, q);
+}
+
+/// 带作用域的会话：@Scope 的实体经它读写（fetch / insert / update / delete …，同下面这些函数，少一个 conn）
+pub fn scoped(conn: *postgres.Conn, scope: []const ScopeValue) A.Scoped {
+    return A.scoped(conn, scope);
 }
 
 pub fn fetch(a: mem.Allocator, conn: *postgres.Conn, q: $Q) ![]Q.Row {

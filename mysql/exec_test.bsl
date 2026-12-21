@@ -376,7 +376,7 @@ test "@Scope：经带作用域的会话读写只碰本租户的行；不带作�
     r1.deinit();
     const orders = query.Source(ScopedOrder){};
     const one = [_]ScopeValue{.{ .key = "tenant", .value = .{ .int = 1 } }};
-    const t1 = A.scoped(&conn, one[0..]);
+    const t1 = scoped(&conn, one[0..]);
     try t1.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 99, .total = 5 }});
     const mine = try t1.fetch(a, from o in orders orderby o.total select o.total);
     try #expect(mine.len == 3 and mine[0] == 5 and mine[2] == 20);
