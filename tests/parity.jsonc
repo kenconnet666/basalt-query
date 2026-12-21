@@ -10,5 +10,10 @@
   "packages/test/test/sqlite.sql.test.ts::renders explicit joins in call order with their ON conditions": { "status": "ported", "ours": "query/render_test.bsl 显式 join 按调用的先后" },
   "packages/test/test/sqlite.sql.test.ts::renders CREATE TABLE from the entity definition": { "status": "na", "note": "code-first 建表（我们不做，迁移手写 SQL）" },
   "packages/test/test/sqlite.sql.test.ts::refuses to create derived tables": { "status": "na", "note": "code-first 建表" },
-  "packages/test/test/sqlite.sql.test.ts::renders every statement in order": { "status": "na", "note": "code-first 建表" }
+  "packages/test/test/sqlite.sql.test.ts::renders every statement in order": { "status": "na", "note": "code-first 建表" },
+  "packages/test/test/keys.test.ts::find：单列主键传值，复合主键传 { 列: 值 }；没有时 undefined": { "status": "ported", "ours": "sqlite/schema_test.bsl 主键", "note": "复合主键是 query.KeyOf(E)：.{ .user_id = 1, .role_id = 2 }；没有是 null" },
+  "packages/test/test/keys.test.ts::whereKey / whereKeys：渲染成主键条件；一组主键是 IN，复合主键是 OR，空数组一行都不匹配": { "status": "ported", "ours": "sqlite/schema_test.bsl 主键", "note": "where_key / where_keys，链里写在哪都行" },
+  "packages/test/test/keys.test.ts::复合主键少了列、或只传了一个值时报错，说明要传哪些列": { "status": "ported", "ours": "", "note": "主键是 KeyOf(E) 结构体：少写一列、多写都是编译错误" },
+  "packages/test/test/keys.test.ts::firstOrThrow / findOrThrow：查不到时抛 NotFoundError，带上说明": { "status": "ported", "ours": "sqlite/schema_test.bsl 主键", "note": "find_or_error / first_or_error 报 no_rows" },
+  "packages/test/test/keys.test.ts::find 之前可以 select、where，按主键再筛一次": { "status": "ported", "ours": "sqlite/schema_test.bsl 主键", "note": "where(…).where_key(k) 再筛：链里的条件和主键一起" }
 }

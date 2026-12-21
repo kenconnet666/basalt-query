@@ -96,3 +96,29 @@ test "构建链的实体 + Schema 的关系：导航、嵌套投影、any / coun
     const devs = try db.from(User).where(|u| => u.roles.any(|r| => r.name == "admin")).select(|u| => u.name).to_list();
     try #expect(devs.len == 1 and devs[0] == "ada");
 }
+
+test "主键：find 收单列 / 复合主键，where_key / where_keys（IN、复合主键是 OR、空的不匹配）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+
+    try #expect((try db.find(User, 2)).!.name == "bob");
+    try #expect(try db.find(User, 9) == null);
+    try #expect(try db.find(UserRole, .{ .user_id = 1, .role_id = 2 }) != null);
+    try #expect(try db.find(UserRole, .{ .user_id = 2, .role_id = 1 }) == null);
+    if (db.find_or_error(UserRole, .{ .user_id = 9, .role_id = 9 })) |_| try #expect(false) else |e| try #expect(e == error.no_rows);
+
+    const one = try db.from(User).where_key(1).select(|u| => u.name).to_list();
+    try #expect(one.len == 1 and one[0] == "ada");
+    const both = try db.from(User).where_keys(&.{ 1, 2 }).order_by(|u| => u.id).select(|u| => u.name).to_list();
+    try #expect(both.len == 2 and both[1] == "bob");
+    try #expect((try db.from(User).where_keys(&.{ 1, 2 }).to_sql()).sql.contains(" IN ("));
+    try #expect(try db.from(User).where_keys(&.{}).count() == 0);
+    // 复合主键：各组的 AND 再 OR；和别的条件一起
+    try #expect(try db.from(UserRole).where_keys(&.{ .{ .user_id = 1, .role_id = 1 }, .{ .user_id = 2, .role_id = 2 } }).count() == 2);
+    try #expect(try db.from(UserRole).where(|r| => r.role_id == 2).where_key(.{ .user_id = 1, .role_id = 1 }).count() == 0);
+}

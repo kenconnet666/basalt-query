@@ -25,8 +25,8 @@ import .crypt.{DataKey, EncCol, find_key, seal, seal_det};
 import .translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
 import .dialect.{Dialect};
-import .meta.{MetaOf, Meta, PkType, EmbedOf, is_embed};
-import .plan.{Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on};
+import .meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
+import .plan.{Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on, keys_cond};
 import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select, SelectItem};
 import sql.{value_of};
@@ -641,12 +641,19 @@ pub fn row_select(E: type, a: mem.Allocator, row: E, w: WriteCtx = .{}) !Select 
 }
 
 /// 按主键读一整行（insert_returning：插进去以后读回库里的默认值、@Default 的值，加密的列解密）；带拦截器的条件
-pub fn key_select(E: type, a: mem.Allocator, key: PkType(E), w: WriteCtx = .{}) !Select {
+pub fn key_select(E: type, a: mem.Allocator, key: KeyOf(E), w: WriteCtx = .{}) !Select {
     const meta = MetaOf(E).get();
-    if (meta.pk.len != 1) return error.no_single_primary_key;
-    const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
-    const where = bin(a, .and_, bin(a, .eq, col_ref(pk), .{ .value = value_of(key) }), hook_of(a, meta, ""));
+    const rows = mem.dupe(a, []const Value, &.{key_values(E, a, key)});
+    const where = bin(a, .and_, keys_cond(a, "", try pk_columns(a, meta), rows), hook_of(a, meta, ""));
     return .{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = where, .ic = w.ic };
+}
+
+/// 主键的列名（按主键字段的先后）
+pub fn pk_columns(a: mem.Allocator, meta: *const Meta) ![]const []const u8 {
+    if (meta.pk.len == 0) return error.no_primary_key;
+    const out = mem.alloc(a, []const u8, meta.pk.len);
+    for p, i in meta.pk, [0..) { out[i] = (meta.field(p) ?? return error.no_primary_key).column; }
+    return out;
 }
 
 // 实体的全部列（按字段的先后，解码成 E），加密的列标上要解密

@@ -21,7 +21,7 @@ pub import .plan.{Value, Hook, LockMode, TableRef, Col, BinOp, Expr, Bin, Func, 
 pub import .dialect.{Dialect, Caps, Placeholder, ConflictStyle, RowLock, ansi, ansi_begin, isolation_sql, ansi_func_sql, no_func_sql, ColType, GroupingStyle};
 pub import .tx.{TxOptions, Isolation, TxHooks};
 pub import .render.{Rendered, Ident, raw, select, insert, update, delete, quote_ident};
-pub import .meta.{MetaOf, MetaIn, Meta, FieldMeta, RelMeta, PkType, RelTarget, RelName, rel_of};
+pub import .meta.{MetaOf, MetaIn, Meta, FieldMeta, RelMeta, PkType, KeyOf, RelTarget, RelName, rel_of};
 pub import .translate.{translate, check_tree, Agg, Tree, Node, NodeKind, Var, OrderTerm, JoinTerm};
 pub import .source.{Source, SourceIn, Src, Query, Nested, Page, Cte, recursive, Opt, appended};
 pub import sql.{value_of};

@@ -54,6 +54,31 @@ pub const Expr = union(enum) {
 
 pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
 
+/// 按主键筛：cols 是主键的列（table 是表的别名，空的不加），rows 是一个个主键的各列的值——一列的是 IN，复合主键是各组的 AND 再 OR，一个都没有是 FALSE
+pub fn keys_cond(a: mem.Allocator, table: []const u8, cols: []const []const u8, rows: []const []const Value) Expr {
+    if (rows.len == 0) return .{ .lit = .{ .boolean = false } };
+    if (cols.len == 1) {
+        const items = mem.alloc(a, Expr, rows.len);
+        for r, i in rows, [0..) { items[i] = .{ .value = r[0] }; }
+        return if (rows.len == 1) bin(a, .eq, col_at(table, cols[0]), items[0]) else in_list(a, col_at(table, cols[0]), items, false);
+    }
+    var any: ?Expr = null;
+    for r in rows {
+        var all: ?Expr = null;
+        for c, i in cols, [0..) {
+            const eq = bin(a, .eq, col_at(table, c), .{ .value = r[i] });
+            all = if (all) |x| bin(a, .and_, x, eq) else eq;
+        }
+        any = if (any) |x| bin(a, .or_, x, all.!) else all.!;
+    }
+    return any.!;
+}
+
+// 列：表的别名空着时不加
+fn col_at(table: []const u8, c: []const u8) Expr {
+    return if (table.len == 0) col_ref(c) else col_of(table, c);
+}
+
 /// 只看参数的条件按这次的参数值折掉（空值过滤，对照 easy-query 的 where(条件, …) / 条件为空时不加）：
 /// `参数 == null`、`参数 != null`、bool 的参数在运行时就有值——折成 TRUE / FALSE，再化简 and / or / not：
 /// `.where(|u| => name == null or u.name == name)` 在 name 是 null 时整个条件没了；条件折成 TRUE 时给 null（不写 WHERE）

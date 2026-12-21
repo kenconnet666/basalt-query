@@ -17,11 +17,11 @@ import sql;
 import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .render;
-import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName};
+import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf, key_values};
 import .model.entity.{Field, tag_names};
-import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
+import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns};
 import .nested.{fetch_nested};
-import .plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin};
+import .plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond};
 import .translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
 import .source.{Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, SubPlan, appended};
@@ -187,14 +187,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 /// 按主键取一行（带拦截器的条件、加密的列解密），没有是 null
-                pub fn find(self: *const Session, E: type, key: PkType(E)) !?E {
+                pub fn find(self: *const Session, E: type, key: KeyOf(E)) !?E {
                     const a = self.a;
                     const w = try self.wctx(a, .{});
                     return find_in(a, self.conn, E, key, w);
                 }
 
                 /// 按主键取一行，没有报 no_rows
-                pub fn find_or_error(self: *const Session, E: type, key: PkType(E)) !E {
+                pub fn find_or_error(self: *const Session, E: type, key: KeyOf(E)) !E {
                     return (try self.find(E, key)) ?? return error.no_rows;
                 }
 
@@ -323,11 +323,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 删一行和它拥有的子行（对照 easy-query 的 remove(E, key, { include })）：owned 里列的一对多关系的子行先按外键删
                 /// （@SoftDelete 的照常是逻辑删除），再删这一行；这一行不在给 false。不在事务里时自己开一个：哪一步出错整个回滚
-                pub fn remove(self: *const Session, E: type, key: PkType(E), comptime owned: []const RelName(Sch, E)) !bool {
+                pub fn remove(self: *const Session, E: type, key: KeyOf(E), comptime owned: []const RelName(Sch, E)) !bool {
                     return try self.remove_named(E, key, comptime tag_names(owned));
                 }
 
-                fn remove_named(self: *const Session, E: type, key: PkType(E), comptime owned: []const []const u8) !bool {
+                fn remove_named(self: *const Session, E: type, key: KeyOf(E), comptime owned: []const []const u8) !bool {
                     const a = self.a;
                     if (self.hooks == null) {
                         var tx = try self.begin(.{});
@@ -337,9 +337,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         return r;
                     }
                     const meta = MetaOf(E).get();
-                    const pk_col = (meta.field(comptime pk_field(E)) ?? return error.no_primary_key).column;
                     const w = try self.wctx(a, .{});
-                    const sel = Select{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = bin(a, .and_, bin(a, .eq, col_ref(pk_col), .{ .value = value_of(key) }), hook_of(a, meta, "")), .ic = w.ic };
+                    const kc = keys_cond(a, "", try pk_columns(a, meta), mem.dupe(a, []const Value, &.{key_values(E, a, key)}));
+                    const sel = Select{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = bin(a, .and_, kc, hook_of(a, meta, "")), .ic = w.ic };
                     const rows = try all_decrypted(a, self.conn, try select(a, d, sel), E, sel.items, self.keys);
                     if (rows.len == 0) return false;
                     for rel in comptime owned {
@@ -515,6 +515,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             var b = self;
                             b.q = q;
                             return b;
+                        }
+
+                        /// 按主键筛（对照 easy-query 的 whereKey / whereKeys）：复合主键给 .{ .tenant_id = …, .id = … }；一组主键是 IN（复合的是 OR），空的一行都不匹配
+                        pub fn where_key(self: Bound(Q), key: KeyOf(Q.Target)) Bound(Q) {
+                            return self.with_q(self.q.where_key(self.s.a, key));
+                        }
+
+                        pub fn where_keys(self: Bound(Q), keys: []const KeyOf(Q.Target)) Bound(Q) {
+                            return self.with_q(self.q.where_keys(self.s.a, keys));
                         }
 
                         pub fn take(self: Bound(Q), n: u64) Bound(Q) {
@@ -991,12 +1000,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                     /// 锁住主键是 key 的那一行直到事务结束，返回这一行在不在：并发改同一行的事务在这里排队（聚合根先锁再读改写）。
                     /// 有行锁的库 SELECT … FOR UPDATE；SQLite 把主键写回自己（UPDATE 拿写锁）。不经拦截器、不动版本列
-                    pub fn lock(self: *Tx, E: type, key: PkType(E)) !bool {
+                    pub fn lock(self: *Tx, E: type, key: KeyOf(E)) !bool {
                         if (self.closed) return error.tx_closed;
                         const meta = MetaOf(E).get();
-                        if (meta.pk.len != 1) return error.lock_needs_single_pk;
-                        const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
-                        const where = bin(self.a, .eq, col_ref(pk), .{ .value = value_of(key) });
+                        const where = keys_cond(self.a, "", try pk_columns(self.a, meta), mem.dupe(self.a, []const Value, &.{key_values(E, self.a, key)}));
                         switch (d.row_lock) {
                             .for_update => {
                                 const r = try select(self.a, d, .{ .items = &.{.{ .expr = int_lit(1) }}, .from = .{ .name = meta.table }, .where = where });
@@ -1004,6 +1011,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                                 return rows.len > 0;
                             },
                             .write_back => {
+                                const pk = (try pk_columns(self.a, meta))[0]; // 拿锁的写：主键写回它自己
                                 const assigns = [_]Assign{.{ .column = pk, .value = col_ref(pk) }};
                                 const r = try render.update(self.a, d, .{ .table = .{ .name = meta.table }, .sets = assigns[0..], .where = where });
                                 return (try run_rendered(self.session.conn, r)).affected > 0;
@@ -1173,7 +1181,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return out.to_owned_slice();
         }
 
-        fn find_in(a: mem.Allocator, conn: *C, E: type, key: PkType(E), w: WriteCtx) !?E {
+        fn find_in(a: mem.Allocator, conn: *C, E: type, key: KeyOf(E), w: WriteCtx) !?E {
             const sel = try key_select(E, a, key, w);
             const rows = try all_decrypted(a, conn, try select(a, d, sel), E, sel.items, w.keys);
             return if (rows.len > 0) rows[0] else null;

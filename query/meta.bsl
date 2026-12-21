@@ -5,6 +5,9 @@
 值对象（`@Embed` 的结构体字段）展开成它的每个字段：fields 里叫 `字段.子字段`（home.city），列是前缀 + 子字段的列（前缀默认 `字段_`：home_city）。
 *//
 
+import std.core.mem;
+import std.core.collections.{List};
+import sql.{Value, value_of};
 import .model.attrs.{Table, Pk, Column, SoftDelete, Version, Embed};
 import .model.relations.{Kind, Relation};
 import .model.schema.{NoSchema, in_graph};
@@ -360,6 +363,40 @@ fn build_rels(G: type, E: type) [comptime rel_count(G, E)]RelMeta {
         }
     }
     return out;
+}
+
+/// 实体的主键（find / remove / lock / where_key 收它）：一列的是那个字段的类型，复合主键是各主键字段组成的结构体
+/// （`db.find(Member, .{ .tenant_id = 1, .id = 7 })`；Query 上的 Key 是嵌套投影的父键（一列），少写一列是编译错误）
+pub fn KeyOf(E: type) type {
+    if (pk_count(E) <= 1) return PkType(E);
+    comptime var fs: [comptime pk_count(E)]#StructField = undefined;
+    comptime {
+        var i: usize = 0;
+        for f in #fields(E) {
+            if (#attr(f, Pk) != null) {
+                fs[i] = .{ .name = f.name, .type = f.type };
+                i += 1;
+            }
+        }
+    }
+    return #Struct(&fs);
+}
+
+/// 标了主键的字段有几个
+pub fn pk_count(E: type) usize {
+    var n: usize = 0;
+    for f in #fields(E) {
+        if (#attr(f, Pk) != null) n += 1;
+    }
+    return n;
+}
+
+/// 一个主键的各列的值（按主键字段的先后）
+pub fn key_values(E: type, a: mem.Allocator, key: KeyOf(E)) []const Value {
+    if (comptime pk_count(E) <= 1) return mem.dupe(a, Value, &.{value_of(key)});
+    var out = List(Value).init(a);
+    for f in #fields(KeyOf(E)) { out.push(value_of(#field(key, f.name))); }
+    return out.to_owned_slice();
 }
 
 /// 实体的主键字段的类型（第一个 @Pk，没标的话叫 id 的，再没有就 i64）：嵌套投影的父键列读成它
