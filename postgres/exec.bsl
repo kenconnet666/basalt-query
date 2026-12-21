@@ -40,6 +40,11 @@ pub fn insert_one(a: mem.Allocator, conn: *postgres.Conn, E: type, row: E) !PkTy
     return A.insert_one(a, conn, E, row);
 }
 
+/// 按主键批量改（同一组列合成一条 CASE … WHEN 的语句），返回改了几行
+pub fn update_many(a: mem.Allocator, conn: *postgres.Conn, E: type, rows: []const E) !u64 {
+    return A.update_many(a, conn, E, rows);
+}
+
 pub fn update(a: mem.Allocator, conn: *postgres.Conn, E: type, row: E) !u64 {
     return A.update(a, conn, E, row);
 }

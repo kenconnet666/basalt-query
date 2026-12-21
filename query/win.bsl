@@ -10,7 +10,8 @@
         .total = win.count(win.over()),                                                  // 全部的行数
     }
 
-partition_by / order_by 可以连着写几个（按写的先后）。内存里没有“整个结果集”，调到这些函数会停下（只在查询里写）。
+partition_by / order_by 可以连着写几个（按写的先后）；框写 `.rows(.unbounded_preceding, .current_row)`、`.rows(.{ .preceding = 2 }, .current_row)`、
+`.range(…)`（不写是数据库默认的：有 order_by 时 RANGE 到当前行）。内存里没有“整个结果集”，调到这些函数会停下（只在查询里写）。
 *//
 
 /// 窗口：分区和排序（win.over() 开始，接着 partition_by / order_by / order_by_desc）
@@ -29,6 +30,29 @@ pub const Over = struct {
         _ = key;
         return self;
     }
+
+    /// 框：ROWS BETWEEN from AND to（按行数）
+    pub fn rows(self: Over, from: Bound, to: Bound) Over {
+        _ = from;
+        _ = to;
+        return self;
+    }
+
+    /// 框：RANGE BETWEEN from AND to（按排序键的值；preceding / following 的 n 是值的差）
+    pub fn range(self: Over, from: Bound, to: Bound) Over {
+        _ = from;
+        _ = to;
+        return self;
+    }
+};
+
+/// 框的边界
+pub const Bound = union(enum) {
+    unbounded_preceding,
+    preceding: u32,
+    current_row,
+    following: u32,
+    unbounded_following,
 };
 
 pub fn over() Over {

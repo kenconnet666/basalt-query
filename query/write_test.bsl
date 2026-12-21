@@ -43,6 +43,16 @@ test "INSERT：@Auto 的字段不写、值按类型钩子转、多行一条语�
     try #expect(stmts[0].params[4].text == "blue");
 }
 
+test "批量 UPDATE：同一组列合成一条 CASE 主键 WHEN … 的语句，WHERE 主键 IN (…)" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const rows = [_]Product{ .{ .id = 1, .name = "a", .price = .{ .cents = 1 }, .note = null }, .{ .id = 2, .name = "b", .price = .{ .cents = 2 }, .note = "x" } };
+    const st = try update_many_stmts(Product, a, ansi, rows[0..]);
+    try #expect(st.len == 1);
+    try #expect(st[0].sql == "UPDATE \"products\" SET \"name\" = CASE \"id\" WHEN ? THEN ? WHEN ? THEN ? ELSE \"name\" END, \"price\" = CASE \"id\" WHEN ? THEN ? WHEN ? THEN ? ELSE \"price\" END, \"note\" = CASE \"id\" WHEN ? THEN NULL WHEN ? THEN ? ELSE \"note\" END WHERE \"id\" IN (?, ?)");
+}
+
 test "UPDATE：除主键和 @Auto 的都写、按主键定位；多列主键用 AND" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();

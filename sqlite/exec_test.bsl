@@ -700,6 +700,13 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win，照 
     try #expect(rows[0].running == 10.5 and rows[1].running == 2010.5 and rows[2].running == 1.25 and rows[3].running == 4.25);
     try #expect(rows[0].prev == null and rows[1].prev.! == "orm tips" and rows[3].prev.! == "orm_v2");
     try #expect(rows[0].total == 4 and rows[3].total == 4);
+    // 框：前一行到当前行的和、当前行到最后的和
+    const framed = try fetch(a, &db, from p in posts orderby p.id select .{
+        .moving = win.sum(p.amount, win.over().order_by(p.id).rows(.{ .preceding = 1 }, .current_row)),
+        .rest = win.sum(p.amount, win.over().order_by(p.id).rows(.current_row, .unbounded_following)),
+    });
+    try #expect(framed[0].moving == 10.5 and framed[1].moving == 2010.5 and framed[2].moving == 2001.25 and framed[3].moving == 4.25);
+    try #expect(framed[0].rest == 2014.75 and framed[2].rest == 4.25 and framed[3].rest == 3);
     // 查询值当数据源（派生表）：每个用户最新的一篇
     const ranked = from p in posts select .{ .id = p.id, .user_id = p.user_id, .title = p.title, .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.id)) };
     const latest = try fetch(a, &db, from t in ranked where t.rn == 1 orderby t.user_id select t.title);
@@ -1017,6 +1024,11 @@ test "upsert 的选项：merge 指定字段、ignore、only_if_newer（照 easy-
     try upsert(a, &db, UpUser, &.{.{ .id = 2, .name = "bob2", .age = 41 }}, .{ .only_if_newer = "age" });
     const last = try fetch(a, &db, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
     try #expect(last[0].name == "alice2" and last[0].age == 30 and last[1].name == "bob2" and last[1].age == 41);
+    // update_many：同一组列合成一条语句改几行
+    const many = [_]UpUser{ .{ .id = 1, .name = "m1", .age = 50 }, .{ .id = 2, .name = "m2", .age = 60 } };
+    try #expect(try update_many(a, &db, UpUser, many[0..]) == 2);
+    const after_many = try fetch(a, &db, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
+    try #expect(after_many[0].name == "m1" and after_many[0].age == 50 and after_many[1].name == "m2" and after_many[1].age == 60);
 }
 
 @Table(.{ .name = "sv_posts" })

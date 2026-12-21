@@ -75,6 +75,7 @@ pub const WindowTerm = struct {
     value: u32 = 0,
     partition: []const u32 = &.{},
     orders: []const OrderTerm = &.{},
+    frame: Frame = .{}, // .rows(…) / .range(…)：编译期就知道的边界
 };
 
 /// 整个查询的聚合（collect count / sum / min / max / avg）：结果只有一行一列；none 是普通查询
@@ -252,7 +253,7 @@ const Tr = struct {
             ord[i] = .{ .expr = try self.expr(o.node), .desc = o.desc };
         }
         const w = mem.create(self.a, Window);
-        w.* = .{ .func = term.func, .arg = if (term.value != 0) try self.expr(term.value - 1) else null, .partition = part, .order = ord };
+        w.* = .{ .func = term.func, .arg = if (term.value != 0) try self.expr(term.value - 1) else null, .partition = part, .order = ord, .frame = term.frame };
         return .{ .window = w };
     }
 

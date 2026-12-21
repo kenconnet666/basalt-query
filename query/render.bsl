@@ -7,7 +7,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, bin};
+import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, bin};
 import .intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
 
@@ -217,7 +217,26 @@ const Printer = struct {
                     self.expr(o.expr);
                     if (o.desc) self.put(" DESC");
                 }
+                if (w.frame.kind != .none) {
+                    self.put(if (w.frame.kind == .rows) " ROWS BETWEEN " else " RANGE BETWEEN ");
+                    self.frame_bound(w.frame.from);
+                    self.put(" AND ");
+                    self.frame_bound(w.frame.to);
+                }
                 self.put(")");
+            },
+            .case_on => |c| {
+                self.put("CASE ");
+                self.expr(c.subject);
+                for wv, i in c.whens, [0..) {
+                    self.put(" WHEN ");
+                    self.expr(wv);
+                    self.put(" THEN ");
+                    self.expr(c.thens[i]);
+                }
+                self.put(" ELSE ");
+                self.expr(c.otherwise);
+                self.put(" END");
             },
             .case_expr => |c| {
                 self.put("CASE WHEN ");
@@ -228,6 +247,16 @@ const Printer = struct {
                 self.expr(c.otherwise);
                 self.put(" END");
             },
+        }
+    }
+
+    fn frame_bound(self: *Printer, b: FrameBound) void {
+        switch (b.kind) {
+            .unbounded_preceding => self.put("UNBOUNDED PRECEDING"),
+            .preceding => self.put(fmt.alloc_print(self.a, $"{b.n} PRECEDING")),
+            .current_row => self.put("CURRENT ROW"),
+            .following => self.put(fmt.alloc_print(self.a, $"{b.n} FOLLOWING")),
+            .unbounded_following => self.put("UNBOUNDED FOLLOWING"),
         }
     }
 

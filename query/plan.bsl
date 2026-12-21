@@ -33,6 +33,7 @@ pub const Expr = union(enum) {
     exists: *const Exists,
     subquery: *const Select, // 标量子查询
     case_expr: *const Case, // CASE WHEN … THEN … ELSE … END（查询里的 if (c) a else b）
+    case_on: *const CaseOn, // CASE x WHEN v1 THEN r1 … ELSE e END（按主键批量 UPDATE）
     window: *const Window, // 函数(值) OVER (PARTITION BY … ORDER BY …)：query.win 的窗口函数、嵌套投影的每个父行取前 n 条
     count_star, // COUNT(*)
 };
@@ -41,11 +42,19 @@ pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
 
 pub const Case = struct { cond: Expr, then: Expr, otherwise: Expr };
 
+pub const CaseOn = struct { subject: Expr, whens: []const Expr, thens: []const Expr, otherwise: Expr };
+
 /// 窗口函数（query.win）
 pub const WinFunc = enum { row_number, rank, dense_rank, count, sum, avg, min, max, lag, lead };
 
-/// 窗口：函数、值（row_number 这些没有；count 没有是 COUNT(*)）、分区和排序
-pub const Window = struct { func: WinFunc = .row_number, arg: ?Expr = null, partition: []const Expr = &.{}, order: []const Order = &.{} };
+/// 框：ROWS / RANGE BETWEEN 两个边界（none 是不写、用数据库默认的）
+pub const FrameKind = enum { none, rows, range };
+pub const BoundKind = enum { unbounded_preceding, preceding, current_row, following, unbounded_following };
+pub const FrameBound = struct { kind: BoundKind = .current_row, n: u32 = 0 };
+pub const Frame = struct { kind: FrameKind = .none, from: FrameBound = .{}, to: FrameBound = .{} };
+
+/// 窗口：函数、值（row_number 这些没有；count 没有是 COUNT(*)）、分区、排序和框
+pub const Window = struct { func: WinFunc = .row_number, arg: ?Expr = null, partition: []const Expr = &.{}, order: []const Order = &.{}, frame: Frame = .{} };
 
 /// 拦截器的占位：这张表（别名）是哪个实体、哪种语句
 pub const Hook = struct {
@@ -129,6 +138,13 @@ pub fn bin(a: mem.Allocator, op: BinOp, lhs: Expr, rhs: Expr) Expr {
     const n = mem.create(a, Bin);
     n.* = .{ .op = op, .lhs = lhs, .rhs = rhs };
     return .{ .bin = n };
+}
+
+/// CASE subject WHEN whens[i] THEN thens[i] … ELSE otherwise END
+pub fn case_on(a: mem.Allocator, subject: Expr, whens: []const Expr, thens: []const Expr, otherwise: Expr) Expr {
+    const n = mem.create(a, CaseOn);
+    n.* = .{ .subject, .whens, .thens, .otherwise };
+    return .{ .case_on = n };
 }
 
 /// CASE WHEN cond THEN then ELSE otherwise END

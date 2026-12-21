@@ -23,7 +23,7 @@ import .translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
 import .dialect.{Dialect};
 import .meta.{MetaOf, Meta, PkType};
-import .plan.{Expr, Assign, Value, InList, col, col_of, bin};
+import .plan.{Expr, Assign, Value, InList, col, col_of, bin, in_list, case_on};
 import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select, SelectItem};
 import sql.{value_of};
@@ -322,6 +322,12 @@ fn row_where(E: type, a: mem.Allocator, row: E) !Expr {
 /// 再交给 before_update。按主键定位（有 `@Version` 的再带上旧的版本：返回的影响行数是 0 就是别人先改过了）
 pub fn update_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = .{}) !Rendered {
     const meta = MetaOf(E).get();
+    var v = try update_values(E, a, meta, row, w);
+    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = w.ic });
+}
+
+// 按主键改一行要写的值：主键、@Auto、@InsertOnly 以外的字段（@Version 写旧值 + 1、@OnUpdate 写函数的值），交给 before_update，再加密
+fn update_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteCtx) !Values {
     var v = Values.init(a, meta);
     for f in #fields(E) {
         var is_pk = false;
@@ -340,7 +346,80 @@ pub fn update_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
     const act = active_of(w);
     act.before_update(&v);
     try finish_values(a, meta, &v, w);
-    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = w.ic });
+    return v;
+}
+
+/// 按主键批量 UPDATE（对照 easy-query-ts 的批量更新：同一组要写的列合成一条语句）：
+///   UPDATE t SET c = CASE pk WHEN ? THEN ? … ELSE c END, … WHERE pk IN (?, …) AND 拦截器的条件
+/// 要写的列一样的行一组（拦截器的 before_update 可能让它们不一样），一组太大（参数超过方言的上限）再拆。
+/// 有 @Version 的实体一行一条（每行各自带旧版本、各自看改到没有）；多列主键也一行一条
+pub fn update_many_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: WriteCtx = .{}) ![]Rendered {
+    const meta = MetaOf(E).get();
+    var out = List(Rendered).init(a);
+    if (meta.version >= 0 or meta.pk.len != 1) {
+        for row in rows { out.push(try update_stmt(E, a, d, row, w)); }
+        return out.to_owned_slice();
+    }
+    const pk_name = meta.pk[0];
+    const pk_col = (meta.field(pk_name) ?? return error.no_primary_key).column;
+    // 每行要写的值和它的主键
+    const vals = mem.alloc(a, Values, rows.len);
+    const keys = mem.alloc(a, Value, rows.len);
+    for row, i in rows, [0..) {
+        vals[i] = try update_values(E, a, meta, row, w);
+        for f in #fields(E) {
+            if (f.name == pk_name) keys[i] = value_of(#field(row, f.name));
+        }
+    }
+    const done = mem.alloc(a, bool, rows.len);
+    for *x in done { x.* = false; }
+    for i in [0..rows.len) {
+        if (done[i]) continue;
+        // 和第 i 行写一样的列的那些行
+        var group = List(usize).init(a);
+        defer group.deinit();
+        for j in [i..rows.len) {
+            if (!done[j] and same_names(&vals[i], &vals[j])) {
+                group.push(j);
+                done[j] = true;
+            }
+        }
+        const names = vals[i].names.items;
+        if (names.len == 0) return error.nothing_to_update;
+        const per_row = names.len * 2 + 1; // 每行占的参数：每列 WHEN 主键 THEN 值，加 IN 里的主键
+        const chunk = ((d.max_params as usize) / per_row).max(1);
+        var start: usize = 0;
+        while (start < group.items.len) {
+            const end = (start + chunk).min(group.items.len);
+            const part = group.items[start..end];
+            const sets = mem.alloc(a, Assign, names.len);
+            for n, k in names, [0..) {
+                const whens = mem.alloc(a, Expr, part.len);
+                const thens = mem.alloc(a, Expr, part.len);
+                for r, m in part, [0..) {
+                    whens[m] = .{ .value = keys[r] };
+                    thens[m] = .{ .value = vals[r].values.items[k] };
+                }
+                const c = (meta.field(n) ?? return error.no_such_field).column;
+                sets[k] = .{ .column = c, .value = case_on(a, col(pk_col), whens, thens, col(c)) };
+            }
+            const ins = mem.alloc(a, Expr, part.len);
+            for r, m in part, [0..) { ins[m] = .{ .value = keys[r] }; }
+            const where = bin(a, .and_, in_list(a, col(pk_col), ins, false), hook_of(a, meta, ""));
+            out.push(try update(a, d, .{ .table = .{ .name = meta.table }, .sets = sets, .where = where, .ic = w.ic }));
+            start = end;
+        }
+    }
+    return out.to_owned_slice();
+}
+
+// 两份值写的是不是同一组列（同样的先后）
+fn same_names(x: *const Values, y: *const Values) bool {
+    if (x.names.items.len != y.names.items.len) return false;
+    for n, i in x.names.items, [0..) {
+        if (n != y.names.items[i]) return false;
+    }
+    return true;
 }
 
 /// 一次 delete 生成的语句，和它是不是改成了 UPDATE（逻辑删除）

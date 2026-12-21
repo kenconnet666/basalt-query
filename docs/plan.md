@@ -57,8 +57,10 @@
 - 2026-12-21：嵌套投影每个父行最多 n 条：`.posts = (from p in u.posts orderby … select …).take(n)`，翻成子查询里 `ROW_NUMBER() OVER (PARTITION BY 外键 ORDER BY …)`、
   外面套派生表取 `rn <= n`（参照 easy-query-ts 的 per-parent limit、linq2db；三家都有窗口函数）。三个真库测过。
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
-  编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。还没做：框（ROWS BETWEEN …）、查询值当数据源。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。
+  编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：`update_many(a, conn, E, rows)`（会话上也有）：按主键批量改，要写的列一样的行合成一条 `UPDATE … SET c = CASE pk WHEN ? THEN ? … ELSE c END … WHERE pk IN (…)`，
+  太大按方言的参数上限拆；有 @Version、多列主键的一行一条。Plan 加了 `Expr.case_on`。三个真库测过。
 - 2026-12-21：`save(a, conn, P, parent, "posts", children, .{ .key, .removed })`（会话上也有；对照 easy-query-ts 的 db.save）：父行的 @Auto 主键是 0 就插、读回主键，
   不然按主键改（没改到就插）；子行外键写成父行的键，按 `.key`（默认主键，可以是业务键）对上库里已有的——对上的改、没对上的插；列表里没有的按 `.removed`
   （keep / delete（@SoftDelete 照常）/ unlink 外键写 NULL）。不在事务里自己开一个，哪一步出错整个回滚。只做一层（子行下面的孙行还没做）。三个真库测过。
