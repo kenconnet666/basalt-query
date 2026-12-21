@@ -6,6 +6,7 @@
 
 import std.core.mem;
 import std.core.base64;
+import std.core.json;
 import std.crypto.{Aes256Gcm, random_bytes};
 
 /// 会话上的一把数据密钥
@@ -58,16 +59,39 @@ pub fn open(a: mem.Allocator, key: [32]u8, ad: []const u8, text: []const u8) ![]
 }
 
 /// 结果游标外面包一层：加密的列（items 里 enc 不是 null 的）读成文本时先解密；别的照转。decode 只要 column(T, i)
+// T 只能从 JSON 列来：结构体（没有 parse 的）、除文本以外的切片，或者它们的可空
+fn json_only(T: type) bool {
+    const U = if (#type_kind(T) == .optional) #elem(T) else T;
+    if (#type_kind(U) == .struct_) return !#has_method(U, "parse") and !#has_decl(U, "DbType");
+    if (#type_kind(U) == .slice) return U != []const u8 and U != []u8;
+    return false;
+}
+
+/// 读出来的一列要怎么转：解密（@Encrypted）、按 JSON 解析成字段的类型（@Column(.{ .store = .json })）
+pub const ColXform = struct { enc: ?EncCol = null, json: bool = false };
+
 pub fn Decrypting(R: type) type {
     return struct {
         inner: *R,
         a: mem.Allocator,
-        cols: []const ?EncCol,
+        cols: []const ColXform,
         keys: []const DataKey,
 
         pub fn column(self: *const Self, T: type, i: i32) !T {
             const k = i as usize;
-            const enc: ?EncCol = if (k < self.cols.len) self.cols[k] else null;
+            const enc: ?EncCol = if (k < self.cols.len) self.cols[k].enc else null;
+            if (comptime json_only(T)) {
+                // 驱动读不了的结构体、切片（没有 parse 的；Date、Uuid 这些驱动自己按文本解析）：JSON 列，读文本再解析（别的类型的这一支编译期剪掉）
+                if (k >= self.cols.len or !self.cols[k].json) return error.not_a_json_column;
+                const raw = try self.inner.column(?[]const u8, i);
+                if (#type_kind(T) == .optional) {
+                    const text = raw ?? return null;
+                    return try json.parse(#elem(T), self.a, text, .{});
+                } else {
+                    const text = raw ?? return error.unexpected_null;
+                    return try json.parse(T, self.a, text, .{});
+                }
+            }
             if (T == []const u8 or T == ?[]const u8) { // 别的类型的这一支编译期剪掉（每一列都按它的类型来问）
                 if (enc) |ec| {
                     const raw = try self.inner.column(?[]const u8, i);

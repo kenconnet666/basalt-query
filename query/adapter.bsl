@@ -24,7 +24,7 @@ import .translate.{hook_of};
 import .tx.{TxHooks, TxOptions};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
-import .crypt.{DataKey, EncCol, Decrypting};
+import .crypt.{DataKey, ColXform, Decrypting};
 
 pub fn Adapter(C: type, comptime d: Dialect) type {
     return struct {
@@ -472,15 +472,17 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
         // 结果里有 @Encrypted 的列：游标外面包一层，读那几列时先解密（会话上没有那把密钥报 key_missing）；没有就照常
         fn all_decrypted(a: mem.Allocator, conn: *C, r: Rendered, Row: type, items: []const SelectItem, keys: []const DataKey) ![]Row {
-            var any = false;
-            for it in items { any = any or it.enc != null; }
-            if (!any) return all(a, conn, r, Row);
-            const cols = mem.alloc(a, ?EncCol, items.len);
-            for it, i in items, [0..) { cols[i] = it.enc; }
+            // 一律经包装的游标读：加密的列解密、JSON 列解析（直接交给驱动的话，结构体类型的列在编译期就过不去）
+            const cols = mem.alloc(a, ColXform, items.len);
+            for it, i in items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json }; }
             var cur = try conn.cursor(r.sql, r.params);
             defer cur.deinit();
             var dr = Decrypting(C.Rows){ .inner = &cur, .a = a, .cols, .keys };
             var out = List(Row).init(a);
+            if (items.len == 1 and items[0].json) { // 只选了一个 JSON 列（select p.settings）：行类型本身是结构体，但它是一列
+                while (try cur.next()) out.push(try sql.read_column(Row, &dr, 0));
+                return out.to_owned_slice();
+            }
             while (try cur.next()) out.push(try sql.decode_owned(a, Row, &dr));
             return out.to_owned_slice();
         }

@@ -17,7 +17,10 @@ delete 先问 delete_as（内置的 softDelete 也在这里：改成 UPDATE）�
 import std.core.mem;
 import std.core.fmt;
 import std.core.collections.{List};
-import .attrs.{Auto, Default, OnUpdate, InsertOnly, Version, SoftDelete, Pk};
+import .attrs.{Auto, Default, OnUpdate, InsertOnly, Version, SoftDelete, Pk, Column};
+import std.core.io;
+import std.core.json;
+import std.core.collections.{RawList};
 import .crypt.{DataKey, EncCol, find_key, seal};
 import .translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
@@ -28,6 +31,35 @@ import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select, SelectItem};
 import sql.{value_of};
 
+// 字段的值 → Value：@Column(.{ .store = .json }) 的写成 JSON 文本（null 是 NULL），别的走 value_of（类型钩子照常）
+fn field_value(E: type, comptime name: []const u8, a: mem.Allocator, x: $T) Value {
+    if (comptime is_json_field(E, name)) {
+        if (#type_kind(T) == .optional) {
+            const v = x ?? return .null_;
+            return .{ .text = json_text(a, v) };
+        }
+        return .{ .text = json_text(a, x) };
+    }
+    return value_of(x);
+}
+
+fn is_json_field(E: type, name: []const u8) bool {
+    for f in #fields(E) {
+        if (f.name == name) {
+            if (#attr(f, Column)) |c| return c.store == .json;
+        }
+    }
+    return false;
+}
+
+// 值写成紧凑的 JSON 文本（std.core.fmt.json 按编译期反射写）
+fn json_text(a: mem.Allocator, v: $T) []const u8 {
+    var out: RawList(u8) = .{};
+    var lw = io.ListWriter{ .list = &out, .a = a };
+    json.write(lw.writer(), v) catch #panic("query: writing a JSON column ran out of memory");
+    return out.to_owned_slice(a);
+}
+
 fn with_default(T: type, v: T, by: *const fn () i64) T {
     if (#type_kind(T) == .int) return if (v == 0) (by() as T) else v; // 按字段类型判断的条件会被剪掉：别的类型的字段不查这一句
     return v;
@@ -36,7 +68,7 @@ fn with_default(T: type, v: T, by: *const fn () i64) T {
 // 版本列的下一个值（整数的旧值 + 1）
 fn bumped(T: type, v: T) Value {
     if (#type_kind(T) == .int) return value_of(v + 1);
-    return value_of(v);
+    return .null_; // @Version 只认整数（这个函数对每个字段都会实例化：别的类型走不到这里）
 }
 
 /// 写入要的：生效的拦截器（会话给；没有时只有内置的 softDelete）、数据密钥（@Encrypted）
@@ -82,7 +114,7 @@ fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
         if (#attr(f, Auto) == null or (with_pk and is_pk)) {
             var x = #field(row, f.name);
             if (#attr(f, Default)) |dflt| x = with_default(f.type, x, dflt.by); // @Default(.{ .by = 函数 })：值是 0（没给）就调函数
-            v.set(f.name, value_of(x));
+            v.set(f.name, field_value(E, f.name, a, x));
         }
     }
     const act = active_of(w);
@@ -266,7 +298,7 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
     if (sel.joins.len != 0 or sel.group.len != 0) return error.update_needs_a_single_table;
     const meta = MetaOf(E).get();
     var v = Values.init(a, meta);
-    for f in #fields(S) { v.set(f.name, value_of(#field(sets, f.name))); }
+    for f in #fields(S) { v.set(f.name, field_value(E, f.name, a, #field(sets, f.name))); }
     const act = active_of(w);
     act.before_update(&v);
     try finish_values(a, meta, &v, w);
@@ -296,7 +328,7 @@ fn pk_where(E: type, a: mem.Allocator, row: E) !Expr {
         const m = meta.field(name) ?? return error.no_primary_key;
         var v: Expr = .{ .value = .null_ };
         for f in #fields(E) {
-            if (f.name == name) v = .{ .value = value_of(#field(row, f.name)) };
+            if (f.name == name) v = .{ .value = field_value(E, f.name, a, #field(row, f.name)) };
         }
         const eq = bin(a, .eq, col(m.column), v);
         where = if (where) |w| bin(a, .and_, w, eq) else eq;
@@ -312,7 +344,7 @@ fn row_where(E: type, a: mem.Allocator, row: E) !Expr {
     if (meta.version >= 0) {
         const vcol = meta.fields[meta.version as usize].column;
         for f in #fields(E) {
-            if (#attr(f, Version) != null) w = bin(a, .and_, w, bin(a, .eq, col(vcol), .{ .value = value_of(#field(row, f.name)) }));
+            if (#attr(f, Version) != null) w = bin(a, .and_, w, bin(a, .eq, col(vcol), .{ .value = field_value(E, f.name, a, #field(row, f.name)) }));
         }
     }
     return bin(a, .and_, w, hook_of(a, meta, ""));
@@ -339,7 +371,7 @@ fn update_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
             } else if (#attr(f, OnUpdate)) |ou| {
                 v.set(f.name, .{ .int = ou.by() });
             } else {
-                v.set(f.name, value_of(x));
+                v.set(f.name, field_value(E, f.name, a, x));
             }
         }
     }
@@ -368,7 +400,7 @@ pub fn update_many_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E,
     for row, i in rows, [0..) {
         vals[i] = try update_values(E, a, meta, row, w);
         for f in #fields(E) {
-            if (f.name == pk_name) keys[i] = value_of(#field(row, f.name));
+            if (f.name == pk_name) keys[i] = field_value(E, f.name, a, #field(row, f.name));
         }
     }
     const done = mem.alloc(a, bool, rows.len);
@@ -462,7 +494,7 @@ pub fn key_select(E: type, a: mem.Allocator, key: PkType(E), w: WriteCtx = .{}) 
 pub fn entity_items(a: mem.Allocator, meta: *const Meta) []const SelectItem {
     var items = List(SelectItem).init(a);
     for *f in meta.fields {
-        items.push(.{ .expr = col(f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null });
+        items.push(.{ .expr = col(f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null, .json = f.json });
     }
     return items.to_owned_slice();
 }
@@ -501,7 +533,7 @@ pub fn unlink_stmt(E: type, a: mem.Allocator, d: Dialect, comptime fk: []const u
 /// 一行实体的所有字段 → Values（WriteEvent.before）
 pub fn values_of(E: type, a: mem.Allocator, row: E) Values {
     var v = Values.init(a, MetaOf(E).get());
-    for f in #fields(E) { v.set(f.name, value_of(#field(row, f.name))); }
+    for f in #fields(E) { v.set(f.name, field_value(E, f.name, a, #field(row, f.name))); }
     return v;
 }
 

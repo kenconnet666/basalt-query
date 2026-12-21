@@ -123,6 +123,7 @@ const Tr = struct {
     // @Encrypted 的列只能直接选出来（读后解密）：翻选择项的时候置上 allow_enc，碰到的加密列记在 enc_seen；别处碰到报错
     allow_enc: bool = false,
     enc_seen: ?EncCol = null,
+    json_seen: bool = false, // 直接选出来的是 JSON 列（读出后解析）
 
     fn place(self: *Tr, n: u32) !Place {
         const node = self.tree.nodes[n];
@@ -144,6 +145,7 @@ const Tr = struct {
                         if (!self.allow_enc) return error.encrypted_column_in_sql;
                         self.enc_seen = .{ .key = f.enc_key, .ad = enc_ad(self.a, base.meta, f) };
                     }
+                    if (f.json and self.allow_enc) self.json_seen = true;
                     return .{ .column = col_of(base.alias, f.column) };
                 }
                 if (base.meta.rel(node.s)) |r| return .{ .entity = try self.navigate(base, r) };
@@ -419,14 +421,15 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     var items = List(SelectItem).init(a);
     if (tree.select.len == 0) {
         for *f in root.fields {
-            items.push(.{ .expr = col_of("t0", f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, root, f) } else null });
+            items.push(.{ .expr = col_of("t0", f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, root, f) } else null, .json = f.json });
         }
     } else {
         for n in tree.select {
             t.allow_enc = tree.nodes[n].kind == .field; // 只有直接选一列时可以是加密的列
             t.enc_seen = null;
+            t.json_seen = false;
             const e = try t.expr(n);
-            items.push(.{ .expr = e, .enc = t.enc_seen });
+            items.push(.{ .expr = e, .enc = t.enc_seen, .json = t.json_seen });
             t.allow_enc = false;
         }
     }

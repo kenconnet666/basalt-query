@@ -59,6 +59,10 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：JSON 列 `@Column(.{ .store = .json }) settings: Settings`：写入时用 std.core.json 写成文本（可空的 null 是 NULL），读出时解析成字段的类型——
+  照加密列的路子：选的列带 `json` 标记，读结果的包装游标（crypt.bsl 的 Decrypting，现在管解密和 JSON）遇到驱动读不了的结构体 / 切片就读文本再解析；
+  只选一个 JSON 列时行类型本身是结构体，按一列读。读的路一律经包装（以前没有加密列时直接交给驱动，结构体类型的列编译不过）。
+  三个真库测过（PG 的 jsonb、MySQL 的 json）。还没做：UPDATE 里改 JSON 的一部分（json_set / jsonb_set / JSON_SET）、按 JSON 数组的元素过滤。
 - 2026-12-21：只在一张表上关拦截器：`源.skipping("name")`（Src 多一个编译期的参数记着名字表，Tree 的每个范围变量带着自己的，翻译时根表和 join 的表各用各的）；
   编译器让 from / join 后面能写 `源.skipping(…)`。SQLite 测过（软删除的根表、join 的表各自关）。
 - 2026-12-21：`Query.distinct_rows()`（SELECT DISTINCT；`distinct` 是 basalt 的关键字）、去重以后再聚合走派生表（`SELECT COUNT(*) / SUM(x.c0) FROM (SELECT DISTINCT …) x`）；

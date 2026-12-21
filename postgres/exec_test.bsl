@@ -10,7 +10,7 @@ import query;
 import query.win;
 import query.dates;
 import query.nulls;
-import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Encrypted, DataKey};
+import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Encrypted, DataKey, Column};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -795,6 +795,41 @@ test "空值也能比的相等：query.nulls 的 same（IS / IS NOT DISTINCT FRO
     try #expect(n3.len == 3);
     const n4 = try fetch(a, &conn, from u in users where u.age == u.age orderby u.id select u.name);
     try #expect(n4.len == 2 and n4[1] == "carol");
+}
+
+const Settings = struct { theme: []const u8, level: i64, tags: []const []const u8 };
+
+@Table(.{ .name = "j_prefs" })
+const Pref = struct {
+    @Pk id: i64,
+    @Column(.{ .store = .json }) settings: Settings,
+    @Column(.{ .store = .json }) extra: ?Settings,
+};
+
+test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解析成结构体（整行、直接选、按主键改、可空）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists j_prefs; create table j_prefs(id bigint primary key, settings jsonb, extra jsonb)");
+    r0.deinit();
+    const prefs = query.Source(Pref){};
+    const tags = [_][]const u8{ "x", "y" };
+    try insert(a, &conn, Pref, &.{ .{ .id = 1, .settings = .{ .theme = "light", .level = 1, .tags = tags[0..] }, .extra = null }, .{ .id = 2, .settings = .{ .theme = "dark", .level = 2, .tags = &.{} }, .extra = .{ .theme = "x", .level = 9, .tags = &.{} } } });
+    // 整行读回来：JSON 列解析成结构体，可空的 NULL 是 null
+    const rows = try fetch(a, &conn, from p in prefs orderby p.id select p);
+    try #expect(rows.len == 2 and rows[0].settings.theme == "light" and rows[0].settings.tags.len == 2 and rows[0].settings.tags[1] == "y" and rows[0].extra == null);
+    try #expect(rows[1].extra.!.level == 9);
+    // 直接选这一列
+    const only = try fetch(a, &conn, from p in prefs where p.id == 2 select p.settings);
+    try #expect(only.len == 1 and only[0].theme == "dark");
+    // 按主键改
+    var first = rows[0];
+    first.settings.level = 5;
+    try #expect(try update(a, &conn, Pref, first) == 1);
+    const again = try fetch(a, &conn, from p in prefs where p.id == 1 select p.settings);
+    try #expect(again[0].level == 5 and again[0].theme == "light");
 }
 
 @Table(.{ .name = "people_enc" })
