@@ -767,6 +767,88 @@ test "拦截器：after_write 拿到写了什么（明文）和改之前的整�
     try #expect(ch.deleted_soft);
 }
 
+// 写入以后登记“提交以后才做”：数一下真正做了几次
+const Notify = struct {
+    a: mem.Allocator,
+    sent: *u32,
+    pub fn name(self: *Notify) []const u8 {
+        _ = self;
+        return "notify";
+    }
+    pub fn after_write(self: *Notify, ev: *const query.WriteEvent) !void {
+        const sent = self.sent;
+        try ev.after_commit(#fn_box(self.a, [sent] || => {
+            sent.* += 1;
+        }));
+    }
+};
+
+test "事务：提交、回滚、savepoint 只回到自己、提交以后 / 回滚以后要做的事、拦截器登记的提交以后的事、lock" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table scoped_orders(id integer primary key, tenant_id integer, dept integer, total integer, deleted_by text)");
+    const orders = query.Source(ScopedOrder){};
+    var sent: u32 = 0;
+    var notify = Notify{ .a, .sent = &sent };
+    const ics = [_]query.Interceptor{&notify as query.Interceptor};
+    const db_s = session(&db, .{ .interceptors = ics[0..] });
+    var committed: u32 = 0;
+    var rolled: u32 = 0;
+    const pc = &committed;
+    const pr = &rolled;
+    // 提交：写进去了；提交以后做的事做了，回滚以后的没做；拦截器登记的也在提交以后才做
+    var tx1 = try db_s.begin(a, .{});
+    defer tx1.rollback();
+    try tx1.session.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 1, .dept = 1, .total = 10 }});
+    tx1.after_commit(#fn_box(a, [pc] || => {
+        pc.* += 1;
+    }));
+    tx1.after_rollback(#fn_box(a, [pr] || => {
+        pr.* += 1;
+    }));
+    try #expect(sent == 0);
+    try tx1.commit();
+    try #expect(committed == 1 and rolled == 0 and sent == 1);
+    try #expect((try db_s.fetch(a, from o in orders select o.total)).len == 1);
+    // 已经在事务里再 begin：报错（嵌套用 savepoint）
+    if (tx1.session.begin(a, .{})) |_| try #expect(false) else |e| try #expect(e == error.already_in_transaction);
+    // 回滚：没写进去；回滚以后的做了，提交以后的、拦截器登记的没做
+    var tx2 = try db_s.begin(a, .{});
+    try tx2.session.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 1, .dept = 1, .total = 20 }});
+    tx2.after_commit(#fn_box(a, [pc] || => {
+        pc.* += 1;
+    }));
+    tx2.after_rollback(#fn_box(a, [pr] || => {
+        pr.* += 1;
+    }));
+    tx2.rollback();
+    tx2.rollback(); // 第二次什么也不做
+    try #expect(committed == 1 and rolled == 1 and sent == 1);
+    try #expect((try db_s.fetch(a, from o in orders select o.total)).len == 1);
+    if (tx2.commit()) |_| try #expect(false) else |e| try #expect(e == error.tx_closed);
+    // savepoint：回滚只回到它（它登记的提交以后的事也不做），外层提交了
+    var tx3 = try db_s.begin(a, .{});
+    defer tx3.rollback();
+    try tx3.session.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 1, .dept = 1, .total = 30 }});
+    var sp = try tx3.savepoint();
+    try sp.session.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 1, .dept = 1, .total = 40 }});
+    sp.rollback();
+    var sp2 = try tx3.savepoint();
+    try sp2.session.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 1, .dept = 1, .total = 50 }});
+    try sp2.commit(); // RELEASE：登记的事交给外层，外层提交以后才做
+    try #expect(sent == 1);
+    // lock：在的行 true、不在的 false（SQLite 把主键写回自己）
+    try #expect(try tx3.lock(ScopedOrder, 1));
+    try #expect(!try tx3.lock(ScopedOrder, 999));
+    try tx3.commit();
+    try #expect(sent == 3); // tx3 的 30 和 sp2 的 50；sp 回滚了的 40 不算
+    const totals = try db_s.fetch(a, from o in orders orderby o.total select o.total);
+    try #expect(totals.len == 3 and totals[1] == 30 and totals[2] == 50);
+}
+
 @Table(.{ .name = "people_enc" })
 const PersonEnc = struct {
     @Pk @Auto id: i64,

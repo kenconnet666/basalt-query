@@ -22,6 +22,7 @@ import std.core.mem;
 import std.core.collections.{List};
 import .meta.{Meta};
 import .plan.{Expr, Value, col_of, bin};
+import .tx.{TxHooks};
 
 /// 条件加在哪种语句上
 pub const StatementKind = enum { select, update, delete };
@@ -96,6 +97,17 @@ pub const WriteEvent = struct {
     values: []const Values = &.{},
     /// 改之前的整行（按实体的 update / delete，有拦截器 wants_before 时；没读到行是空的）
     before: []const Values = &.{},
+    /// 所在事务的钩子（不在事务里是 null）
+    hooks: ?*TxHooks = null,
+
+    /// 事务提交以后才做（发消息、清缓存）；回滚了不做。不在事务里就马上做
+    pub fn after_commit(self: *const WriteEvent, f: Fn() !void) !void {
+        if (self.hooks) |h| {
+            h.after_commit(f);
+        } else {
+            try f();
+        }
+    }
 
     /// 第 i 份 values 里这个字段的值
     pub fn get(self: *const WriteEvent, i: usize, field: []const u8) ?Value {

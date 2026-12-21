@@ -32,7 +32,8 @@
 ## 3. 和驱动的接口
 
 驱动在 [basalt-sql-drive](https://github.com/kenconnet666/basalt-sql-drive)（用户 2026-12-21 定：三个驱动仓库和原来的 `std.db` 并成一个仓库）。它的 `sql` 包是**统一契约**
-`sql.Conn`（`execute(text, args) !Exec`、`cursor(text, args) !Rows`、`ping`、`close`，关联常量 `Rows`、`returning`），三个驱动各自实现。
+`sql.Conn`（`execute(text, args) !Exec`、`cursor(text, args) !Rows`、`command(text)`（BEGIN、SAVEPOINT 这类控制语句，走文本协议：MySQL 的预处理协议不认它们）、`ping`、`close`，
+关联常量 `Rows`、`returning`），三个驱动各自实现。
 ORM 只对这个契约写：`query.Adapter(C, 方言)`（`query/adapter.bsl`）是一份泛型的执行（`fetch` / `scalar` / `fetch_one` / `insert` / `insert_one` / `update` / `delete` /
 `upsert` / `hard_delete` / `update_where` / `delete_where`、嵌套投影的 `Ops`），三个适配包各用自己的连接类型和方言展开一份（`exec.bsl` 里一行转发）；
 数据库之间的差别都在驱动和方言里（参数怎么绑、影响行数和新行主键从哪来：`C.returning` 为 true 时写 `INSERT … RETURNING`）。参数值 `Value`、`value_of`、连接池 `Pool` 也在 `sql` 包。
@@ -197,6 +198,21 @@ upsert 冲突时的更新不带拦截器的条件（各方言的冲突子句没�
 - **属性里可以放函数**：`@Default(.{ .by = now })`、`@OnUpdate(.{ .by = now })`，`Default = struct { by: *const fn () i64 }`，编译期读出来、运行时调（`entity_test.bsl`）；
 - 关系：`pub const relations = comptime .{ … }` 里调 `belongs_to(…)` 这类函数，互相引用没问题（`relations_test.bsl`）；
 - 属性读出来、拼 SQL 全在编译期（`#fields` / `#attr`），列清单、占位符个数、`Row` 的解码都是常量，运行时只剩绑定和执行。
+
+### 5.6 事务（2026-12-21，自己定的：照 easy-query-ts 的 transaction / afterCommit / lock，写法照项目的约定用 `var` + `defer`，不用回调）
+
+```zig
+var tx = try db.begin(a, .{ .isolation = .serializable });   // db 是会话；BEGIN 的写法在方言里（Dialect.begin）
+defer tx.rollback();                                         // 没提交就回滚；回滚以后做 after_rollback 登记的事
+if (!try tx.lock(Instance, id)) return error.not_found;     // 锁住这一行直到事务结束：FOR UPDATE；SQLite 把主键写回自己拿写锁
+try tx.session.insert(a, Order, &.{order});                  // tx.session：带着这个事务的会话（拦截器、密钥同 db）
+tx.after_commit(#fn_box(a, [order] || => mailer.send(order)));
+var sp = try tx.savepoint();                                 // 嵌套：SAVEPOINT；回滚只回到这里，它登记的提交以后的事也不做
+try tx.commit();                                             // COMMIT，再依次做 after_commit 登记的事（都做完报第一个错误）
+```
+
+拦截器的 `after_write` 里 `ev.after_commit(f)`：在事务里登记到所在的那一层，不在事务里马上做。已经在事务里再 `begin` 报 `already_in_transaction`（嵌套用 savepoint）。
+SQLite 的 BEGIN 写成 `BEGIN IMMEDIATE`（一开始就拿写锁，不在第一次写时升级撞上 SQLITE_BUSY）；MySQL 的隔离级别用 `SET TRANSACTION` 设在下一个事务上。
 
 ## 6. 迁移（建议：手写 SQL，Flyway 式，和 ORM 无关，不做 code-first）
 

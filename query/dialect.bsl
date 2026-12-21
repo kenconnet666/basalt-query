@@ -3,6 +3,7 @@
 *//
 
 import .plan.{Func};
+import .tx.{TxOptions, Isolation};
 
 pub const Placeholder = enum { question, dollar_n, question_n }; // ? / $1 / ?1
 
@@ -31,7 +32,28 @@ pub const Dialect = struct {
     /// 一条语句最多几个绑定参数（超过要拆：INSERT 按行拆，IN 列表太长是错误）
     max_params: u32 = 32766,
     conflict: ConflictStyle = .on_conflict,
+    /// 开事务的语句（按顺序跑，空的跳过）：隔离级别、只读各家写法不同
+    begin: *const fn (TxOptions) [3][]const u8 = ansi_begin,
+    /// Tx.lock 怎么锁一行：SELECT … FOR UPDATE，或者（SQLite 这类没有行锁的）把主键写回自己的 UPDATE 拿写锁
+    row_lock: RowLock = .for_update,
 };
+
+pub const RowLock = enum { for_update, write_back };
+
+/// BEGIN，再用 SET TRANSACTION 设隔离级别和只读（PostgreSQL 的写法，ANSI 也是这样）
+pub fn ansi_begin(o: TxOptions) [3][]const u8 {
+    return .{ "begin", isolation_sql(o.isolation), if (o.read_only) "set transaction read only" else "" };
+}
+
+/// SET TRANSACTION ISOLATION LEVEL …（default 是空的：不设）
+pub fn isolation_sql(i: Isolation) []const u8 {
+    return switch (i) {
+        .default => "",
+        .read_committed => "set transaction isolation level read committed",
+        .repeatable_read => "set transaction isolation level repeatable read",
+        .serializable => "set transaction isolation level serializable",
+    };
+}
 
 fn ansi_func(f: Func) ?[]const u8 {
     return switch (f) {

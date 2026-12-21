@@ -2,7 +2,7 @@
 SQLite 的方言：引号、占位符 ?、函数映射、能力表（3.39 起有 RIGHT / FULL JOIN，3.35 起有 RETURNING）、OFFSET 前面必须有 LIMIT。
 *//
 
-import query.{Dialect, Func};
+import query.{Dialect, Func, TxOptions};
 
 fn func_name(f: Func) ?[]const u8 {
     return switch (f) {
@@ -27,4 +27,11 @@ pub const sqlite_dialect = Dialect{
     .caps = .{ .full_join = true, .right_join = true, .returning = true, .window = true },
     .func_name = func_name,
     .offset_needs_limit = true,
+    .begin = sqlite_begin,
+    .row_lock = .write_back, // 没有行锁：同一时刻只有一个写者，UPDATE 一下就拿到写锁
 };
+
+// SQLite 的事务本来就是串行化的，隔离级别、只读不用设；IMMEDIATE：一开始就拿写锁，不在第一次写时才升级（升级会撞上 SQLITE_BUSY）
+fn sqlite_begin(o: TxOptions) [3][]const u8 {
+    return .{ if (o.read_only) "begin" else "begin immediate", "", "" };
+}

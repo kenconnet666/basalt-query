@@ -15,10 +15,13 @@ import std.core.collections.{List};
 import sql;
 import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
+import .render;
 import .meta.{MetaOf, PkType};
 import .write.{WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, values_of};
 import .nested.{fetch_nested, own_key};
-import .plan.{SelectItem};
+import .plan.{SelectItem, Assign, col, int, bin};
+import .tx.{TxHooks, TxOptions};
+import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
 import .crypt.{DataKey, EncCol, Decrypting};
 
@@ -47,6 +50,20 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             interceptors: []const Interceptor = &.{},
             keys: []const DataKey = &.{},
             toggle: Toggle = .{},
+            hooks: ?*TxHooks = null, // 在事务里：WriteEvent.after_commit 登记到这里
+
+            /// 开事务：返回的 Tx 用 defer 收尾（没提交就回滚），tx.session 是带着这个事务的会话（tx.bsl）
+            pub fn begin(self: *const Session, a: mem.Allocator, opts: TxOptions) !Tx {
+                if (self.hooks != null) return error.already_in_transaction; // 嵌套用 tx.savepoint()
+                for st in d.begin(opts) {
+                    if (st.len != 0) try self.conn.command(st);
+                }
+                const h = mem.create(a, TxHooks);
+                h.* = TxHooks.init(a, null);
+                var s = self.*;
+                s.hooks = h;
+                return .{ .a, .session = s, .hooks = h };
+            }
 
             /// 这个会话之后的语句按 t 开关拦截器（叠在原来的开关上；返回新的一份，原来的不变）
             pub fn with_interceptors(self: *const Session, t: Toggle) Session {
@@ -79,9 +96,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return out.to_owned_slice();
             }
 
-            fn event(w: WriteCtx, ev: WriteEvent) !void {
+            fn event(self: *const Session, w: WriteCtx, ev: WriteEvent) !void {
                 var x = ev;
                 x.values = w.seen.!.items;
+                x.hooks = self.hooks;
                 try w.ic.!.after_write(&x);
             }
 
@@ -102,13 +120,13 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const w = try self.wctx(a, .{});
                 var n: u64 = 0;
                 for st in try insert_stmts(E, a, d, rows, w) { n += (try run(a, self.conn, st)).affected; }
-                try event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
+                try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
             }
 
             pub fn insert_one(self: *const Session, a: mem.Allocator, E: type, row: E) !PkType(E) {
                 const w = try self.wctx(a, .{});
                 const id = try insert_one_in(a, self.conn, E, row, w);
-                try event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
+                try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
                 return id;
             }
 
@@ -116,14 +134,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const w = try self.wctx(a, .{});
                 var n: u64 = 0;
                 for st in try upsert_stmts(E, a, d, rows, w) { n += (try run(a, self.conn, st)).affected; }
-                try event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
+                try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
             }
 
             pub fn update(self: *const Session, a: mem.Allocator, E: type, row: E) !u64 {
                 const w = try self.wctx(a, .{});
                 const before = try self.before_of(a, E, row, w);
                 const n = (try run(a, self.conn, try update_stmt(E, a, d, row, w))).affected;
-                try event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n, .before = before });
+                try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n, .before = before });
                 return n;
             }
 
@@ -132,7 +150,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const before = try self.before_of(a, E, row, w);
                 const dp = try delete_plan(E, a, d, row, w);
                 const n = (try run(a, self.conn, dp.r)).affected;
-                try event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .soft = dp.soft, .before = before });
+                try self.event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .soft = dp.soft, .before = before });
                 return n;
             }
 
@@ -140,7 +158,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const w = try self.wctx(a, .{});
                 const before = try self.before_of(a, E, row, w);
                 const n = (try run(a, self.conn, try hard_delete_stmt(E, a, d, row, w))).affected;
-                try event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .before = before });
+                try self.event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .before = before });
                 return n;
             }
 
@@ -149,7 +167,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const sel = try q.plan(a);
                 const w = try self.wctx(a, sel.toggle);
                 const n = (try run(a, self.conn, try delete_where_stmt(a, d, sel, w))).affected;
-                try event(w, .{ .kind = .delete, .table = sel.from.name, .affected = n });
+                try self.event(w, .{ .kind = .delete, .table = sel.from.name, .affected = n });
                 return n;
             }
 
@@ -157,8 +175,90 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const sel = try q.plan(a);
                 const w = try self.wctx(a, sel.toggle);
                 const n = (try run(a, self.conn, try update_where_stmt(E, a, d, sets, sel, w))).affected;
-                try event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
+                try self.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
                 return n;
+            }
+        };
+
+        /// 事务（Session.begin、Tx.savepoint 给的）：commit 以后才做 after_commit 登记的事；没提交就 rollback（放在 defer 里）
+        pub const Tx = struct {
+            a: mem.Allocator,
+            session: Session,
+            hooks: *TxHooks,
+            depth: u32 = 0, // 0 是最外层；> 0 是第几层 savepoint
+            name: []const u8 = "",
+            closed: bool = false,
+            next_savepoint: u32 = 0,
+
+            /// 嵌套：SAVEPOINT。返回的 Tx 提交 = RELEASE，回滚 = ROLLBACK TO（只回到这里，外层照常）
+            pub fn savepoint(self: *Tx) !Tx {
+                if (self.closed) return error.tx_closed;
+                self.next_savepoint += 1;
+                const name = fmt.alloc_print(self.a, $"bsl_sp_{self.depth + 1}_{self.next_savepoint}");
+                try self.command($"savepoint {name}");
+                const h = mem.create(self.a, TxHooks);
+                h.* = TxHooks.init(self.a, self.hooks);
+                var s = self.session;
+                s.hooks = h;
+                return .{ .a = self.a, .session = s, .hooks = h, .depth = self.depth + 1, .name };
+            }
+
+            /// 提交：最外层 COMMIT 以后做 after_commit 登记的事（都做完再报第一个错误）；savepoint 是 RELEASE，要做的事交给外一层
+            pub fn commit(self: *Tx) !void {
+                if (self.closed) return error.tx_closed;
+                self.closed = true;
+                if (self.depth == 0) {
+                    try self.session.conn.command("commit");
+                    return self.hooks.run_commit();
+                }
+                try self.command($"release savepoint {self.name}");
+                self.hooks.merge_up();
+            }
+
+            /// 回滚：没提交过才做（放在 defer 里）；错误吞掉，回滚以后做 after_rollback 登记的事
+            pub fn rollback(self: *Tx) void {
+                if (self.closed) return;
+                self.closed = true;
+                if (self.depth == 0) {
+                    self.session.conn.command("rollback") catch {};
+                } else {
+                    self.command($"rollback to savepoint {self.name}") catch {};
+                }
+                self.hooks.run_rollback();
+            }
+
+            pub fn after_commit(self: *Tx, f: Fn() !void) void {
+                self.hooks.after_commit(f);
+            }
+
+            pub fn after_rollback(self: *Tx, f: Fn() !void) void {
+                self.hooks.after_rollback(f);
+            }
+
+            /// 锁住主键是 key 的那一行直到事务结束，返回这一行在不在：并发改同一行的事务在这里排队（聚合根先锁再读改写）。
+            /// 有行锁的库 SELECT … FOR UPDATE；SQLite 把主键写回自己（UPDATE 拿写锁）。不经拦截器、不动版本列
+            pub fn lock(self: *Tx, E: type, key: PkType(E)) !bool {
+                if (self.closed) return error.tx_closed;
+                const meta = MetaOf(E).get();
+                if (meta.pk.len != 1) return error.lock_needs_single_pk;
+                const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
+                const where = bin(self.a, .eq, col(pk), .{ .value = value_of(key) });
+                switch (d.row_lock) {
+                    .for_update => {
+                        const r = try select(self.a, d, .{ .items = &.{.{ .expr = int(1) }}, .from = .{ .name = meta.table }, .where = where });
+                        const rows = try all(self.a, self.session.conn, .{ .sql = fmt.alloc_print(self.a, $"{r.sql} FOR UPDATE"), .params = r.params }, i64);
+                        return rows.len > 0;
+                    },
+                    .write_back => {
+                        const assigns = [_]Assign{.{ .column = pk, .value = col(pk) }};
+                        const r = try render.update(self.a, d, .{ .table = .{ .name = meta.table }, .sets = assigns[0..], .where = where });
+                        return (try run(self.a, self.session.conn, r)).affected > 0;
+                    },
+                }
+            }
+
+            fn command(self: *Tx, text: fmt.Interp) !void {
+                try self.session.conn.command(fmt.alloc_print(self.a, text));
             }
         };
 

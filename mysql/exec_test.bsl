@@ -416,6 +416,46 @@ test "拦截器：租户只碰本租户的行、按名字关掉；delete_as 改�
     try #expect((try fetch(a, &conn, from o in orders select o.total)).len == 4);
 }
 
+// 事务的测试单独一张表（测试并行跑，不和别的测试抢 scoped_orders）
+@Table(.{ .name = "tx_orders" })
+const TxOrder = struct {
+    @Pk @Auto id: i64,
+    total: i64,
+};
+
+test "事务：隔离级别、savepoint 只回到自己、回滚不留下、lock（SELECT … FOR UPDATE）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var rd = try conn.query("drop table if exists tx_orders");
+    rd.deinit();
+    var r0 = try conn.query("create table tx_orders(id bigint primary key auto_increment, total bigint)");
+    r0.deinit();
+    const orders = query.Source(TxOrder){};
+    const s = session(&conn, .{});
+    var tx = try s.begin(a, .{ .isolation = .serializable });
+    defer tx.rollback();
+    try tx.session.insert(a, TxOrder, &.{.{ .id = 0, .total = 30 }});
+    var sp = try tx.savepoint();
+    try sp.session.insert(a, TxOrder, &.{.{ .id = 0, .total = 40 }});
+    sp.rollback();
+    const ids = try tx.session.fetch(a, from o in orders select o.id);
+    try #expect(ids.len == 1);
+    try #expect(try tx.lock(TxOrder, ids[0]));
+    try #expect(!try tx.lock(TxOrder, ids[0] + 1000));
+    try tx.commit();
+    var ro = try s.begin(a, .{ .read_only = true });
+    try #expect((try ro.session.fetch(a, from o in orders select o.total)).len == 1);
+    try ro.commit();
+    var undo = try s.begin(a, .{});
+    try undo.session.insert(a, TxOrder, &.{.{ .id = 0, .total = 50 }});
+    undo.rollback();
+    const left = try s.fetch(a, from o in orders select o.total);
+    try #expect(left.len == 1 and left[0] == 30);
+}
+
 @Table(.{ .name = "people_enc" })
 const PersonEnc = struct {
     @Pk @Auto id: i64,

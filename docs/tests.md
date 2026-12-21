@@ -312,10 +312,10 @@
 | ${name}: writes / updates a whole row by primary key | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates and deletes in batches with orderBy().limit(n) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / deletes everything only with all() | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / commits and rolls back transactions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / commits and rolls back transactions | 已移植 | 三个包 exec_test.bsl 的事务 |  |
 | ${name}: writes / serializes concurrent transactions that lock the same row | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / lock() serializes read-modify-write on the same row and reports whether it exists | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / afterCommit runs after commit only; afterRollback after rollback only | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / afterCommit runs after commit only; afterRollback after rollback only | 已移植 | sqlite/exec_test.bsl 事务 |  |
 | ${name}: writes / expectRows throws its error and rolls back when the update hits another number of rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
