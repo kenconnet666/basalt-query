@@ -312,8 +312,9 @@ query.sqlite / query.postgres / query.mysql  ──→  query  ──→  sql（
     const n = try sqlite.update(a, &db, User, ada);                  // 返回影响的行数
     _ = try sqlite.delete(a, &db, User, ada);
     try sqlite.upsert(a, &db, User, &.{ ada });                      // 主键已经有就改成这一行的值（主键由调用的人给）
-    _ = try sqlite.update_where(a, &db, User, .{ .age = @as(?i32, null) }, from u in users where u.id < 10 select u.id);  // 改的字段是匿名结构体，字段名对着实体编译期检查
+    _ = try sqlite.update_where(a, &db, User, .{ .age = null as ?i32 }, from u in users where u.id < 10 select u.id);  // 改的字段是匿名结构体，字段名对着实体编译期检查
     _ = try sqlite.delete_where(a, &db, from u in users where u.age < 18 select u.id);   // 条件取查询的 where（选什么无所谓；有 join 报错）
+    _ = try sqlite.delete_where(a, &db, (from u in users select u.id).all());           // 没写 where 要加 all()，不然报 no_where_condition
 
 类型钩子（用户自己的类型当列用）：类型里写 `pub const DbType = i64;`（库里存什么）、`pub fn to_db(self) DbType`、`pub fn from_db(x: DbType) Self`（或 `!Self`）。
 读、写、条件里的参数都走它；可选的 `?Self` 的 NULL 是 null，不进钩子。

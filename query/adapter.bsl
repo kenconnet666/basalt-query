@@ -164,6 +164,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
             /// 按条件删、改：WriteEvent.before 不给（要读的行数事先不知道）
             pub fn delete_where(self: *const Session, a: mem.Allocator, q: $Q) !u64 {
+                try q.check_bulk();
                 const sel = try q.plan(a);
                 const w = try self.wctx(a, sel.toggle);
                 const n = (try run(a, self.conn, try delete_where_stmt(a, d, sel, w))).affected;
@@ -172,6 +173,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             }
 
             pub fn update_where(self: *const Session, a: mem.Allocator, E: type, sets: $S, q: $Q) !u64 {
+                try q.check_bulk();
                 const sel = try q.plan(a);
                 const w = try self.wctx(a, sel.toggle);
                 const n = (try run(a, self.conn, try update_where_stmt(E, a, d, sets, sel, w))).affected;
@@ -310,12 +312,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
         /// 按条件批量删除：条件取一个查询的 where（选什么无所谓），返回删了几行
         pub fn delete_where(a: mem.Allocator, conn: *C, q: $Q) !u64 {
+            try q.check_bulk();
             const sel = try q.plan(a);
             return (try run(a, conn, try delete_where_stmt(a, d, sel))).affected;
         }
 
         /// 按条件批量更新：sets 是要改的字段（`.{ .price = … }`），条件取一个查询的 where；返回改了几行
         pub fn update_where(a: mem.Allocator, conn: *C, E: type, sets: $S, q: $Q) !u64 {
+            try q.check_bulk();
             const sel = try q.plan(a);
             return (try run(a, conn, try update_where_stmt(E, a, d, sets, sel))).affected;
         }

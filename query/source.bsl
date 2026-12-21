@@ -25,9 +25,23 @@ pub fn Query(R: type, K: type) type {
         tree: Tree,
         base: Select, // tree 在编译期翻好的 Plan（参数是占位）；take / skip / 聚合在运行时作用在它上面
         toggle: Toggle = .{}, // 这条查询的拦截器开关（no_interceptor / use_interceptor / with_deleted）
+        whole_table: bool = false, // all()：按条件删、改时明确要整张表
         params: []const Value,
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
         nmetas: usize,
+
+        /// 按条件删、改（delete_where / update_where）时明确要整张表：查询里没写 where 的不加 all() 报 no_where_condition，
+        /// 免得少写一句条件就删光、改光
+        pub fn all(self: Query(R, K)) Query(R, K) {
+            var q = self;
+            q.whole_table = true;
+            return q;
+        }
+
+        /// 按条件删、改之前：没写 where 又没 all() 是错误
+        pub fn check_bulk(self: *const Query(R, K)) !void {
+            if (self.tree.wheres.len == 0 and !self.whole_table) return error.no_where_condition;
+        }
 
         /// 最多 n 行（LIMIT）
         pub fn take(self: Query(R, K), n: u64) Query(R, K) {
@@ -108,7 +122,7 @@ pub fn Query(R: type, K: type) type {
         fn aggregate(self: Query(R, K), R2: type, kind: Agg) Query(R2, K) {
             var t = self.tree;
             t.agg = kind;
-            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle };
+            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table };
         }
 
         pub fn plan(self: *const Query(R, K), a: mem.Allocator) !Select {
