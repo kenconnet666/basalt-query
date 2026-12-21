@@ -59,6 +59,9 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：`@Encrypted(.{ .deterministic = true })`：nonce = HMAC-SHA256(密钥, 表.列 ‖ 0 ‖ 明文) 的前 12 字节（合成 IV 的思路），同一个值总是同一个密文——
+  这一列能在 `==` / `!=` 里和值（参数、字面量）比：translate 把值那边包成 `Expr.seal`，渲染时按会话的密钥加密（`Select.keys`）；和别的列、算式比、排序照旧报 encrypted_column_in_sql。
+  随机 nonce 的（默认）照旧不能当条件。代价是看得出两行的值是不是一样（文档写明）。三个真库测过。
 - 2026-12-21：多对多补了测试：经过中间表的 any / 没有（`!any`）/ count、嵌套投影和 `first()`、反过来（角色 → 用户）；复合外键的 count / any 每一列都对上。
   顺手修了两层嵌套投影的拼装：子行是一列（`select u.name`）时 `has_nested_field` 不是编译期分开的，递归的那份照样实例化、编不过。还没做：复合外键的嵌套投影（要单列外键）。三个真库测过。
 - 2026-12-21：`session.remove(a, E, key, &.{"comments"})`：删一行和它拥有的子行（列的一对多关系先按外键删，@SoftDelete 照常逻辑删除），行不在给 false，自己开事务。

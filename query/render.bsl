@@ -8,6 +8,7 @@ import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
 import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin, CteDef};
+import .crypt.{DataKey, find_key, seal_det};
 import .intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
 import sql.{value_of};
@@ -25,6 +26,7 @@ const Printer = struct {
     toggle: Toggle = .{}, // 没有会话（ic 是 null）时这条查询自己的开关（with_deleted）
     stmt_kind: ?StatementKind = null,
     subs: []const Select = &.{}, // x in 子查询 的子查询（顶层 SELECT 的 Select.subs） // update / delete 语句：占位按这种语句展开（update_where 的条件是从查询翻来的）
+    keys: []const DataKey = &.{}, // 会话上的数据密钥（Expr.seal 用）
     failed: ?[]const u8 = null,
 
     fn put(self: *Printer, s: []const u8) void {
@@ -270,6 +272,27 @@ const Printer = struct {
                 self.put(")");
             },
             .count_star => self.put("COUNT(*)"),
+            .seal => |sl| { // 确定性加密的列和值比：值按同样的方法加密，比密文
+                const v: Value = switch (sl.value) {
+                    .value => |x| x,
+                    .param => |i| if (i < self.bound.len) self.bound[i] else .null_,
+                    else => {
+                        self.fail("an encrypted column is compared with a value");
+                        return;
+                    },
+                };
+                switch (v) {
+                    .null_ => self.param(v),
+                    .text => |t| {
+                        const key = find_key(self.keys, sl.key) ?? {
+                            self.fail("the session has no data key for this encrypted column");
+                            return;
+                        };
+                        self.param(.{ .text = seal_det(self.a, key, sl.ad, t) });
+                    },
+                    else => self.fail("an encrypted column is compared with text"),
+                }
+            },
             .window => |w| {
                 self.put(switch (w.func) {
                     .row_number => "ROW_NUMBER(",
@@ -714,7 +737,7 @@ fn collect_table(out: *List(*const CteDef), t: TableRef, self_ref: ?*const CteDe
 }
 
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle, .subs = sel.subs };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle, .subs = sel.subs, .keys = sel.keys };
     p.with_clause(sel);
     p.put(if (sel.distinct_rows) "SELECT DISTINCT " else "SELECT ");
     for it, i in sel.items, [0..) {

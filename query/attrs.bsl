@@ -28,7 +28,9 @@ pub const SoftDelete = struct {};
 
 /// 加密的列（挂在文本字段上：[]const u8 / ?[]const u8）：写入前用会话上叫 key 的数据密钥加密（AES-256-GCM，crypt.bsl），
 /// 读出后解密。同一个值每次加密结果不同：这一列不能当条件、排序、联接用（报 encrypted_column_in_sql）
-pub const Encrypted = struct { key: []const u8 = "default" };
+/// deterministic：同一个值总是加密成同一个密文（nonce 由 HMAC(密钥, 附加数据 ‖ 明文) 定，同 AES-GCM-SIV 的“合成 IV”的思路）——
+/// 这一列能在 == / != 里和值比（值按同样的方法加密再比密文）；代价是看得出两行的值是不是一样
+pub const Encrypted = struct { key: []const u8 = "default", deterministic: bool = false };
 
 /// 乐观锁：整数的版本列，update / delete 带版本条件，没更新到行报错
 pub const Version = struct {};

@@ -614,6 +614,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(sel.toggle) } else .{ .toggle = sel.toggle };
             try ic.check();
             sel.ic = ic;
+            sel.keys = keys; // 确定性加密的列当条件时，值按会话的密钥加密
             const r = try select(a, d, sel);
             const cols = mem.alloc(a, ColXform, sel.items.len);
             for it, i in sel.items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json }; }
@@ -625,6 +626,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             const ic = try active(a, s, sel.toggle);
             if (Q.has_nested) return fetch_nested(Ops, a, conn, q, ic);
             sel.ic = ic;
+            sel.keys = keys; // 确定性加密的列当条件时，值按会话的密钥加密
             return read_sel(a, conn, sel, Q.Row, keys, if (s != null) ic else null);
         }
 
@@ -659,6 +661,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             const pre = d.explain ?? return error.explain_unsupported;
             var sel = try q.plan(a);
             sel.ic = try active(a, s, sel.toggle);
+            sel.keys = if (s) |x| x.keys else &.{}; // 确定性加密的列当条件时，值按会话的密钥加密
             const r = try select(a, d, sel);
             var cur = try conn.cursor(fmt.alloc_print(a, $"{pre}{r.sql}"), r.params);
             defer cur.deinit();
@@ -687,6 +690,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             var csel = try q.plan_count(a);
             const ic = try active(a, s, csel.toggle);
             csel.ic = ic;
+            csel.keys = keys; // 确定性加密的列当条件时，值按会话的密钥加密
             const n = try read_sel(a, conn, csel, i64, keys, if (s != null) ic else null);
             const total: u64 = if (n.len > 0) n[0] as u64 else 0;
             if ((index - 1) * size >= total) return .{ .total, .rows = &.{} }; // 超出最后一页：不再查

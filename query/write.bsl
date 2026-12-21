@@ -21,7 +21,7 @@ import .attrs.{Auto, Default, OnUpdate, InsertOnly, Version, SoftDelete, Pk, Col
 import std.core.io;
 import std.core.json;
 import std.core.collections.{RawList};
-import .crypt.{DataKey, EncCol, find_key, seal};
+import .crypt.{DataKey, EncCol, find_key, seal, seal_det};
 import .translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
 import .dialect.{Dialect};
@@ -98,7 +98,7 @@ fn seal_values(a: mem.Allocator, meta: *const Meta, v: *Values, keys: []const Da
             .null_ => {},
             .text => |t| {
                 const key = find_key(keys, fm.enc_key) ?? return error.key_missing;
-                v.values.items[i] = .{ .text = seal(a, key, enc_ad(a, meta, fm), t) };
+                v.values.items[i] = .{ .text = if (fm.enc_det) seal_det(a, key, enc_ad(a, meta, fm), t) else seal(a, key, enc_ad(a, meta, fm), t) };
             },
             else => return error.encrypted_needs_text,
         }

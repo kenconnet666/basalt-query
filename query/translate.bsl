@@ -9,7 +9,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{InSub, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
+import .plan.{InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
 import .meta.{Meta, RelMeta, FieldMeta};
 
 pub const NodeKind = enum {
@@ -157,6 +157,8 @@ const Tr = struct {
     // @Encrypted 的列只能直接选出来（读后解密）：翻选择项的时候置上 allow_enc，碰到的加密列记在 enc_seen；别处碰到报错
     allow_enc: bool = false,
     enc_seen: ?EncCol = null,
+    det_ok: bool = false, // 正在翻 == / != 的一边、而且就是一个字段：确定性加密的列可以出现（值的那一边加密）
+    det_hit: ?EncCol = null,
     json_seen: bool = false, // 直接选出来的是 JSON 列（读出后解析）
 
     fn place(self: *Tr, n: u32) !Place {
@@ -186,6 +188,10 @@ const Tr = struct {
                 if (base.meta.field(node.s)) |f| {
                     if (f.json) return .{ .json = .{ .col = col_of(base.alias, f.column) } }; // JSON 列：后面可能接着取路径；取值时再看
                     if (f.enc_key.len != 0) { // 加密的列：每次密文不同，当条件、排序、联接、算式都没意义
+                        if (!self.allow_enc and f.enc_det and self.det_ok) { // 确定性的：== / != 和值比
+                            self.det_hit = .{ .key = f.enc_key, .ad = enc_ad(self.a, base.meta, f) };
+                            return .{ .column = col_of(base.alias, f.column) };
+                        }
                         if (!self.allow_enc) return error.encrypted_column_in_sql;
                         self.enc_seen = .{ .key = f.enc_key, .ad = enc_ad(self.a, base.meta, f) };
                     }
@@ -240,6 +246,24 @@ const Tr = struct {
         self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).! });
         self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
         return .{ .alias = alias, .meta = target };
+    }
+
+    // 二元运算；== / != 的一边是确定性加密的列时，另一边的值加密了再比
+    fn bin_node(self: *Tr, node: Node) !Expr {
+        if (node.op != .eq and node.op != .ne) return bin(self.a, node.op, try self.expr(node.a), try self.expr(node.b));
+        self.det_ok = self.tree.nodes[node.a].kind == .field;
+        self.det_hit = null;
+        const l = try self.expr(node.a);
+        const lh = self.det_hit;
+        self.det_ok = self.tree.nodes[node.b].kind == .field;
+        self.det_hit = null;
+        const r = try self.expr(node.b);
+        const rh = self.det_hit;
+        self.det_ok = false;
+        self.det_hit = null;
+        if (lh) |h| return bin(self.a, node.op, l, try seal_side(self.a, h, r));
+        if (rh) |h| return bin(self.a, node.op, try seal_side(self.a, h, l), r);
+        return bin(self.a, node.op, l, r);
     }
 
     // 一对多关系的 any / count：相关子查询（EXISTS (select 1 …) / (select count(*) …)），关联条件是 目标.to = 基.from（from 空就是基的主键）
@@ -402,7 +426,7 @@ const Tr = struct {
             .boolean => .{ .value = .{ .boolean = node.n != 0 } },
             .null_ => .{ .value = .null_ },
             .param => if (self.symbolic) .{ .param = node.n as u32 } else .{ .value = if (self.params.len == 0) .null_ else self.params[node.n as usize] }, // 编译期校验时没有参数的值（params 是空的）：当 null
-            .bin => bin(a, node.op, try self.expr(node.a), try self.expr(node.b)),
+            .bin => try self.bin_node(node),
             .not => not(a, try self.expr(node.a)),
             .is_null => is_null(a, try self.expr(node.a)),
             .is_not_null => is_not_null(a, try self.expr(node.a)),
@@ -427,6 +451,14 @@ const Tr = struct {
 const Seen = struct { base: []const u8, rel: []const u8, alias: []const u8 };
 
 /// 加密列的附加数据：表.列（写入加密、读出解密用同一个：密文挪到别的列解不开）
+// 确定性加密的列在 == / != 的一边（就是一个字段）、另一边是值（参数、字面量）：值包成 Expr.seal，渲染时按同样的方法加密
+fn seal_side(a: mem.Allocator, h: EncCol, e: Expr) !Expr {
+    if (e != .param and e != .value) return error.encrypted_column_in_sql; // 和别的列、算式比：没有意义
+    const s = mem.create(a, Seal);
+    s.* = .{ .key = h.key, .ad = h.ad, .value = e };
+    return .{ .seal = s };
+}
+
 pub fn enc_ad(a: mem.Allocator, meta: *const Meta, f: *const FieldMeta) []const u8 {
     return fmt.alloc_print(a, $"{meta.table}.{f.column}");
 }

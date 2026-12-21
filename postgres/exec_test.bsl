@@ -1362,3 +1362,41 @@ test "多对多：经过中间表的 any / 没有 / count、列表和第一个�
     try #expect(counts.len == 3 and counts[0].n == 2 and counts[1].n == 1 and counts[2].n == 1);
     try #expect(!counts[0].any_c and counts[2].any_c);
 }
+
+@Table(.{ .name = "det_people" })
+const DetPerson = struct {
+    @Pk id: i64,
+    name: []const u8,
+    @Encrypted(.{ .deterministic = true }) email: []const u8,
+};
+
+fn det_key() [32]u8 {
+    var k: [32]u8 = undefined;
+    for *x in k[0..] { x.* = 7; }
+    return k;
+}
+
+test "@Encrypted(.{ .deterministic = true })：同一个值密文一样，能在 == / != 里和值比（值按同样的方法加密）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists det_people; create table det_people(id bigint primary key, name text, email text)");
+    r0.deinit();
+    const keys = [_]DataKey{.{ .name = "default", .key = det_key() }};
+    const s = session(&conn, .{ .keys = keys[0..] });
+    try s.insert(a, DetPerson, &.{ .{ .id = 1, .name = "ada", .email = "a@x" }, .{ .id = 2, .name = "bob", .email = "b@x" }, .{ .id = 3, .name = "cy", .email = "a@x" } });
+    // 库里是密文，同一个值密文一样
+    const raw = try all(a, &conn, .{ .sql = "select email from det_people order by id", .params = &.{} }, []const u8);
+    try #expect(raw[0].starts_with("enc1:") and raw[0] == raw[2] and raw[0] != raw[1]);
+    const people = query.Source(DetPerson){};
+    const same = try s.fetch(a, from p in people where p.email == "a@x" orderby p.id select .{ .id = p.id, .email = p.email });
+    try #expect(same.len == 2 and same[0].id == 1 and same[1].id == 3 and same[1].email == "a@x");
+    const who = "b@x";
+    const others = try s.fetch(a, from p in people where p.email != who orderby p.id select p.id);
+    try #expect(others.len == 2 and others[0] == 1 and others[1] == 3);
+    try #expect(try s.scalar(a, (from p in people where p.email == who select p.id).count()) == 1);
+    // 没有密钥：渲染时报错
+    if (fetch(a, &conn, from p in people where p.email == "a@x" select p.id)) |_| try #expect(false) else |_| {}
+}

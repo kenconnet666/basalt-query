@@ -7,7 +7,7 @@
 import std.core.mem;
 import std.core.base64;
 import std.core.json;
-import std.crypto.{Aes256Gcm, random_bytes};
+import std.crypto.{Aes256Gcm, Hmac, Sha256, random_bytes};
 
 /// 会话上的一把数据密钥
 pub const DataKey = struct { name: []const u8, key: [32]u8 };
@@ -28,6 +28,24 @@ pub fn find_key(keys: []const DataKey, name: []const u8) ?[32]u8 {
 pub fn seal(a: mem.Allocator, key: [32]u8, ad: []const u8, plain: []const u8) []const u8 {
     var nonce: [12]u8 = undefined;
     random_bytes(&nonce);
+    return seal_with(a, key, ad, plain, nonce);
+}
+
+/// 确定性的加密（@Encrypted(.{ .deterministic = true })）：nonce = HMAC-SHA256(密钥, 附加数据 ‖ 0 ‖ 明文) 的前 12 字节——同一个值、同一列总是同一个密文
+pub fn seal_det(a: mem.Allocator, key: [32]u8, ad: []const u8, plain: []const u8) []const u8 {
+    const msg = mem.alloc(a, u8, ad.len + 1 + plain.len);
+    defer mem.free(a, msg);
+    for c, i in ad, [0..) { msg[i] = c; }
+    msg[ad.len] = 0;
+    for c, i in plain, [0..) { msg[ad.len + 1 + i] = c; }
+    var mac: [32]u8 = undefined;
+    Hmac(Sha256).create(&mac, msg, &key);
+    var nonce: [12]u8 = undefined;
+    for i in [0..12) { nonce[i] = mac[i]; }
+    return seal_with(a, key, ad, plain, nonce);
+}
+
+fn seal_with(a: mem.Allocator, key: [32]u8, ad: []const u8, plain: []const u8, nonce: [12]u8) []const u8 {
     const raw = mem.alloc(a, u8, 12 + plain.len + 16);
     defer mem.free(a, raw);
     for i in [0..12) { raw[i] = nonce[i]; }

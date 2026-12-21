@@ -7,7 +7,7 @@
 import .attrs.{Table, Pk, Column, SoftDelete, Version};
 import .relations.{Kind};
 
-pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool, enc_key: []const u8 = "", json: bool = false }; // enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本
+pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool, enc_key: []const u8 = "", json: bool = false, enc_det: bool = false }; // enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本
 
 pub const RelMeta = struct {
     name: []const u8,
@@ -136,7 +136,8 @@ fn build_fields(E: type) [#fields(E).len]FieldMeta {
             }
             const enc_key: []const u8 = if (#attr(f, Encrypted)) |e| e.key else "";
             if (enc_key.len != 0 and f.type != []const u8 and f.type != ?[]const u8) #compile_error("@Encrypted goes on a text field ([]const u8 or ?[]const u8)");
-            fs[i] = .{ .name = f.name, .column = column, .nullable = #type_kind(f.type) == .optional, .enc_key, .json };
+            const enc_det = if (#attr(f, Encrypted)) |e| e.deterministic else false;
+            fs[i] = .{ .name = f.name, .column = column, .nullable = #type_kind(f.type) == .optional, .enc_key, .json, .enc_det };
         }
     }
     return fs;
