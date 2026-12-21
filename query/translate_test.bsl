@@ -66,7 +66,7 @@ test "导航 u.company.name：LEFT JOIN，同一条只连一次" {
     };
     const tree = Tree{ .nodes = nodes[0..], .vars = &.{.{ .name = "u", .meta = user_meta }}, .wheres = &.{ 4, 7 }, .select = &.{8} };
     const x = try select(a, ansi, try translate(a, &tree, &.{}));
-    try #expect(x.sql == "SELECT t0.\"id\" AS \"c0\" FROM \"users\" t0 LEFT JOIN \"companys\" t1 ON t0.\"company_id\" = t1.\"id\" WHERE t1.\"name\" = ? AND t1.\"id\" > ?");
+    try #expect(x.sql == "SELECT t0.\"id\" AS \"c0\" FROM \"users\" t0 LEFT JOIN \"companys\" t1 ON t0.\"company_id\" = t1.\"id\" WHERE t1.\"name\" = ? AND t1.\"id\" > 1"); // 数的字面量直接写进文本
 }
 
 test "不认识的成员是错误" {
@@ -116,7 +116,7 @@ test "has_many 的 any / count：相关子查询" {
     };
     const tree = Tree{ .nodes = nodes[0..], .vars = &.{.{ .name = "u", .meta = author_meta }}, .wheres = &.{9}, .select = &.{10} };
     const x = try select(a, ansi, try translate(a, &tree, &.{}));
-    try #expect(x.sql == "SELECT t0.\"name\" AS \"c0\" FROM \"authors\" t0 WHERE EXISTS (SELECT 1 FROM \"posts\" t1 WHERE t1.\"user_id\" = t0.\"id\" AND t1.\"title\" = ?) AND (SELECT COUNT(*) AS \"v\" FROM \"posts\" t2 WHERE t2.\"user_id\" = t0.\"id\") > ?");
+    try #expect(x.sql == "SELECT t0.\"name\" AS \"c0\" FROM \"authors\" t0 WHERE EXISTS (SELECT 1 FROM \"posts\" t1 WHERE t1.\"user_id\" = t0.\"id\" AND t1.\"title\" = ?) AND (SELECT COUNT(*) AS \"v\" FROM \"posts\" t2 WHERE t2.\"user_id\" = t0.\"id\") > 1");
 }
 
 const Tag = struct { @Pk id: i64, label: []const u8 };

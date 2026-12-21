@@ -366,8 +366,8 @@
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / compares null-safely | 已移植 | 三个包的“空值也能比的相等” | query.nulls.same |
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / truncates dates to a unit | 已移植 | 三个包的“日期截断” | query.dates |
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / locks rows with NOWAIT and SKIP LOCKED | 已移植 | PG / MySQL 的 upsert 选项测试后半 | SQLite 报 unsupported |
-| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / rolls up subtotals and a grand total | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / cubes every combination of the keys | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / rolls up subtotals and a grand total | 已移植 | 三个包的窗口函数测试 | grouping.rollup；SQLite 报不支持 |
+| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / cubes every combination of the keys | 已移植 | 三个包的窗口函数测试 | grouping.cube；只有 PG |
 | ${name}: streaming, cancellation and transactions / streams rows in batches without loading everything first | 已移植 | 三个包的窗口函数测试（stream） | 一行一行读 |
 | ${name}: streaming, cancellation and transactions / streams inside a transaction and reports the streamed rows to onExecute | 已移植 | 三个包的测试 / 编译器的检查 | 读完时报 |
 | ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 已移植 | 三个包的事务测试 | begin + defer rollback |

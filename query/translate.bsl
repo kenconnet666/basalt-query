@@ -9,7 +9,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
+import .plan.{GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
 import .meta.{Meta, RelMeta, FieldMeta};
 
 pub const NodeKind = enum {
@@ -120,6 +120,8 @@ pub const Tree = struct {
     scalars: []const ScalarTerm = &.{}, // 标量子查询（scalar_sub 节点按下标指过来）
     /// group … by 键 into g：键的节点号 + 1（0 是没分组）；group 以后的 where 是 having，orderby / select 里的 g.key、g.count() 等是 group_key / agg 节点
     group: u32 = 0,
+    group_keys: []const u32 = &.{}, // 多列的键（group p by .{ .a = …, .b = … }）：各列的节点号；group_key 节点的 n 是第几列 + 1
+    group_mode: GroupMode = .plain, // grouping.rollup / cube
     having: []const u32 = &.{},
     wheres: []const u32 = &.{},
     orders: []const OrderTerm = &.{},
@@ -420,10 +422,10 @@ const Tr = struct {
                 .entity => error.not_a_value,
                 .json => |j| self.json_value(j, node.n),
             },
-            .int => .{ .value = .{ .int = node.n } },
-            .float_lit => .{ .value = .{ .float = node.f } },
+            .int => .{ .lit = .{ .int = node.n } },
+            .float_lit => .{ .lit = .{ .float = node.f } },
             .text => .{ .value = .{ .text = node.s } },
-            .boolean => .{ .value = .{ .boolean = node.n != 0 } },
+            .boolean => .{ .lit = .{ .boolean = node.n != 0 } },
             .null_ => .{ .value = .null_ },
             .param => if (self.symbolic) .{ .param = node.n as u32 } else .{ .value = if (self.params.len == 0) .null_ else self.params[node.n as usize] }, // 编译期校验时没有参数的值（params 是空的）：当 null
             .bin => try self.bin_node(node),
@@ -434,7 +436,7 @@ const Tr = struct {
             .contains => contains(a, try self.expr(node.a), node.s),
             .starts_with => starts_with(a, try self.expr(node.a), node.s),
             .ends_with => ends_with(a, try self.expr(node.a), node.s),
-            .group_key => try self.expr(self.tree.group - 1),
+            .group_key => try self.expr(if (node.n == 0) self.tree.group - 1 else self.tree.group_keys[(node.n - 1) as usize]),
             .window => try self.window(node.n as usize),
             .in_sub => blk_in_sub(a, try self.expr(node.a), node.n as u32, node.b == 1),
             .in_many => in_list(a, try self.expr(node.a), mem.dupe(a, Expr, &.{try self.expr(node.b)}), node.n == 1),
@@ -652,7 +654,10 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     var group = List(Expr).init(a);
     var having: ?Expr = null;
     if (tree.group != 0) {
-        group.push(try t.expr(tree.group - 1));
+        if (tree.group_keys.len == 0) group.push(try t.expr(tree.group - 1));
+        for k in tree.group_keys {
+            group.push(try t.expr(k));
+        }
         for n in tree.having {
             const e = try t.expr(n);
             having = if (having) |h| bin(a, .and_, h, e) else e;
@@ -670,6 +675,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
         .joins = t.joins.to_owned_slice(),
         .where = where,
         .group = group.to_owned_slice(),
+        .group_mode = tree.group_mode,
         .having = having,
         .order = order.to_owned_slice(),
         .limit = if (tree.agg == .none) tree.limit else null,

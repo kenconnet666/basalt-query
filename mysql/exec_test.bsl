@@ -12,6 +12,7 @@ import query;
 import query.win;
 import query.dates;
 import query.nulls;
+import query.grouping;
 import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, one_of_many, Encrypted, DataKey, Column};
 
 @Table(.{ .name = "persons_t" })
@@ -618,6 +619,18 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
     try #expect(ns.len == 5 and ns[0] == 1 and ns[4] == 5);
     const hit = try fetch(a, &conn, from p in posts join s in seq on p.id equals s.n orderby p.id select p.id);
     try #expect(hit.len == 4);
+    // 多列的分组键：g.key.u、g.key.big 一列一列地取
+    const by2 = try fetch(a, &conn, from p in posts group p by .{ .u = p.user_id, .big = p.amount > 100.0 } into g orderby g.key.u, g.key.big select .{ .u = g.key.u, .big = g.key.big, .n = g.count() });
+    try #expect(by2.len == 3 and by2[0].u == 1 and !by2[0].big and by2[1].big and by2[2].u == 2 and by2[2].n == 2);
+    // ROLLUP：每个用户一行，再加一行总计（键是 null）
+    const rolled = try fetch(a, &conn, from p in posts group p by grouping.rollup(.{ .u = p.user_id }) into g select .{ .u = g.key.u, .n = g.count() });
+    var grand: i64 = 0;
+    for r in rolled {
+        if (r.u == null) grand = r.n;
+    }
+    try #expect(rolled.len == 3 and grand == 4);
+    // MySQL 没有 CUBE：报错
+    if (fetch(a, &conn, from p in posts group p by grouping.cube(.{ .u = p.user_id, .big = p.amount > 100.0 }) into g select .{ .u = g.key.u, .n = g.count() })) |_| try #expect(false) else |_| {}
     // 分页带总行数：第 2 页每页 3 行只剩 1 行；超出最后一页是空的；分组的总数数的是组（包成派生表）；去重的也是
     const pg = try page(a, &conn, from p in posts where p.id > 0 orderby p.id select p.id, 2, 3);
     try #expect(pg.total == 4 and pg.rows.len == 1 and pg.rows[0] == 4);

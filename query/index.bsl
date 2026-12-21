@@ -13,6 +13,7 @@ pub import .crypt.{DataKey};
 pub import .win;
 pub import .dates;
 pub import .nulls;
+pub import .grouping;
 pub import .intercept.{Interceptor, Filter, Values, Toggle, Active, StatementKind, WriteEvent, ExecEvent, Tenant, Touch, soft_delete_name};
 pub import .relations.{Kind, Relation, Options, belongs_to, has_one, has_many, many_to_many, one_of_many};
 pub import .plan.{Value, Hook, LockMode, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col, col_of, int, text, bin, not, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};

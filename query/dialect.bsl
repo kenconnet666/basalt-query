@@ -20,6 +20,8 @@ pub const Caps = struct {
 /// upsert 的语法：SQLite / PostgreSQL 是 `ON CONFLICT (主键) DO UPDATE SET c = excluded.c`；MySQL 是 `AS new ON DUPLICATE KEY UPDATE c = new.c`
 pub const ConflictStyle = enum { on_conflict, on_duplicate_key };
 
+pub const GroupingStyle = enum { none, standard, mysql };
+
 pub const Dialect = struct {
     name: []const u8,
     placeholder: Placeholder,
@@ -34,6 +36,8 @@ pub const Dialect = struct {
     like_escape: []const u8 = "'\\'",
     /// 只有 OFFSET 时补的 LIMIT（SQLite 认 -1；MySQL 要一个很大的数，官方文档写的是 18446744073709551615）
     no_limit: []const u8 = "-1",
+    /// GROUP BY ROLLUP / CUBE 怎么写：standard 是 ROLLUP(…) / CUBE(…)（PostgreSQL），mysql 是 … WITH ROLLUP（没有 CUBE），none 是都没有（SQLite）
+    grouping: GroupingStyle = .none,
     /// 看查询计划：加在 SELECT 前面的话（null 是不支持）和结果里读哪一列（每行一段文字）
     explain: ?[]const u8 = null,
     explain_col: i32 = 0,

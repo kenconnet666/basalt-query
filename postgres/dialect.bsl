@@ -42,5 +42,6 @@ pub const postgres_dialect = Dialect{
     .func_sql = ansi_func_sql,
     .json_style = .postgres,
     .explain = "EXPLAIN ", // 一列 QUERY PLAN，一行一段
+    .grouping = .standard,
     .max_params = 65535,
 };

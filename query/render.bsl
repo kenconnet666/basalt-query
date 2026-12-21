@@ -136,6 +136,16 @@ const Printer = struct {
             .value => |v| {
                 if (v == .null_) self.put("NULL") else self.param(v);
             },
+            .lit => |v| switch (v) { // 字面量写进文本
+                .int => |x| self.put(fmt.alloc_print(self.a, $"{x}")),
+                .float => |x| { // 最短的写法；没有小数点、指数的补 .0（不当成整数）
+                    const t = fmt.alloc_print(self.a, $"{x}");
+                    self.put(t);
+                    if (!t.contains(".") and !t.contains("e") and !t.contains("E") and !t.contains("n") and !t.contains("i")) self.put(".0");
+                },
+                .boolean => |x| self.put(if (x) "TRUE" else "FALSE"),
+                else => self.param(v),
+            },
             .param => |i| {
                 if (i as usize >= self.bound.len) {
                     self.fail("a query parameter has no value (Select.bound is too short)");
@@ -697,10 +707,18 @@ const Printer = struct {
         self.where_clause(sel.where);
         if (sel.group.len != 0) {
             self.put(" GROUP BY ");
+            const std_style = sel.group_mode != .plain and self.d.grouping == .standard;
+            if (sel.group_mode != .plain) {
+                if (self.d.grouping == .none) self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no ROLLUP / CUBE"));
+                if (sel.group_mode == .cube and self.d.grouping == .mysql) self.fail("MySQL has no CUBE (only WITH ROLLUP)");
+            }
+            if (std_style) self.put(if (sel.group_mode == .rollup) "ROLLUP(" else "CUBE(");
             for g, i in sel.group, [0..) {
                 if (i != 0) self.put(", ");
                 self.expr(g);
             }
+            if (std_style) self.put(")");
+            if (sel.group_mode == .rollup and self.d.grouping == .mysql) self.put(" WITH ROLLUP");
         }
         if (sel.having) |h| {
             self.put(" HAVING ");

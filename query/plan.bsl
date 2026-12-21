@@ -28,6 +28,7 @@ pub const BinOp = enum { eq, ne, lt, le, gt, ge, and_, or_, add, sub, mul, div, 
 pub const Expr = union(enum) {
     col: Col,
     value: Value, // 渲染成占位符（值进参数列表，不拼进文本）
+    lit: Value, // 查询里写的数、布尔的字面量：直接写进 SQL 文本（编译期就定的常量，没有注入的问题）——GROUP BY 和 SELECT 里同一个式子的文本才一样
     param: u32, // 第 i 个运行时的参数（Select.bound[i]）：编译期翻好的 Plan 里参数的值还没有，渲染时才取
     hook: *const Hook, // 拦截器的条件：编译期翻好的 Plan 里在每个表引用处留一个，渲染时按这条语句生效的拦截器展开（intercept.bsl）
     bin: *const Bin,
@@ -122,6 +123,7 @@ pub const Select = struct {
     joins: []const Join = &.{},
     where: ?Expr = null,
     group: []const Expr = &.{},
+    group_mode: GroupMode = .plain, // ROLLUP / CUBE（query.grouping）
     having: ?Expr = null,
     order: []const Order = &.{},
     limit: ?u64 = null,
@@ -145,6 +147,9 @@ pub const CteDef = struct {
     names: []const []const u8,
     step: ?Select = null,
 };
+
+/// 分组的方式：普通的 GROUP BY，或者带小计、总计的 ROLLUP / CUBE（query.grouping）
+pub const GroupMode = enum { plain, rollup, cube };
 
 pub const InSub = struct { expr: Expr, idx: u32, negate: bool = false };
 
