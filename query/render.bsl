@@ -185,6 +185,12 @@ const Printer = struct {
                 self.put(" IS NOT NULL");
             },
             .call => |c| {
+                if (c.func == .count_distinct) { // 三家一样：COUNT(DISTINCT x)
+                    self.put("COUNT(DISTINCT ");
+                    self.expr(c.args[0]);
+                    self.put(")");
+                    return;
+                }
                 if (self.d.func_sql(c.func)) |tpl| { // 模板：$1 / $2 换成参数
                     var i: usize = 0;
                     while (i < tpl.len) {

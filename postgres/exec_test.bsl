@@ -1145,4 +1145,19 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     try #expect(try scalar(a, &conn, base.any()));
     try #expect(!(try scalar(a, &conn, (from p in base where p.title == "none" select p.id).any())));
     try #expect(try scalar(a, &conn, base.skip(1).any()) and !(try scalar(a, &conn, base.skip(2).any())));
+    // 关系上的 all（没有相关的行也算满足：NOT EXISTS (… AND NOT 条件)）、count_distinct
+    const all_h = try fetch(a, &conn, from u in users where u.posts.all(|p| => p.title.starts_with("h")) orderby u.id select u.name);
+    try #expect(all_h.len == 2 and all_h[0] == "alice" and all_h[1] == "carol");
+    const distinct_titles = try fetch(a, &conn, from u in users orderby u.id select .{ .n = u.posts.count_distinct(|p| => p.title), .every = u.posts.all(|p| => p.id > 0) });
+    try #expect(distinct_titles.len == 3 and distinct_titles[0].n == 1 and distinct_titles[2].n == 0 and distinct_titles[2].every);
+    // 标量子查询：关系里排好序的第一行 / 第 i 行的一个值（没有是 null）；也能放在 where 里
+    const firsts = try fetch(a, &conn, from p in dn_posts orderby p.id select .{
+        .first = (from c in p.comments orderby c.id select c.body).first(),
+        .second = (from c in p.comments orderby c.id select c.body).at(1),
+    });
+    try #expect(firsts.len == 2 and firsts[0].first.! == "nice" and firsts[0].second.! == "thanks" and firsts[1].first == null);
+    const latest = try fetch(a, &conn, from u in users orderby u.id select .{ .latest = (from p in u.posts orderby p.id descending select p.title).first() });
+    try #expect(latest[0].latest.! == "hi" and latest[1].latest.! == "yo" and latest[2].latest == null);
+    const yo = try fetch(a, &conn, from u in users where (from p in u.posts orderby p.id select p.title).first() == "yo" select u.name);
+    try #expect(yo.len == 1 and yo[0] == "bob");
 }

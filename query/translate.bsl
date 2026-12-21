@@ -37,6 +37,7 @@ pub const NodeKind = enum {
     in_many, // x in ids（运行时的切片）：a = 值，b = 一串值的参数，n = 1 是 not in
     substr, // s[i..j]：a = 字符串，b = 开始（从 1 数），n = 长度的节点号 + 1（0 是到结尾）
     cond, // if (c) x else y：a = 条件，b = 成立时的值，n = 不成立时的值（节点号）
+    scalar_sub, // 标量子查询：n = Tree.scalars 里的下标
     rel_agg, // 关系上的聚合 u.posts.sum(|p| => …) / min / max / avg：func，n / a / s 同 exists，b = 值的节点号 + 1（标量子查询）
     agg, // group 以后的聚合 g.count() / sum(f) / min(f) / max(f) / avg(f)：func 是 count / sum / min / max / avg，a 是 f 的函数体（count 没有）
 };
@@ -84,12 +85,39 @@ pub const WindowTerm = struct {
 /// 整个查询的聚合（collect count / sum / min / max / avg）：结果只有一行一列；none 是普通查询
 pub const Agg = enum { none, count, sum, min, max, avg, any }; // any：有没有行（any_rows，不走 apply_agg）
 
+const RelatedKind = enum { exists, count, agg, scalar };
+
+/// 关系上的相关子查询的说法（Tr.related）
+const Related = struct {
+    owner: u32, // 关系的基（实体）的节点号
+    rel: []const u8,
+    var_: u32, // 内层的范围变量号
+    kind: RelatedKind,
+    func: Func = .count, // agg 的聚合函数
+    value: u32 = 0, // agg / scalar 的值的节点号 + 1
+    conds: []const u32 = &.{},
+    orders: []const OrderTerm = &.{},
+    offset: u64 = 0, // scalar：第几行
+};
+
+/// 标量子查询 (from p in u.posts [where …] [orderby …] select 值).first() / .at(i)：scalar_sub 节点按下标指过来
+pub const ScalarTerm = struct {
+    owner: u32, // 关系的基（实体）的节点号
+    rel: []const u8,
+    var_: u32, // 内层的范围变量号
+    value: u32,
+    wheres: []const u32 = &.{},
+    orders: []const OrderTerm = &.{},
+    offset: u64 = 0, // at(i) 的 i（字面量）
+};
+
 pub const Tree = struct {
     nodes: []const Node,
     vars: []const Var = &.{}, // 字面量里不写：run_query 用数据源的实体填
     joins: []const JoinTerm = &.{},
     nested: []const NestedTerm = &.{},
     windows: []const WindowTerm = &.{}, // query.win 的窗口函数（window 节点按下标指过来）
+    scalars: []const ScalarTerm = &.{}, // 标量子查询（scalar_sub 节点按下标指过来）
     /// group … by 键 into g：键的节点号 + 1（0 是没分组）；group 以后的 where 是 having，orderby / select 里的 g.key、g.count() 等是 group_key / agg 节点
     group: u32 = 0,
     having: []const u32 = &.{},
@@ -196,19 +224,38 @@ const Tr = struct {
     // 一对多关系的 any / count：相关子查询（EXISTS (select 1 …) / (select count(*) …)），关联条件是 目标.to = 基.from（from 空就是基的主键）
     fn sub(self: *Tr, n: u32, count: bool) !Expr {
         const node = self.tree.nodes[n];
-        const base = switch (try self.place(node.a)) {
+        if (try self.place(node.a) == .json) { // JSON 数组上只有 any / count
+            if (node.kind == .rel_agg) return error.unsupported_navigation;
+            return self.json_sub(n, (try self.place(node.a)).json, count);
+        }
+        var rd = Related{ .owner = node.a, .rel = node.s, .var_ = node.n as u32, .kind = if (node.kind == .rel_agg) .agg else if (count) .count else .exists, .func = node.func };
+        if (node.b != 0) {
+            if (node.kind == .rel_agg) rd.value = node.b else rd.conds = mem.dupe(self.a, u32, &.{node.b - 1});
+        }
+        return self.related(rd);
+    }
+
+    // 标量子查询 (from p in u.posts … select 值).first() / .at(i)：(SELECT 值 FROM 目标 WHERE 外键 = 父键 … ORDER BY … LIMIT 1 OFFSET i)
+    fn scalar_sub(self: *Tr, n: u32) !Expr {
+        const term = self.tree.scalars[self.tree.nodes[n].n as usize];
+        return self.related(.{ .owner = term.owner, .rel = term.rel, .var_ = term.var_, .kind = .scalar, .value = term.value + 1, .conds = term.wheres, .orders = term.orders, .offset = term.offset });
+    }
+
+    // 一对多 / 多对多关系上的相关子查询（any、count、聚合、标量子查询共用）：内层的变量绑到目标表，外键等于父键，再加条件、拦截器的条件；
+    // 条件里的导航连的表放进子查询自己的 FROM
+    fn related(self: *Tr, rd: Related) !Expr {
+        const base = switch (try self.place(rd.owner)) {
             .entity => |e| e,
-            .json => |j| return if (node.kind == .rel_agg) error.unsupported_navigation else self.json_sub(n, j, count), // JSON 数组上只有 any / count
-            .column => return error.not_an_entity,
+            else => return error.not_an_entity,
         };
-        const r = base.meta.rel(node.s) ?? return error.unknown_member;
+        const r = base.meta.rel(rd.rel) ?? return error.unknown_member;
         if (r.kind != .has_many and r.kind != .many_to_many) return error.unsupported_navigation;
         const target = r.target();
         // many_to_many：子查询从中间表出发，再连上目标表（EXISTS (select 1 from 中间表 t1 join 目标 t2 on … where t1.through_from = 基.from …)）
         const mid_alias = alias_name(self.a, self.next_alias);
         const alias = if (r.kind == .many_to_many) alias_name(self.a, self.next_alias + 1) else mid_alias;
         self.next_alias += if (r.kind == .many_to_many) 2 else 1;
-        self.bound.push(.{ .var_ = node.n as u32, .ent = .{ .alias = alias, .meta = target } });
+        self.bound.push(.{ .var_ = rd.var_, .ent = .{ .alias = alias, .meta = target } });
         const joins_at = self.joins.items.len; // 子查询里的导航连的表放进子查询自己的 FROM，出来时从外层的列表里拿走
         const seen_at = self.seen.items.len;
         var cond: ?Expr = null;
@@ -238,12 +285,19 @@ const Tr = struct {
                 i += 1;
             }
         }
-        var item: Expr = if (count) .count_star else int(1);
-        if (node.kind == .rel_agg) { // b 是值：SELECT max(值) FROM 目标 WHERE 外键 = 父键
-            item = call(self.a, node.func, &.{try self.expr(node.b - 1)});
-        } else if (node.b != 0) {
-            const extra = try self.expr(node.b - 1);
+        for w in rd.conds {
+            const extra = try self.expr(w);
             cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
+        }
+        const item: Expr = switch (rd.kind) {
+            .exists => int(1),
+            .count => .count_star,
+            .agg => call(self.a, rd.func, &.{try self.expr(rd.value - 1)}), // SELECT max(值) FROM 目标 WHERE 外键 = 父键
+            .scalar => try self.expr(rd.value - 1),
+        };
+        var order = List(Order).init(self.a);
+        for o in rd.orders {
+            order.push(.{ .expr = try self.expr(o.node), .desc = o.desc });
         }
         cond = and_live(self.a, cond, hook_skipping(self.a, target, alias, r.skip_interceptors)); // 拦截器的条件（@SoftDelete 的“没删”、tenant……）：多对多时目标是 alias 那张表
         const nav_joins = self.joins.items[joins_at..]; // 条件里的导航连的表
@@ -253,11 +307,15 @@ const Tr = struct {
             all_joins.push(j);
         }
         const from_table: TableRef = if (r.kind == .many_to_many) .{ .name = r.through.!().table, .alias = mid_alias } else .{ .name = target.table, .alias = alias };
-        const sel = Select{ .items = mem.dupe(self.a, SelectItem, &.{.{ .expr = item }}), .from = from_table, .joins = all_joins.to_owned_slice(), .where = cond };
+        var sel = Select{ .items = mem.dupe(self.a, SelectItem, &.{.{ .expr = item }}), .from = from_table, .joins = all_joins.to_owned_slice(), .where = cond, .order = order.to_owned_slice() };
+        if (rd.kind == .scalar) {
+            sel.limit = 1;
+            if (rd.offset != 0) sel.offset = rd.offset;
+        }
         self.joins.items = self.joins.items[0..joins_at];
         self.seen.items = self.seen.items[0..seen_at];
         self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
-        return if (count) subquery(self.a, sel) else exists(self.a, sel, false);
+        return if (rd.kind == .exists) exists(self.a, sel, false) else subquery(self.a, sel);
     }
 
     // JSON 数组的 any / count（对照 easy-query-ts 的 jsonSome）：数组的元素当表，lambda 的参数是元素（元素的 JSON 在 alias.value 里）——
@@ -340,6 +398,7 @@ const Tr = struct {
             .agg => if (node.func == .count) .count_star else call(a, node.func, &.{try self.expr(node.a)}),
             .exists => try self.sub(n, false),
             .count, .rel_agg => try self.sub(n, true),
+            .scalar_sub => try self.scalar_sub(n),
         };
     }
 };
@@ -725,6 +784,15 @@ pub fn check_tree(tree: *const Tree) u8 {
     // any / count 的内层变量绑到关系的目标上；内层的节点排在外层前面，嵌套时要多走几遍
     for _ in [0..4) {
         for term in tree.nested {
+            const owner = resolve(tree, &bound, &jb, term.owner);
+            if (owner.code == 6) continue;
+            if (owner.code != 0) return owner.code;
+            const m = owner.meta ?? return 2;
+            const r = m.rel(term.rel) ?? return 1;
+            if (r.kind != .has_many and r.kind != .many_to_many) return 4;
+            if (term.var_ < 8) bound[term.var_ as usize] = r.target();
+        }
+        for term in tree.scalars {
             const owner = resolve(tree, &bound, &jb, term.owner);
             if (owner.code == 6) continue;
             if (owner.code != 0) return owner.code;

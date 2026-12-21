@@ -120,6 +120,7 @@ fn ansi_func(f: Func) ?[]const u8 {
         .min => "min",
         .max => "max",
         .avg => "avg",
+        .count_distinct => null, // render 自己写 COUNT(DISTINCT x)
         .substr => "substr", // 从 1 数、按字符
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat, .same => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour => null, // 日期截断：func_sql 的模板
