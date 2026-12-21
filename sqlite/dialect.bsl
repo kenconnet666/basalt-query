@@ -24,6 +24,7 @@ fn func_name(f: Func) ?[]const u8 {
         .avg => "avg",
         .substr => "substr", // 从 1 数、按字符
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat => null, // 日期、拼接：func_sql 的模板
+        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour => null, // 日期截断：func_sql 的模板
     };
 }
 
@@ -52,6 +53,18 @@ fn sqlite_func_sql(f: Func) ?[]const u8 {
         .add_days => "date($1, ($2) || ' days')",
         .to_days => "CAST(julianday($1) - 2440587.5 AS INTEGER)",
         .concat => "($1 || $2)",
+        // 日期截断：日期是 ISO 文本；周从星期一起（%w 是星期日为 0）
+        .trunc_year => "strftime('%Y-01-01', $1)",
+        .trunc_quarter => "printf('%s-%02d-01', strftime('%Y', $1), ((CAST(strftime('%m', $1) AS INTEGER) - 1) / 3) * 3 + 1)",
+        .trunc_month => "strftime('%Y-%m-01', $1)",
+        .trunc_week => "date($1, '-' || ((CAST(strftime('%w', $1) AS INTEGER) + 6) % 7) || ' days')",
+        .trunc_day => "date($1)",
+        .ts_trunc_year => "(strftime('%Y-01-01', $1) || ' 00:00:00')",
+        .ts_trunc_quarter => "(printf('%s-%02d-01', strftime('%Y', $1), ((CAST(strftime('%m', $1) AS INTEGER) - 1) / 3) * 3 + 1) || ' 00:00:00')",
+        .ts_trunc_month => "(strftime('%Y-%m-01', $1) || ' 00:00:00')",
+        .ts_trunc_week => "(date($1, '-' || ((CAST(strftime('%w', $1) AS INTEGER) + 6) % 7) || ' days') || ' 00:00:00')",
+        .ts_trunc_day => "(date($1) || ' 00:00:00')",
+        .ts_trunc_hour => "strftime('%Y-%m-%d %H:00:00', $1)",
         else => null,
     };
 }

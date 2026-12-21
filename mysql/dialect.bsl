@@ -25,6 +25,7 @@ fn func_name(f: Func) ?[]const u8 {
         .avg => "avg",
         .substr => "substr", // 从 1 数、按字符
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat => null, // 日期、拼接：func_sql 的模板
+        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour => null, // 日期截断：func_sql 的模板
     };
 }
 
@@ -54,6 +55,18 @@ fn mysql_func_sql(f: Func) ?[]const u8 {
         .add_days => "DATE_ADD($1, INTERVAL $2 DAY)",
         .to_days => "DATEDIFF($1, '1970-01-01')",
         .concat => "CONCAT($1, $2)",
+        // 日期截断：没有 date_trunc；周从星期一起（WEEKDAY 是星期一为 0）
+        .trunc_year => "MAKEDATE(YEAR($1), 1)",
+        .trunc_quarter => "(MAKEDATE(YEAR($1), 1) + INTERVAL (QUARTER($1) - 1) QUARTER)",
+        .trunc_month => "DATE_SUB(DATE($1), INTERVAL DAYOFMONTH($1) - 1 DAY)",
+        .trunc_week => "DATE_SUB(DATE($1), INTERVAL WEEKDAY($1) DAY)",
+        .trunc_day => "DATE($1)",
+        .ts_trunc_year => "CAST(MAKEDATE(YEAR($1), 1) AS DATETIME)",
+        .ts_trunc_quarter => "CAST((MAKEDATE(YEAR($1), 1) + INTERVAL (QUARTER($1) - 1) QUARTER) AS DATETIME)",
+        .ts_trunc_month => "CAST(DATE_SUB(DATE($1), INTERVAL DAYOFMONTH($1) - 1 DAY) AS DATETIME)",
+        .ts_trunc_week => "CAST(DATE_SUB(DATE($1), INTERVAL WEEKDAY($1) DAY) AS DATETIME)",
+        .ts_trunc_day => "CAST(DATE($1) AS DATETIME)",
+        .ts_trunc_hour => "CAST(DATE_FORMAT($1, '%Y-%m-%d %H:00:00') AS DATETIME)",
         else => null,
     };
 }

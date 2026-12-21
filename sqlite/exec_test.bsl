@@ -7,6 +7,7 @@ import std.core.bytes;
 import sqlite;
 import query;
 import query.win;
+import query.dates;
 import query.{Select, col, int, text, bin, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, many_to_many, Table, Encrypted, DataKey};
 import .dialect.{sqlite_dialect};
 
@@ -1082,6 +1083,45 @@ test "save：父行和子行一起存（新的读回主键、子行外键跟上�
     const dup = [_]SvPost{ .{ .id = 0, .user_id = null, .title = "same", .amount = 1 }, .{ .id = 0, .user_id = null, .title = "same", .amount = 2 } };
     if (save(a, &db, SvUser, .{ .id = 0, .name = "eve" }, "posts", dup[0..], .{})) |_| try #expect(false) else |_| {}
     try #expect((try fetch(a, &db, from u in users where u.name == "eve" select u.id)).len == 0);
+}
+
+@Table(.{ .name = "stamps" })
+const Stamp = struct { @Pk id: i64, at: time.DateTime };
+
+@Table(.{ .name = "trunc_days" })
+const TruncDay = struct { @Pk id: i64, title: []const u8, day: time.Date };
+
+test "日期截断：query.dates 的 trunc_date / trunc（年、季度、月、周、日、小时）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table trunc_days(id integer primary key, title text, day text)");
+    try db.exec("insert into trunc_days values (1, 'launch', '2026-12-20'), (2, 'review', '2027-02-25')");
+    try db.exec("create table stamps(id integer primary key, at text)");
+    try db.exec("insert into stamps values (1, '2026-01-02T03:04:05Z')");
+    const days_q = query.Source(TruncDay){};
+    // 2026-12-20 是星期日、2027-02-25 是星期四
+    const r = try fetch(a, &db, from e in days_q orderby e.day select .{
+        .y = dates.trunc_date(e.day, .year),
+        .q = dates.trunc_date(e.day, .quarter),
+        .m = dates.trunc_date(e.day, .month),
+        .w = dates.trunc_date(e.day, .week),
+        .d = dates.trunc_date(e.day, .day),
+    });
+    try #expect(r[0].y.month == 1 and r[0].y.day == 1 and r[0].q.month == 10 and r[1].q.month == 1 and r[0].m.day == 1);
+    try #expect(r[0].w.month == 12 and r[0].w.day == 14 and r[1].w.month == 2 and r[1].w.day == 22 and r[1].d.day == 25);
+    // 和内存里算的一样
+    const mem_w = dates.trunc_date(.{ .year = 2026, .month = 12, .day = 20 }, .week);
+    try #expect(mem_w.day == r[0].w.day);
+    const dec = time.Date{ .year = 2026, .month = 12, .day = 1 };
+    const in_dec = try fetch(a, &db, from e in days_q where dates.trunc_date(e.day, .month) == dec select e.title);
+    try #expect(in_dec.len == 1 and in_dec[0] == "launch");
+    // DateTime：截到月、到小时
+    const stamps = query.Source(Stamp){};
+    const s = try fetch(a, &db, from x in stamps select .{ .m = dates.trunc(x.at, .month), .h = dates.trunc(x.at, .hour) });
+    try #expect(s.len == 1 and s[0].m.month == 1 and s[0].m.day == 1 and s[0].m.hour == 0 and s[0].h.hour == 3 and s[0].h.minute == 0 and s[0].h.day == 2);
 }
 
 @Table(.{ .name = "people_enc" })

@@ -364,7 +364,7 @@
 | ${name}: table sharding / routes inserts by the sharding key and prunes the tables a query reads | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: table sharding / prunes month tables by range and updates or deletes table by table | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / compares null-safely | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / truncates dates to a unit | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / truncates dates to a unit | 已移植 | 三个包的“日期截断” | query.dates |
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / locks rows with NOWAIT and SKIP LOCKED | 已移植 | PG / MySQL 的 upsert 选项测试后半 | SQLite 报 unsupported |
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / rolls up subtotals and a grand total | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / cubes every combination of the keys | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
