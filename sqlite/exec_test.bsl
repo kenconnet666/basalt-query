@@ -1029,6 +1029,10 @@ test "upsert 的选项：merge 指定字段、ignore、only_if_newer（照 easy-
     try #expect(try update_many(a, &db, UpUser, many[0..]) == 2);
     const after_many = try fetch(a, &db, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
     try #expect(after_many[0].name == "m1" and after_many[0].age == 50 and after_many[1].name == "m2" and after_many[1].age == 60);
+    // SQLite 没有行锁：for_update 报错（不悄悄当普通查询）
+    if (fetch(a, &db, (from u in users select u.id).for_update())) |_| try #expect(false) else |e| try #expect(e == error.unsupported);
+    const rest = try fetch(a, &db, (from u in users orderby u.id select u.id).skip(1));
+    try #expect(rest.len == 1 and rest[0] == 2);
 }
 
 @Table(.{ .name = "sv_posts" })

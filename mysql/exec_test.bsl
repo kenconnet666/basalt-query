@@ -645,6 +645,24 @@ test "upsert 的选项：merge 指定字段、ignore、only_if_newer（照 easy-
     try #expect(try update_many(a, &conn, UpUser, many[0..]) == 2);
     const after_many = try fetch(a, &conn, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
     try #expect(after_many[0].name == "m1" and after_many[0].age == 50 and after_many[1].name == "m2" and after_many[1].age == 60);
+    // 行锁：conn 的事务锁住 1 号；另一个连接 SKIP LOCKED 跳过它、NOWAIT 立即报错
+    const s1 = session(&conn, .{});
+    var holder = try s1.begin(a, .{});
+    defer holder.rollback();
+    _ = try holder.session.fetch(a, (from u in users where u.id == 1 select u.id).for_update());
+    var conn2 = open(testing.allocator()) ?? return;
+    defer conn2.close();
+    const s2 = session(&conn2, .{});
+    var other = try s2.begin(a, .{});
+    defer other.rollback();
+    const free = try other.session.fetch(a, (from u in users orderby u.id select u.id).for_update_skip_locked());
+    try #expect(free.len == 1 and free[0] == 2);
+    if (other.session.fetch(a, (from u in users where u.id == 1 select u.id).for_update_nowait())) |_| try #expect(false) else |_| {}
+    other.rollback();
+    holder.rollback();
+    // 只有 skip：MySQL 要补一个很大的 LIMIT（不认 LIMIT -1）
+    const rest = try fetch(a, &conn, (from u in users orderby u.id select u.id).skip(1));
+    try #expect(rest.len == 1 and rest[0] == 2);
 }
 
 @Table(.{ .name = "sv_posts" })

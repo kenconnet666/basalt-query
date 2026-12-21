@@ -9,7 +9,7 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
-import .plan.{Value, Select, SelectItem, TableRef};
+import .plan.{Value, Select, SelectItem, TableRef, LockMode};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
 import .translate.{translate_sym, apply_agg, plan_nested, check_tree, Tree, Var, Agg};
@@ -26,10 +26,32 @@ pub fn Query(R: type, K: type) type {
         base: Select, // tree 在编译期翻好的 Plan（参数是占位）；take / skip / 聚合在运行时作用在它上面
         toggle: Toggle = .{}, // 这条查询的拦截器开关（no_interceptor / use_interceptor / with_deleted）
         whole_table: bool = false, // all()：按条件删、改时明确要整张表
+        lock: LockMode = .none, // for_update()：读的时候锁行
         sub: ?SubPlan = null, // 数据源是另一条查询（from t in (from p in posts select …)）：内层的计划，plan 时当派生表
         params: []const Value,
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
         nmetas: usize,
+
+        /// 读的时候锁住读到的行直到事务结束（SELECT … FOR UPDATE；在事务里用）。SQLite 没有行锁，报 unsupported
+        pub fn for_update(self: Query(R, K)) Query(R, K) {
+            var q = self;
+            q.lock = .update;
+            return q;
+        }
+
+        /// 同 for_update，碰到别的事务锁着的行立即报错（NOWAIT），不排队
+        pub fn for_update_nowait(self: Query(R, K)) Query(R, K) {
+            var q = self;
+            q.lock = .update_nowait;
+            return q;
+        }
+
+        /// 同 for_update，跳过别的事务锁着的行（SKIP LOCKED）：几个工作者从同一张表领任务
+        pub fn for_update_skip_locked(self: Query(R, K)) Query(R, K) {
+            var q = self;
+            q.lock = .update_skip_locked;
+            return q;
+        }
 
         /// 按条件删、改（delete_where / update_where）时明确要整张表：查询里没写 where 的不加 all() 报 no_where_condition，
         /// 免得少写一句条件就删光、改光
@@ -123,7 +145,7 @@ pub fn Query(R: type, K: type) type {
         fn aggregate(self: Query(R, K), R2: type, kind: Agg) Query(R2, K) {
             var t = self.tree;
             t.agg = kind;
-            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub };
+            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub, .lock = self.lock };
         }
 
         // ---- 查询值当数据源：from t in (from p in posts select .{ … }) where … select …（编译器看到 Entity 和 run_query 就当 SQL 源）
@@ -154,6 +176,7 @@ pub fn Query(R: type, K: type) type {
             var sel = self.base;
             sel.bound = self.params;
             sel.toggle = self.toggle;
+            sel.lock = self.lock;
             if (self.sub) |s| sel.from = try s.derived(a, sel.from.alias);
             if (self.tree.agg != .none) return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
             sel.limit = self.tree.limit;

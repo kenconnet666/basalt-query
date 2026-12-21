@@ -33,7 +33,8 @@ pub const mysql_dialect = Dialect{
     .placeholder = .question,
     .quote_open = '`',
     .quote_close = '`',
-    .caps = .{ .right_join = true, .window = true },
+    .caps = .{ .right_join = true, .window = true, .row_locks = true },
+    .no_limit = "18446744073709551615", // 只有 OFFSET 时：MySQL 不认 LIMIT -1（官方文档的写法）
     .func_name = func_name,
     .offset_needs_limit = true,
     .max_params = 65535,

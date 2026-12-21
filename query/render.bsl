@@ -365,7 +365,8 @@ const Printer = struct {
         if (sel.limit) |n| {
             self.put(fmt.alloc_print(self.a, $" LIMIT {n}"));
         } else if (sel.offset != null and self.d.offset_needs_limit) {
-            self.put(" LIMIT -1");
+            self.put(" LIMIT ");
+            self.put(self.d.no_limit);
         }
         if (sel.offset) |n| self.put(fmt.alloc_print(self.a, $" OFFSET {n}"));
     }
@@ -386,6 +387,15 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
         }
     }
     p.from_tail(sel);
+    if (sel.lock != .none) {
+        if (!d.caps.row_locks) p.fail(fmt.alloc_print(a, $"{d.name} has no row locks (FOR UPDATE)"));
+        p.put(switch (sel.lock) {
+            .update => " FOR UPDATE",
+            .update_nowait => " FOR UPDATE NOWAIT",
+            .update_skip_locked => " FOR UPDATE SKIP LOCKED",
+            .none => "",
+        });
+    }
     return finish(&p);
 }
 

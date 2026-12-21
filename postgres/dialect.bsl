@@ -33,7 +33,7 @@ pub const postgres_dialect = Dialect{
     .placeholder = .dollar_n,
     .quote_open = '"',
     .quote_close = '"',
-    .caps = .{ .full_join = true, .right_join = true, .returning = true, .window = true },
+    .caps = .{ .full_join = true, .right_join = true, .returning = true, .window = true, .row_locks = true },
     .func_name = func_name,
     .offset_needs_limit = false,
     .func_sql = ansi_func_sql,
