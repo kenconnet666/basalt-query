@@ -297,7 +297,7 @@
 | ${name}: queries / filters through navigations and implicit subqueries | 已移植 | 导航的 LEFT JOIN、any / count 的测试 |  |
 | ${name}: queries / selects nullable navigations, aggregates and nested objects | 已移植 | 三个包的“条件的组合；导航套导航的子查询”后半 | 替身推类型、rel_agg、#is_anon 拼回 |
 | ${name}: queries / assembles object trees with toList, nested two levels | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | 一层一条 IN 子查询 |
-| ${name}: queries / includes navigations on whole rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / includes navigations on whole rows | 已移植 | 三个包的“条件的组合；导航套导航的子查询”里 | select 里的整个实体 + 导航 + 嵌套投影 select p |
 | ${name}: queries / groups with conditional aggregates and having | 已移植 | group … into g 的测试（HAVING） |  |
 | ${name}: queries / pages with a total count | 已移植 | 三个包的窗口函数测试（page） | 分组、去重的总数包成派生表 |
 | ${name}: queries / reuses builders without leaking state | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | 查询是值；加了 any() |

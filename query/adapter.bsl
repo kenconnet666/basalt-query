@@ -28,6 +28,7 @@ import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
 import .crypt.{DataKey, ColXform, Decrypting};
 import .attrs.{Auto};
+import .decode.{decode_row, decode_keyed, decode_keyed2};
 
 pub fn Adapter(C: type, comptime d: Dialect) type {
     return struct {
@@ -587,7 +588,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 defer cur.deinit();
                 var out = List(sql.Keyed(Row, Key)).init(a);
                 while (try cur.next()) {
-                    out.push(try sql.decode_keyed_owned(a, Row, Key, &cur));
+                    out.push(try decode_keyed(a, Row, Key, &cur));
                 }
                 return out.to_owned_slice();
             }
@@ -598,7 +599,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 defer cur.deinit();
                 var out = List(sql.Keyed2(Row, Key, Own)).init(a);
                 while (try cur.next()) {
-                    out.push(try sql.decode_keyed2_owned(a, Row, Key, Own, &cur));
+                    out.push(try decode_keyed2(a, Row, Key, Own, &cur));
                 }
                 return out.to_owned_slice();
             }
@@ -721,7 +722,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 while (try cur.next()) out.push(try sql.read_column(Row, &dr, 0));
                 return out.to_owned_slice();
             }
-            while (try cur.next()) out.push(try sql.decode_owned(a, Row, &dr));
+            while (try cur.next()) out.push(try decode_row(a, Row, &dr));
             return out.to_owned_slice();
         }
 
@@ -786,7 +787,7 @@ pub fn RowStream(Rows: type, Row: type) type {
             self.n += 1;
             var dr = Decrypting(Rows){ .inner = &self.cur, .a = self.a, .cols = self.cols, .keys = self.keys }; // 每一行现做：包装里指着游标，不放进结构体（结构体按值返回，指针会失效）
             if (self.single_json) return try sql.read_column(Row, &dr, 0);
-            return try sql.decode_owned(self.a, Row, &dr);
+            return try decode_row(self.a, Row, &dr);
         }
 
         pub fn deinit(self: *Self) void {

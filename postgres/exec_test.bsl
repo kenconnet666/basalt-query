@@ -1234,6 +1234,10 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     try #expect(by_latest.len == 1 and by_latest[0] == "bob");
     const latest_u = try fetch(a, &conn, from u in users orderby u.id select .{ .name = u.name, .latest = u.latest_post.title });
     try #expect(latest_u[0].latest.! == "hi" and latest_u[2].latest == null);
+    // include：整行带上关联的行——整个实体（展开成列再读回）、多对一的导航（没配上是 null）、一对多的列表（select p 是整行）
+    const inc = try fetch(a, &conn, from u in users where u.id <= 3 orderby u.id select .{ .user = u, .company = u.company, .posts = from p in u.posts orderby p.id select p });
+    try #expect(inc.len == 3 and inc[0].user.name == "alice" and inc[0].user.age == 30 and inc[0].company.!.name == "acme" and inc[1].company.!.name == "globex" and inc[2].company == null);
+    try #expect(inc[0].posts.items.len == 1 and inc[0].posts.items[0].title == "hi" and inc[0].posts.items[0].user_id == 1 and inc[2].posts.items.len == 0);
     // 函数库：转换、nullif（if … null）、文字模板（插值）、带 NULL 的 max / min（?? 写明）、不以 … 开头
     const fx = try fetch(a, &conn, from u in users where u.name == "alice" select .{
         .dbl = u.age as f64,
