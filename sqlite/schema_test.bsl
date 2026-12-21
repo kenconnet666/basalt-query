@@ -295,3 +295,20 @@ test "只改变了的列（对照 changes(before, after)）：没变不发语句
     stale.title = "c";
     if ((try db.update(VDoc).changes(v0, stale)).expect_rows(1).execute()) |_| try #expect(false) else |e| try #expect(e == error.unexpected_rows); // 拿着旧版本改不到
 }
+
+test "按条件改带版本（对照 withVersion）：条件带版本、写下一个；版本对不上报 optimistic_lock_failed" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try db.create_table(VDoc);
+    _ = try db.insert(VDoc).values(&.{.{ .id = 0, .title = "a", .rev = 0 }}).execute();
+    try #expect(try db.from(VDoc).where(|x| => x.id == 1).with_version(0).set(.{ .title = "b" }) == 1);
+    const got = (try db.find(VDoc, 1)).!;
+    try #expect(got.title == "b" and got.rev == 1);
+    if (db.from(VDoc).where(|x| => x.id == 1).with_version(0).set(.{ .title = "c" })) |_| try #expect(false) else |e| try #expect(e == error.optimistic_lock_failed);
+    try #expect(try db.from(VDoc).where(|x| => x.id == 1).select(|x| => .{ .title = "z" }).with_version(1).update() == 1);
+    try #expect((try db.find(VDoc, 1)).!.rev == 2);
+}

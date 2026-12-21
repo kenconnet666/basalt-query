@@ -525,6 +525,29 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         s: Session,
                         q: Q,
                         expect: ?u64 = null, // expect_rows(n)：按条件写改到的行数不是 n 报 unexpected_rows
+                        version: ?i64 = null, // with_version(v)：按条件改时带上版本条件、写下一个版本
+
+                        /// 按条件改带乐观锁（对照 easy-query 的 withVersion）：条件加上 版本列 = v，版本列写 v + 1；一行都没改到报 optimistic_lock_failed
+                        pub fn with_version(self: Bound(Q), v: i64) Bound(Q) {
+                            var b = self;
+                            b.version = v;
+                            return b;
+                        }
+
+                        // with_version：计划的条件加上版本、写入时版本列写下一个
+                        fn versioned(self: Bound(Q), sel: *Select, w: *WriteCtx) !void {
+                            const v = self.version ?? return;
+                            const meta = MetaOf(Q.Target).get();
+                            if (meta.version < 0) return error.no_version_column;
+                            const vc = bin(self.s.a, .eq, col_of(sel.from.alias, meta.fields[meta.version as usize].column), .{ .value = .{ .int = v } });
+                            sel.where = if (sel.where) |x| bin(self.s.a, .and_, x, vc) else vc;
+                            w.version_to = v + 1;
+                        }
+
+                        fn lock_checked(self: Bound(Q), n: u64) !u64 {
+                            if (self.version != null and n == 0) return error.optimistic_lock_failed;
+                            return expected(self.expect, n);
+                        }
 
                         // ---- 运行时的修饰（转给查询值；子句由编译器拼好了，这些接在后面）
                         fn with_q(self: Bound(Q), q: Q) Bound(Q) {
@@ -715,12 +738,13 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             comptime set_fields_check(E, Q.Row);
                             const a = self.s.a;
                             try self.q.check_bulk();
-                            const sel = try self.q.plan(a);
-                            const w = try self.s.wctx(a, sel.toggle);
+                            var sel = try self.q.plan(a);
+                            var w = try self.s.wctx(a, sel.toggle);
+                            try self.versioned(&sel, &w);
                             const before = try self.s.before_where(a, E, sel, w);
                             const n = (try self.s.exec(w, try update_set_stmt(E, a, d, comptime field_names_any(Q.Row), sel, w))).affected;
                             try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
-                            return expected(self.expect, n);
+                            return self.lock_checked(n);
                         }
 
                         /// 按条件改成给的值：`db.query(from u in users where u.age < 18 select u).set(.{ .status = "minor" })`；返回改了几行
@@ -728,12 +752,13 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             const E = Q.Target;
                             const a = self.s.a;
                             try self.q.check_bulk();
-                            const sel = try self.q.plan(a);
-                            const w = try self.s.wctx(a, sel.toggle);
+                            var sel = try self.q.plan(a);
+                            var w = try self.s.wctx(a, sel.toggle);
+                            try self.versioned(&sel, &w);
                             const before = try self.s.before_where(a, E, sel, w);
                             const n = (try self.s.exec(w, try update_where_stmt(E, a, d, sets, sel, w))).affected;
                             try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
-                            return expected(self.expect, n);
+                            return self.lock_checked(n);
                         }
 
                         /// 按条件改 JSON 列 field 的几处（json_set / jsonb_set / JSON_SET，一条 UPDATE），返回改了几行

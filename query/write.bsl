@@ -101,10 +101,15 @@ pub const WriteCtx = struct {
     keys: []const DataKey = &.{},
     seen: ?*List(Values) = null, // 给了就记下写了什么（拦截器处理完、加密之前的明文；WriteEvent.values）
     ignore_version: bool = false, // 按主键改时不管 @Version（不带版本条件、不动版本列；对照 easy-query 的 ignoreVersion）
+    version_to: ?i64 = null, // 按条件改的 with_version(v)：版本列写成它（v + 1）
 };
 
 // 记下这份值（明文），再加密
 fn finish_values(a: mem.Allocator, meta: *const Meta, v: *Values, w: WriteCtx) !void {
+    if (w.version_to) |nv| {
+        if (meta.version < 0) return error.no_version_column;
+        v.set(meta.fields[meta.version as usize].name, .{ .int = nv });
+    }
     if (w.seen) |s| s.push(v.clone());
     try seal_values(a, meta, v, w.keys);
 }
