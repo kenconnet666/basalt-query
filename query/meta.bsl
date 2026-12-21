@@ -20,6 +20,8 @@ pub const RelMeta = struct {
     through_from: []const []const u8,
     through_to: []const []const u8,
     skip_interceptors: []const []const u8 = &.{}, // 沿这个关系读目标表时关掉的拦截器
+    order_by: []const []const u8 = &.{}, // one_of_many：按这几个字段排序取第一行
+    descending: bool = false,
 };
 
 pub const Meta = struct {
@@ -208,6 +210,8 @@ fn build_rels(E: type) [comptime rel_count(E)]RelMeta {
                 .through_from = #field(E.relations, f.name).through_from,
                 .through_to = #field(E.relations, f.name).through_to,
                 .skip_interceptors = #field(E.relations, f.name).skip_interceptors,
+                .order_by = #field(E.relations, f.name).order_by,
+                .descending = #field(E.relations, f.name).descending,
             };
         }
     }

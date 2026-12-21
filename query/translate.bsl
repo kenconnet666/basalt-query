@@ -209,12 +209,33 @@ const Tr = struct {
         self.next_alias += 1;
         var on: ?Expr = null;
         var i: usize = 0;
-        while (i < r.from.len) {
-            const l = col_of(base.alias, column_of(base.meta, r.from[i]));
+        const n = r.from.len.max(r.to.len); // 没写的一边是它自己的主键（belongs_to 的 to、has_one 的 from）
+        while (i < n) {
+            const l = col_of(base.alias, column_of(base.meta, if (r.from.len > i) r.from[i] else base.meta.pk[i]));
             const rr = col_of(alias, column_of(target, if (r.to.len > i) r.to[i] else target.pk[i]));
             const eq = bin(self.a, .eq, l, rr);
             on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
             i += 1;
+        }
+        if (r.kind == .one_of_many) { // 只连排序取第一行的那一行：目标的主键 = (SELECT 主键 FROM 目标 x WHERE 外键 = 父键 ORDER BY … LIMIT 1)
+            if (target.pk.len != 1) return error.nested_needs_single_pk;
+            const pick = alias_name(self.a, self.next_alias);
+            self.next_alias += 1;
+            var cond: ?Expr = null;
+            i = 0;
+            while (i < n) {
+                const eq = bin(self.a, .eq, col_of(pick, column_of(target, if (r.to.len > i) r.to[i] else target.pk[i])), col_of(base.alias, column_of(base.meta, if (r.from.len > i) r.from[i] else base.meta.pk[i])));
+                cond = if (cond) |c| bin(self.a, .and_, c, eq) else eq;
+                i += 1;
+            }
+            cond = and_live(self.a, cond, hook_skipping(self.a, target, pick, r.skip_interceptors));
+            const order = mem.alloc(self.a, Order, r.order_by.len);
+            for f, k in r.order_by, [0..) {
+                order[k] = .{ .expr = col_of(pick, column_of(target, f)), .desc = r.descending };
+            }
+            const sel = Select{ .items = mem.dupe(self.a, SelectItem, &.{.{ .expr = col_of(pick, column_of(target, target.pk[0])) }}), .from = .{ .name = target.table, .alias = pick }, .where = cond, .order = order, .limit = 1 };
+            const eq = bin(self.a, .eq, col_of(alias, column_of(target, target.pk[0])), subquery(self.a, sel));
+            on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
         }
         self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).! });
         self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });

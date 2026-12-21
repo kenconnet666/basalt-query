@@ -11,7 +11,7 @@ import query;
 import query.win;
 import query.dates;
 import query.nulls;
-import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, Encrypted, DataKey, Column};
+import query.{Table, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, one_of_many, Encrypted, DataKey, Column};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -591,6 +591,15 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
         if (n == 1) try #expect(r.title == "orm tips");
     }
     try #expect(n == 4 and ids == 10);
+    // QUALIFY：窗口函数的结果放进派生表再过滤、数、分页；派生表里的 take 在外层排序之前生效
+    const by_amount = from p in posts select .{ .id = p.id, .user_id = p.user_id, .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.amount)) };
+    const best = try fetch(a, &conn, from t in by_amount where t.rn == 1 orderby t.id select t.id);
+    try #expect(best.len == 2 and best[0] == 2 and best[1] == 4);
+    try #expect(try scalar(a, &conn, (from t in by_amount where t.rn == 1 select t.id).count()) == 2);
+    const ranked_page = try page(a, &conn, from t in by_amount orderby t.id select t.id, 2, 3);
+    try #expect(ranked_page.total == 4 and ranked_page.rows.len == 1 and ranked_page.rows[0] == 4);
+    const first_two = try fetch(a, &conn, from t in (from p in posts orderby p.id select .{ .id = p.id }).take(2) orderby t.id descending select t.id);
+    try #expect(first_two.len == 2 and first_two[0] == 2 and first_two[1] == 1);
     // 分页带总行数：第 2 页每页 3 行只剩 1 行；超出最后一页是空的；分组的总数数的是组（包成派生表）；去重的也是
     const pg = try page(a, &conn, from p in posts where p.id > 0 orderby p.id select p.id, 2, 3);
     try #expect(pg.total == 4 and pg.rows.len == 1 and pg.rows[0] == 4);
@@ -1088,6 +1097,7 @@ const DnUser = struct {
     pub const relations = comptime .{
         .company = belongs_to(DnCompany, .{ .from = &.{"company_id"} }),
         .posts = has_many(DnPost, .{ .to = &.{"user_id"} }),
+        .latest_post = one_of_many(DnPost, .{ .to = &.{"user_id"}, .order_by = &.{"id"}, .descending = true }),
     };
 };
 
@@ -1100,6 +1110,7 @@ const DnPost = struct {
     pub const relations = comptime .{
         .comments = has_many(DnComment, .{ .to = &.{"post_id"} }),
         .user = belongs_to(DnUser, .{ .from = &.{"user_id"} }),
+        .latest_comment = one_of_many(DnComment, .{ .to = &.{"post_id"}, .order_by = &.{"id"}, .descending = true }),
     };
 };
 
@@ -1175,4 +1186,11 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     try #expect(latest[0].latest.! == "hi" and latest[1].latest.! == "yo" and latest[2].latest == null);
     const yo = try fetch(a, &conn, from u in users where (from p in u.posts orderby p.id select p.title).first() == "yo" select u.name);
     try #expect(yo.len == 1 and yo[0] == "bob");
+    // one_of_many：一对多里排序取第一行，当一对一读（LEFT JOIN，ON 里挑那一行的主键）；select、where 都能用
+    const latest_c = try fetch(a, &conn, from p in dn_posts orderby p.id select .{ .id = p.id, .last = p.latest_comment.body });
+    try #expect(latest_c.len == 2 and latest_c[0].last.! == "thanks" and latest_c[1].last == null);
+    const by_latest = try fetch(a, &conn, from u in users where u.latest_post.title == "yo" select u.name);
+    try #expect(by_latest.len == 1 and by_latest[0] == "bob");
+    const latest_u = try fetch(a, &conn, from u in users orderby u.id select .{ .name = u.name, .latest = u.latest_post.title });
+    try #expect(latest_u[0].latest.! == "hi" and latest_u[2].latest == null);
 }

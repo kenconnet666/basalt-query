@@ -59,6 +59,9 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：`one_of_many(Post, .{ .to, .order_by, .descending })`：一对多里排序取第一行当一对一读（LEFT JOIN，ON 里“主键 = 排序取第一行的主键”的标量子查询），select / where 都能用；
+  顺手修了导航的连接条件：没写 from（has_one）时用基的主键（原来 ON 里没有关联条件）。QUALIFY（窗口函数的结果放进派生表再过滤、数、分页）补了测试；
+  `(查询).take(2)` 这种查询上的方法的结果也能当源（编译器的 is_source_expr）。三个真库测过。
 - 2026-12-21：关系上的 `all(|p| => …)`（NOT EXISTS … AND NOT）、`count_distinct(|p| => …)`（COUNT(DISTINCT …)）；标量子查询 `(from p in u.posts orderby … select 值).first()` / `.at(i)`
   （`Tree.scalars`，`(SELECT 值 … ORDER BY … LIMIT 1 OFFSET i)`，select / where 都能用，i 是字面量）。translate 里 any / count / 聚合 / 标量子查询共用 `related`。三个真库测过。
 - 2026-12-21：`q.any()`（scalar 取 bool）：`SELECT COUNT(*) > 0 FROM (原查询 LIMIT 1) x`，碰到第一行就停；`skip` 算数（skip 10 以后还有没有），take(0) 是 false。

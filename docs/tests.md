@@ -383,10 +383,10 @@
 | ${name}: column rules / encrypts transparently, including in equality conditions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / groupJoin: aggregates over a grouped LEFT JOIN match the correlated subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / implicit subqueries: all, at(i), countDistinct (official sub-query/README) | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | at(i) 写成 (from … select 值).at(i) |
-| ${name}: subqueries, derived tables, unions and CTEs / oneOfMany: a to-many navigation picks one row and reads like a to-one | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / oneOfMany: a to-many navigation picks one row and reads like a to-one | 已移植 | 三个包的测试 | one_of_many 关系 |
 | ${name}: subqueries, derived tables, unions and CTEs / uses a subquery in in(...) and as a scalar | 部分移植 | nav 测试的 x in 子查询 | in 做了，标量子查询没做 |
 | ${name}: subqueries, derived tables, unions and CTEs / rejects subqueries that do not select exactly one column | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: subqueries, derived tables, unions and CTEs / filters on window results through a derived table (QUALIFY) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / filters on window results through a derived table (QUALIFY) | 已移植 | 三个包的测试 | 查询当源 |
 | ${name}: subqueries, derived tables, unions and CTEs / unions and unionAlls queries, aligning columns by name | 已移植 | 三个包的“空值也能比的相等”后半 | union_all / union_distinct；列对齐靠行类型一样（编译期） |
 | ${name}: subqueries, derived tables, unions and CTEs / rejects unions whose members differ in columns or carry ordering | 已移植 | 三个包的“空值也能比的相等”后半 | 行类型不一样是编译错误；成员有排序、分页报 union_member_ordered |
 | ${name}: subqueries, derived tables, unions and CTEs / registers CTEs and joins them with real entities, chaining one on another | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
