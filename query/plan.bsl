@@ -170,7 +170,7 @@ pub const Hook = struct {
 /// 两个值的 least / greatest（查询里的 x.min(y) / x.max(y)）和聚合的 min / max 是不同的函数；octet_length 是字节数（同内存里的 s.len）
 /// 日期截断（query.dates）：trunc_* 是 Date → Date，ts_trunc_* 是 DateTime → DateTime
 /// 日期的：year … second 取一部分（Date / DateTime 的同名字段），add_days(d, n)、to_days(d)（1970-01-01 起的天数）同 std.core.time.Date 的方法
-pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, substr, concat, same, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter, ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, count, sum, min, max, avg, count_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal }; // cast_*：查询里的 x as 类型
+pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, day_of_year, weekday, substr, concat, same, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter, ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, count, sum, min, max, avg, count_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal }; // cast_*：查询里的 x as 类型
 
 pub const Call = struct { func: Func, args: []const Expr };
 

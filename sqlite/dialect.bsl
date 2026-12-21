@@ -26,7 +26,7 @@ fn func_name(f: Func) ?[]const u8 {
         .join_text => null, // func_sql 的模板：GROUP_CONCAT / string_agg
         .cast_int, .cast_float, .cast_text, .cast_decimal => null, // func_sql 的模板：CAST(x AS 各家的类型名)
         .substr => "substr", // 从 1 数、按字符
-        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat, .same => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .day_of_year, .weekday, .concat, .same => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour => null, // 日期截断：func_sql 的模板
     };
 }
@@ -57,6 +57,12 @@ fn sqlite_func_sql(f: Func) ?[]const u8 {
         .minute => "CAST(strftime('%M', $1) AS INTEGER)",
         .second => "CAST(strftime('%S', $1) AS INTEGER)",
         .add_days => "date($1, ($2) || ' days')",
+        .add_months => "date($1, ($2) || ' months')", // 月底：SQLite 往后溢出（1-31 加一个月是 3-03），PG / MySQL 取月底
+        .ts_add_seconds => "strftime('%Y-%m-%dT%H:%M:%SZ', $1, ($2) || ' seconds')", // 写成库里存的样子（ISO、Z）
+        .ts_add_months => "strftime('%Y-%m-%dT%H:%M:%SZ', $1, ($2) || ' months')",
+        .ts_seconds_between => "(CAST(strftime('%s', $2) AS INTEGER) - CAST(strftime('%s', $1) AS INTEGER))",
+        .day_of_year => "CAST(strftime('%j', $1) AS INTEGER)",
+        .weekday => "((CAST(strftime('%w', $1) AS INTEGER) + 6) % 7)", // 星期一是 0
         .to_days => "CAST(julianday($1) - 2440587.5 AS INTEGER)",
         .concat => "($1 || $2)",
         .same => "($1 IS $2)",

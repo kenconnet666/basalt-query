@@ -2143,6 +2143,37 @@ test "值对象（@Embed）：展开成带前缀的列，建表、写入、读�
     try #expect(again.work.!.city == "Milan" and again.work.!.zip.! == "20100" and again.home.city == "Rome");
 }
 
+const DtEv = query.Entity(query.table("dt_events").fields(.{ .id = col.bigint().pk().auto(), .at = col.datetime(), .day = col.date() }));
+
+test "日期函数（对照 date functions）：加时分秒 / 月 / 年、差、星期、一年里第几天，条件里也能用" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const orm = session(App, a, &conn);
+    _ = orm.drop_table(DtEv) catch {};
+    try orm.create_table(DtEv);
+    const t0 = try time.DateTime.parse("2026-01-31T03:04:05Z");
+    _ = try orm.insert(DtEv).values(&.{.{ .id = 0, .at = t0, .day = .{ .year = 2026, .month = 1, .day = 31 } }}).execute();
+    const rows = try orm.from(DtEv).select(|e| => .{
+        .later = e.at.add_hours(2).add_minutes(30),
+        .months = e.at.add_months(2),
+        .doy = e.at.day_of_year(),
+        .wd = e.day.weekday(),
+        .dm = e.day.add_years(1),
+        .secs = e.at.seconds_until(e.at.add_minutes(90)),
+        .days = e.day.days_until(e.day.add_days(10)),
+    }).to_list();
+    try #expect(rows.len == 1);
+    const r = rows[0];
+    try #expect(r.later.hour == 5 and r.later.minute == 34);
+    try #expect(r.months.month == 3 and r.months.day == 31);
+    try #expect(r.doy == 31 and r.wd == 5); // 2026-01-31 是星期六（星期一是 0）
+    try #expect(r.dm.year == 2027 and r.secs == 5400 and r.days == 10);
+    try #expect(try orm.from(DtEv).where(|e| => e.at.add_hours(1) > e.at and e.day.add_months(1).day_of_year() > 31).count() == 1);
+}
+
 // 这个文件的实体之间的关系
 pub const App = query.Schema(.{ Article, Note, FnPerson, ScopedOrder, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, Kinds, Customer }, .{
     .Article = .{ .tags = query.many_to_many(Tag, .{ .through = PostTag, .through_from = .post_id, .through_to = .tag_id }) },

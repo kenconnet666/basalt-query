@@ -97,6 +97,12 @@ pub fn ansi_func_sql(f: Func) ?[]const u8 {
         .minute => "CAST(EXTRACT(MINUTE FROM $1) AS INTEGER)",
         .second => "CAST(EXTRACT(SECOND FROM $1) AS INTEGER)",
         .add_days => "($1 + CAST($2 AS INTEGER))",
+        .add_months => "CAST($1 + ($2) * INTERVAL '1 month' AS DATE)",
+        .ts_add_seconds => "($1 + ($2) * INTERVAL '1 second')",
+        .ts_add_months => "($1 + ($2) * INTERVAL '1 month')",
+        .ts_seconds_between => "CAST(EXTRACT(EPOCH FROM ($2 - $1)) AS BIGINT)",
+        .day_of_year => "CAST(EXTRACT(DOY FROM $1) AS INTEGER)",
+        .weekday => "(CAST(EXTRACT(ISODOW FROM $1) AS INTEGER) - 1)", // 星期一是 0
         .to_days => "($1 - DATE '1970-01-01')",
         .concat => "($1 || $2)",
         .same => "($1 IS NOT DISTINCT FROM $2)",
@@ -156,7 +162,7 @@ fn ansi_func(f: Func) ?[]const u8 {
         .join_text => null, // func_sql 的模板：GROUP_CONCAT / string_agg
         .cast_int, .cast_float, .cast_text, .cast_decimal => null, // func_sql 的模板：CAST(x AS 各家的类型名)
         .substr => "substr", // 从 1 数、按字符
-        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .concat, .same => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .day_of_year, .weekday, .concat, .same => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour => null, // 日期截断：func_sql 的模板
     };
 }

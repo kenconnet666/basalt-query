@@ -7,19 +7,19 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 193 |
+| 待移植 | 192 |
 | 重写 | 31 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 107 |
+| 已移植 | 108 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 54 | 同一批用例在各方言的真库上跑（suite.ts） |
-| 共用套件 | 待移植 | 70 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 55 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 69 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -398,7 +398,7 @@
 | ${name}: subqueries, derived tables, unions and CTEs / runs recursive CTEs | 已移植 | 三个库的 exec_test.bsl recursive(…) | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / string functions: pad, trim, compare, notStartsWith, text template | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / math functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: function library (official func/*) / date functions: parts, format, add, diff, now | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: function library (official func/*) / date functions: parts, format, add, diff, now | 已移植 | 三个库的 exec_test.bsl 日期函数 | std.core.time 的方法照写：add_seconds / minutes / hours / days / months / years、seconds_until、days_until、weekday、day_of_year。还没做：按格式成文字（format）、now() |
 | ${name}: function library (official func/*) / greatest / least ignore NULL | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / joining: in groups, on navigations and on group joins | 已移植 | 三个库：g.join_text(|p| => p.title, "|")、u.posts.join_text(…) | GROUP_CONCAT / string_agg；分隔符是字符串字面量。还没做：拼的先后（orderBy）、groupJoin 那一种 |
 | ${name}: function library (official func/*) / json functions: element, text, length, has (official func/json) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
