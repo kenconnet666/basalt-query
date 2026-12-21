@@ -246,9 +246,9 @@ fn bulk_where(a: mem.Allocator, meta: *const Meta, sel: Select) !?Expr {
     if (meta.pk.len != 1) return error.limited_write_needs_single_pk;
     const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
     const inner = mem.create(a, Select);
-    inner.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of(sel.from.alias, pk), .alias = "k" }}), .from = sel.from, .where = sel.where, .order = sel.order, .limit = sel.limit, .offset = sel.offset };
+    inner.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of(sel.from.alias, pk), .alias = "k" }}), .from = sel.from, .where = sel.where, .order = sel.order, .limit = sel.limit, .offset = sel.offset, .bound = sel.bound };
     const outer = mem.create(a, Select);
-    outer.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of("x", "k"), .alias = "k" }}), .from = .{ .name = "", .alias = "x", .sub = inner } };
+    outer.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of("x", "k"), .alias = "k" }}), .from = .{ .name = "", .alias = "x", .sub = inner }, .bound = sel.bound };
     const l = mem.create(a, InList);
     l.* = .{ .expr = col_of(sel.from.alias, pk), .items = &.{}, .sel = outer };
     return .{ .in_list = l };

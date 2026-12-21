@@ -52,10 +52,13 @@ const Printer = struct {
     }
 
     fn table(self: *Printer, t: TableRef) void {
-        if (t.sub) |sub| {
+        if (t.sub) |sub| { // 派生表：里面的 param(i) 取它自己的参数（当数据源的内层查询有自己的一份）
+            const saved = self.bound;
+            self.bound = sub.bound;
             self.put("(");
             self.select_body(sub.*, false);
             self.put(")");
+            self.bound = saved;
         } else {
             self.ident(t.name);
         }

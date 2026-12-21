@@ -700,6 +700,15 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win，照 
     try #expect(rows[0].running == 10.5 and rows[1].running == 2010.5 and rows[2].running == 1.25 and rows[3].running == 4.25);
     try #expect(rows[0].prev == null and rows[1].prev.! == "orm tips" and rows[3].prev.! == "orm_v2");
     try #expect(rows[0].total == 4 and rows[3].total == 4);
+    // 查询值当数据源（派生表）：每个用户最新的一篇
+    const ranked = from p in posts select .{ .id = p.id, .user_id = p.user_id, .title = p.title, .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.id)) };
+    const latest = try fetch(a, &db, from t in ranked where t.rn == 1 orderby t.user_id select t.title);
+    try #expect(latest.len == 2 and latest[0] == "sql 100%" and latest[1] == "last");
+    // 直接写在 from 里，内外两层都有参数
+    const min_amount: f64 = 2;
+    const top: i64 = 1;
+    const big = try fetch(a, &db, from t in (from p in posts where p.amount >= min_amount select .{ .id = p.id, .amount = p.amount }) where t.id > top orderby t.id select t.id);
+    try #expect(big.len == 2 and big[0] == 2 and big[1] == 4);
 }
 
 // 可复用的条件（设计文档 5.3）：体只是一句 return 的函数，查询里调它时内联翻成 SQL

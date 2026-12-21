@@ -59,6 +59,9 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。还没做：框（ROWS BETWEEN …）、查询值当数据源。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：查询值当数据源（派生表）：`Query(R, K)` 带 `Entity = R`、`meta`、`param`、`run_query`（外层的 Query 记着内层的 SubPlan：编译期的计划、参数、take / skip），
+  外层 plan 时根表换成 `(SELECT … AS 字段名) t0`；渲染派生表时里面的 param(i) 取内层自己的参数。编译器让 from 后面能直接写一条 SQL 源上的查询。
+  内层带聚合、嵌套投影的不行（报错）。三个真库测过（每个用户最新一篇：row_number 加 rn == 1；内外两层都有参数）。
 - 2026-12-21：`upsert(…, opts: UpsertOptions = .{})`：`.merge`（冲突时只改这些字段）、`.ignore`（冲突什么也不做）、`.conflict`（按哪些字段判断冲突，SQLite / PG）、
   `.only_if_newer`（新行这个字段大才改：SQLite / PG 的 DO UPDATE … WHERE，MySQL 用 IF(…) 逐列模拟、判断列最后赋值）。顺手修了 MySQL 没有可改的列时
   `id = id` 在 `AS new` 下有歧义（1052）。三个真库测过。

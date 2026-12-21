@@ -9,7 +9,7 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
-import .plan.{Value, Select};
+import .plan.{Value, Select, SelectItem, TableRef};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
 import .translate.{translate_sym, apply_agg, plan_nested, check_tree, Tree, Var, Agg};
@@ -26,6 +26,7 @@ pub fn Query(R: type, K: type) type {
         base: Select, // tree 在编译期翻好的 Plan（参数是占位）；take / skip / 聚合在运行时作用在它上面
         toggle: Toggle = .{}, // 这条查询的拦截器开关（no_interceptor / use_interceptor / with_deleted）
         whole_table: bool = false, // all()：按条件删、改时明确要整张表
+        sub: ?SubPlan = null, // 数据源是另一条查询（from t in (from p in posts select …)）：内层的计划，plan 时当派生表
         params: []const Value,
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
         nmetas: usize,
@@ -122,13 +123,38 @@ pub fn Query(R: type, K: type) type {
         fn aggregate(self: Query(R, K), R2: type, kind: Agg) Query(R2, K) {
             var t = self.tree;
             t.agg = kind;
-            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table };
+            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub };
+        }
+
+        // ---- 查询值当数据源：from t in (from p in posts select .{ … }) where … select …（编译器看到 Entity 和 run_query 就当 SQL 源）
+
+        pub const Entity = R;
+
+        /// 外层查询的范围变量是内层的结果行：字段就是列（派生表里按字段名起了别名）
+        pub fn meta() *const Meta {
+            return MetaOf(R).get();
+        }
+
+        pub fn param(self: Query(R, K), v: $T) Value {
+            _ = self;
+            return value_of(v);
+        }
+
+        pub fn run_query(self: Query(R, K), comptime tree: Tree, params: []const Value, f: Fn(R) $R2) Query(R2, PkType(R)) {
+            _ = f;
+            comptime {
+                if (has_nested) #compile_error("a query with a nested projection can't be the source of another query");
+                const code = tree_problem(tree, &.{Query(R, K).meta});
+                if (code != 0) #compile_error(problem_message(code));
+            }
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{Query(R, K).meta}), .params = params, .metas = .{ Query(R, K).meta, Query(R, K).meta, Query(R, K).meta }, .nmetas = 1, .sub = .{ .base = self.base, .params = self.params, .toggle = self.toggle, .limit = self.tree.limit, .offset = self.tree.offset, .agg = self.tree.agg, .names = comptime field_names(R) } };
         }
 
         pub fn plan(self: *const Query(R, K), a: mem.Allocator) !Select {
             var sel = self.base;
             sel.bound = self.params;
             sel.toggle = self.toggle;
+            if (self.sub) |s| sel.from = try s.derived(a, sel.from.alias);
             if (self.tree.agg != .none) return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
             sel.limit = self.tree.limit;
             sel.offset = self.tree.offset;
@@ -297,6 +323,44 @@ fn GroupSrc2(S0: type, S1: type, K: type) type {
             return .{ .tree = tree, .base = comptime base_plan(tree, &.{ S0.meta, S1.meta }), .params = params, .metas = .{ S0.meta, S1.meta, S1.meta }, .nmetas = 2 };
         }
     };
+}
+
+/// 当数据源的那条内层查询：编译期翻好的计划、它自己的参数和 take / skip；外层 plan 时变成派生表 (SELECT … AS 字段名) t0
+pub const SubPlan = struct {
+    base: Select,
+    params: []const Value,
+    toggle: Toggle = .{},
+    limit: ?u64 = null,
+    offset: ?u64 = null,
+    agg: Agg = .none,
+    names: []const []const u8, // 内层结果行的字段名：派生表的列名
+
+    fn derived(self: SubPlan, a: mem.Allocator, alias: []const u8) !TableRef {
+        if (self.agg != .none) return error.aggregate_as_source; // 聚合只剩一行一列，当数据源没有意义
+        var inner = self.base;
+        inner.bound = self.params;
+        inner.toggle = self.toggle;
+        inner.limit = self.limit;
+        inner.offset = self.offset;
+        if (inner.items.len != self.names.len) return error.derived_columns_mismatch;
+        const items = mem.alloc(a, SelectItem, inner.items.len);
+        for it, i in inner.items, [0..) {
+            items[i] = .{ .expr = it.expr, .alias = self.names[i], .enc = it.enc };
+        }
+        inner.items = items;
+        const p = mem.create(a, Select);
+        p.* = inner;
+        return .{ .name = "", .alias, .sub = p };
+    }
+};
+
+// 结构体的字段名（在编译期调：分配落在编译期的格子上，同 base_plan）
+fn field_names(T: type) []const []const u8 {
+    var buf: [1]u8 = undefined;
+    var fb = mem.FixedBuffer.init(&buf);
+    const out = mem.alloc(fb.allocator(), []const u8, #fields(T).len);
+    for f, i in #fields(T), [0..) { out[i] = f.name; }
+    return out;
 }
 
 pub fn Source(E: type) type {
