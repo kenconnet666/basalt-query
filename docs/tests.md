@@ -403,7 +403,7 @@
 | ${name}: explicit joins / returns whole rows grouped by entity name when nothing is selected | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / right joins: keeps every row of the new table, earlier tables become nullable | 已移植 | right join 到 SQL 源 |  |
 | ${name}: explicit joins / joins a subquery as a derived table (official sub-query/join-sub-query) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / cross joins: every pair, conditions in where | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / cross joins: every pair, conditions in where | 已移植 | nav 测试的两个 from | ON 恒真的内连接 |
 | ${name}: explicit joins / joins three tables, filters on joined tables and pages | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / uses navigations of a joined table | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / groups and aggregates across joined tables | 已移植 | join 以后 group |  |

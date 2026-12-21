@@ -943,6 +943,10 @@ test "update_only 只改给的列；按条件改、删的条件里有导航（�
     const of_ada = try fetch(a, &conn, from o in orders where o.user_id in (from u in nav_users where u.name == "ada" select u.id) select o.id);
     try #expect(of_ada.len == 1 and of_ada[0] == 1);
     try #expect(try scalar(a, &conn, (from o in orders where o.user_id in bobs select o.id).count()) == 2);
+    // 两个 from：cross join（条件写在 where 里）；不带条件是每一对
+    const pairs = try fetch(a, &conn, from o in orders from u in nav_users where o.user_id == u.id orderby o.id select .{ .id = o.id, .name = u.name });
+    try #expect(pairs.len == 3 and pairs[0].name == "ada" and pairs[2].name == "bob");
+    try #expect(try scalar(a, &conn, (from o in orders from u in nav_users select o.id).count()) == 6);
     // 条件里有导航（多对一的 LEFT JOIN）：只改、只删 bob 的订单
     const bob = "bob";
     try #expect(try update_where(a, &conn, NavOrder, .{ .total = 0 as i64 }, from o in orders where o.user.name == bob select o.id) == 2);

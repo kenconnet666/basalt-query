@@ -59,6 +59,7 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：两个 from（cross join，每一对，条件写在 where 里）：编译器当 ON 恒真的内连接（拦截器的条件照常进 ON），库不用改。三个真库测过。
 - 2026-12-21：`x in 子查询`（子查询存在变量里或者直接写在 in 后面；not in；能再聚合）：编译器把子查询收起来、`run_query(…, f, &.{ q.as_sub(), … })`
   多给一个参数（默认空的，没用到时调用不变），Query 记着最多 4 个；plan 时成 `Select.subs`，渲染 `IN (SELECT …)` 时里面的参数取子查询自己的。
   不能用外层的范围变量（相关子查询照旧写 any / count）；和 group 一起还不行。三个真库测过。
