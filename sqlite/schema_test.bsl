@@ -409,3 +409,31 @@ test "只读的会话（对照 readonly）：照常查、开事务，写报 read
     if (ro.sql_exec("delete from sc_posts", .{})) |_| try #expect(false) else |e| try #expect(e == error.read_only_session);
     try #expect(try rw.from(Post).count() == 3);
 }
+
+// 提交以后的钩子：第一个出错，第二个照常做；数据已经提交了，错误给 commit 的调用方
+fn commit_with_failing_hook(db: *const A.SessionOf(App), a: mem.Allocator, ran: *i64) !void {
+    var tx = try db.begin(.{});
+    defer tx.rollback();
+    _ = try tx.session.insert(Role).values(&.{.{ .id = 0, .name = "ops" }}).execute();
+    tx.after_commit(#fn_box(a, [] || => {
+        return error.hook_failed;
+    }));
+    tx.after_commit(#fn_box(a, [ran] || => {
+        ran.* += 1;
+    }));
+    try tx.commit();
+}
+
+test "提交以后的钩子出错：数据已经提交，错误给调用方，别的钩子照常做" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    var ran: i64 = 0;
+    if (commit_with_failing_hook(&db, a, &ran)) |_| try #expect(false) else |e| try #expect(e == error.hook_failed);
+    try #expect(ran == 1);
+    try #expect(try db.from(Role).where(|r| => r.name == "ops").count() == 1);
+}

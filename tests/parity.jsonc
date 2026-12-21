@@ -52,5 +52,9 @@
   "packages/test/test/readonly.test.ts::绕过类型的写入在运行时报错": {"status": "ported", "ours": "sqlite/schema_test.bsl 只读的会话", "note": ""},
   "packages/test/test/prepare.test.ts::渲染一次，按不同的参数执行；结果类型与查询一样": {"status": "na", "ours": "", "note": "查询的计划在编译期就翻好了（参数是占位），本来就是“准备好的”；驱动另有语句缓存"},
   "packages/test/test/prepare.test.ts::参数经过列的编码：日期、加密列": {"status": "na", "ours": "", "note": "同上"},
-  "packages/test/test/prepare.test.ts::缺参数、带 toList 导航：报错": {"status": "na", "ours": "", "note": "同上：参数是编译器从 lambda 里取的，缺不了"}
+  "packages/test/test/prepare.test.ts::缺参数、带 toList 导航：报错": {"status": "na", "ours": "", "note": "同上：参数是编译器从 lambda 里取的，缺不了"},
+  "packages/test/test/transaction-hooks.test.ts::钩子只能在事务里登记": {"status": "ported", "ours": "", "note": "after_commit / after_rollback / lock 只在 Tx 上有：会话上调是编译错误"},
+  "packages/test/test/transaction-hooks.test.ts::提交后的钩子出错：数据已提交，错误抛给调用方；别的钩子照常执行": {"status": "ported", "ours": "sqlite/schema_test.bsl 提交以后的钩子出错", "note": ""},
+  "packages/test/test/transaction-hooks.test.ts::begin()：commit 后执行提交后的事，离开作用域自动回滚时执行回滚后的事": {"status": "ported", "ours": "sqlite/exec_test.bsl 事务", "note": "var tx = try db.begin(.{}); defer tx.rollback();"},
+  "packages/test/test/transaction-hooks.test.ts::lock()：SQLite 用一条把主键写回自己的 UPDATE 拿写锁，不经拦截器": {"status": "ported", "ours": "sqlite/exec_test.bsl 事务", "note": "tx.lock(E, key)"}
 }

@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 255 |
+| 待移植 | 251 |
 | 重写 | 31 |
 | 暂缓 | 80 |
 | 不适合 | 18 |
-| 已移植 | 46 |
+| 已移植 | 50 |
 
 ## 按区域
 
@@ -51,8 +51,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 34 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 64 |  |
+| 核心 | 已移植 | 38 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 60 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -854,11 +854,11 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: transaction hooks and lock / 钩子只能在事务里登记 | 待移植 |  |  |
+| sqlite: transaction hooks and lock / 钩子只能在事务里登记 | 已移植 |  | after_commit / after_rollback / lock 只在 Tx 上有：会话上调是编译错误 |
 | sqlite: transaction hooks and lock / 保存点回滚：它登记的提交后的事丢掉、回滚后的事马上执行；成功的保存点并进外层 | 已移植 | sqlite/exec_test.bsl 事务 |  |
-| sqlite: transaction hooks and lock / 提交后的钩子出错：数据已提交，错误抛给调用方；别的钩子照常执行 | 待移植 |  |  |
-| sqlite: transaction hooks and lock / begin()：commit 后执行提交后的事，离开作用域自动回滚时执行回滚后的事 | 待移植 |  |  |
-| sqlite: transaction hooks and lock / lock()：SQLite 用一条把主键写回自己的 UPDATE 拿写锁，不经拦截器 | 待移植 |  |  |
+| sqlite: transaction hooks and lock / 提交后的钩子出错：数据已提交，错误抛给调用方；别的钩子照常执行 | 已移植 | sqlite/schema_test.bsl 提交以后的钩子出错 |  |
+| sqlite: transaction hooks and lock / begin()：commit 后执行提交后的事，离开作用域自动回滚时执行回滚后的事 | 已移植 | sqlite/exec_test.bsl 事务 | var tx = try db.begin(.{}); defer tx.rollback(); |
+| sqlite: transaction hooks and lock / lock()：SQLite 用一条把主键写回自己的 UPDATE 拿写锁，不经拦截器 | 已移植 | sqlite/exec_test.bsl 事务 | tx.lock(E, key) |
 
 ### `packages/test/test/tree.test.ts`（核心）
 
