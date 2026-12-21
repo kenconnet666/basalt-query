@@ -31,25 +31,27 @@ import .render.{Rendered, insert, update, delete, quote_ident};
 import .plan.{Select, SelectItem};
 import sql.{value_of};
 
-// 字段的值 → Value：@Column(.{ .store = .json }) 的写成 JSON 文本（null 是 NULL），别的走 value_of（类型钩子照常）
+// 字段的值 → Value：@Column(.{ .store = .json }) 的写成 JSON 文本、.store = .bytes 的是二进制（null 都是 NULL），别的走 value_of（类型钩子照常）
 fn field_value(E: type, comptime name: []const u8, a: mem.Allocator, x: $T) Value {
-    if (comptime is_json_field(E, name)) {
-        if (#type_kind(T) == .optional) {
-            const v = x ?? return .null_;
-            return .{ .text = json_text(a, v) };
-        }
-        return .{ .text = json_text(a, x) };
+    const st = comptime store_of(E, name);
+    if (st == .json or st == .bytes) {
+        const v = if (#type_kind(T) == .optional) (x ?? return .null_) else x;
+        return if (st == .json) .{ .text = json_text(a, v) } else .{ .bytes = v };
     }
     return value_of(x);
 }
 
-fn is_json_field(E: type, name: []const u8) bool {
+fn store_of(E: type, name: []const u8) Store {
     for f in #fields(E) {
         if (f.name == name) {
-            if (#attr(f, Column)) |c| return c.store == .json;
+            if (#attr(f, Column)) |c| return c.store;
         }
     }
-    return false;
+    return .default;
+}
+
+fn is_json_field(E: type, name: []const u8) bool {
+    return store_of(E, name) == .json;
 }
 
 // 值写成紧凑的 JSON 文本（std.core.fmt.json 按编译期反射写）

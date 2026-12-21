@@ -59,6 +59,9 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：类型映射查漏：distinct 类型的列（const Meters = distinct f64）读写、建表、当条件；二进制列（@Column(.{ .store = .bytes })）
+  带 0 字节往返——sql.Value 加 bytes（SQLite 绑 BLOB、PG 写成 \x 十六进制并按 RowDescription 的类型解回字节、MySQL 原样），查询里和值比较也按二进制送；
+  小整数、无符号、f32、可空的 distinct 一起测过。接着做：u64 全范围、i128 / u128 和更宽的整数、f16 / f80 / f128 的映射。
 - 2026-12-21：建表补生成列和索引：`@Generated(.{ .sql = "qty * price" })`（GENERATED ALWAYS AS (…) STORED；insert / update / upsert 不写它）、
   实体上的 `pub const indexes = [_]query.Index{ .{ .name, .columns / .expressions, .unique, .where } }`（CREATE [UNIQUE] INDEX，表达式写成 ((…))，
   部分索引 MySQL 报 partial_index_unsupported——先渲染完所有语句再执行，不建半截）。三个真库测过。

@@ -2067,3 +2067,48 @@ test "生成列（库里算、写的时候不写）、表达式索引、部分�
     try #expect(try update(a, &db, GLine, row) == 1);
     try #expect((try find(a, &db, GLine, 1)).!.total == 40);
 }
+
+const Meters = distinct f64;
+const Level = distinct i32;
+
+@Table(.{ .name = "t_kinds" })
+const Kinds = struct {
+    @Pk id: i64,
+    a: i8,
+    b: u8,
+    c: i16,
+    e: u32,
+    f: f32,
+    g: Meters,
+    lv: ?Level,
+    @Column(.{ .store = .bytes }) h: []const u8,
+    @Column(.{ .store = .bytes }) h2: ?[]const u8,
+};
+
+test "各种类型：小整数、无符号、f32、distinct、二进制（带 0 字节）建表、写入、读回、当条件" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    drop_table(a, &db, Kinds) catch {};
+    try create_table(a, &db, Kinds);
+    defer drop_table(a, &db, Kinds) catch {};
+    const raw = [_]u8{ 0, 1, 2, 254, 255 };
+    try insert(a, &db, Kinds, &.{
+        .{ .id = 1, .a = -5, .b = 200, .c = -30000, .e = 4000000000, .f = 1.5, .g = 2.5 as Meters, .lv = 7 as Level, .h = raw[0..], .h2 = null },
+        .{ .id = 2, .a = 127, .b = 0, .c = 1, .e = 0, .f = -0.25, .g = 0.5 as Meters, .lv = null, .h = "", .h2 = raw[1..3] },
+    });
+    const ks = query.Source(Kinds){};
+    const rows = try to_list(a, &db, from k in ks orderby k.id select k);
+    try #expect(rows.len == 2);
+    try #expect(rows[0].a == -5 and rows[0].b == 200 and rows[0].c == -30000 and rows[0].e == 4000000000);
+    try #expect(rows[0].f == 1.5 and rows[0].g == 2.5 as Meters and rows[0].lv.! == 7 as Level);
+    try #expect(rows[0].h == raw[0..] and rows[0].h2 == null);
+    try #expect(rows[1].a == 127 and rows[1].lv == null and rows[1].h.len == 0 and rows[1].h2.! == raw[1..3]);
+    const lim: Meters = 1.0;
+    try #expect(try count(a, &db, from k in ks where k.g > lim select k.id) == 1);
+    try #expect(try count(a, &db, from k in ks where k.e > 3000000000 select k.id) == 1);
+    const blob = raw[0..];
+    try #expect(try count(a, &db, from k in ks where k.h == blob select k.id) == 1);
+}

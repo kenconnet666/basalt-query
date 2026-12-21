@@ -46,6 +46,7 @@ pub const Expr = union(enum) {
     in_sub: *const InSub, // x IN (子查询)：子查询是 Select.subs 里的第 idx 个（运行时的查询，带它自己的参数）
     json_get: *const JsonGet, // JSON 列里一个路径上的值（查询里的 p.settings.level），按叶子的类型取
     json_edit: *const JsonEditExpr, // 改 JSON 的一部分（update_json）：json_set / jsonb_set / JSON_SET 这些，按方言写
+    as_bytes: *const Expr, // 二进制列（.store = .bytes）和值比：文本的值按二进制送（PG 的 bytea 要 \x 写法）
     seal: *const Seal, // 确定性加密的列和值比：值按那一列的密钥加密成密文再比（渲染时才有密钥）
     window: *const Window, // 函数(值) OVER (PARTITION BY … ORDER BY …)：query.win 的窗口函数、嵌套投影的每个父行取前 n 条
     count_star, // COUNT(*)

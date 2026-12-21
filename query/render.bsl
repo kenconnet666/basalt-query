@@ -281,6 +281,14 @@ const Printer = struct {
                 self.put(")");
             },
             .count_star => self.put("COUNT(*)"),
+            .as_bytes => |x| {
+                const v: Value = switch (x.*) {
+                    .value => |y| y,
+                    .param => |i| if (i < self.bound.len) self.bound[i] else .null_,
+                    else => unreachable, // bytes_side 只包参数和值
+                };
+                self.param(if (v == .text) .{ .bytes = v.text } else v);
+            },
             .seal => |sl| { // 确定性加密的列和值比：值按同样的方法加密，比密文
                 const v: Value = switch (sl.value) {
                     .value => |x| x,

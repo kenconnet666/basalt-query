@@ -161,6 +161,7 @@ const Tr = struct {
     enc_seen: ?EncCol = null,
     det_ok: bool = false, // 正在翻 == / != 的一边、而且就是一个字段：确定性加密的列可以出现（值的那一边加密）
     det_hit: ?EncCol = null,
+    bytes_hit: bool = false, // 刚翻译的那一边是二进制列（== / != 的另一边的值按二进制送）
     json_seen: bool = false, // 直接选出来的是 JSON 列（读出后解析）
 
     fn place(self: *Tr, n: u32) !Place {
@@ -188,6 +189,7 @@ const Tr = struct {
                     },
                 };
                 if (base.meta.field(node.s)) |f| {
+                    if (f.bytes) self.bytes_hit = true;
                     if (f.json) return .{ .json = .{ .col = col_of(base.alias, f.column) } }; // JSON 列：后面可能接着取路径；取值时再看
                     if (f.enc_key.len != 0) { // 加密的列：每次密文不同，当条件、排序、联接、算式都没意义
                         if (!self.allow_enc and f.enc_det and self.det_ok) { // 确定性的：== / != 和值比
@@ -255,16 +257,23 @@ const Tr = struct {
         if (node.op != .eq and node.op != .ne) return bin(self.a, node.op, try self.expr(node.a), try self.expr(node.b));
         self.det_ok = self.tree.nodes[node.a].kind == .field;
         self.det_hit = null;
+        self.bytes_hit = false;
         const l = try self.expr(node.a);
         const lh = self.det_hit;
+        const lb = self.bytes_hit and self.tree.nodes[node.a].kind == .field;
         self.det_ok = self.tree.nodes[node.b].kind == .field;
         self.det_hit = null;
+        self.bytes_hit = false;
         const r = try self.expr(node.b);
         const rh = self.det_hit;
+        const rb = self.bytes_hit and self.tree.nodes[node.b].kind == .field;
         self.det_ok = false;
         self.det_hit = null;
+        self.bytes_hit = false;
         if (lh) |h| return bin(self.a, node.op, l, try seal_side(self.a, h, r));
         if (rh) |h| return bin(self.a, node.op, try seal_side(self.a, h, l), r);
+        if (lb) return bin(self.a, node.op, l, bytes_side(self.a, r));
+        if (rb) return bin(self.a, node.op, bytes_side(self.a, l), r);
         return bin(self.a, node.op, l, r);
     }
 
@@ -459,6 +468,14 @@ fn seal_side(a: mem.Allocator, h: EncCol, e: Expr) !Expr {
     const s = mem.create(a, Seal);
     s.* = .{ .key = h.key, .ad = h.ad, .value = e };
     return .{ .seal = s };
+}
+
+// 二进制列在 == / != 的一边、另一边是值（参数、字面量）：包成 Expr.as_bytes，渲染时文本的值按二进制送；别的（列、算式）不动
+fn bytes_side(a: mem.Allocator, e: Expr) Expr {
+    if (e != .param and e != .value) return e;
+    const p = mem.create(a, Expr);
+    p.* = e;
+    return .{ .as_bytes = p };
 }
 
 pub fn enc_ad(a: mem.Allocator, meta: *const Meta, f: *const FieldMeta) []const u8 {
