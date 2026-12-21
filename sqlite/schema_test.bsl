@@ -522,3 +522,24 @@ test "拼文字（对照 joining）：组里、关系上（GROUP_CONCAT / string
     const users = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .titles = u.posts.join_text(|p| => p.title, "'") }).to_list();
     try #expect(users[0].titles.! == "a1'a2" and users[1].titles.! == "b1");
 }
+
+test "原生 SQL（对照 db.sql）：值是参数、切片展开、Ident 加引号、引号里的 ? 不算；空的列表、个数对不上报错" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    _ = try db.sql_exec("insert into sc_roles(name) values (?)", .{"ops"});
+    const ids = [_]i64{ 1, 3 };
+    const Row = struct { name: []const u8 };
+    const rows = try db.sql_query("select name from ? where id in (?) order by id", .{ query.Ident{ .name = "sc_roles" }, ids[0..] }, Row);
+    try #expect(rows.len == 2 and rows[0].name == "admin" and rows[1].name == "ops");
+    const Q = struct { q: []const u8 };
+    const lit = try db.sql_query("select '?' as q", .{}, Q);
+    try #expect(lit.len == 1 and lit[0].q == "?");
+    const none: []const i64 = &.{};
+    if (db.sql_query("select name from sc_roles where id in (?)", .{none}, Row)) |_| try #expect(false) else |e| try #expect(e == error.empty_list);
+    if (db.sql_query("select name from sc_roles where id = ?", .{ 1 as i64, 2 as i64 }, Row)) |_| try #expect(false) else |e| try #expect(e == error.placeholder_count);
+}

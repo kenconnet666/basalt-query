@@ -133,5 +133,7 @@
   "packages/test/src/suite.ts::joins three tables, filters on joined tables and pages": {"status": "ported", "ours": "三个库的 exec_test.bsl LINQ：join 和 left join 组合（三张表）"},
   "packages/test/src/suite.ts::aggregates a whole query without groupBy": {"status": "ported", "ours": "三个库的 exec_test.bsl 聚合 count / sum / min / max / avg / first"},
   "packages/test/src/suite.ts::does arithmetic on decimal columns with numbers, decimal text and other columns": {"status": "ported", "ours": "三个库的 exec_test.bsl 十进制列（d64）"},
-  "packages/test/src/suite.ts::begins a transaction manually and rolls back unless committed": {"status": "ported", "ours": "三个库的 exec_test.bsl 事务：var tx = try db.begin(.{}); defer tx.rollback();"}
+  "packages/test/src/suite.ts::begins a transaction manually and rolls back unless committed": {"status": "ported", "ours": "三个库的 exec_test.bsl 事务：var tx = try db.begin(.{}); defer tx.rollback();"},
+  "packages/test/src/suite.ts::runs db.sql with bound values, expanded arrays and quoted identifiers": {"status": "ported", "ours": "sqlite/schema_test.bsl 原生 SQL", "note": "db.sql_query(text, args, Row) / sql_exec：值是参数、切片展开、query.Ident 加引号"},
+  "packages/test/src/suite.ts::rejects undefined values and empty arrays instead of sending a broken statement": {"status": "ported", "ours": "sqlite/schema_test.bsl 原生 SQL", "note": "空的列表报 empty_list、个数对不上报 placeholder_count；没有 undefined（类型检查）"}
 }

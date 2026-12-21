@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 174 |
+| 待移植 | 172 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 125 |
+| 已移植 | 127 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 72 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 74 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 51 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 49 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -415,8 +415,8 @@
 | ${name}: explicit joins / groups and aggregates across joined tables | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl join 以后 group | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / joins the same entity twice only when columns are named by select | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / rejects joins after select and joins without a condition | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: native SQL and execution hooks / runs db.sql with bound values, expanded arrays and quoted identifiers | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: native SQL and execution hooks / rejects undefined values and empty arrays instead of sending a broken statement | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: native SQL and execution hooks / runs db.sql with bound values, expanded arrays and quoted identifiers | 已移植 | sqlite/schema_test.bsl 原生 SQL | db.sql_query(text, args, Row) / sql_exec：值是参数、切片展开、query.Ident 加引号 |
+| ${name}: native SQL and execution hooks / rejects undefined values and empty arrays instead of sending a broken statement | 已移植 | sqlite/schema_test.bsl 原生 SQL | 空的列表报 empty_list、个数对不上报 placeholder_count；没有 undefined（类型检查） |
 | ${name}: native SQL and execution hooks / reports every statement to onExecute, with rows, duration and errors | 已移植 | 三个库的 exec_test.bsl 执行钩子：on_execute | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / aggregates a whole query without groupBy | 已移植 | 三个库的 exec_test.bsl 聚合 count / sum / min / max / avg / first | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / returns null for aggregates over no rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
