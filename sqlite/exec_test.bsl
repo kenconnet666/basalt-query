@@ -580,3 +580,35 @@ test "软删除的读侧：any / count / 嵌套投影 / join 都只看没删的"
     const nested = try fetch(a, &db, from u in authors orderby u.id select .{ .name = u.name, .posts = from p in u.posts select .{ .title = p.title } });
     try #expect(nested.len == 2 and nested[0].posts.items.len == 1 and nested[0].posts.items[0].title == "live" and nested[1].posts.items.len == 0);
 }
+
+// 可复用的条件（设计文档 5.3）：体只是一句 return 的函数，查询里调它时内联翻成 SQL
+fn at_least(row: $R, min: i64) bool {
+    comptime {
+        if (!#has_field(R, "total")) #compile_error("at_least needs a total field");
+    }
+    return row.total >= min;
+}
+
+fn of_user(row: $R, id: i64) bool {
+    return row.user_id == id and at_least_one(row);
+}
+
+fn at_least_one(row: $R) bool {
+    return row.total > 0;
+}
+
+test "LINQ：where 里调用户的函数（体是一句 return 的内联成 SQL；实参可以是变量）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table orders(id integer primary key, user_id integer, total integer)");
+    try db.exec("insert into orders(user_id, total) values (1, 10), (1, 20), (1, 5), (2, 7), (3, 50), (3, 1)");
+    const orders = query.Source(Order){};
+    const floor: i64 = 10;
+    const big = try fetch(a, &db, from o in orders where at_least(o, floor) orderby o.total select o.total);
+    try #expect(big.len == 3 and big[0] == 10 and big[2] == 50);
+    const mine = try fetch(a, &db, from o in orders where of_user(o, 3) orderby o.total select o.total);
+    try #expect(mine.len == 2 and mine[0] == 1 and mine[1] == 50);
+}
