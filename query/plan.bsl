@@ -4,6 +4,7 @@
 别名（t0、t1 …）由造 Plan 的一方定（语言侧翻译时按出现的先后编号）；select 的列不写别名时按 c0、c1 … 自动加（auto_alias）。
 *//
 
+import .intercept.{StatementKind};
 import .crypt.{DataKey};
 import std.core.mem;
 import sql;
@@ -137,6 +138,7 @@ pub const Select = struct {
     bound: []const Value = &.{}, // param(i) 的值：编译期翻好的 Plan 在运行时填上这一项
     ic: ?*const Active = null, // 生效的拦截器（会话在运行时填上；没有时只有内置的 softDelete）
     toggle: Toggle = .{}, // 这条查询自己的开关（no_interceptor / with_deleted），会话叠在它前面
+    as_kind: ?StatementKind = null, // 拦截器的条件按哪种语句展开（按条件改之前先读那些行：按 update 展开，读到的就是要改的）
 };
 
 /// WITH 里的一项（q.cte(a, "big") / query.recursive(a, "seq", 锚点, |s| => …) 给的）：计划好的查询（带着它自己的参数）、列名；

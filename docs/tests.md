@@ -319,7 +319,7 @@
 | ${name}: writes / expectRows throws its error and rolls back when the update hits another number of rows | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | if + return error，defer rollback |
 | ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 已移植 | 三个包的“upsert 的选项” | only_if_newer（只做“新的大才改”这一种条件） |
 | ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 已移植 | 三个包的“upsert 的选项” | merge / ignore |
-| ${name}: upsert and interceptors / applies filters to the root, joins, subqueries, toList and writes | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: upsert and interceptors / applies filters to the root, joins, subqueries, toList and writes | 已移植 | 三个包的拦截器测试 | Adults 拦截器 |
 | ${name}: upsert and interceptors / fills values before insert and update | 已移植 | 拦截器 before_insert / before_update、Tenant、Touch |  |
 | ${name}: windows and per-parent limits / computes row numbers, running totals, lag and global counts | 已移植 | 三个包的“窗口函数” | 框用默认的（有 order_by 时到当前行） |
 | ${name}: windows and per-parent limits / takes the first row and the top n per parent | 已移植 | 三个包的嵌套投影测试 | 嵌套投影的 (from …).take(n) |
@@ -354,8 +354,8 @@
 | ${name}: save, returnEntity, batch updates and write hooks / merges a batch of entity updates into one statement per written column set | 已移植 | update_many（三个包、write_test 的 SQL 文本） |  |
 | ${name}: save, returnEntity, batch updates and write hooks / writes only the columns the strategy picks | 已移植 | 三个包的 update_only / 导航测试 | update_only（调用的人给字段） |
 | ${name}: save, returnEntity, batch updates and write hooks / updates and deletes through many-to-one navigations | 已移植 | 三个包的 update_only / 导航测试 | update_where / delete_where 的条件里有导航 |
-| ${name}: save, returnEntity, batch updates and write hooks / hands the rows before an update to interceptors that ask for them | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / notifies afterWrite interceptors after every write | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / hands the rows before an update to interceptors that ask for them | 已移植 | 三个包的拦截器测试 | update_where；delete_where 的还没做 |
+| ${name}: save, returnEntity, batch updates and write hooks / notifies afterWrite interceptors after every write | 已移植 | 三个包的拦截器测试 | Audit / Changes / Notify 拦截器 |
 | ${name}: code-first DDL / creates a table from the entity definition and round-trips every column type | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: generated columns and index kinds / computes generated columns in the database, refuses to write them, and builds expression / partial indexes where supported | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: generated columns and index kinds / stores uuids and enums in the native types, finds and filters by them, and syncs to an empty plan | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

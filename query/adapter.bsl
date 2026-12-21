@@ -20,13 +20,13 @@ import .render;
 import .meta.{MetaOf, PkType, RelTarget};
 import .write.{update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
-import .plan.{SelectItem, Select, Assign, col, int, bin};
-import .translate.{hook_of};
+import .plan.{SelectItem, Select, Assign, col, col_of, int, bin};
+import .translate.{hook_of, enc_ad};
 import .tx.{TxHooks, TxOptions};
 import .source.{Page, field_names_any};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
-import .crypt.{DataKey, ColXform, Decrypting};
+import .crypt.{DataKey, ColXform, Decrypting, EncCol};
 import .attrs.{Auto};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
 
@@ -106,6 +106,25 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 if (!w.ic.!.wants_before()) return &.{};
                 const sel = try row_select(E, a, row, w);
                 const old = try all_decrypted(a, self.conn, try select(a, d, sel), E, sel.items, self.keys);
+                var out = List(Values).init(a);
+                for r in old { out.push(values_of(E, a, r)); }
+                return out.to_owned_slice();
+            }
+
+            // 按条件改之前：条件对上的那些行（拦截器要 wants_before 时才读；同一个条件、同一个事务里先读再改）
+            fn before_where(self: *const Session, a: mem.Allocator, E: type, sel: Select, w: WriteCtx) ![]const Values {
+                if (!w.ic.!.wants_before()) return &.{};
+                const meta = MetaOf(E).get();
+                const items = mem.alloc(a, SelectItem, meta.fields.len);
+                for f, i in meta.fields, [0..) {
+                    items[i] = .{ .expr = col_of(sel.from.alias, f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, &f) } else null, .json = f.json };
+                }
+                var rsel = sel;
+                rsel.items = items;
+                rsel.lock = .none;
+                rsel.ic = w.ic;
+                rsel.as_kind = .update; // 拦截器的条件按改的语句展开：读到的就是要改的那些行
+                const old = try all_decrypted(a, self.conn, try select(a, d, rsel), E, rsel.items, self.keys);
                 var out = List(Values).init(a);
                 for r in old { out.push(values_of(E, a, r)); }
                 return out.to_owned_slice();
@@ -370,8 +389,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 try q.check_bulk();
                 const sel = try q.plan(a);
                 const w = try self.wctx(a, sel.toggle);
+                const before = try self.before_where(a, E, sel, w);
                 const n = (try self.exec(a, w, try update_set_stmt(E, a, d, comptime field_names_any(Q.Row), sel, w))).affected;
-                try self.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
+                try self.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
                 return n;
             }
 
@@ -379,8 +399,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 try q.check_bulk();
                 const sel = try q.plan(a);
                 const w = try self.wctx(a, sel.toggle);
+                const before = try self.before_where(a, E, sel, w);
                 const n = (try self.exec(a, w, try update_where_stmt(E, a, d, sets, sel, w))).affected;
-                try self.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
+                try self.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
                 return n;
             }
         };

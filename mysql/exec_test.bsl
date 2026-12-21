@@ -1132,6 +1132,20 @@ fn save_tree(a: mem.Allocator, s: $Ses) !void {
     try tx.commit();
 }
 
+// 只看成年人：dn_users 上加 age >= 18（别的表不加）——根表、连进来的表（条件进 ON）、子查询、嵌套投影都带上
+const Adults = struct {
+    pub fn name(self: *Adults) []const u8 {
+        _ = self;
+        return "adults";
+    }
+    pub fn filter(self: *Adults, f: *query.Filter) void {
+        _ = self;
+        if (f.table() != "dn_users") return;
+        const c = f.col("age") ?? return;
+        f.add(query.bin(f.a, .ge, c, .{ .value = .{ .int = 18 } }));
+    }
+};
+
 @Table(.{ .name = "dn_companies" })
 const DnCompany = struct {
     @Pk id: i64,
@@ -1252,6 +1266,16 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     const inc = try fetch(a, &conn, from u in users where u.id <= 3 orderby u.id select .{ .user = u, .company = u.company, .posts = from p in u.posts orderby p.id select p });
     try #expect(inc.len == 3 and inc[0].user.name == "alice" and inc[0].user.age == 30 and inc[0].company.!.name == "acme" and inc[1].company.!.name == "globex" and inc[2].company == null);
     try #expect(inc[0].posts.items.len == 1 and inc[0].posts.items[0].title == "hi" and inc[0].posts.items[0].user_id == 1 and inc[2].posts.items.len == 0);
+    // 拦截器的过滤：根表、导航连进来的表（条件进 ON：帖子都在，bob 的帖子作者是 null）、关系上的 count、嵌套投影都带上
+    var adults = Adults{};
+    const adult_ics = [_]query.Interceptor{&adults as query.Interceptor};
+    const grown = session(&conn, .{ .interceptors = adult_ics[0..] });
+    try #expect(try grown.scalar(a, (from u in users select u.id).count()) == 2);
+    try #expect(try grown.scalar(a, (from u in users select u.id).no_interceptor("adults").count()) == 3);
+    const authors = try grown.fetch(a, from p in dn_posts orderby p.id select .{ .author = p.user.name });
+    try #expect(authors.len == 2 and authors[0].author.! == "alice" and authors[1].author == null);
+    const per_co = try grown.fetch(a, from c in companies orderby c.id select .{ .n = c.users.count(), .names = from u in c.users orderby u.id select u.name });
+    try #expect(per_co[0].n == 1 and per_co[0].names.items.len == 1 and per_co[1].n == 0 and per_co[1].names.items.len == 0);
     // 函数库：转换、nullif（if … null）、文字模板（插值）、带 NULL 的 max / min（?? 写明）、不以 … 开头
     const fx = try fetch(a, &conn, from u in users where u.name == "alice" select .{
         .dbl = u.age as f64,

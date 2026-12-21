@@ -940,6 +940,7 @@ test "拦截器：租户（受保护）、自己写的条件和逻辑删除、�
 const Changes = struct {
     total_before: i64 = -1,
     total_after: i64 = -1,
+    before_rows: usize = 0, // 按条件改时改之前的行数
     inserted: usize = 0,
     deleted_soft: bool = false,
     pub fn name(self: *Changes) []const u8 {
@@ -954,8 +955,9 @@ const Changes = struct {
         switch (ev.kind) {
             .insert => self.inserted += ev.values.len,
             .update => {
+                self.before_rows = ev.before.len;
                 if (ev.before.len == 1) self.total_before = ev.before[0].get("total").!.int;
-                self.total_after = ev.get(0, "total").!.int;
+                if (ev.get(0, "total")) |v| self.total_after = v.int; // 按条件改的只带改了的列
             },
             .delete => self.deleted_soft = ev.soft and ev.get(0, "deleted_by") != null,
         }
@@ -982,6 +984,9 @@ test "拦截器：after_write 拿到写了什么（明文）和改之前的整�
     try #expect(ch.total_before == 10 and ch.total_after == 15);
     try #expect(try s.delete(a, ScopedOrder, row) == 1);
     try #expect(ch.deleted_soft);
+    // 按条件改：改之前的整行也交给要的拦截器——和改的语句一样展开拦截器的条件（这里 Audit 只过滤读：逻辑删除了的那行也改到了，也在改之前的行里）
+    try #expect(try s.update_where(a, ScopedOrder, .{ .dept = 2 as i64 }, from o in orders where o.total > 0 select o.id) == 2);
+    try #expect(ch.before_rows == 2);
 }
 
 // 写入以后登记“提交以后才做”：数一下真正做了几次
@@ -1548,6 +1553,20 @@ fn save_tree(a: mem.Allocator, s: $Ses) !void {
     try tx.commit();
 }
 
+// 只看成年人：dn_users 上加 age >= 18（别的表不加）——根表、连进来的表（条件进 ON）、子查询、嵌套投影都带上
+const Adults = struct {
+    pub fn name(self: *Adults) []const u8 {
+        _ = self;
+        return "adults";
+    }
+    pub fn filter(self: *Adults, f: *query.Filter) void {
+        _ = self;
+        if (f.table() != "dn_users") return;
+        const c = f.col("age") ?? return;
+        f.add(query.bin(f.a, .ge, c, .{ .value = .{ .int = 18 } }));
+    }
+};
+
 @Table(.{ .name = "dn_companies" })
 const DnCompany = struct {
     @Pk id: i64,
@@ -1671,6 +1690,16 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     const inc = try fetch(a, &db, from u in users where u.id <= 3 orderby u.id select .{ .user = u, .company = u.company, .posts = from p in u.posts orderby p.id select p });
     try #expect(inc.len == 3 and inc[0].user.name == "alice" and inc[0].user.age == 30 and inc[0].company.!.name == "acme" and inc[1].company.!.name == "globex" and inc[2].company == null);
     try #expect(inc[0].posts.items.len == 1 and inc[0].posts.items[0].title == "hi" and inc[0].posts.items[0].user_id == 1 and inc[2].posts.items.len == 0);
+    // 拦截器的过滤：根表、导航连进来的表（条件进 ON：帖子都在，bob 的帖子作者是 null）、关系上的 count、嵌套投影都带上
+    var adults = Adults{};
+    const adult_ics = [_]query.Interceptor{&adults as query.Interceptor};
+    const grown = session(&db, .{ .interceptors = adult_ics[0..] });
+    try #expect(try grown.scalar(a, (from u in users select u.id).count()) == 2);
+    try #expect(try grown.scalar(a, (from u in users select u.id).no_interceptor("adults").count()) == 3);
+    const authors = try grown.fetch(a, from p in dn_posts orderby p.id select .{ .author = p.user.name });
+    try #expect(authors.len == 2 and authors[0].author.! == "alice" and authors[1].author == null);
+    const per_co = try grown.fetch(a, from c in companies orderby c.id select .{ .n = c.users.count(), .names = from u in c.users orderby u.id select u.name });
+    try #expect(per_co[0].n == 1 and per_co[0].names.items.len == 1 and per_co[1].n == 0 and per_co[1].names.items.len == 0);
     // 函数库：转换、nullif（if … null）、文字模板（插值）、带 NULL 的 max / min（?? 写明）、不以 … 开头
     const fx = try fetch(a, &db, from u in users where u.name == "alice" select .{
         .dbl = u.age as f64,
