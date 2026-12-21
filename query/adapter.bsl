@@ -17,7 +17,8 @@ import sql;
 import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .render;
-import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of};
+import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName};
+import .model.entity.{Field, tag_names};
 import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin};
@@ -204,7 +205,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 /// 按主键改实体（同 db.update(E).entity(row) / updatable）：`db.update(User).entity(row).execute()`、`.entities(&rows)`（批量）、
-                /// `.only(&.{"name"})`、`.ignore_version()`；按条件改是 `db.query(q).update()` / `.set(…)`
+                /// `.only(&.{ .name })`、`.ignore_version()`；按条件改是 `db.query(q).update()` / `.set(…)`
                 pub fn update(self: *const Session, E: type) Update(E, &.{}) {
                     return .{ .s = self.* };
                 }
@@ -245,12 +246,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 /// 存一个父行和它一个一对多关系（rel）的子行（对照 easy-query-ts 的 db.save）：
                 /// 父行的 @Auto 主键是 0 就插（读回主键），不然按主键改（没改到行就插）；子行的外键写成父行的键，按 opts.key（默认主键）对上库里已有的——
                 /// 对上的改、没对上的插，库里有、列表里没有的按 opts.removed 处理。不在事务里时自己开一个：哪一步出错整个回滚
-                pub fn save(self: *const Session, P: type, parent: P, comptime rel: []const u8, children: []const RelTarget(Sch, P, rel), comptime opts: SaveOptions) !Saved(P, RelTarget(Sch, P, rel)) {
+                pub fn save(self: *const Session, P: type, parent: P, comptime which: RelName(Sch, P), children: []const RelTarget(Sch, P, #tag_name(which)), comptime opts: SaveOptions) !Saved(P, RelTarget(Sch, P, #tag_name(which))) {
+                    return try self.save_named(P, parent, #tag_name(which), children, opts);
+                }
+
+                fn save_named(self: *const Session, P: type, parent: P, comptime rel: []const u8, children: []const RelTarget(Sch, P, rel), comptime opts: SaveOptions) !Saved(P, RelTarget(Sch, P, rel)) {
                     const a = self.a;
                     if (self.hooks == null) {
                         var tx = try self.begin(.{});
                         defer tx.rollback();
-                        const r = try tx.session.save(P, parent, rel, children, opts);
+                        const r = try tx.session.save_named(P, parent, rel, children, opts);
                         try tx.commit();
                         return r;
                     }
@@ -318,12 +323,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 删一行和它拥有的子行（对照 easy-query 的 remove(E, key, { include })）：owned 里列的一对多关系的子行先按外键删
                 /// （@SoftDelete 的照常是逻辑删除），再删这一行；这一行不在给 false。不在事务里时自己开一个：哪一步出错整个回滚
-                pub fn remove(self: *const Session, E: type, key: PkType(E), comptime owned: []const []const u8) !bool {
+                pub fn remove(self: *const Session, E: type, key: PkType(E), comptime owned: []const RelName(Sch, E)) !bool {
+                    return try self.remove_named(E, key, comptime tag_names(owned));
+                }
+
+                fn remove_named(self: *const Session, E: type, key: PkType(E), comptime owned: []const []const u8) !bool {
                     const a = self.a;
                     if (self.hooks == null) {
                         var tx = try self.begin(.{});
                         defer tx.rollback();
-                        const r = try tx.session.remove(E, key, owned);
+                        const r = try tx.session.remove_named(E, key, owned);
                         try tx.commit();
                         return r;
                     }
@@ -628,8 +637,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 按结果行的一个字段当键收成表（同一个键后来的盖掉先来的）：用完 deinit(a)
-                        pub fn to_map(self: Bound(Q), comptime key: []const u8) !HashMap(FieldType(Q.Row, key), Q.Row) {
-                            return map_by(self.s.a, Q.Row, try self.to_list(), key);
+                        pub fn to_map(self: Bound(Q), comptime key: Field(Q.Row)) !HashMap(FieldType(Q.Row, #tag_name(key)), Q.Row) {
+                            return map_by(self.s.a, Q.Row, try self.to_list(), #tag_name(key));
                         }
 
                         /// 查询计划（方言能看的在 SELECT 前面加 EXPLAIN …），结果拆成一行一行的文字；不支持报 explain_unsupported
@@ -693,7 +702,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 按条件改 JSON 列 field 的几处（json_set / jsonb_set / JSON_SET，一条 UPDATE），返回改了几行
-                        pub fn update_json(self: Bound(Q), comptime field: []const u8, edits: []const JsonEdit) !u64 {
+                        pub fn update_json(self: Bound(Q), comptime which: Field(Q.Target), edits: []const JsonEdit) !u64 {
+                            const field = comptime #tag_name(which);
                             const E = Q.Target;
                             const a = self.s.a;
                             try self.q.check_bulk();
@@ -813,7 +823,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 只改这几个字段（别的列不动；字段名编译期核对）
-                        pub fn only(self: Update(E, fields), comptime names: []const []const u8) Update(E, names) {
+                        pub fn only(self: Update(E, fields), comptime names: []const Field(E)) Update(E, comptime tag_names(names)) {
                             return .{ .s = self.s, .rows = self.rows, .ignore_ver = self.ignore_ver, .toggle = self.toggle, .expect = self.expect };
                         }
 

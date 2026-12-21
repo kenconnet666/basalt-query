@@ -317,7 +317,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
 出口同 easy-query 的 toList / firstOrNull / singleOrNull / count / any / toPageResult / toMap / toSQL）：
 
     const rows = try db.from(User).where(|u| => u.age >= min_age).order_by(|u| => u.name).select(|u| => .{ u.id, u.name }).to_list();
-    //   first / first_or_error / single / count / any / sum / min / max / avg / page(i, n) / to_map("id") / stream / explain / to_sql
+    //   first / first_or_error / single / count / any / sum / min / max / avg / page(i, n) / to_map(.id) / stream / explain / to_sql
     //   运行时的修饰接在后面：take(n) / skip(n) / distinct_rows() / with_deleted() / no_interceptor("tenant") / for_update()
     const pairs = try db.from(User).join(db.from(Post), |u, p| => u.id == p.user_id).where(|u, p| => p.published).select(|u, p| => .{ u.name, p.title }).to_list();
     const by = try db.from(User).group_by(|u| => u.dept).select(|g| => .{ .dept = g.key, .n = g.count(), .oldest = g.max(|x| => x.age) }).to_list();
@@ -330,7 +330,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     const id = try db.insert(User).value(ada).return_id();                   // 新主键（SQLite last_insert_rowid、MySQL LAST_INSERT_ID、PG RETURNING）
     const row = try db.insert(User).value(ada).return_entity();              // 读回整行（库里的默认值、@Default）
     _ = try db.insert(User).values(&.{ada}).on_conflict(.{}).execute();     // upsert：主键已经有就改成这一行的值
-    _ = try db.update(User).entity(ada).execute();                           // 按主键；.only(&.{"name"})、.ignore_version()、.entities(&rows)（批量）
+    _ = try db.update(User).entity(ada).execute();                           // 按主键；.only(&.{ .name })、.ignore_version()、.entities(&rows)（批量）
     _ = try db.delete(User).entity(ada).execute();                           // @SoftDelete 的是标记删除；.hard() 真删
     //   每个构建器：.no_interceptor("tenant") / .use_interceptor(…) / .expect_rows(n)（行数不对报 unexpected_rows）
 
@@ -341,7 +341,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     _ = try db.from(User).where(|u| => u.age < 18).delete();                                       // @SoftDelete 的是标记删除；.hard_delete() 真删
     _ = try db.from(User).all().delete();                                                           // 没写 where 要加 all()，不然报 no_where_condition
 
-其他：`db.save(P, parent, "rel", children, .{})` / `db.remove(E, key, &.{"rel"})`（聚合）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
+其他：`db.save(P, parent, .rel, children, .{})` / `db.remove(E, key, &.{.rel})`（聚合；字段名、关系名都是枚举：`query.Field(E)`、`query.RelName(App, E)`，写错是编译错误）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
 `db.create_table(E)` / `db.drop_table(E)`、`db.begin(.{})`（事务：`tx.session` 是带着事务的会话）。
 
 类型钩子（用户自己的类型当列用）：类型里写 `pub const DbType = i64;`（库里存什么）、`pub fn to_db(self) DbType`、`pub fn from_db(x: DbType) Self`（或 `!Self`）。

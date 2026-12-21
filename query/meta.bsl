@@ -280,6 +280,17 @@ fn RelationsOf(G: type, E: type) type {
     return #TypeOf(E.relations);
 }
 
+/// 实体 E 在 G 里的关系名当枚举（`db.save(Post, p, .comments, …)`、`db.remove(Post, 1, &.{.comments})` 的参数类型）
+pub fn RelName(G: type, E: type) type {
+    comptime var es: [comptime rel_count(G, E)]#EnumField = undefined;
+    comptime {
+        for f, i in #fields(RelationsOf(G, E)), [0..) {
+            es[i] = .{ .name = f.name, .value = i as i64 };
+        }
+    }
+    return #Enum(&es);
+}
+
 fn rel_count(G: type, E: type) usize {
     return #fields(RelationsOf(G, E)).len;
 }

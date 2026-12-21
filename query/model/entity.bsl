@@ -15,6 +15,8 @@ query.Entity 是类型函数：按链在编译期造出普通的结构体（值�
 （.as_is 原样——basalt 的字段本来就是蛇形；.upper_snake 全大写；.camel 驼峰）。
 *//
 
+import std.core.mem;
+
 /// 字段名 → 列名的规则（表上 .columns(…) 设）
 pub const NameRule = enum { as_is, upper_snake, camel };
 
@@ -245,4 +247,24 @@ fn same(a: []const u8, b: []const u8) bool {
         if (x != b[i]) return false;
     }
     return true;
+}
+
+/// 实体（或任何结构体）的字段当枚举：`.only(&.{ .name, .age })`、`.to_map(.id)` 的参数类型，写错是编译错误、编辑器能补全
+pub fn Field(E: type) type {
+    comptime var es: [#fields(E).len]#EnumField = undefined;
+    comptime {
+        for f, i in #fields(E), [0..) {
+            es[i] = .{ .name = f.name, .value = i as i64 };
+        }
+    }
+    return #Enum(&es);
+}
+
+/// 一串枚举值的名字（编译期调：分配落在编译期的格子上）
+pub fn tag_names(xs: $X) []const []const u8 {
+    var buf: [1]u8 = undefined;
+    var fb = mem.FixedBuffer.init(&buf);
+    const out = mem.alloc(fb.allocator(), []const u8, xs.len);
+    for v, i in xs, [0..) { out[i] = #tag_name(v); }
+    return out;
 }

@@ -21,7 +21,7 @@ pub import .plan.{Value, Hook, LockMode, TableRef, Col, BinOp, Expr, Bin, Func, 
 pub import .dialect.{Dialect, Caps, Placeholder, ConflictStyle, RowLock, ansi, ansi_begin, isolation_sql, ansi_func_sql, no_func_sql, ColType, GroupingStyle};
 pub import .tx.{TxOptions, Isolation, TxHooks};
 pub import .render.{Rendered, Ident, raw, select, insert, update, delete, quote_ident};
-pub import .meta.{MetaOf, MetaIn, Meta, FieldMeta, RelMeta, PkType, RelTarget, rel_of};
+pub import .meta.{MetaOf, MetaIn, Meta, FieldMeta, RelMeta, PkType, RelTarget, RelName, rel_of};
 pub import .translate.{translate, check_tree, Agg, Tree, Node, NodeKind, Var, OrderTerm, JoinTerm};
 pub import .source.{Source, SourceIn, Src, Query, Nested, Page, Cte, recursive, Opt, appended};
 pub import sql.{value_of};
@@ -30,7 +30,7 @@ pub import .verify.{DbColumn, Problem, Issue, compare_columns};
 pub import sql.{Pool};
 pub import .adapter.{Adapter, RowStream};
 pub import .meta.{FieldType};
-pub import .model.entity.{Entity, table, NameRule, TableSpec, ColT};
+pub import .model.entity.{Entity, table, NameRule, TableSpec, ColT, Field, tag_names};
 pub import .model.col;
 pub import .model.schema.{Schema, NoSchema, Keys, keys, keys3, one, many, many_to_many, one_of_many};
 pub import .nested.{fetch_nested, own_key};

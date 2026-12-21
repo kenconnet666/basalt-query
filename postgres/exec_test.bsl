@@ -771,28 +771,28 @@ test "save：父行和子行一起存（新的读回主键、子行外键跟上�
     // 新的父行：插进去、读回主键，子行的 user_id 跟上
     const kids = [_]SvPost{ .{ .id = 0, .user_id = null, .title = "p1", .amount = 1 }, .{ .id = 0, .user_id = null, .title = "p2", .amount = 2 } };
     const orm = session(App, a, &conn);
-    const r1 = try orm.save(SvUser, .{ .id = 0, .name = "dave" }, "posts", kids[0..], .{});
+    const r1 = try orm.save(SvUser, .{ .id = 0, .name = "dave" }, .posts, kids[0..], .{});
     try #expect(r1.parent.id != 0 and r1.children.len == 2 and r1.children[0].user_id.! == r1.parent.id and r1.children[1].id != 0);
     const uid = r1.parent.id;
     // 按主键对上：改 p1，p2 不在列表里，删掉
     const keep1 = [_]SvPost{.{ .id = r1.children[0].id, .user_id = null, .title = "p1x", .amount = 10 }};
-    _ = try orm.save(SvUser, .{ .id = uid, .name = "dave2" }, "posts", keep1[0..], .{ .removed = .delete });
+    _ = try orm.save(SvUser, .{ .id = uid, .name = "dave2" }, .posts, keep1[0..], .{ .removed = .delete });
     const t1 = try orm.query(posts.where(|p| => p.user_id == uid).order_by(|p| => p.id).select(|p| => p.title)).to_list();
     try #expect(t1.len == 1 and t1[0] == "p1x");
     // 按业务键（title）对上：p1x 改金额、fresh 是新的；列表里没有的留着
     const by_title = [_]SvPost{ .{ .id = 0, .user_id = null, .title = "fresh", .amount = 5 }, .{ .id = 0, .user_id = null, .title = "p1x", .amount = 99 } };
-    _ = try orm.save(SvUser, .{ .id = uid, .name = "dave2" }, "posts", by_title[0..], .{ .key = "title" });
+    _ = try orm.save(SvUser, .{ .id = uid, .name = "dave2" }, .posts, by_title[0..], .{ .key = "title" });
     const t2 = try orm.query(posts.where(|p| => p.user_id == uid).order_by(|p| => p.title).select(|p| => .{ .title = p.title, .amount = p.amount })).to_list();
     try #expect(t2.len == 2 and t2[0].title == "fresh" and t2[1].title == "p1x" and t2[1].amount == 99);
     // 断开：列表里只有 fresh，p1x 的 user_id 写成 NULL（行还在）
     const only_fresh = [_]SvPost{.{ .id = 0, .user_id = null, .title = "fresh", .amount = 6 }};
-    _ = try orm.save(SvUser, .{ .id = uid, .name = "dave2" }, "posts", only_fresh[0..], .{ .key = "title", .removed = .unlink });
+    _ = try orm.save(SvUser, .{ .id = uid, .name = "dave2" }, .posts, only_fresh[0..], .{ .key = "title", .removed = .unlink });
     const t3 = try orm.query(posts.where(|p| => p.title == "p1x").select(|p| => .{ .user_id = p.user_id })).to_list();
     try #expect(t3.len == 1 and t3[0].user_id == null);
     // 出错（title 唯一，两个子行重名）：整个回滚，父行也没插进去
     const users = query.SourceIn(App, SvUser){};
     const dup = [_]SvPost{ .{ .id = 0, .user_id = null, .title = "same", .amount = 1 }, .{ .id = 0, .user_id = null, .title = "same", .amount = 2 } };
-    if (orm.save(SvUser, .{ .id = 0, .name = "eve" }, "posts", dup[0..], .{})) |_| try #expect(false) else |_| {}
+    if (orm.save(SvUser, .{ .id = 0, .name = "eve" }, .posts, dup[0..], .{})) |_| try #expect(false) else |_| {}
     try #expect((try orm.query(users.where(|u| => u.name == "eve").select(|u| => u.id)).to_list()).len == 0);
 }
 
@@ -942,29 +942,29 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
         query.JsonEdit.append(a, &.{"tags"}, "z"),
         query.JsonEdit.set(a, &.{"note"}, "tmp"),
     };
-    try #expect(try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json("settings", edits[0..]) == 1);
+    try #expect(try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json(.settings, edits[0..]) == 1);
     const edited = try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.settings)).to_list();
     try #expect(edited[0].level == 7 and edited[0].theme == "it's \"b\"" and edited[0].tags.len == 3 and edited[0].tags[2] == "z");
     const drop = [_]query.JsonEdit{query.JsonEdit.remove(&.{"note"})};
-    _ = try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json("settings", drop[0..]);
+    _ = try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json(.settings, drop[0..]);
     const raw = try orm.all(.{ .sql = "select settings from j_prefs where id = 1", .params = &.{} }, []const u8);
     try #expect(raw.len == 1 and !raw[0].contains("note") and raw[0].contains("level"));
     // 合并：整个文档合并一个对象（同名的键换掉，别的不动）；某个路径上的对象合并
     const merge_root = [_]query.JsonEdit{query.JsonEdit.merge(a, &.{}, .{ .theme = "merged", .level = 11 as i64 })};
-    _ = try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json("settings", merge_root[0..]);
+    _ = try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json(.settings, merge_root[0..]);
     const merged = try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.settings)).to_list();
     try #expect(merged[0].theme == "merged" and merged[0].level == 11 and merged[0].tags.len == 3);
     const nested = [_]query.JsonEdit{
         query.JsonEdit.set(a, &.{"profile"}, .{ .name = "a", .level = 1 as i64 }),
         query.JsonEdit.merge(a, &.{"profile"}, .{ .level = 2 as i64 }),
     };
-    _ = try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json("settings", nested[0..]);
+    _ = try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json(.settings, nested[0..]);
     const raw2 = try orm.all(.{ .sql = "select settings from j_prefs where id = 1", .params = &.{} }, []const u8);
     const prof = try json.parse(JProf, a, raw2[0], .{});
     try #expect(prof.profile.name == "a" and prof.profile.level == 2);
     // 路径里只认字母、数字、下划线
     const bad = [_]query.JsonEdit{query.JsonEdit.remove(&.{"x'; drop"})};
-    if (orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json("settings", bad[0..])) |_| try #expect(false) else |_| {}
+    if (orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json(.settings, bad[0..])) |_| try #expect(false) else |_| {}
     // JSON 数组：个数、按下标取元素（下标是整数字面量），条件里也能用
     const tg = try orm.query(prefs.where(|p| => p.settings.tags.count() > 0).order_by(|p| => p.id).select(|p| => .{ .id = p.id, .n = p.settings.tags.count(), .first = p.settings.tags[0], .third = p.settings.tags[2] })).to_list();
     try #expect(tg.len >= 1 and tg[0].id == 1 and tg[0].n == 3 and tg[0].first == "x" and tg[0].third == "z");
@@ -992,7 +992,7 @@ test "update_only 只改给的列；按条件改、删的条件里有导航（�
     const orders = query.SourceIn(App, NavOrder){};
     // update_only：只改 note，total 不动
     const orm = session(App, a, &conn);
-    try #expect(try orm.update(NavOrder).entity(.{ .id = 1, .user_id = 1, .total = 999, .note = "changed" }).only(&.{"note"}).execute() == 1);
+    try #expect(try orm.update(NavOrder).entity(.{ .id = 1, .user_id = 1, .total = 999, .note = "changed" }).only(&.{ .note }).execute() == 1);
     const o1 = try orm.query(orders.where(|o| => o.id == 1).select(|o| => .{ .total = o.total, .note = o.note })).to_list();
     try #expect(o1[0].total == 10 and o1[0].note == "changed");
     // x in 子查询：子查询存在变量里、直接写在 in 后面；not in；再聚合
@@ -1094,8 +1094,8 @@ fn save_tree(s: $Ses) !void {
     var tx = try s.begin(.{});
     defer tx.rollback();
     const co = try tx.session.insert(DnCompany).value(.{ .id = 3, .name = "initech" }).return_entity();
-    const saved = try tx.session.save(DnUser, .{ .id = 5, .company_id = co.id, .name = "erin", .age = 1 }, "posts", &.{.{ .id = 10, .user_id = 0, .title = "p1" }}, .{});
-    _ = try tx.session.save(DnPost, saved.children[0], "comments", &.{ .{ .id = 10, .post_id = 0, .body = "c1" }, .{ .id = 11, .post_id = 0, .body = "c2" } }, .{});
+    const saved = try tx.session.save(DnUser, .{ .id = 5, .company_id = co.id, .name = "erin", .age = 1 }, .posts, &.{.{ .id = 10, .user_id = 0, .title = "p1" }}, .{});
+    _ = try tx.session.save(DnPost, saved.children[0], .comments, &.{ .{ .id = 10, .post_id = 0, .body = "c1" }, .{ .id = 11, .post_id = 0, .body = "c2" } }, .{});
     try tx.commit();
 }
 
@@ -1229,7 +1229,7 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     if (orm.find_or_error(DnUser, 99)) |_| try #expect(false) else |e| try #expect(e == error.no_rows);
     const shown = try orm.query(users.where(|u| => u.age > 18).select(|u| => u.name)).to_sql();
     try #expect(shown.sql.starts_with("SELECT") and shown.sql.contains("> 18"));
-    var by_name = try orm.query(users.where(|u| => u.id <= 3).select(|u| => .{ .name = u.name, .age = u.age })).to_map("name");
+    var by_name = try orm.query(users.where(|u| => u.id <= 3).select(|u| => .{ .name = u.name, .age = u.age })).to_map(.name);
     defer by_name.deinit(a);
     try #expect(by_name.get("bob").!.age == 17 and by_name.get("nobody") == null);
     // 视图：整个 select、嵌套投影里、另一个对象里都能用
@@ -1297,8 +1297,8 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     const erin = try orm.query(users.where(|u| => u.id == 5).select(|u| => .{ .company = u.company.name, .with_comments = u.posts.count(|p| => p.comments.any(|c| => c.id > 0)) })).to_list();
     try #expect(erin.len == 1 and erin[0].company.! == "initech" and erin[0].with_comments == 1);
     // 删一行和它拥有的子行：帖子 1 和它的两条评论；再删一次给 false
-    try #expect(try dn_s.remove(DnPost, 1, &.{"comments"}));
-    try #expect(!(try dn_s.remove(DnPost, 1, &.{"comments"})));
+    try #expect(try dn_s.remove(DnPost, 1, &.{ .comments }));
+    try #expect(!(try dn_s.remove(DnPost, 1, &.{ .comments })));
     try #expect(try orm.query(dn_comments.where(|c| => c.post_id == 1).select(|c| => c.id)).count() == 0);
     try #expect(try orm.query(dn_comments.select(|c| => c.id)).count() == 2);
 }

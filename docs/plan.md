@@ -72,7 +72,10 @@
     派生表（查询当数据源）也带着关系图（`Query(G, R, E)`），不经会话的源 `query.SourceIn(App, E)`；可空的列不写就是 null。
     还剩：query 包里单测属性层的 meta_test / relations_test / translate_test 仍是手写结构体 + relations（测的就是底下那层）；@View 的 DTO 不动。
     NoSchema 和 relations 的旧写法先留着（手写结构体还能用），以后定要不要去掉。
-  - 4d 字段引用改成 `query.Field(E)` 的枚举（`.only(&.{ .name })`、索引的列、`update_json` 的字段、`save` 的关系名……），编译器给造出来的枚举成员带上字段的位置。
+  - 4d（做完会话上的）字段 / 关系名改成枚举参数：`.only(&.{ .name })`、`.to_map(.id)`、`.update_json(.prefs, …)`（`query.Field(E)`）、
+    `db.save(P, p, .comments, …)`、`db.remove(E, k, &.{.comments})`（`query.RelName(App, E)`）。还剩：索引的列（`Index.columns` 还是字符串）、
+    编译器给 `#Enum` 造的成员带上字段的位置（悬停、跳到字段）。
+    编译器的毛病（记着）：参数的类型解析出错时（比如类型函数里数组长度少写 comptime）只在实参上报 S006，真正的错被回滚掉了。
   - 以后：生成的字段带上构建链里那一项的位置（LSP 跳转、悬停）、匿名字面量项的文档注释；关系的 LSP 跳转现在指到 Schema 的那一项的常量（整个图），要细到那一项。
 - 2026-12-21：查询改成链式（用户定：去掉 `from … select`，改成 easy-query-ts 式的链，方案 B：编译器翻译调用链）。① 编译器把 SQL 数据源上的子句链
   （where / order_by / then_by / join / left_join / right_join / cross_join / group_by / select）拼成查询、照旧翻成节点树，lambda 里关系上的链是嵌套投影、
