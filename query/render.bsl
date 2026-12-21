@@ -10,6 +10,7 @@ import std.core.fmt;
 import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin};
 import .intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
+import sql.{Many};
 
 pub const Rendered = struct { sql: []const u8, params: []const Value };
 
@@ -45,6 +46,19 @@ const Printer = struct {
             .dollar_n => self.put(fmt.alloc_print(self.a, $"${n}")),
             .question_n => self.put(fmt.alloc_print(self.a, $"?{n}")),
         }
+    }
+
+    // IN 里的一项是不是一串值（参数或值是 Value.many）
+    fn many_of(self: *Printer, e: Expr) ?Many {
+        const v: Value = switch (e) {
+            .value => |x| x,
+            .param => |i| if (i < self.bound.len) self.bound[i] else return null,
+            else => return null,
+        };
+        return switch (v) {
+            .many => |m| m,
+            else => null,
+        };
     }
 
     fn fail(self: *Printer, what: []const u8) void {
@@ -203,15 +217,30 @@ const Printer = struct {
                     self.put(")");
                     return;
                 }
-                if (l.items.len == 0) { // 空列表：常量条件
+                // 一串值（x in ids：参数是 Value.many）在这里展开成一个个占位符；算上展开以后一个也没有就是常量条件
+                var total: usize = 0;
+                for it in l.items {
+                    total += if (self.many_of(it)) |m| m.len else 1;
+                }
+                if (total == 0) { // 空列表：常量条件
                     self.put(if (l.negate) "1 = 1" else "1 = 0");
                     return;
                 }
                 self.expr(l.expr);
                 self.put(if (l.negate) " NOT IN (" else " IN (");
-                for it, i in l.items, [0..) {
-                    if (i != 0) self.put(", ");
-                    self.expr(it);
+                var first = true;
+                for it in l.items {
+                    if (self.many_of(it)) |m| {
+                        for k in [0..m.len) {
+                            if (!first) self.put(", ");
+                            first = false;
+                            self.param(m.get(k));
+                        }
+                    } else {
+                        if (!first) self.put(", ");
+                        first = false;
+                        self.expr(it);
+                    }
                 }
                 self.put(")");
             },

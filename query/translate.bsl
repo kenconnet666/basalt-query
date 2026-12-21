@@ -33,6 +33,7 @@ pub const NodeKind = enum {
     count, // 同上，数一数有几个（标量子查询）
     group_key, // group … into g 以后的 g.key：就是 GROUP BY 的那个键表达式（Tree.group）
     window, // query.win 的窗口函数：n = Tree.windows 里的下标
+    in_many, // x in ids（运行时的切片）：a = 值，b = 一串值的参数，n = 1 是 not in
     substr, // s[i..j]：a = 字符串，b = 开始（从 1 数），n = 长度的节点号 + 1（0 是到结尾）
     cond, // if (c) x else y：a = 条件，b = 成立时的值，n = 不成立时的值（节点号）
     agg, // group 以后的聚合 g.count() / sum(f) / min(f) / max(f) / avg(f)：func 是 count / sum / min / max / avg，a 是 f 的函数体（count 没有）
@@ -328,6 +329,7 @@ const Tr = struct {
             .ends_with => ends_with(a, try self.expr(node.a), node.s),
             .group_key => try self.expr(self.tree.group - 1),
             .window => try self.window(node.n as usize),
+            .in_many => in_list(a, try self.expr(node.a), mem.dupe(a, Expr, &.{try self.expr(node.b)}), node.n == 1),
             .substr => call(a, .substr, if (node.n == 0) &.{ try self.expr(node.a), try self.expr(node.b) } else &.{ try self.expr(node.a), try self.expr(node.b), try self.expr((node.n - 1) as u32) }),
             .cond => case_when(a, try self.expr(node.a), try self.expr(node.b), try self.expr(node.n as u32)),
             .agg => if (node.func == .count) .count_star else call(a, node.func, &.{try self.expr(node.a)}),

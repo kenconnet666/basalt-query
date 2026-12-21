@@ -802,6 +802,17 @@ test "空值也能比的相等：query.nulls 的 same（IS / IS NOT DISTINCT FRO
     try #expect(n3.len == 3);
     const n4 = try fetch(a, &conn, from u in users where u.age == u.age orderby u.id select u.name);
     try #expect(n4.len == 2 and n4[1] == "carol");
+    // x in 切片（运行时的一串值，渲染时展开成几个占位符）、not in、空的；x in 区间
+    const want = [_]i64{ 1, 3 };
+    const picked = try fetch(a, &conn, from u in users where u.id in want[0..] orderby u.id select u.name);
+    try #expect(picked.len == 2 and picked[0] == "alice" and picked[1] == "carol");
+    const rest = try fetch(a, &conn, from u in users where u.id not in want[0..] select u.name);
+    try #expect(rest.len == 1 and rest[0] == "bob");
+    const empty: []const i64 = &.{};
+    try #expect((try fetch(a, &conn, from u in users where u.id in empty select u.id)).len == 0);
+    try #expect((try fetch(a, &conn, from u in users where u.id in [2..3] orderby u.id select u.id)).len == 2);
+    const half = try fetch(a, &conn, from u in users where u.id in [1..3) orderby u.id select u.id);
+    try #expect(half.len == 2 and half[1] == 2);
 }
 
 const Settings = struct { theme: []const u8, level: i64, tags: []const []const u8 };
