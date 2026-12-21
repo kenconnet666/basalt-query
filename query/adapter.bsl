@@ -29,7 +29,7 @@ import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
 import .attrs.{Auto};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
-import .ddl.{create_table_stmt, drop_table_stmt};
+import .ddl.{create_table_stmts, drop_table_stmt};
 
 pub fn Adapter(C: type, comptime d: Dialect) type {
     return struct {
@@ -52,7 +52,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
         /// 按实体建表（query/ddl.bsl：列的类型按字段的类型、可空的字段可以是 NULL、@Pk @Auto 是自增主键）
         pub fn create_table(a: mem.Allocator, conn: *C, E: type) !void {
-            _ = try run(a, conn, create_table_stmt(E, a, d));
+            for st in try create_table_stmts(E, a, d) { _ = try run(a, conn, st); }
         }
 
         /// 删表（DROP TABLE IF EXISTS）

@@ -45,6 +45,8 @@ pub const Dialect = struct {
     type_name: *const fn (ColType) []const u8 = sqlite_type_name,
     auto_pk: []const u8 = "INTEGER PRIMARY KEY AUTOINCREMENT",
     text_key: []const u8 = "TEXT",
+    /// 部分索引（CREATE INDEX … WHERE …）：MySQL 没有
+    partial_index: bool = true,
     /// 看查询计划：加在 SELECT 前面的话（null 是不支持）和结果里读哪一列（每行一段文字）
     explain: ?[]const u8 = null,
     explain_col: i32 = 0,

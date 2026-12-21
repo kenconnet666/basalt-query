@@ -8,13 +8,13 @@ basalt-query：把语言里的查询（LINQ，docs/query.md）翻译成 SQL 的 
 执行（经驱动跑、解码）在各数据库的适配包里：query.sqlite / query.postgres / query.mysql；迁移在 query.migrate。分层和依赖方向见 docs/design.md 第 8 节。
 *//
 
-pub import .attrs.{Table, View, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Encrypted};
+pub import .attrs.{Table, View, Generated, Index, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Encrypted};
 pub import .crypt.{DataKey};
 pub import .win;
 pub import .dates;
 pub import .nulls;
 pub import .grouping;
-pub import .ddl.{create_table_stmt, drop_table_stmt};
+pub import .ddl.{create_table_stmt, create_table_stmts, create_index_stmt, drop_table_stmt};
 pub import .intercept.{Interceptor, Filter, Values, Toggle, Active, StatementKind, WriteEvent, ExecEvent, Tenant, Touch, soft_delete_name};
 pub import .relations.{Kind, Relation, Options, belongs_to, has_one, has_many, many_to_many, one_of_many};
 pub import .plan.{Value, Hook, LockMode, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col, col_of, int, text, bin, not, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};

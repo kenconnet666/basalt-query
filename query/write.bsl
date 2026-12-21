@@ -17,7 +17,7 @@ delete 先问 delete_as（内置的 softDelete 也在这里：改成 UPDATE）�
 import std.core.mem;
 import std.core.fmt;
 import std.core.collections.{List};
-import .attrs.{Auto, Default, OnUpdate, InsertOnly, Version, SoftDelete, Pk, Column};
+import .attrs.{Auto, Generated, Default, OnUpdate, InsertOnly, Version, SoftDelete, Pk, Column};
 import std.core.io;
 import std.core.json;
 import std.core.collections.{RawList};
@@ -112,7 +112,7 @@ fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
     for f in #fields(E) {
         var is_pk = false;
         for name in meta.pk { if (name == f.name) is_pk = true; }
-        if (#attr(f, Auto) == null or (with_pk and is_pk)) {
+        if ((#attr(f, Auto) == null and #attr(f, Generated) == null) or (with_pk and is_pk)) { // 生成列由数据库算，不写
             var x = #field(row, f.name);
             if (#attr(f, Default)) |dflt| x = with_default(f.type, x, dflt.by); // @Default(.{ .by = 函数 })：值是 0（没给）就调函数
             v.set(f.name, field_value(E, f.name, a, x));
@@ -183,7 +183,7 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
                 var is_pk = false;
                 for name in meta.pk { if (name == n) is_pk = true; }
                 var auto = false;
-                for f in #fields(E) { if (f.name == n and #attr(f, Auto) != null) auto = true; }
+                for f in #fields(E) { if (f.name == n and (#attr(f, Auto) != null or #attr(f, Generated) != null)) auto = true; }
                 if (!is_pk and !auto) updates.push(ir.columns[i]);
             }
         }
@@ -474,7 +474,7 @@ fn update_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
     for f in #fields(E) {
         var is_pk = false;
         for name in meta.pk { if (name == f.name) is_pk = true; }
-        if (!is_pk and #attr(f, Auto) == null and #attr(f, InsertOnly) == null) {
+        if (!is_pk and #attr(f, Auto) == null and #attr(f, InsertOnly) == null and #attr(f, Generated) == null) {
             const x = #field(row, f.name);
             if (#attr(f, Version) != null) {
                 if (!w.ignore_version) v.set(f.name, bumped(f.type, x)); // 不管版本时版本列不动

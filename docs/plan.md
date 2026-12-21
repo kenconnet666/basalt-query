@@ -59,6 +59,9 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：建表补生成列和索引：`@Generated(.{ .sql = "qty * price" })`（GENERATED ALWAYS AS (…) STORED；insert / update / upsert 不写它）、
+  实体上的 `pub const indexes = [_]query.Index{ .{ .name, .columns / .expressions, .unique, .where } }`（CREATE [UNIQUE] INDEX，表达式写成 ((…))，
+  部分索引 MySQL 报 partial_index_unsupported——先渲染完所有语句再执行，不建半截）。三个真库测过。
 - 2026-12-21：出口方法补齐、改名（用户：fetch / scalar / fetch_one 的叫法别扭；对照 LINQ、easy-query java / ts）：`to_list`（原 fetch）、`first`（取一行，原 fetch_one）/ `first_or_error`、
   `single`（0 行 no_rows、多于一行 many_rows；聚合的查询照原样跑）、`find` / `find_or_error`（按主键，带拦截器的条件）、`count` / `any` / `sum` / `min` / `max` / `avg`（直接给值，原 scalar(q.count())）、
   `to_map(…, "字段")`（HashMap）、`to_sql`（只渲染不执行）；会话上同名。还没做：`q.all(条件)` / `none`（要编译器翻 lambda：先写 `!any(!条件)`）、to_set、to_tree。三个真库测过。

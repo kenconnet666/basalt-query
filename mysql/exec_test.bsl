@@ -13,7 +13,7 @@ import query.win;
 import query.dates;
 import query.nulls;
 import query.grouping;
-import query.{Table, View, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, one_of_many, Encrypted, DataKey, Column};
+import query.{Table, View, Generated, Pk, Auto, SoftDelete, Version, Default, OnUpdate, InsertOnly, has_many, belongs_to, many_to_many, one_of_many, Encrypted, DataKey, Column};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -1672,4 +1672,53 @@ test "按实体建表（code-first）：各种类型的列往返、可空的列�
     try #expect(rows[0].kind == .toy and rows[0].born == null and rows[0].seen_at.to_unix() == seen.to_unix() and rows[0].tags.len == 2 and rows[0].tags[1] == "b" and rows[0].photo == null);
     // 唯一约束：同名的插不进去
     if (insert(a, &conn, CfGadget, &.{.{ .id = 0, .name = "widget", .price = 1, .qty = 0, .active = false, .kind = .tool, .born = null, .seen_at = seen, .tags = &.{}, .photo = null }})) |_| try #expect(false) else |_| {}
+}
+
+@Table(.{ .name = "t_gline" })
+const GLine = struct {
+    @Pk id: i64,
+    @Column(.{ .length = 40 }) sku: []const u8,
+    qty: i64,
+    price: i64,
+    @Generated(.{ .sql = "qty * price" }) total: i64,
+
+    pub const indexes = [_]query.Index{
+        .{ .name = "t_gline_lower_sku_idx", .expressions = &.{"lower(sku)"} },
+        .{ .name = "t_gline_live_idx", .columns = &.{"sku"}, .where = "qty > 0" },
+    };
+};
+
+// MySQL 没有部分索引：同一张表只留表达式索引
+@Table(.{ .name = "t_gline" })
+const GLineM = struct {
+    @Pk id: i64,
+    @Column(.{ .length = 40 }) sku: []const u8,
+    qty: i64,
+    price: i64,
+    @Generated(.{ .sql = "qty * price" }) total: i64,
+
+    pub const indexes = [_]query.Index{.{ .name = "t_gline_lower_sku_idx", .expressions = &.{"lower(sku)"} }};
+};
+
+test "生成列（库里算、写的时候不写）、表达式索引、部分索引（MySQL 没有：建表报错、什么都不建）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    try drop_table(a, &conn, GLine);
+    if (create_table(a, &conn, GLine)) |_| try #expect(false) else |e| try #expect(e == error.partial_index_unsupported);
+    const glines = query.Source(GLine){};
+    try #expect(if (count(a, &conn, from l in glines select l.id)) |_| false else |_| true); // 表也没建
+    try create_table(a, &conn, GLineM);
+    defer drop_table(a, &conn, GLineM) catch {};
+    try insert(a, &conn, GLineM, &.{.{ .id = 1, .sku = "A1", .qty = 3, .price = 5, .total = 999 }});
+    try #expect((try find(a, &conn, GLineM, 1)).!.total == 15);
+    const lines = query.Source(GLineM){};
+    try #expect(try update_set(a, &conn, GLineM, from l in lines where l.id == 1 select .{ .qty = 4 as i64 }) == 1);
+    var row = (try find(a, &conn, GLineM, 1)).!;
+    try #expect(row.total == 20);
+    row.price = 10;
+    try #expect(try update(a, &conn, GLineM, row) == 1);
+    try #expect((try find(a, &conn, GLineM, 1)).!.total == 40);
 }

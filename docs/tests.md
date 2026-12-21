@@ -357,7 +357,7 @@
 | ${name}: save, returnEntity, batch updates and write hooks / hands the rows before an update to interceptors that ask for them | 已移植 | 三个包的拦截器测试 | update_where；delete_where 的还没做 |
 | ${name}: save, returnEntity, batch updates and write hooks / notifies afterWrite interceptors after every write | 已移植 | 三个包的拦截器测试 | Audit / Changes / Notify 拦截器 |
 | ${name}: code-first DDL / creates a table from the entity definition and round-trips every column type | 已移植 | 三个包的按实体建表测试 | 库里的默认值（DEFAULT）还没做 |
-| ${name}: generated columns and index kinds / computes generated columns in the database, refuses to write them, and builds expression / partial indexes where supported | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: generated columns and index kinds / computes generated columns in the database, refuses to write them, and builds expression / partial indexes where supported | 已移植 | 三个包的生成列测试 | 写生成列不报错、照常忽略（basalt 的结构体里有这个字段） |
 | ${name}: generated columns and index kinds / stores uuids and enums in the native types, finds and filters by them, and syncs to an empty plan | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: code-first sync / creates tables with comments, indexes and foreign keys, then finds nothing left to do | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: code-first sync / renames, adds and indexes columns of an existing table and lists what it will not change | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

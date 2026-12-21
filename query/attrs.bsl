@@ -39,6 +39,19 @@ pub const SoftDelete = struct {};
 /// 这一列能在 == / != 里和值比（值按同样的方法加密再比密文）；代价是看得出两行的值是不是一样
 pub const Encrypted = struct { key: []const u8 = "default", deterministic: bool = false };
 
+/// 生成列：值由数据库按 sql 算（GENERATED ALWAYS AS (sql) STORED，建表时写进去）；insert / update 不写它（同 @Auto），读照常
+pub const Generated = struct { sql: []const u8 };
+
+/// 实体上的索引（`pub const indexes = [_]query.Index{ .{ … }, … };`，建表时 CREATE INDEX）：columns 是字段名、expressions 是 SQL 表达式（二选一），
+/// unique 唯一索引，where 是部分索引的条件（MySQL 没有：报 partial_index_unsupported）
+pub const Index = struct {
+    name: []const u8,
+    columns: []const []const u8 = &.{},
+    expressions: []const []const u8 = &.{},
+    unique: bool = false,
+    where: ?[]const u8 = null,
+};
+
 /// 乐观锁：整数的版本列，update / delete 带版本条件，没更新到行报错
 pub const Version = struct {};
 

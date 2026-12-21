@@ -41,6 +41,7 @@ pub const mysql_dialect = Dialect{
     .type_name = mysql_type_name,
     .auto_pk = "BIGINT AUTO_INCREMENT PRIMARY KEY",
     .text_key = "VARCHAR(255)",
+    .partial_index = false,
     .explain = "EXPLAIN FORMAT=TREE ", // 8.0.16 起：一行一列、多行的文字（表格那种 EXPLAIN 每列一个字段，不好统一）
     .no_limit = "18446744073709551615", // 只有 OFFSET 时：MySQL 不认 LIMIT -1（官方文档的写法）
     .like_escape = "'\\\\'", // '\\'：MySQL 的字符串里反斜杠要写两个
