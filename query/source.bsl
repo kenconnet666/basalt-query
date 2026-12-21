@@ -309,6 +309,8 @@ pub fn Query(R: type, K: type) type {
                 return any_rows(a, whole);
             }
             if (self.tree.agg != .none) {
+                // take / skip 再聚合：SQL 里 LIMIT 在聚合之后，结果和想的不一样（count 还是全部）——不悄悄丢掉，要的话先当源：from x in q.take(n) select … 再聚合
+                if (self.tree.limit != null or self.tree.offset != null) return error.aggregate_with_limit;
                 if (self.dedupe) return distinct_agg(a, sel, self.tree.agg, self.tree.select.len == 0); // 去重以后再聚合：派生表
                 return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
             }

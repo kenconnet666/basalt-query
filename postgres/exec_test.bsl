@@ -612,6 +612,9 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
     try #expect(ranked_page.total == 4 and ranked_page.rows.len == 1 and ranked_page.rows[0] == 4);
     const first_two = try fetch(a, &conn, from t in (from p in posts orderby p.id select .{ .id = p.id }).take(2) orderby t.id descending select t.id);
     try #expect(first_two.len == 2 and first_two[0] == 2 and first_two[1] == 1);
+    // 聚合和 take / skip 一起：报错（不悄悄数全部）；要的话先当源再聚合
+    if (scalar(a, &conn, (from p in posts orderby p.id select p.id).take(2).count())) |_| try #expect(false) else |e| try #expect(e == error.aggregate_with_limit);
+    try #expect(try scalar(a, &conn, (from x in (from p in posts orderby p.id select .{ .id = p.id }).take(2) select x.id).count()) == 2);
     // CTE：起了名字的查询（WITH），一个建在另一个上面；递归的（WITH RECURSIVE）也能和实体 join
     const big_cte = try (from p in posts where p.amount > 1.0 select .{ .user_id = p.user_id, .amount = p.amount }).cte(a, "big");
     const totals = try (from b in big_cte group b by b.user_id into g select .{ .user_id = g.key, .total = g.sum(|x| => x.amount) }).cte(a, "totals");

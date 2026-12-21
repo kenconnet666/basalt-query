@@ -628,7 +628,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             const r = try select(a, d, sel);
             const cols = mem.alloc(a, ColXform, sel.items.len);
             for it, i in sel.items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json }; }
-            return .{ .a, .cur = try conn.cursor(r.sql, r.params), .cols, .keys, .single_json = sel.items.len == 1 and sel.items[0].json };
+            const t0 = time.Instant.now();
+            return .{ .a, .cur = try conn.cursor(r.sql, r.params), .cols, .keys, .single_json = sel.items.len == 1 and sel.items[0].json, .report = if (s != null) ic else null, .r, .t0 };
         }
 
         fn fetch_in(a: mem.Allocator, conn: *C, q: $Q, s: ?*const Session, keys: []const DataKey) ![]Q.Row {
@@ -770,9 +771,19 @@ pub fn RowStream(Rows: type, Row: type) type {
         cols: []const ColXform,
         keys: []const DataKey,
         single_json: bool, // 只选了一个 JSON 列：行类型本身是结构体，按一列读
+        report: ?*const Active = null, // 会话上的读：读完（deinit）时报给拦截器的 on_execute（SQL、参数、读了几行、从开始到读完用了多久）
+        r: Rendered = .{ .sql = "", .params = &.{} },
+        t0: time.Instant = undefined,
+        n: usize = 0,
+        failed: ?anyerror = null,
 
         pub fn next(self: *Self) !?Row {
-            if (!try self.cur.next()) return null;
+            const more = self.cur.next() catch |e| {
+                self.failed = e;
+                return e;
+            };
+            if (!more) return null;
+            self.n += 1;
             var dr = Decrypting(Rows){ .inner = &self.cur, .a = self.a, .cols = self.cols, .keys = self.keys }; // 每一行现做：包装里指着游标，不放进结构体（结构体按值返回，指针会失效）
             if (self.single_json) return try sql.read_column(Row, &dr, 0);
             return try sql.decode_owned(self.a, Row, &dr);
@@ -780,6 +791,7 @@ pub fn RowStream(Rows: type, Row: type) type {
 
         pub fn deinit(self: *Self) void {
             self.cur.deinit();
+            if (self.report) |ic| ic.on_execute(&.{ .sql = self.r.sql, .params = self.r.params, .rows = self.n, .elapsed_ns = time.Instant.now().since(self.t0).ns, .failed = self.failed });
         }
     };
 }

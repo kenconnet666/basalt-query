@@ -369,7 +369,7 @@
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / rolls up subtotals and a grand total | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / cubes every combination of the keys | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: streaming, cancellation and transactions / streams rows in batches without loading everything first | 已移植 | 三个包的窗口函数测试（stream） | 一行一行读 |
-| ${name}: streaming, cancellation and transactions / streams inside a transaction and reports the streamed rows to onExecute | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: streaming, cancellation and transactions / streams inside a transaction and reports the streamed rows to onExecute | 已移植 | 三个包的测试 / 编译器的检查 | 读完时报 |
 | ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 已移植 | 三个包的事务测试 | begin + defer rollback |
 | ${name}: streaming, cancellation and transactions / stops waiting when the signal is aborted | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: views / reuses and nests projections | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -385,7 +385,7 @@
 | ${name}: subqueries, derived tables, unions and CTEs / implicit subqueries: all, at(i), countDistinct (official sub-query/README) | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | at(i) 写成 (from … select 值).at(i) |
 | ${name}: subqueries, derived tables, unions and CTEs / oneOfMany: a to-many navigation picks one row and reads like a to-one | 已移植 | 三个包的测试 | one_of_many 关系 |
 | ${name}: subqueries, derived tables, unions and CTEs / uses a subquery in in(...) and as a scalar | 部分移植 | nav 测试的 x in 子查询 | in 做了，标量子查询没做 |
-| ${name}: subqueries, derived tables, unions and CTEs / rejects subqueries that do not select exactly one column | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / rejects subqueries that do not select exactly one column | 已移植 | 三个包的测试 / 编译器的检查 | 编译错误 |
 | ${name}: subqueries, derived tables, unions and CTEs / filters on window results through a derived table (QUALIFY) | 已移植 | 三个包的测试 | 查询当源 |
 | ${name}: subqueries, derived tables, unions and CTEs / unions and unionAlls queries, aligning columns by name | 已移植 | 三个包的“空值也能比的相等”后半 | union_all / union_distinct；列对齐靠行类型一样（编译期） |
 | ${name}: subqueries, derived tables, unions and CTEs / rejects unions whose members differ in columns or carry ordering | 已移植 | 三个包的“空值也能比的相等”后半 | 行类型不一样是编译错误；成员有排序、分页报 union_member_ordered |
@@ -414,7 +414,7 @@
 | ${name}: native SQL and execution hooks / reports every statement to onExecute, with rows, duration and errors | 已移植 | sqlite/exec_test.bsl 执行钩子 | 拦截器的 on_execute |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / aggregates a whole query without groupBy | 已移植 | collect count / sum / min / max / avg |  |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / returns null for aggregates over no rows | 已移植 | 没有行时 sum / min / max / avg 是 null |  |
-| ${name}: root aggregates, decimal arithmetic and insert chunking / refuses aggregates combined with limit | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: root aggregates, decimal arithmetic and insert chunking / refuses aggregates combined with limit | 已移植 | 三个包的测试 / 编译器的检查 | aggregate_with_limit |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / does arithmetic on decimal columns with numbers, decimal text and other columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 
 ### `packages/test/test/adhoc.test.ts`（核心）

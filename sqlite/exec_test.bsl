@@ -738,6 +738,9 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win，照 
     try #expect(ranked_page.total == 4 and ranked_page.rows.len == 1 and ranked_page.rows[0] == 4);
     const first_two = try fetch(a, &db, from t in (from p in posts orderby p.id select .{ .id = p.id }).take(2) orderby t.id descending select t.id);
     try #expect(first_two.len == 2 and first_two[0] == 2 and first_two[1] == 1);
+    // 聚合和 take / skip 一起：报错（不悄悄数全部）；要的话先当源再聚合
+    if (scalar(a, &db, (from p in posts orderby p.id select p.id).take(2).count())) |_| try #expect(false) else |e| try #expect(e == error.aggregate_with_limit);
+    try #expect(try scalar(a, &db, (from x in (from p in posts orderby p.id select .{ .id = p.id }).take(2) select x.id).count()) == 2);
     // CTE：起了名字的查询（WITH），一个建在另一个上面；递归的（WITH RECURSIVE）也能和实体 join
     const big_cte = try (from p in posts where p.amount > 1.0 select .{ .user_id = p.user_id, .amount = p.amount }).cte(a, "big");
     const totals = try (from b in big_cte group b by b.user_id into g select .{ .user_id = g.key, .total = g.sum(|x| => x.amount) }).cte(a, "totals");
@@ -1433,7 +1436,16 @@ const Spy = struct {
     }
 };
 
-test "执行钩子：会话的每条语句报给拦截器的 on_execute（SQL、读了几行、改了几行、出错）" {
+// 一行一行读完、把 id 加起来（deinit 在 defer 里：读完才报给 on_execute）
+fn sum_streamed(a: mem.Allocator, s: $Ses, users: $U) !i64 {
+    var st = try s.stream(a, from u in users orderby u.id select u.id);
+    defer st.deinit();
+    var seen: i64 = 0;
+    while (try st.next()) |id| seen += id;
+    return seen;
+}
+
+test "执行钩子：会话的每条语句报给拦截器的 on_execute（SQL、读了几行、改了几行、出错；stream 读完时报）" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
@@ -1451,6 +1463,12 @@ test "执行钩子：会话的每条语句报给拦截器的 on_execute（SQL、
     // 出错的语句也报（主键冲突）
     if (s.insert(a, UpUser, &.{.{ .id = 1, .name = "dup", .age = 0 }})) |_| try #expect(false) else |_| {}
     try #expect(spy.count == 3 and spy.failed == 1);
+    // 一行一行读（在事务里也一样）：读完（deinit）时报，带着读到的行数
+    var tx = try s.begin(a, .{});
+    defer tx.rollback();
+    const seen = try sum_streamed(a, tx.session, users);
+    try #expect(seen == 3 and spy.count == 4 and spy.reads == 4 and spy.last_sql.starts_with("SELECT"));
+    try tx.commit();
 }
 
 @Table(.{ .name = "people_enc" })
