@@ -122,3 +122,31 @@ test "主键：find 收单列 / 复合主键，where_key / where_keys（IN、复
     try #expect(try db.from(UserRole).where_keys(&.{ .{ .user_id = 1, .role_id = 1 }, .{ .user_id = 2, .role_id = 2 } }).count() == 2);
     try #expect(try db.from(UserRole).where(|r| => r.role_id == 2).where_key(.{ .user_id = 1, .role_id = 1 }).count() == 0);
 }
+
+// 按输入对象筛选（对照 easy-query 的 filterBy）：没填的（null、空的列表）跳过，照写条件——只看参数的那一截在运行时折掉
+const PostForm = struct { title: ?[]const u8 = null, author: ?[]const u8 = null, keyword: ?[]const u8 = null, ids: []const i64 = &.{} };
+
+fn search(db: *const A.SessionOf(App), f: PostForm) ![][]const u8 {
+    return db.from(Post)
+        .where(|p| => (f.title == null or p.title.starts_with(f.title.!)) and (f.author == null or p.author.name == f.author.!) and
+            (f.keyword == null or p.title.contains(f.keyword.!) or p.author.name.contains(f.keyword.!)) and (f.ids.len == 0 or p.id in f.ids))
+    .order_by(|p| => p.id).select(|p| => p.title).to_list();
+}
+
+test "按输入对象筛选：没填的跳过、经过导航、几列任一满足、空的列表不限" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+
+    try #expect((try search(&db, .{})).len == 3);
+    try #expect((try search(&db, .{ .title = "a" })).len == 2);
+    const by_bob = try search(&db, .{ .author = "bob" });
+    try #expect(by_bob.len == 1 and by_bob[0] == "b1");
+    try #expect((try search(&db, .{ .keyword = "ad" })).len == 2); // 作者名 ada
+    try #expect((try search(&db, .{ .ids = &.{ 1, 3 } })).len == 2);
+    try #expect((try search(&db, .{ .title = "a", .ids = &.{3} })).len == 0);
+}

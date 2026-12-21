@@ -179,7 +179,8 @@ pub const Call = struct { func: Func, args: []const Expr };
 pub const InList = struct { expr: Expr, items: []const Expr, negate: bool = false, sel: ?*const Select = null };
 
 /// x LIKE ? ESCAPE '\'：pattern 是已经转义好的文本（用 like_pattern / starts_with 这些造）
-pub const Like = struct { expr: Expr, pattern: []const u8, negate: bool = false };
+/// LIKE：pattern 是拼好的模式；param 不空时模式是第 param 个参数的文本转义以后前后按 pre / post 加 %（渲染时才有值；值是 null 时整个是 NULL）
+pub const Like = struct { expr: Expr, pattern: []const u8 = "", negate: bool = false, param: ?u32 = null, pre: bool = false, post: bool = false };
 
 pub const Exists = struct { sel: Select, negate: bool = false };
 
@@ -354,6 +355,18 @@ fn like_with(a: mem.Allocator, x: Expr, pre: []const u8, s: []const u8, post: []
     const n = mem.create(a, Like);
     n.* = .{ .expr = x, .pattern = pat, .negate = negate };
     return .{ .like = n };
+}
+
+/// 模式是运行时的参数（x.starts_with(f.title.!)）：渲染时按参数的值转义、加 %
+pub fn like_param(a: mem.Allocator, x: Expr, param: u32, pre: bool, post: bool) Expr {
+    const n = mem.create(a, Like);
+    n.* = .{ .expr = x, .param = param, .pre = pre, .post = post };
+    return .{ .like = n };
+}
+
+/// 模式的文本：前后的 % 加上转义过的 s
+pub fn like_pattern(a: mem.Allocator, s: []const u8, pre: bool, post: bool) []const u8 {
+    return like_with(a, .{ .lit = .null_ }, if (pre) "%" else "", s, if (post) "%" else "", false).like.pattern;
 }
 
 /// 包含（%s%）、以……开头（s%）、以……结尾（%s）：s 里的 \ % _ 字面匹配

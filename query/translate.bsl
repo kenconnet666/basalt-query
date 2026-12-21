@@ -9,7 +9,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
+import .plan.{GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, like_param, exists, subquery, in_list};
 import .meta.{Meta, RelMeta, FieldMeta};
 
 pub const NodeKind = enum {
@@ -454,9 +454,7 @@ const Tr = struct {
             .is_null => is_null(a, try self.expr(node.a)),
             .is_not_null => is_not_null(a, try self.expr(node.a)),
             .call => call(a, node.func, if (node.a == node.b) &.{try self.expr(node.a)} else &.{ try self.expr(node.a), try self.expr(node.b) }),
-            .contains => contains(a, try self.expr(node.a), node.s),
-            .starts_with => starts_with(a, try self.expr(node.a), node.s),
-            .ends_with => ends_with(a, try self.expr(node.a), node.s),
+            .contains, .starts_with, .ends_with => try like_of(self, node),
             .group_key => try self.expr(if (node.n == 0) self.tree.group - 1 else self.tree.group_keys[(node.n - 1) as usize]),
             .window => try self.window(node.n as usize),
             .in_sub => blk_in_sub(a, try self.expr(node.a), node.n as u32, node.b == 1),
@@ -643,6 +641,25 @@ pub fn translate_sym(a: mem.Allocator, tree: *const Tree) !Select {
 
 pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Select {
     return translate_with(a, tree, params, false);
+}
+
+// x.contains(s) / starts_with / ends_with：s 是字面的（n = 0）照拼好的模式；是外面的变量（n = 1，b 是参数的节点）时
+// 编译期翻留参数的占位（渲染时转义加 %），运行时翻直接拿值拼
+fn like_of(t: *Tr, node: Node) !Expr {
+    const a = t.a;
+    const x = try t.expr(node.a);
+    const text = if (node.n != 1) node.s else blk_text(t, node) ?? return Expr{ .lit = .null_ };
+    if (node.n == 1 and t.symbolic) return like_param(a, x, t.tree.nodes[node.b].n as u32, node.kind != .starts_with, node.kind != .ends_with);
+    return if (node.kind == .contains) contains(a, x, text) else if (node.kind == .starts_with) starts_with(a, x, text) else ends_with(a, x, text);
+}
+
+// 模式的参数在这次翻译里的文本（编译期翻没有值：给 ""，反正留的是占位）
+fn blk_text(t: *Tr, node: Node) ?[]const u8 {
+    const arg = t.tree.nodes[node.b];
+    if (arg.kind != .param) return null;
+    if (t.symbolic) return "";
+    const v = if (t.params.len == 0) Value.null_ else t.params[arg.n as usize];
+    return if (v == .text) v.text else null;
 }
 
 fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, symbolic: bool) !Select {

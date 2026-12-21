@@ -7,7 +7,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin, CteDef};
+import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin, CteDef, like_pattern};
 import .crypt.{DataKey, find_key, seal_det};
 import .intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
@@ -266,7 +266,12 @@ const Printer = struct {
             .like => |l| {
                 self.expr(l.expr);
                 self.put(if (l.negate) " NOT LIKE " else " LIKE ");
-                self.param(.{ .text = l.pattern });
+                if (l.param) |i| { // 模式是参数：值转义、加 %；null 是 NULL（条件不成立）
+                    const v = if (i as usize < self.bound.len) self.bound[i as usize] else Value.null_;
+                    if (v == .text) self.param(.{ .text = like_pattern(self.a, v.text, l.pre, l.post) }) else self.put("NULL");
+                } else {
+                    self.param(.{ .text = l.pattern });
+                }
                 self.put(" ESCAPE ");
                 self.put(self.d.like_escape);
             },

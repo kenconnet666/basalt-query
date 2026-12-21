@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 292 |
+| 待移植 | 289 |
 | 重写 | 31 |
 | 暂缓 | 80 |
-| 不适合 | 14 |
-| 已移植 | 13 |
+| 不适合 | 15 |
+| 已移植 | 15 |
 
 ## 按区域
 
@@ -49,8 +49,9 @@
 | 方言：TDengine | 暂缓 | 5 | 时序库，以后再说 |
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
-| 核心 | 已移植 | 5 | 复合主键是 query.KeyOf(E)：.{ .user_id = 1, .role_id = 2 }；没有是 null |
-| 核心 | 待移植 | 97 |  |
+| 核心 | 不适合 | 1 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
+| 核心 | 已移植 | 7 | 不要 filterBy 的映射表：照写条件 (f.title == null or p.title.starts_with(f.title.!)) and …，只看参数的那一截运行时折掉（空值过滤）；类型都检查 |
+| 核心 | 待移植 | 94 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -544,9 +545,9 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: filterBy / sortBy / table whitelists / 按输入对象筛选：没填的跳过、同名列直接写比较方式、多列任一满足、经过导航 | 待移植 |  |  |
-| sqlite: filterBy / sortBy / table whitelists / 不同名的键必须写 column（编译期检查） | 待移植 |  |  |
-| sqlite: filterBy / sortBy / table whitelists / 区间：任一端为空不限 | 待移植 |  |  |
+| sqlite: filterBy / sortBy / table whitelists / 按输入对象筛选：没填的跳过、同名列直接写比较方式、多列任一满足、经过导航 | 已移植 | sqlite/schema_test.bsl 按输入对象筛选 | 不要 filterBy 的映射表：照写条件 (f.title == null or p.title.starts_with(f.title.!)) and …，只看参数的那一截运行时折掉（空值过滤）；类型都检查 |
+| sqlite: filterBy / sortBy / table whitelists / 不同名的键必须写 column（编译期检查） | 不适合 |  | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
+| sqlite: filterBy / sortBy / table whitelists / 区间：任一端为空不限 | 已移植 | sqlite/schema_test.bsl 按输入对象筛选 | (f.min == null or u.age >= f.min.!) and (f.max == null or u.age <= f.max.!)：同一个写法 |
 | sqlite: filterBy / sortBy / table whitelists / 动态排序只认登记的名字 | 待移植 |  |  |
 | sqlite: filterBy / sortBy / table whitelists / table() 的 filterable / sortable 白名单 | 待移植 |  |  |
 
