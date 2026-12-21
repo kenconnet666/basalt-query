@@ -119,6 +119,20 @@ pub fn lag(v: $T, o: Over) ?T {
     only_in_queries();
 }
 
+/// 窗口的框里第一行的值
+pub fn first_value(v: $T, o: Over) T {
+    _ = v;
+    _ = o;
+    only_in_queries();
+}
+
+/// 窗口的框里最后一行的值。默认的框只到当前行（就是当前行自己）：要整个分区的最后一行写 .rows(.unbounded_preceding, .unbounded_following)
+pub fn last_value(v: $T, o: Over) T {
+    _ = v;
+    _ = o;
+    only_in_queries();
+}
+
 /// 窗口里后一行的值（最后一行是 null）
 pub fn lead(v: $T, o: Over) ?T {
     _ = v;

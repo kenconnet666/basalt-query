@@ -244,6 +244,8 @@ const Printer = struct {
                     .max => "MAX(",
                     .lag => "LAG(",
                     .lead => "LEAD(",
+                    .first_value => "FIRST_VALUE(",
+                    .last_value => "LAST_VALUE(",
                 });
                 if (w.arg) |x| self.expr(x) else if (w.func == .count) self.put("*");
                 self.put(") OVER (");

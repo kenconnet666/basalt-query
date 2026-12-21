@@ -292,13 +292,13 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| ${name}: queries / reads rows with decoded values | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / reads rows with decoded values | 已移植 | 端到端、类型钩子、Date / Uuid 的测试 |  |
 | ${name}: queries / escapes LIKE wildcards in the searched text | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / filters through navigations and implicit subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / filters through navigations and implicit subqueries | 已移植 | 导航的 LEFT JOIN、any / count 的测试 |  |
 | ${name}: queries / selects nullable navigations, aggregates and nested objects | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / assembles object trees with toList, nested two levels | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / includes navigations on whole rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / groups with conditional aggregates and having | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / groups with conditional aggregates and having | 已移植 | group … into g 的测试（HAVING） |  |
 | ${name}: queries / pages with a total count | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / reuses builders without leaking state | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / explains a query where the dialect can | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -309,7 +309,7 @@
 | ${name}: queries / runs subqueries through deep navigation | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates with expressions and conditions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates and deletes through many-navigation subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / updates a whole row by primary key | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / updates a whole row by primary key | 已移植 | 写入：update 按主键 |  |
 | ${name}: writes / updates and deletes in batches with orderBy().limit(n) | 已移植 | 三个包的 upsert 和 delete_where | 主键 IN 派生表 |
 | ${name}: writes / deletes everything only with all() | 已移植 | sqlite/exec_test.bsl upsert 和 delete_where | 没写 where 报 no_where_condition，`.all()` 才是整张表 |
 | ${name}: writes / commits and rolls back transactions | 已移植 | 三个包 exec_test.bsl 的事务 |  |
@@ -320,7 +320,7 @@
 | ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 已移植 | 三个包的“upsert 的选项” | only_if_newer（只做“新的大才改”这一种条件） |
 | ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 已移植 | 三个包的“upsert 的选项” | merge / ignore |
 | ${name}: upsert and interceptors / applies filters to the root, joins, subqueries, toList and writes | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: upsert and interceptors / fills values before insert and update | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: upsert and interceptors / fills values before insert and update | 已移植 | 拦截器 before_insert / before_update、Tenant、Touch |  |
 | ${name}: windows and per-parent limits / computes row numbers, running totals, lag and global counts | 已移植 | 三个包的“窗口函数” | 框用默认的（有 order_by 时到当前行） |
 | ${name}: windows and per-parent limits / takes the first row and the top n per parent | 已移植 | 三个包的嵌套投影测试 | 嵌套投影的 (from …).take(n) |
 | ${name}: JSON edits / sets, removes, merges and appends inside a JSON column in one UPDATE | 已移植 | 三个包的 JSON 列测试（update_json） | set / remove / append / merge；嵌套对象的合并 PG 只合并一层 |
@@ -373,13 +373,13 @@
 | ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: streaming, cancellation and transactions / stops waiting when the signal is aborted | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: views / reuses and nests projections | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / turns delete into an update and hides soft-deleted rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / fills client defaults on insert and update-time values on update | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / turns delete into an update and hides soft-deleted rows | 已移植 | 行为属性、软删除的读侧 |  |
+| ${name}: column rules / fills client defaults on insert and update-time values on update | 已移植 | @Default / @OnUpdate |  |
 | ${name}: column rules / validates enum values on write and read | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / guards updates by version and bumps it on every update | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / guards updates by version and bumps it on every update | 已移植 | @Version |  |
 | ${name}: column rules / merges versioned updates and still encodes encrypted columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / ignores the version when asked and guards deletes by version (official VersionTest) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: column rules / never updates insert-only columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: column rules / never updates insert-only columns | 已移植 | @InsertOnly |  |
 | ${name}: column rules / encrypts transparently, including in equality conditions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / groupJoin: aggregates over a grouped LEFT JOIN match the correlated subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / implicit subqueries: all, at(i), countDistinct (official sub-query/README) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -397,23 +397,23 @@
 | ${name}: function library (official func/*) / greatest / least ignore NULL | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / joining: in groups, on navigations and on group joins | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / json functions: element, text, length, has (official func/json) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: function library (official func/*) / window value functions: firstValue / lastValue / nthValue | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / inner joins two tables and selects from both | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / left joins and keeps rows without a match | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: function library (official func/*) / window value functions: firstValue / lastValue / nthValue | 部分移植 | 窗口函数的测试 | first_value / last_value 做了，nth_value 没做 |
+| ${name}: explicit joins / inner joins two tables and selects from both | 已移植 | 显式 join（内连接） |  |
+| ${name}: explicit joins / left joins and keeps rows without a match | 已移植 | left join 到 SQL 源 |  |
 | ${name}: explicit joins / returns whole rows grouped by entity name when nothing is selected | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / right joins: keeps every row of the new table, earlier tables become nullable | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / right joins: keeps every row of the new table, earlier tables become nullable | 已移植 | right join 到 SQL 源 |  |
 | ${name}: explicit joins / joins a subquery as a derived table (official sub-query/join-sub-query) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / cross joins: every pair, conditions in where | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / joins three tables, filters on joined tables and pages | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / uses navigations of a joined table | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / groups and aggregates across joined tables | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / groups and aggregates across joined tables | 已移植 | join 以后 group |  |
 | ${name}: explicit joins / joins the same entity twice only when columns are named by select | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / rejects joins after select and joins without a condition | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: native SQL and execution hooks / runs db.sql with bound values, expanded arrays and quoted identifiers | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: native SQL and execution hooks / rejects undefined values and empty arrays instead of sending a broken statement | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: native SQL and execution hooks / reports every statement to onExecute, with rows, duration and errors | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: root aggregates, decimal arithmetic and insert chunking / aggregates a whole query without groupBy | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: root aggregates, decimal arithmetic and insert chunking / returns null for aggregates over no rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: root aggregates, decimal arithmetic and insert chunking / aggregates a whole query without groupBy | 已移植 | collect count / sum / min / max / avg |  |
+| ${name}: root aggregates, decimal arithmetic and insert chunking / returns null for aggregates over no rows | 已移植 | 没有行时 sum / min / max / avg 是 null |  |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / refuses aggregates combined with limit | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: root aggregates, decimal arithmetic and insert chunking / does arithmetic on decimal columns with numbers, decimal text and other columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 

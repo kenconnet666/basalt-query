@@ -717,6 +717,12 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win，照 
     });
     try #expect(framed[0].moving == 10.5 and framed[1].moving == 2010.5 and framed[2].moving == 2001.25 and framed[3].moving == 4.25);
     try #expect(framed[0].rest == 2014.75 and framed[2].rest == 4.25 and framed[3].rest == 3);
+    // 第一行、最后一行的值（最后一行要框到分区的末尾）
+    const ends = try fetch(a, &db, from p in posts orderby p.id select .{
+        .first = win.first_value(p.title, win.over().partition_by(p.user_id).order_by(p.id)),
+        .last = win.last_value(p.title, win.over().partition_by(p.user_id).order_by(p.id).rows(.unbounded_preceding, .unbounded_following)),
+    });
+    try #expect(ends[0].first == "orm tips" and ends[1].first == "orm tips" and ends[0].last == "sql 100%" and ends[2].last == "last");
     // 查询值当数据源（派生表）：每个用户最新的一篇
     const ranked = from p in posts select .{ .id = p.id, .user_id = p.user_id, .title = p.title, .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.id)) };
     const latest = try fetch(a, &db, from t in ranked where t.rn == 1 orderby t.user_id select t.title);

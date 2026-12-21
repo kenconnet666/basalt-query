@@ -65,7 +65,7 @@ pub const JsonEditExpr = struct { base: Expr, op: JsonOp, path: []const []const 
 pub const CaseOn = struct { subject: Expr, whens: []const Expr, thens: []const Expr, otherwise: Expr };
 
 /// 窗口函数（query.win）
-pub const WinFunc = enum { row_number, rank, dense_rank, count, sum, avg, min, max, lag, lead };
+pub const WinFunc = enum { row_number, rank, dense_rank, count, sum, avg, min, max, lag, lead, first_value, last_value };
 
 /// 框：ROWS / RANGE BETWEEN 两个边界（none 是不写、用数据库默认的）
 pub const FrameKind = enum { none, rows, range };
