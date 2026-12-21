@@ -1067,3 +1067,63 @@ test "@Encrypted：会话带密钥，写入加密、读出解密；库里存的�
     try #expect(raw[0].starts_with("enc1:"));
     if (fetch(a, &conn, from p in people select p)) |_| try #expect(false) else |e| try #expect(e == error.key_missing);
 }
+
+@Table(.{ .name = "dn_companies" })
+const DnCompany = struct {
+    @Pk id: i64,
+    name: []const u8,
+
+    pub const relations = comptime .{
+        .users = has_many(DnUser, .{ .to = &.{"company_id"} }),
+    };
+};
+
+@Table(.{ .name = "dn_users" })
+const DnUser = struct {
+    @Pk id: i64,
+    company_id: ?i64,
+    name: []const u8,
+    age: i64,
+
+    pub const relations = comptime .{
+        .company = belongs_to(DnCompany, .{ .from = &.{"company_id"} }),
+        .posts = has_many(DnPost, .{ .to = &.{"user_id"} }),
+    };
+};
+
+@Table(.{ .name = "dn_posts" })
+const DnPost = struct {
+    @Pk id: i64,
+    user_id: i64,
+    title: []const u8,
+
+    pub const relations = comptime .{
+        .comments = has_many(DnComment, .{ .to = &.{"post_id"} }),
+    };
+};
+
+@Table(.{ .name = "dn_comments" })
+const DnComment = struct { @Pk id: i64, post_id: i64, body: []const u8 };
+
+test "条件的组合（and / or / !、可空的导航）；导航套导航的子查询（any 里再 any）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const setup = [_][]const u8{ "drop table if exists dn_comments", "drop table if exists dn_posts", "drop table if exists dn_users", "drop table if exists dn_companies", "create table dn_companies(id bigint primary key, name text)", "create table dn_users(id bigint primary key, company_id bigint, name text, age bigint)", "create table dn_posts(id bigint primary key, user_id bigint, title text)", "create table dn_comments(id bigint primary key, post_id bigint, body text)", "insert into dn_companies values (1, 'acme'), (2, 'globex')", "insert into dn_users values (1, 1, 'alice', 30), (2, 2, 'bob', 17), (3, null, 'carol', 40)", "insert into dn_posts values (1, 1, 'hi'), (2, 2, 'yo')", "insert into dn_comments values (1, 1, 'nice')" };
+    for sq in setup {
+        var rr = try conn.query(sq);
+        rr.deinit();
+    }
+    const users = query.Source(DnUser){};
+    const companies = query.Source(DnCompany){};
+    // (成年且叫 alice) 或者没有公司（可空的导航：LEFT JOIN 出来是 NULL）
+    try #expect(try scalar(a, &conn, (from u in users where (u.age >= 18 and u.name == "alice") or u.company.id == null select u.id).count()) == 2);
+    try #expect(try scalar(a, &conn, (from u in users where !(u.age >= 18) select u.id).count()) == 1);
+    // 公司里有人的帖子有评论：any 里再 any（相关子查询套相关子查询）
+    const with_comments = try fetch(a, &conn, from c in companies where c.users.any(|u| => u.posts.any(|p| => p.comments.any(|m| => m.id > 0))) select c.name);
+    try #expect(with_comments.len == 1 and with_comments[0] == "acme");
+    const with_posts = try fetch(a, &conn, from c in companies where c.users.any(|u| => u.posts.count() > 0) orderby c.id select c.name);
+    try #expect(with_posts.len == 2);
+}

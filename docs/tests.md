@@ -303,10 +303,10 @@
 | ${name}: queries / reuses builders without leaking state | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / explains a query where the dialect can | 已移植 | 三个包的窗口函数测试（explain） | 方言的 EXPLAIN 前缀和列 |
 | ${name}: queries / likes ignoring case and matches regular expressions | 部分移植 | 三个包的“?? / if / % / 字符串……”测试 | 不分大小写：to_lower_ascii(a).contains(…)；正则没做（SQLite 没有自带的 REGEXP） |
-| ${name}: queries / combines and / or / not helpers | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / combines and / or / not helpers | 已移植 | 三个包的“条件的组合；导航套导航的子查询” | and / or / ! 是语言自己的写法 |
 | ${name}: queries / uses dialect functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / rejects outer navigations inside toList filters | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / runs subqueries through deep navigation | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / runs subqueries through deep navigation | 已移植 | 三个包的“条件的组合；导航套导航的子查询” | any 里再 any |
 | ${name}: writes / updates with expressions and conditions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates and deletes through many-navigation subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates a whole row by primary key | 已移植 | 写入：update 按主键 |  |
