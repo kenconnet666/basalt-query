@@ -108,6 +108,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return fetch_in(a, self.conn, q, self, self.keys);
             }
 
+            /// 一行一行读（带拦截器的条件、加密的列解密）
+            pub fn stream(self: *const Session, a: mem.Allocator, q: $Q) !RowStream(C.Rows, Q.Row) {
+                return stream_in(a, self.conn, q, self, self.keys);
+            }
+
             pub fn scalar(self: *const Session, a: mem.Allocator, q: $Q) !Q.Row {
                 return (try self.fetch(a, q))[0];
             }
@@ -490,6 +495,26 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         }
 
         // s：会话（拦截器）；null 时只有内置的 softDelete（按这条查询的开关）
+        /// 一行一行读（驱动的游标是流式的：大结果集不用一次装进内存）。嵌套投影不行（要先读完父行的键）
+        pub fn stream(a: mem.Allocator, conn: *C, q: $Q) !RowStream(C.Rows, Q.Row) {
+            return stream_in(a, conn, q, null, &.{});
+        }
+
+        fn stream_in(a: mem.Allocator, conn: *C, q: $Q, s: ?*const Session, keys: []const DataKey) !RowStream(C.Rows, Q.Row) {
+            comptime {
+                if (Q.has_nested) #compile_error("stream: a query with a nested projection is read with fetch");
+            }
+            var sel = try q.plan(a);
+            const ic = mem.create(a, Active);
+            ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(sel.toggle) } else .{ .toggle = sel.toggle };
+            try ic.check();
+            sel.ic = ic;
+            const r = try select(a, d, sel);
+            const cols = mem.alloc(a, ColXform, sel.items.len);
+            for it, i in sel.items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json }; }
+            return .{ .a, .cur = try conn.cursor(r.sql, r.params), .cols, .keys, .single_json = sel.items.len == 1 and sel.items[0].json };
+        }
+
         fn fetch_in(a: mem.Allocator, conn: *C, q: $Q, s: ?*const Session, keys: []const DataKey) ![]Q.Row {
             var sel = try q.plan(a);
             const ic = mem.create(a, Active);
@@ -527,6 +552,28 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         pub fn fetch_one(a: mem.Allocator, conn: *C, q: $Q) !?Q.Row {
             const rows = try fetch(a, conn, q);
             return if (rows.len > 0) rows[0] else null;
+        }
+    };
+}
+
+/// 一行一行读的结果（stream 给的）：next() 读下一行并解码（文本拷进 a），没有了是 null；用完 deinit（defer）
+pub fn RowStream(Rows: type, Row: type) type {
+    return struct {
+        a: mem.Allocator,
+        cur: Rows,
+        cols: []const ColXform,
+        keys: []const DataKey,
+        single_json: bool, // 只选了一个 JSON 列：行类型本身是结构体，按一列读
+
+        pub fn next(self: *Self) !?Row {
+            if (!try self.cur.next()) return null;
+            var dr = Decrypting(Rows){ .inner = &self.cur, .a = self.a, .cols = self.cols, .keys = self.keys }; // 每一行现做：包装里指着游标，不放进结构体（结构体按值返回，指针会失效）
+            if (self.single_json) return try sql.read_column(Row, &dr, 0);
+            return try sql.decode_owned(self.a, Row, &dr);
+        }
+
+        pub fn deinit(self: *Self) void {
+            self.cur.deinit();
         }
     };
 }

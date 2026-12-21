@@ -587,6 +587,17 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
     try #expect(rows[0].running == 10.5 and rows[1].running == 2010.5 and rows[2].running == 1.25 and rows[3].running == 4.25);
     try #expect(rows[0].prev == null and rows[1].prev.! == "orm tips" and rows[3].prev.! == "orm_v2");
     try #expect(rows[0].total == 4 and rows[3].total == 4);
+    // 一行一行读（游标是流式的）
+    var st = try stream(a, &conn, from p in posts orderby p.id select .{ .id = p.id, .title = p.title });
+    defer st.deinit();
+    var n: usize = 0;
+    var ids: i64 = 0;
+    while (try st.next()) |r| {
+        n += 1;
+        ids += r.id;
+        if (n == 1) try #expect(r.title == "orm tips");
+    }
+    try #expect(n == 4 and ids == 10);
     // 框：前一行到当前行的和、当前行到最后的和
     const framed = try fetch(a, &conn, from p in posts orderby p.id select .{
         .moving = win.sum(p.amount, win.over().order_by(p.id).rows(.{ .preceding = 1 }, .current_row)),

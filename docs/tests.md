@@ -368,9 +368,9 @@
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / locks rows with NOWAIT and SKIP LOCKED | 已移植 | PG / MySQL 的 upsert 选项测试后半 | SQLite 报 unsupported |
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / rolls up subtotals and a grand total | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / cubes every combination of the keys | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: streaming, cancellation and transactions / streams rows in batches without loading everything first | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: streaming, cancellation and transactions / streams rows in batches without loading everything first | 已移植 | 三个包的窗口函数测试（stream） | 一行一行读 |
 | ${name}: streaming, cancellation and transactions / streams inside a transaction and reports the streamed rows to onExecute | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 已移植 | 三个包的事务测试 | begin + defer rollback |
 | ${name}: streaming, cancellation and transactions / stops waiting when the signal is aborted | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: views / reuses and nests projections | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / turns delete into an update and hides soft-deleted rows | 已移植 | 行为属性、软删除的读侧 |  |

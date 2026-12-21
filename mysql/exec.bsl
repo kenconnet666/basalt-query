@@ -84,6 +84,11 @@ pub fn session(conn: *mysql.Conn, opts: A.SessionOptions) A.Session {
     return A.session(conn, opts);
 }
 
+/// 一行一行读：`var rows = try stream(a, &conn, q); defer rows.deinit(); while (try rows.next()) |r| { … }`
+pub fn stream(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !query.RowStream(mysql.Conn.Rows, Q.Row) {
+    return A.stream(a, conn, q);
+}
+
 pub fn fetch(a: mem.Allocator, conn: *mysql.Conn, q: $Q) ![]Q.Row {
     return A.fetch(a, conn, q);
 }
