@@ -82,7 +82,7 @@ pub const WindowTerm = struct {
 };
 
 /// 整个查询的聚合（collect count / sum / min / max / avg）：结果只有一行一列；none 是普通查询
-pub const Agg = enum { none, count, sum, min, max, avg };
+pub const Agg = enum { none, count, sum, min, max, avg, any }; // any：有没有行（any_rows，不走 apply_agg）
 
 pub const Tree = struct {
     nodes: []const Node,
@@ -470,6 +470,27 @@ pub fn count_rows(a: mem.Allocator, base: Select) Select {
     const p = mem.create(a, Select);
     p.* = inner;
     return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = .count_star }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs };
+}
+
+/// 有没有行（对照 easy-query 的 any）：SELECT COUNT(*) > 0 FROM (原来的查询只要 1 行) x——碰到第一行就停，不数全部；
+/// 没有排序、锁；分组、去重、UNION 的列起名 c0…（派生表里不能有重名的列），UNION 的不改 LIMIT
+pub fn any_rows(a: mem.Allocator, base: Select) Select {
+    var inner = base;
+    inner.order = &.{};
+    inner.lock = .none;
+    if (base.unions.len == 0) inner.limit = if ((base.limit ?? 1) == 0) 0 else 1; // take(0) 的还是没有行；offset 照原来的
+    if (base.group.len == 0 and !base.distinct_rows and base.unions.len == 0) {
+        inner.items = mem.dupe(a, SelectItem, &.{.{ .expr = int(1) }});
+    } else {
+        const items = mem.alloc(a, SelectItem, base.items.len);
+        for it, i in base.items, [0..) {
+            items[i] = .{ .expr = it.expr, .alias = fmt.alloc_print(a, $"c{i}") };
+        }
+        inner.items = items;
+    }
+    const p = mem.create(a, Select);
+    p.* = inner;
+    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = bin(a, .gt, .count_star, int(0)) }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs };
 }
 
 /// 参数留占位（Expr.param）的翻译：编译期跑，结果是常量的 Plan；运行时把 Select.bound 填上参数的值再渲染

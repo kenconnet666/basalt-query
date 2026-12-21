@@ -1135,4 +1135,14 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     try #expect(first_post.title == "hi" and first_post.author.! == "alice" and first_post.comments.items.len == 2);
     try #expect(first_post.comments.items[0].body == "nice" and first_post.comments.items[1].body == "thanks");
     try #expect(trees[1].posts.items[0].comments.items.len == 0);
+    // 查询是值：同一个基查询数一数、再加条件、整行读，互不影响
+    const dn_posts = query.Source(DnPost){};
+    const base = from p in dn_posts where p.title.starts_with("h") or p.title.starts_with("y") select p;
+    try #expect(try scalar(a, &conn, base.count()) == 2);
+    const of_bob = try fetch(a, &conn, from p in base where p.user.name == "bob" select p.id);
+    try #expect(of_bob.len == 1 and of_bob[0] == 2);
+    try #expect((try fetch(a, &conn, base)).len == 2);
+    try #expect(try scalar(a, &conn, base.any()));
+    try #expect(!(try scalar(a, &conn, (from p in base where p.title == "none" select p.id).any())));
+    try #expect(try scalar(a, &conn, base.skip(1).any()) and !(try scalar(a, &conn, base.skip(2).any())));
 }

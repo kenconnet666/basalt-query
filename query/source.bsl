@@ -12,7 +12,7 @@ import std.core.mem;
 import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
-import .translate.{translate_sym, apply_agg, distinct_agg, plan_nested, check_tree, Tree, Var, Agg, count_rows};
+import .translate.{translate_sym, apply_agg, distinct_agg, plan_nested, check_tree, Tree, Var, Agg, count_rows, any_rows};
 
 const MetaFn = *const fn () *const Meta;
 
@@ -185,6 +185,11 @@ pub fn Query(R: type, K: type) type {
             return self.aggregate(?f64, .avg);
         }
 
+        /// 有没有行（用 scalar 取）：SELECT COUNT(*) > 0 FROM (… LIMIT 1) x，碰到第一行就停
+        pub fn any(self: Query(R, K)) Query(bool, K) {
+            return self.aggregate(bool, .any);
+        }
+
         /// collect first：只要第一行（LIMIT 1）；用 fetch_one 取
         pub fn first(self: Query(R, K)) Query(R, K) {
             return self.take(1);
@@ -260,6 +265,13 @@ pub fn Query(R: type, K: type) type {
                     subs[i] = q;
                 }
                 sel.subs = subs;
+            }
+            if (self.tree.agg == .any) {
+                if (self.tree.nested.len > 0) return error.unsupported_aggregate;
+                var whole = sel; // 查询自己的 take / skip 算数（skip 10 以后还有没有）
+                whole.limit = self.tree.limit;
+                whole.offset = self.tree.offset;
+                return any_rows(a, whole);
             }
             if (self.tree.agg != .none) {
                 if (self.dedupe) return distinct_agg(a, sel, self.tree.agg, self.tree.select.len == 0); // 去重以后再聚合：派生表
