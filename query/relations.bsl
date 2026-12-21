@@ -16,6 +16,7 @@ pub const Relation = struct {
     through: ?type = null,
     through_from: []const []const u8 = &.{},
     through_to: []const []const u8 = &.{},
+    skip_interceptors: []const []const u8 = &.{},
 };
 
 /// 一个列名或者几个列名（复合外键）：写 "company_id" 或者 .{ "tenant_id", "id" }
@@ -27,20 +28,23 @@ pub const Options = struct {
     through: ?type = null,
     through_from: Cols = &.{},
     through_to: Cols = &.{},
+    /// 沿这个关系读目标表时关掉的拦截器（导航的 LEFT JOIN、any / count、嵌套投影的子查询）：
+    /// `.skip_interceptors = &.{"softDelete"}` 已删除的机构也能显示
+    skip_interceptors: Cols = &.{},
 };
 
 pub fn belongs_to(Target: type, o: Options) Relation {
-    return .{ .kind = .belongs_to, .target = Target, .from = o.from, .to = o.to };
+    return .{ .kind = .belongs_to, .target = Target, .from = o.from, .to = o.to, .skip_interceptors = o.skip_interceptors };
 }
 
 pub fn has_one(Target: type, o: Options) Relation {
-    return .{ .kind = .has_one, .target = Target, .from = o.from, .to = o.to };
+    return .{ .kind = .has_one, .target = Target, .from = o.from, .to = o.to, .skip_interceptors = o.skip_interceptors };
 }
 
 pub fn has_many(Target: type, o: Options) Relation {
-    return .{ .kind = .has_many, .target = Target, .from = o.from, .to = o.to };
+    return .{ .kind = .has_many, .target = Target, .from = o.from, .to = o.to, .skip_interceptors = o.skip_interceptors };
 }
 
 pub fn many_to_many(Target: type, o: Options) Relation {
-    return .{ .kind = .many_to_many, .target = Target, .from = o.from, .to = o.to, .through = o.through, .through_from = o.through_from, .through_to = o.through_to };
+    return .{ .kind = .many_to_many, .target = Target, .from = o.from, .to = o.to, .through = o.through, .through_from = o.through_from, .through_to = o.through_to, .skip_interceptors = o.skip_interceptors };
 }

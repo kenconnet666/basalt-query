@@ -45,4 +45,4 @@
 - 2026-12-21：`@Scope` 去掉，换成拦截器（用户定，照 easy-query-ts；设计文档 5.3.1）：`query.Interceptor` 接口（filter、before_insert、before_update、delete_as、after_write、enabled、protected），
   内置 `Tenant`、`Touch`，`@SoftDelete` 也按拦截器开关（`"softDelete"`）；会话 `session(&conn, .{ .interceptors, .keys })`，开关在会话和语句上（`with_interceptors`、`no_interceptor`、`use_interceptor`），名字写错报 `unknown_interceptor`。
   Plan 在每个表引用处留占位、渲染时展开，没有拦截器时 SQL 不变。`@Encrypted` 也做了：AES-256-GCM（随机 nonce，存 `enc1:` + base64，附加数据是 表.列），密钥挂在会话上，只能直接选出来（当条件、排序报 `encrypted_column_in_sql`）。
-  三个真库测过。`after_write` 带写了什么（明文的 Values）和改之前的整行（拦截器 `wants_before`）也做了。还没做：只在一个导航 / 一张 join 的表上关、列加密上的 like（可分段的加密）。
+  三个真库测过。`after_write` 带写了什么（明文的 Values）和改之前的整行（拦截器 `wants_before`）也做了。关系上的 `skip_interceptors`（沿一个导航关掉）也做了。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。

@@ -174,7 +174,8 @@ const admin = db.with_interceptors(query.Toggle.skip_all());                    
 实现：编译期翻好的 Plan 在每个表引用处留一个占位（`Expr.hook`：实体、别名），渲染时按这条语句生效的拦截器展开成条件——
 没有拦截器时 SQL 和原来一模一样（AND 链里展开成空的直接去掉），编译期翻译照旧只做一次。内置的 `@SoftDelete` 也走这条路，名字是
 `"softDelete"`（`with_deleted()` 关掉它）；删除不加“没删”的条件（已经逻辑删除的行还能真删），按主键的更新加。
-开关会话上一份、语句上一份，语句的叠在会话的上面；开关里写了没注册的名字报 `error.unknown_interceptor`（easy-query-ts 在编译期报：
+开关会话上一份、语句上一份，语句的叠在会话的上面；关系上还可以写 `.skip_interceptors = &.{"softDelete"}`：沿这个关系读目标表
+（导航的 LEFT JOIN、any / count、嵌套投影）时关掉（已删除的机构也能显示）；开关里写了没注册的名字报 `error.unknown_interceptor`（easy-query-ts 在编译期报：
 这里的名字是运行时的字符串，自己定的）。不经会话（`query_pg.fetch(a, &conn, q)` 这些）只有内置的 softDelete。
 upsert 冲突时的更新不带拦截器的条件（各方言的冲突子句没法都带条件）：租户这类隔离的表用主键里带租户列，或者不用 upsert。
 

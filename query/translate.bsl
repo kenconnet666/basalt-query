@@ -157,7 +157,7 @@ const Tr = struct {
             on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
             i += 1;
         }
-        self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_of(self.a, target, alias)).! });
+        self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).! });
         self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
         return .{ .alias = alias, .meta = target };
     }
@@ -210,7 +210,7 @@ const Tr = struct {
             const extra = try self.expr(node.b - 1);
             cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
         }
-        cond = and_live(self.a, cond, hook_of(self.a, target, alias)); // 拦截器的条件（@SoftDelete 的“没删”、tenant……）：多对多时目标是 alias 那张表
+        cond = and_live(self.a, cond, hook_skipping(self.a, target, alias, r.skip_interceptors)); // 拦截器的条件（@SoftDelete 的“没删”、tenant……）：多对多时目标是 alias 那张表
         const item: Expr = if (count) .count_star else int(1);
         const nav_joins = self.joins.items[joins_at..]; // 条件里的导航连的表
         var all_joins = List(Join).init(self.a);
@@ -266,8 +266,13 @@ pub fn enc_ad(a: mem.Allocator, meta: *const Meta, f: *const FieldMeta) []const 
 
 /// 拦截器的占位（plan.Hook）：渲染时按这条语句生效的拦截器展开成这张表上的条件（内置的“没删”、tenant、用户的 filter）
 pub fn hook_of(a: mem.Allocator, meta: *const Meta, alias: []const u8) Expr {
+    return hook_skipping(a, meta, alias, &.{});
+}
+
+// 沿关系 r 读目标表：关系上关掉的拦截器记在占位上
+fn hook_skipping(a: mem.Allocator, meta: *const Meta, alias: []const u8, skip: []const []const u8) Expr {
     const h = mem.create(a, Hook);
-    h.* = .{ .meta = meta, .alias = alias };
+    h.* = .{ .meta = meta, .alias = alias, .skip = skip };
     return .{ .hook = h };
 }
 
@@ -436,7 +441,7 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for n in term.wheres {
         where = bin(a, .and_, where, try t.expr(n));
     }
-    where = and_live(a, where, hook_of(a, target, alias)).!; // 子查询的目标表上拦截器的条件
+    where = and_live(a, where, hook_skipping(a, target, alias, r.skip_interceptors)).!; // 子查询的目标表上拦截器的条件
     var order = List(Order).init(a);
     for o in term.orders {
         order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });

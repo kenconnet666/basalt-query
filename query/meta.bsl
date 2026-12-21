@@ -19,6 +19,7 @@ pub const RelMeta = struct {
     through: ?*const fn () *const Meta,
     through_from: []const []const u8,
     through_to: []const []const u8,
+    skip_interceptors: []const []const u8 = &.{}, // 沿这个关系读目标表时关掉的拦截器
 };
 
 pub const Meta = struct {
@@ -204,6 +205,7 @@ fn build_rels(E: type) [comptime rel_count(E)]RelMeta {
                 .through = if (#field(E.relations, f.name).kind == .many_to_many) getter(RelThrough(E, f.name)) else null,
                 .through_from = #field(E.relations, f.name).through_from,
                 .through_to = #field(E.relations, f.name).through_to,
+                .skip_interceptors = #field(E.relations, f.name).skip_interceptors,
             };
         }
     }

@@ -539,6 +539,7 @@ const SAuthor = struct {
 
     pub const relations = comptime .{
         .posts = has_many(SPost, .{ .to = &.{"author_id"} }),
+        .all_posts = has_many(SPost, .{ .to = &.{"author_id"}, .skip_interceptors = &.{"softDelete"} }), // 关系上关掉：已删的也算
     };
 };
 
@@ -579,6 +580,11 @@ test "软删除的读侧：any / count / 嵌套投影 / join 都只看没删的"
     // 嵌套投影：ada 的 posts 里只有没删的、bob 的是空
     const nested = try fetch(a, &db, from u in authors orderby u.id select .{ .name = u.name, .posts = from p in u.posts select .{ .title = p.title } });
     try #expect(nested.len == 2 and nested[0].posts.items.len == 1 and nested[0].posts.items[0].title == "live" and nested[1].posts.items.len == 0);
+    // 关系上关掉 softDelete：沿 all_posts 读时已删的也算（根表照常过滤）
+    const two = try fetch(a, &db, from u in authors where u.all_posts.count() == 2 select u.name);
+    try #expect(two.len == 1 and two[0] == "ada");
+    const everything = try fetch(a, &db, from u in authors orderby u.id select .{ .name = u.name, .posts = from p in u.all_posts select .{ .title = p.title } });
+    try #expect(everything[0].posts.items.len == 2 and everything[1].posts.items.len == 1);
 }
 
 // 可复用的条件（设计文档 5.3）：体只是一句 return 的函数，查询里调它时内联翻成 SQL

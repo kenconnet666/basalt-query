@@ -37,7 +37,12 @@ pub const Expr = union(enum) {
 pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
 
 /// 拦截器的占位：这张表（别名）是哪个实体、哪种语句
-pub const Hook = struct { meta: *const Meta, alias: []const u8, kind: StatementKind = .select };
+pub const Hook = struct {
+    meta: *const Meta,
+    alias: []const u8,
+    kind: StatementKind = .select,
+    skip: []const []const u8 = &.{}, // 这里关掉的拦截器（关系上的 skip_interceptors）
+};
 
 /// 中性的函数名（每个方言自己映射成 SQL，没有的是错误）
 pub const Func = enum { lower, upper, length, coalesce, abs, count, sum, min, max, avg };

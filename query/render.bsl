@@ -167,9 +167,9 @@ const Printer = struct {
 
     // 拦截器的占位按这条语句生效的拦截器展开成条件（AND 起来）；没有给 null
     fn expand(self: *Printer, h: *const Hook) ?Expr {
-        const none = Active{ .toggle = self.toggle };
-        const ic = self.ic ?? &none;
-        return ic.filters(self.a, h.meta, h.alias, self.stmt_kind ?? h.kind);
+        var act = if (self.ic) |x| x.* else Active{ .toggle = self.toggle };
+        for n in h.skip { act.toggle.add_skip(n); }
+        return act.filters(self.a, h.meta, h.alias, self.stmt_kind ?? h.kind);
     }
 
     // WHERE / ON 的条件：顶层 AND 链里的占位先展开，展开成空的去掉（没有拦截器时 SQL 和原来一样，不多一个 1 = 1）

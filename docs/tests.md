@@ -707,7 +707,7 @@
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
 | sqlite: relation options / required：INNER JOIN，没有目标的行被过滤，列的类型不可空 | 待移植 |  |  |
-| sqlite: relation options / 关系上的拦截器开关：已删除的机构也能显示 | 待移植 |  |  |
+| sqlite: relation options / 关系上的拦截器开关：已删除的机构也能显示 | 已移植 | sqlite/exec_test.bsl 软删除的读侧（all_posts） |  |
 | sqlite: relation options / 关联键是空串、全空白的行不去查子项 | 待移植 |  |  |
 
 ### `packages/test/test/relations.test.ts`（核心）
