@@ -573,7 +573,7 @@
 | sqlite: interceptor toggles / 全关时受保护的租户仍在；之后的 use 再打开；Db 级与语句级叠加 | 已移植 | sqlite/exec_test.bsl 拦截器 |  |
 | sqlite: interceptor toggles / 默认关着的拦截器按需打开 | 已移植 | 同上 |  |
 | sqlite: interceptor toggles / filter 拿到语句种类：只给改、删加的条件不进查询 | 已移植 | 同上（只给读加的条件不进删除） |  |
-| sqlite: interceptor toggles / 只在一个导航、一张 join 的表上关 | 待移植 |  |  |
+| sqlite: interceptor toggles / 只在一个导航、一张 join 的表上关 | 已移植 | sqlite/exec_test.bsl 软删除的读侧 | 导航是关系上的 skip_interceptors，join 的表是 源.skipping |
 | sqlite: interceptor toggles / 名字写错在编译期报出来 | 已移植 | 同上 | 运行时报 unknown_interceptor |
 
 ### `packages/test/test/json-functions.test.ts`（核心）

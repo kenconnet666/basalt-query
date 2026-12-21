@@ -57,8 +57,10 @@
 - 2026-12-21：嵌套投影每个父行最多 n 条：`.posts = (from p in u.posts orderby … select …).take(n)`，翻成子查询里 `ROW_NUMBER() OVER (PARTITION BY 外键 ORDER BY …)`、
   外面套派生表取 `rn <= n`（参照 easy-query-ts 的 per-parent limit、linq2db；三家都有窗口函数）。三个真库测过。
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
-  编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。
+  编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：只在一张表上关拦截器：`源.skipping("name")`（Src 多一个编译期的参数记着名字表，Tree 的每个范围变量带着自己的，翻译时根表和 join 的表各用各的）；
+  编译器让 from / join 后面能写 `源.skipping(…)`。SQLite 测过（软删除的根表、join 的表各自关）。
 - 2026-12-21：`Query.distinct_rows()`（SELECT DISTINCT；`distinct` 是 basalt 的关键字）、去重以后再聚合走派生表（`SELECT COUNT(*) / SUM(x.c0) FROM (SELECT DISTINCT …) x`）；
   `Query.for_share()`（FOR SHARE，PG / MySQL；SQLite 报 unsupported）。三个真库测过。
   ROLLUP / CUBE 先不做（自己定的）：小计行的分组键是 NULL，`g.key` 的类型要跟着变成可空，得改编译器里 group 的类型；SQLite 也没有。

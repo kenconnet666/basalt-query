@@ -166,6 +166,7 @@ pub fn Query(R: type, K: type) type {
         // ---- 查询值当数据源：from t in (from p in posts select .{ … }) where … select …（编译器看到 Entity 和 run_query 就当 SQL 源）
 
         pub const Entity = R;
+        pub const skips: []const []const u8 = &.{};
 
         /// 外层查询的范围变量是内层的结果行：字段就是列（派生表里按字段名起了别名）
         pub fn meta() *const Meta {
@@ -362,7 +363,7 @@ fn GroupSrc2(S0: type, S1: type, K: type) type {
                 const code = tree_problem(tree, &.{ S0.meta, S1.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .base = comptime base_plan(tree, &.{ S0.meta, S1.meta }), .params = params, .metas = .{ S0.meta, S1.meta, S1.meta }, .nmetas = 2 };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{ S0.meta, S1.meta }, &.{ S0.skips, S1.skips }), .params = params, .metas = .{ S0.meta, S1.meta, S1.meta }, .nmetas = 2 };
         }
     };
 }
@@ -396,6 +397,16 @@ pub const SubPlan = struct {
     }
 };
 
+// 编译期：xs 后面接上 x（skipping 的名字表）
+fn appended(xs: []const []const u8, x: []const u8) []const []const u8 {
+    var buf: [1]u8 = undefined;
+    var fb = mem.FixedBuffer.init(&buf);
+    const out = mem.alloc(fb.allocator(), []const u8, xs.len + 1);
+    for v, i in xs, [0..) { out[i] = v; }
+    out[xs.len] = x;
+    return out;
+}
+
 // 结构体的字段名（在编译期调：分配落在编译期的格子上，同 base_plan）
 fn field_names(T: type) []const []const u8 {
     var buf: [1]u8 = undefined;
@@ -406,11 +417,12 @@ fn field_names(T: type) []const []const u8 {
 }
 
 pub fn Source(E: type) type {
-    return Src(E, false);
+    return Src(E, false, &.{});
 }
 
-// opt：这个范围变量可空（left join 的右边、right join 的左边）：lambda 里它是 ?Entity，用 `源.left()` 得到
-fn Src(E: type, comptime opt: bool) type {
+// opt：这个范围变量可空（left join 的右边、right join 的左边）：lambda 里它是 ?Entity，用 `源.left()` 得到；
+// skip：这张表上关掉的拦截器（`源.skipping("softDelete")`），只作用于这个范围变量的那张表
+fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
     return struct {
         pub const Entity = if (opt) ?E else E;
         pub const Base = E; // 实体本身（Entity 在可空的源里是 ?E）
@@ -421,33 +433,41 @@ fn Src(E: type, comptime opt: bool) type {
         }
 
         /// 同一个源，但在 lambda 里是 ?实体（left join 的连接变量、right join 前面的变量）
-        pub fn left(self: Src(E, opt)) Src(E, true) {
+        pub const skips = skip;
+
+        /// 只在这张表上关掉拦截器 name（对照 easy-query-ts 的“只在一张 join 的表上关”）：`join u in users.skipping("softDelete") on …`
+        pub fn skipping(self: Src(E, opt, skip), comptime name: []const u8) Src(E, opt, comptime appended(skip, name)) {
+            _ = self;
+            return .{};
+        }
+
+        pub fn left(self: Src(E, opt, skip)) Src(E, true, skip) {
             _ = self;
             return .{};
         }
 
         /// 一对多的关系当子查询的数据源（select 里的嵌套投影用）：rel("posts") 是 posts 的目标实体的源
-        pub fn rel(self: Src(E, opt), comptime name: []const u8) Src(RelTarget(E, name), false) {
+        pub fn rel(self: Src(E, opt, skip), comptime name: []const u8) Src(RelTarget(E, name), false, &.{}) {
             _ = self;
             return .{};
         }
 
         /// 嵌套投影的占位：结果行里这个字段的类型是 Nested(子查询每行的类型)，值由适配器的第二条查询填
-        pub fn nest(self: Src(E, opt), f: Fn(Entity) $R) Nested(R) {
+        pub fn nest(self: Src(E, opt, skip), f: Fn(Entity) $R) Nested(R) {
             _ = self;
             _ = f;
             return .{};
         }
 
         /// group o by 键 into g：分组以后的源（lambda 里 g 是 GroupView：g.key、g.count()、g.sum(|x| => …) 的类型从这来；运行时不构造）
-        pub fn group_by(self: Src(E, opt), f: Fn(Entity) $K) GroupSrc(E, K) {
+        pub fn group_by(self: Src(E, opt, skip), f: Fn(Entity) $K) GroupSrc(E, K) {
             _ = self;
             _ = f;
             return .{};
         }
 
         /// from … join … group by 键 into g：两个范围变量分组（聚合的 lambda 收两个参数）
-        pub fn group_join(self: Src(E, opt), o1: $O1, f: Fn(Entity, O1.Entity) $K) GroupSrc2(Src(E, opt), O1, K) {
+        pub fn group_join(self: Src(E, opt, skip), o1: $O1, f: Fn(Entity, O1.Entity) $K) GroupSrc2(Src(E, opt, skip), O1, K) {
             _ = self;
             _ = o1;
             _ = f;
@@ -455,52 +475,52 @@ fn Src(E: type, comptime opt: bool) type {
         }
 
         /// 参数转 Value：整数、浮点、布尔、文本，可选的 null 是 SQL 的 NULL
-        pub fn param(self: Src(E, opt), v: $T) Value {
+        pub fn param(self: Src(E, opt, skip), v: $T) Value {
             _ = self;
             return value_of(v);
         }
 
-        pub fn run_query(self: Src(E, opt), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Query(R, PkType(E)) {
+        pub fn run_query(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Query(R, PkType(E)) {
             _ = self;
             _ = f;
             comptime {
-                const code = tree_problem(tree, &.{Src(E, opt).meta});
+                const code = tree_problem(tree, &.{Src(E, opt, skip).meta});
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .base = comptime base_plan(tree, &.{Src(E, opt).meta}), .params = params, .metas = .{ Src(E, opt).meta, Src(E, opt).meta, Src(E, opt).meta }, .nmetas = 1 };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{Src(E, opt, skip).meta}, &.{skip}), .params = params, .metas = .{ Src(E, opt, skip).meta, Src(E, opt, skip).meta, Src(E, opt, skip).meta }, .nmetas = 1 };
         }
 
         /// from … join o in 另一个源 on … equals …：lambda 的两个参数是两个实体（可空的源里是 ?实体）
-        pub fn run_join(self: Src(E, opt), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R) Query(R, PkType(E)) {
+        pub fn run_join(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R) Query(R, PkType(E)) {
             _ = self;
             _ = o1;
             _ = f;
             comptime {
-                const code = tree_problem(tree, &.{ Src(E, opt).meta, O1.meta });
+                const code = tree_problem(tree, &.{ Src(E, opt, skip).meta, O1.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt).meta, O1.meta }), .params = params, .metas = .{ Src(E, opt).meta, O1.meta, O1.meta }, .nmetas = 2 };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta }, &.{ skip, O1.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O1.meta }, .nmetas = 2 };
         }
 
         /// 两个 join
-        pub fn run_join3(self: Src(E, opt), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R) Query(R, PkType(E)) {
+        pub fn run_join3(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R) Query(R, PkType(E)) {
             _ = self;
             _ = o1;
             _ = o2;
             _ = f;
             comptime {
-                const code = tree_problem(tree, &.{ Src(E, opt).meta, O1.meta, O2.meta });
+                const code = tree_problem(tree, &.{ Src(E, opt, skip).meta, O1.meta, O2.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt).meta, O1.meta, O2.meta }), .params = params, .metas = .{ Src(E, opt).meta, O1.meta, O2.meta }, .nmetas = 3 };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta, O2.meta }, &.{ skip, O1.skips, O2.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O2.meta }, .nmetas = 3 };
         }
     };
 }
 
 // 树在编译期翻成 Plan（参数留 Expr.param 占位）：跑的是和运行时同一个 translate，只是分配器是个占位（解释器把分配落在求值的格子上）
-fn base_plan(tree: Tree, metas: []const MetaFn) Select {
+fn base_plan(tree: Tree, metas: []const MetaFn, skips: []const []const []const u8 = &.{}) Select {
     var vars: [3]Var = undefined;
-    for m, i in metas, [0..) { vars[i] = .{ .name = "", .meta = m }; }
+    for m, i in metas, [0..) { vars[i] = .{ .name = "", .meta = m, .skip = if (i < skips.len) skips[i] else &.{} }; }
     var t = tree;
     t.vars = vars[0..metas.len];
     var buf: [1]u8 = undefined;

@@ -50,7 +50,7 @@ pub const Node = struct {
 };
 
 /// 范围变量（from u in users 的 u）：第 0 个是 from，后面的是 join
-pub const Var = struct { name: []const u8, meta: *const fn () *const Meta };
+pub const Var = struct { name: []const u8, meta: *const fn () *const Meta, skip: []const []const u8 = &.{} }; // skip：这张表上关掉的拦截器
 
 pub const OrderTerm = struct { node: u32, desc: bool = false };
 
@@ -414,7 +414,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     // 显式 join 先连：后面的条件、排序、导航都可能用到它们的列；别名是 t{变量号}
     for jt in tree.joins {
         const m = tree.vars[jt.var_ as usize].meta();
-        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = and_live(a, try t.expr(jt.on), hook_of(a, m, alias_name(a, jt.var_ as usize))).! });
+        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = and_live(a, try t.expr(jt.on), hook_skipping(a, m, alias_name(a, jt.var_ as usize), tree.vars[jt.var_ as usize].skip)).! });
     }
     var items = List(SelectItem).init(a);
     if (tree.select.len == 0) {
@@ -440,7 +440,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
         const e = try t.expr(n);
         where = if (where) |w| bin(a, .and_, w, e) else e;
     }
-    where = and_live(a, where, hook_of(a, root, "t0")); // 根表上拦截器的条件（@SoftDelete 的“没删”：with_deleted 关掉它）
+    where = and_live(a, where, hook_skipping(a, root, "t0", tree.vars[0].skip)); // 根表上拦截器的条件（@SoftDelete 的“没删”：with_deleted 关掉它）
     var group = List(Expr).init(a);
     var having: ?Expr = null;
     if (tree.group != 0) {

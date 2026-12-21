@@ -630,6 +630,13 @@ test "软删除的读侧：any / count / 嵌套投影 / join 都只看没删的"
     try #expect(two.len == 1 and two[0] == "ada");
     const everything = try fetch(a, &db, from u in authors orderby u.id select .{ .name = u.name, .posts = from p in u.all_posts select .{ .title = p.title } });
     try #expect(everything[0].posts.items.len == 2 and everything[1].posts.items.len == 1);
+    // 只在一张表上关：根表 posts.skipping("softDelete") 读到已删的；join 的那张表关掉，另一张照常
+    const all3 = try fetch(a, &db, from p in posts.skipping("softDelete") orderby p.id select p.title);
+    try #expect(all3.len == 3 and all3[1] == "dead");
+    const joined_all = try fetch(a, &db, from u in authors join p in posts.skipping("softDelete") on u.id equals p.author_id orderby p.id select .{ .name = u.name, .title = p.title });
+    try #expect(joined_all.len == 3 and joined_all[2].title == "dead2");
+    const joined_live = try fetch(a, &db, from u in authors join p in posts on u.id equals p.author_id select .{ .name = u.name, .title = p.title });
+    try #expect(joined_live.len == 1);
 }
 
 @Table(.{ .name = "fn_people" })
