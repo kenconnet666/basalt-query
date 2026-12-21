@@ -39,6 +39,7 @@ pub const Expr = union(enum) {
     subquery: *const Select, // 标量子查询
     case_expr: *const Case, // CASE WHEN … THEN … ELSE … END（查询里的 if (c) a else b）
     case_on: *const CaseOn, // CASE x WHEN v1 THEN r1 … ELSE e END（按主键批量 UPDATE）
+    in_sub: *const InSub, // x IN (子查询)：子查询是 Select.subs 里的第 idx 个（运行时的查询，带它自己的参数）
     json_get: *const JsonGet, // JSON 列里一个路径上的值（查询里的 p.settings.level），按叶子的类型取
     json_edit: *const JsonEditExpr, // 改 JSON 的一部分（update_json）：json_set / jsonb_set / JSON_SET 这些，按方言写
     window: *const Window, // 函数(值) OVER (PARTITION BY … ORDER BY …)：query.win 的窗口函数、嵌套投影的每个父行取前 n 条
@@ -123,10 +124,13 @@ pub const Select = struct {
     lock: LockMode = .none, // FOR UPDATE（顶层的 SELECT 才有）
     distinct_rows: bool = false, // SELECT DISTINCT
     unions: []const SetOp = &.{}, // 后面接的 UNION / UNION ALL（成员各带自己的参数）
+    subs: []const Select = &.{}, // x in 子查询 用到的子查询（Expr.in_sub 按下标指过来；各带自己的参数）
     bound: []const Value = &.{}, // param(i) 的值：编译期翻好的 Plan 在运行时填上这一项
     ic: ?*const Active = null, // 生效的拦截器（会话在运行时填上；没有时只有内置的 softDelete）
     toggle: Toggle = .{}, // 这条查询自己的开关（no_interceptor / with_deleted），会话叠在它前面
 };
+
+pub const InSub = struct { expr: Expr, idx: u32, negate: bool = false };
 
 /// UNION（all：UNION ALL）的一个成员
 pub const SetOp = struct { all: bool, sel: *const Select };

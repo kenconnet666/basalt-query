@@ -22,7 +22,8 @@ const Printer = struct {
     bound: []const Value = &.{}, // Expr.param(i) 的值（Select.bound）
     ic: ?*const Active = null, // 生效的拦截器（Expr.hook 按它展开；没有时只有内置的 softDelete）
     toggle: Toggle = .{}, // 没有会话（ic 是 null）时这条查询自己的开关（with_deleted）
-    stmt_kind: ?StatementKind = null, // update / delete 语句：占位按这种语句展开（update_where 的条件是从查询翻来的）
+    stmt_kind: ?StatementKind = null,
+    subs: []const Select = &.{}, // x in 子查询 的子查询（顶层 SELECT 的 Select.subs） // update / delete 语句：占位按这种语句展开（update_where 的条件是从查询翻来的）
     failed: ?[]const u8 = null,
 
     fn put(self: *Printer, s: []const u8) void {
@@ -298,6 +299,20 @@ const Printer = struct {
             },
             .json_edit => |j| self.json_edit(j),
             .json_get => |j| self.json_get(j),
+            .in_sub => |s| {
+                if (s.idx >= self.subs.len) {
+                    self.fail("a subquery in 'in' is only supported in a SELECT");
+                    return;
+                }
+                const sub = self.subs[s.idx];
+                self.expr(s.expr);
+                self.put(if (s.negate) " NOT IN (" else " IN (");
+                const saved = self.bound;
+                self.bound = sub.bound; // 子查询里的 param(i) 取它自己的参数
+                self.select_body(sub, false);
+                self.bound = saved;
+                self.put(")");
+            },
             .case_on => |c| {
                 self.put("CASE ");
                 self.expr(c.subject);
@@ -633,7 +648,7 @@ const Printer = struct {
 };
 
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle, .subs = sel.subs };
     p.put(if (sel.distinct_rows) "SELECT DISTINCT " else "SELECT ");
     for it, i in sel.items, [0..) {
         if (i != 0) p.put(", ");

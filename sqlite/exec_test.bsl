@@ -1299,6 +1299,17 @@ test "update_only 只改给的列；按条件改、删的条件里有导航（�
     try #expect(try update_only(a, &db, NavOrder, .{ .id = 1, .user_id = 1, .total = 999, .note = "changed" }, &.{"note"}) == 1);
     const o1 = try fetch(a, &db, from o in orders where o.id == 1 select .{ .total = o.total, .note = o.note });
     try #expect(o1[0].total == 10 and o1[0].note == "changed");
+    // x in 子查询：子查询存在变量里、直接写在 in 后面；not in；再聚合
+    const nav_users = query.Source(NavUser){};
+    const bob_name = "bob";
+    const bobs = from u in nav_users where u.name == bob_name select u.id;
+    const of_bob = try fetch(a, &db, from o in orders where o.user_id in bobs orderby o.id select o.id);
+    try #expect(of_bob.len == 2 and of_bob[0] == 2 and of_bob[1] == 3);
+    const not_bob = try fetch(a, &db, from o in orders where o.user_id not in bobs select o.id);
+    try #expect(not_bob.len == 1 and not_bob[0] == 1);
+    const of_ada = try fetch(a, &db, from o in orders where o.user_id in (from u in nav_users where u.name == "ada" select u.id) select o.id);
+    try #expect(of_ada.len == 1 and of_ada[0] == 1);
+    try #expect(try scalar(a, &db, (from o in orders where o.user_id in bobs select o.id).count()) == 2);
     // 条件里有导航（多对一的 LEFT JOIN）：只改、只删 bob 的订单
     const bob = "bob";
     try #expect(try update_where(a, &db, NavOrder, .{ .total = 0 as i64 }, from o in orders where o.user.name == bob select o.id) == 2);

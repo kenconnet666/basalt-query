@@ -31,6 +31,8 @@ pub fn Query(R: type, K: type) type {
         unions: [4]SubPlan = undefined, // union_all / union_distinct 接上的查询（最多 4 个）
         union_all_flags: [4]bool = undefined,
         nunions: u8 = 0,
+        subqs: [4]SubPlan = undefined, // x in 子查询 的子查询（run_query 的最后一个参数给；最多 4 个）
+        nsubqs: u8 = 0,
         sub: ?SubPlan = null, // 数据源是另一条查询（from t in (from p in posts select …)）：内层的计划，plan 时当派生表
         params: []const Value,
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
@@ -208,7 +210,7 @@ pub fn Query(R: type, K: type) type {
         fn aggregate(self: Query(R, K), R2: type, kind: Agg) Query(R2, K) {
             var t = self.tree;
             t.agg = kind;
-            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub, .lock = self.lock, .dedupe = self.dedupe, .unions = self.unions, .union_all_flags = self.union_all_flags, .nunions = self.nunions }; // 带着 UNION 的成员：聚合在 plan 时报不支持，不悄悄丢掉
+            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub, .lock = self.lock, .dedupe = self.dedupe, .unions = self.unions, .union_all_flags = self.union_all_flags, .nunions = self.nunions, .subqs = self.subqs, .nsubqs = self.nsubqs }; // 带着 UNION 的成员：聚合在 plan 时报不支持，不悄悄丢掉
         }
 
         // ---- 查询值当数据源：from t in (from p in posts select .{ … }) where … select …（编译器看到 Entity 和 run_query 就当 SQL 源）
@@ -226,14 +228,14 @@ pub fn Query(R: type, K: type) type {
             return value_of(v);
         }
 
-        pub fn run_query(self: Query(R, K), comptime tree: Tree, params: []const Value, f: Fn(R) $R2) Query(R2, PkType(R)) {
+        pub fn run_query(self: Query(R, K), comptime tree: Tree, params: []const Value, f: Fn(R) $R2, subs: []const SubPlan = &.{}) Query(R2, PkType(R)) {
             _ = f;
             comptime {
                 if (has_nested) #compile_error("a query with a nested projection can't be the source of another query");
                 const code = tree_problem(tree, &.{Query(R, K).meta});
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .base = comptime base_plan(tree, &.{Query(R, K).meta}), .params = params, .metas = .{ Query(R, K).meta, Query(R, K).meta, Query(R, K).meta }, .nmetas = 1, .sub = self.as_sub() };
+            return with_subs(Query(R2, PkType(R)), .{ .tree = tree, .base = comptime base_plan(tree, &.{Query(R, K).meta}), .params = params, .metas = .{ Query(R, K).meta, Query(R, K).meta, Query(R, K).meta }, .nmetas = 1, .sub = self.as_sub() }, subs);
         }
 
         pub fn plan(self: *const Query(R, K), a: mem.Allocator) !Select {
@@ -244,6 +246,21 @@ pub fn Query(R: type, K: type) type {
             sel.distinct_rows = self.dedupe;
             if (self.sub) |s| sel.from = try s.derived(a, sel.from.alias);
             if (self.nunions != 0) sel.unions = try self.union_parts(a, sel);
+            if (self.nsubqs != 0) { // x in 子查询：各自的计划带上自己的参数
+                if (self.nsubqs > 4) return error.too_many_subqueries;
+                const subs = mem.alloc(a, Select, self.nsubqs);
+                for i in [0..self.nsubqs) {
+                    const u = self.subqs[i];
+                    if (u.agg != .none or u.nunions != 0) return error.unsupported_subquery;
+                    var q = u.base;
+                    q.bound = u.params;
+                    q.toggle = u.toggle;
+                    q.limit = u.limit;
+                    q.offset = u.offset;
+                    subs[i] = q;
+                }
+                sel.subs = subs;
+            }
             if (self.tree.agg != .none) {
                 if (self.dedupe) return distinct_agg(a, sel, self.tree.agg, self.tree.select.len == 0); // 去重以后再聚合：派生表
                 return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
@@ -458,6 +475,16 @@ fn appended(xs: []const []const u8, x: []const u8) []const []const u8 {
     return out;
 }
 
+// run_* 收到的子查询（x in 子查询）记进 Query
+fn with_subs(Q: type, q: Q, subs: []const SubPlan) Q {
+    var out = q;
+    for u, i in subs, [0..) {
+        if (i < 4) out.subqs[i] = u;
+    }
+    out.nsubqs = subs.len as u8;
+    return out;
+}
+
 // 结果行的字段名：结构体的字段；一列的结果（select p.id）是一个名字 v
 fn field_names_any(T: type) []const []const u8 {
     if (#type_kind(T) == .struct_) return field_names(T);
@@ -537,18 +564,18 @@ fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
             return value_of(v);
         }
 
-        pub fn run_query(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Query(R, PkType(E)) {
+        pub fn run_query(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}) Query(R, PkType(E)) {
             _ = self;
             _ = f;
             comptime {
                 const code = tree_problem(tree, &.{Src(E, opt, skip).meta});
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .base = comptime base_plan(tree, &.{Src(E, opt, skip).meta}, &.{skip}), .params = params, .metas = .{ Src(E, opt, skip).meta, Src(E, opt, skip).meta, Src(E, opt, skip).meta }, .nmetas = 1 };
+            return with_subs(Query(R, PkType(E)), .{ .tree = tree, .base = comptime base_plan(tree, &.{Src(E, opt, skip).meta}, &.{skip}), .params = params, .metas = .{ Src(E, opt, skip).meta, Src(E, opt, skip).meta, Src(E, opt, skip).meta }, .nmetas = 1 }, subs);
         }
 
         /// from … join o in 另一个源 on … equals …：lambda 的两个参数是两个实体（可空的源里是 ?实体）
-        pub fn run_join(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R) Query(R, PkType(E)) {
+        pub fn run_join(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}) Query(R, PkType(E)) {
             _ = self;
             _ = o1;
             _ = f;
@@ -556,11 +583,11 @@ fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
                 const code = tree_problem(tree, &.{ Src(E, opt, skip).meta, O1.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta }, &.{ skip, O1.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O1.meta }, .nmetas = 2 };
+            return with_subs(Query(R, PkType(E)), .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta }, &.{ skip, O1.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O1.meta }, .nmetas = 2 }, subs);
         }
 
         /// 两个 join
-        pub fn run_join3(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R) Query(R, PkType(E)) {
+        pub fn run_join3(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R, subs: []const SubPlan = &.{}) Query(R, PkType(E)) {
             _ = self;
             _ = o1;
             _ = o2;
@@ -569,7 +596,7 @@ fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
                 const code = tree_problem(tree, &.{ Src(E, opt, skip).meta, O1.meta, O2.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta, O2.meta }, &.{ skip, O1.skips, O2.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O2.meta }, .nmetas = 3 };
+            return with_subs(Query(R, PkType(E)), .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta, O2.meta }, &.{ skip, O1.skips, O2.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O2.meta }, .nmetas = 3 }, subs);
         }
     };
 }

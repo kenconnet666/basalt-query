@@ -9,7 +9,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
+import .plan.{InSub, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, exists, subquery, in_list};
 import .meta.{Meta, RelMeta, FieldMeta};
 
 pub const NodeKind = enum {
@@ -33,6 +33,7 @@ pub const NodeKind = enum {
     count, // 同上，数一数有几个（标量子查询）
     group_key, // group … into g 以后的 g.key：就是 GROUP BY 的那个键表达式（Tree.group）
     window, // query.win 的窗口函数：n = Tree.windows 里的下标
+    in_sub, // x in 子查询：a = 值，n = 子查询的下标（运行时交给 run_query 的），b = 1 是 not in
     in_many, // x in ids（运行时的切片）：a = 值，b = 一串值的参数，n = 1 是 not in
     substr, // s[i..j]：a = 字符串，b = 开始（从 1 数），n = 长度的节点号 + 1（0 是到结尾）
     cond, // if (c) x else y：a = 条件，b = 成立时的值，n = 不成立时的值（节点号）
@@ -329,6 +330,7 @@ const Tr = struct {
             .ends_with => ends_with(a, try self.expr(node.a), node.s),
             .group_key => try self.expr(self.tree.group - 1),
             .window => try self.window(node.n as usize),
+            .in_sub => blk_in_sub(a, try self.expr(node.a), node.n as u32, node.b == 1),
             .in_many => in_list(a, try self.expr(node.a), mem.dupe(a, Expr, &.{try self.expr(node.b)}), node.n == 1),
             .substr => call(a, .substr, if (node.n == 0) &.{ try self.expr(node.a), try self.expr(node.b) } else &.{ try self.expr(node.a), try self.expr(node.b), try self.expr((node.n - 1) as u32) }),
             .cond => case_when(a, try self.expr(node.a), try self.expr(node.b), try self.expr(node.n as u32)),
@@ -443,7 +445,7 @@ pub fn distinct_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool) !
         };
         e = call(a, f, &.{col_of("x", "c0")});
     }
-    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = e }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle };
+    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = e }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs };
 }
 
 /// 参数留占位（Expr.param）的翻译：编译期跑，结果是常量的 Plan；运行时把 Select.bound 填上参数的值再渲染
@@ -681,4 +683,10 @@ pub fn check_tree(tree: *const Tree) u8 {
         if (r.code == 4) return 4;
     }
     return 0;
+}
+
+fn blk_in_sub(a: mem.Allocator, e: Expr, idx: u32, negate: bool) Expr {
+    const n = mem.create(a, InSub);
+    n.* = .{ .expr = e, .idx = idx, .negate = negate };
+    return .{ .in_sub = n };
 }
