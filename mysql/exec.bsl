@@ -113,6 +113,15 @@ pub fn update_set(a: mem.Allocator, conn: *mysql.Conn, E: type, q: $Q) !u64 {
     return A.update_set(a, conn, E, q);
 }
 
+/// 按实体建表 / 删表（code-first）
+pub fn create_table(a: mem.Allocator, conn: *mysql.Conn, E: type) !void {
+    return A.create_table(a, conn, E);
+}
+
+pub fn drop_table(a: mem.Allocator, conn: *mysql.Conn, E: type) !void {
+    return A.drop_table(a, conn, E);
+}
+
 pub fn fetch(a: mem.Allocator, conn: *mysql.Conn, q: $Q) ![]Q.Row {
     return A.fetch(a, conn, q);
 }

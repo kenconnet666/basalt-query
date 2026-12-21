@@ -1592,3 +1592,39 @@ test "十进制列（d64）：往返、和十进制的值比、精确的算式�
     try #expect(rows[0].doubled == 0.2 and rows[0].shifted == 1.15 and rows[0].next == 9007199254740994 and rows[1].shifted == 1.25);
     try #expect((try scalar(a, &conn, (from e in exts select e.big).sum())).! == 9007199254740995);
 }
+
+const GadgetKind = enum { tool, toy };
+
+@Table(.{ .name = "t_cf_gadget" })
+const CfGadget = struct {
+    @Pk @Auto id: i64,
+    @Column(.{ .length = 40, .unique = true }) name: []const u8,
+    price: d64,
+    qty: i32,
+    active: bool,
+    kind: GadgetKind,
+    born: ?time.Date,
+    seen_at: time.DateTime,
+    @Column(.{ .store = .json }) tags: []const []const u8,
+    photo: ?[]const u8,
+};
+
+test "按实体建表（code-first）：各种类型的列往返、可空的列、自增主键、唯一约束；删表" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    try drop_table(a, &conn, CfGadget);
+    try create_table(a, &conn, CfGadget);
+    defer drop_table(a, &conn, CfGadget) catch {};
+    const seen = time.DateTime.from_unix(1772600767); // 2026-03-04T05:06:07Z
+    const tags = [_][]const u8{ "a", "b" };
+    try insert(a, &conn, CfGadget, &.{.{ .id = 0, .name = "widget", .price = 12.50, .qty = 3, .active = true, .kind = .toy, .born = null, .seen_at = seen, .tags = tags[0..], .photo = null }});
+    const gadgets = query.Source(CfGadget){};
+    const rows = try fetch(a, &conn, from g in gadgets select g);
+    try #expect(rows.len == 1 and rows[0].id > 0 and rows[0].name == "widget" and rows[0].price == 12.5 and rows[0].qty == 3 and rows[0].active);
+    try #expect(rows[0].kind == .toy and rows[0].born == null and rows[0].seen_at.to_unix() == seen.to_unix() and rows[0].tags.len == 2 and rows[0].tags[1] == "b" and rows[0].photo == null);
+    // 唯一约束：同名的插不进去
+    if (insert(a, &conn, CfGadget, &.{.{ .id = 0, .name = "widget", .price = 1, .qty = 0, .active = false, .kind = .tool, .born = null, .seen_at = seen, .tags = &.{}, .photo = null }})) |_| try #expect(false) else |_| {}
+}

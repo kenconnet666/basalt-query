@@ -3,7 +3,7 @@ MySQL 的方言：反引号、占位符 ?、length 用 char_length（length 在 
 8.0 起有窗口函数和 CTE；OFFSET 前面必须有 LIMIT。一条语句最多 65535 个绑定参数。
 *//
 
-import query.{Dialect, Func, TxOptions, isolation_sql};
+import query.{Dialect, Func, ColType, TxOptions, isolation_sql};
 
 fn func_name(f: Func) ?[]const u8 {
     return switch (f) {
@@ -38,6 +38,9 @@ pub const mysql_dialect = Dialect{
     .quote_close = '`',
     .caps = .{ .right_join = true, .window = true, .row_locks = true },
     .grouping = .mysql,
+    .type_name = mysql_type_name,
+    .auto_pk = "BIGINT AUTO_INCREMENT PRIMARY KEY",
+    .text_key = "VARCHAR(255)",
     .explain = "EXPLAIN FORMAT=TREE ", // 8.0.16 起：一行一列、多行的文字（表格那种 EXPLAIN 每列一个字段，不好统一）
     .no_limit = "18446744073709551615", // 只有 OFFSET 时：MySQL 不认 LIMIT -1（官方文档的写法）
     .like_escape = "'\\\\'", // '\\'：MySQL 的字符串里反斜杠要写两个
@@ -85,4 +88,20 @@ fn mysql_func_sql(f: Func) ?[]const u8 {
 // 隔离级别用 SET TRANSACTION 设在下一个事务上（要在 START TRANSACTION 之前），只读写在 START TRANSACTION 上
 fn mysql_begin(o: TxOptions) [3][]const u8 {
     return .{ isolation_sql(o.isolation), "", if (o.read_only) "start transaction read only" else "start transaction" };
+}
+
+fn mysql_type_name(t: ColType) []const u8 {
+    return switch (t) {
+        .int => "INT",
+        .bigint => "BIGINT",
+        .float => "DOUBLE",
+        .bool_ => "BOOLEAN",
+        .text => "TEXT",
+        .decimal => "DECIMAL(38, 10)",
+        .date => "DATE",
+        .datetime => "DATETIME",
+        .uuid => "CHAR(36)",
+        .json => "JSON",
+        .bytes => "BLOB",
+    };
 }

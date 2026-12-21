@@ -22,6 +22,9 @@ pub const ConflictStyle = enum { on_conflict, on_duplicate_key };
 
 pub const GroupingStyle = enum { none, standard, mysql };
 
+/// 建表时一列的类型（query/ddl.bsl 按字段的类型定，各方言给自己的类型名）
+pub const ColType = enum { int, bigint, float, bool_, text, decimal, date, datetime, uuid, json, bytes };
+
 pub const Dialect = struct {
     name: []const u8,
     placeholder: Placeholder,
@@ -38,6 +41,10 @@ pub const Dialect = struct {
     no_limit: []const u8 = "-1",
     /// GROUP BY ROLLUP / CUBE 怎么写：standard 是 ROLLUP(…) / CUBE(…)（PostgreSQL），mysql 是 … WITH ROLLUP（没有 CUBE），none 是都没有（SQLite）
     grouping: GroupingStyle = .none,
+    /// 建表：列的类型名、单列的自增主键整列怎么写、当键的文本（MySQL 的 TEXT 不能当主键 / 唯一）
+    type_name: *const fn (ColType) []const u8 = sqlite_type_name,
+    auto_pk: []const u8 = "INTEGER PRIMARY KEY AUTOINCREMENT",
+    text_key: []const u8 = "TEXT",
     /// 看查询计划：加在 SELECT 前面的话（null 是不支持）和结果里读哪一列（每行一段文字）
     explain: ?[]const u8 = null,
     explain_col: i32 = 0,
@@ -64,6 +71,17 @@ pub fn no_func_sql(f: Func) ?[]const u8 {
 }
 
 /// ANSI / PostgreSQL 的日期函数（EXTRACT、date + 整数、date - date）
+/// SQLite 的类型名（类型亲和性：日期、UUID、JSON 都存文本）
+pub fn sqlite_type_name(t: ColType) []const u8 {
+    return switch (t) {
+        .int, .bigint, .bool_ => "INTEGER",
+        .float => "REAL",
+        .decimal => "NUMERIC",
+        .bytes => "BLOB",
+        .text, .date, .datetime, .uuid, .json => "TEXT",
+    };
+}
+
 pub fn ansi_func_sql(f: Func) ?[]const u8 {
     return switch (f) {
         .year => "CAST(EXTRACT(YEAR FROM $1) AS INTEGER)",

@@ -21,6 +21,8 @@ pub const Auto = struct {};
 pub const Column = struct {
     name: []const u8 = "",
     store: Store = .default,
+    length: u32 = 0, // 建表时文本列写成 VARCHAR(length)（0 是各家默认的文本类型）
+    unique: bool = false, // 建表时加 UNIQUE
 };
 
 pub const Store = enum { default, text, int, json, bytes };

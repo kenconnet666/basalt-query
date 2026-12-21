@@ -1984,3 +1984,39 @@ test "十进制列（d64）：往返、和十进制的值比；64 位整数原�
     try #expect(try scalar(a, &db, (from e in exts where e.amount > lim select e.id).count()) == 1);
     try #expect(try scalar(a, &db, (from e in exts where e.big == 9007199254740993 select e.id).count()) == 1);
 }
+
+const GadgetKind = enum { tool, toy };
+
+@Table(.{ .name = "t_cf_gadget" })
+const CfGadget = struct {
+    @Pk @Auto id: i64,
+    @Column(.{ .length = 40, .unique = true }) name: []const u8,
+    price: d64,
+    qty: i32,
+    active: bool,
+    kind: GadgetKind,
+    born: ?time.Date,
+    seen_at: time.DateTime,
+    @Column(.{ .store = .json }) tags: []const []const u8,
+    photo: ?[]const u8,
+};
+
+test "按实体建表（code-first）：各种类型的列往返、可空的列、自增主键、唯一约束；删表" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try drop_table(a, &db, CfGadget);
+    try create_table(a, &db, CfGadget);
+    defer drop_table(a, &db, CfGadget) catch {};
+    const seen = time.DateTime.from_unix(1772600767); // 2026-03-04T05:06:07Z
+    const tags = [_][]const u8{ "a", "b" };
+    try insert(a, &db, CfGadget, &.{.{ .id = 0, .name = "widget", .price = 12.50, .qty = 3, .active = true, .kind = .toy, .born = null, .seen_at = seen, .tags = tags[0..], .photo = null }});
+    const gadgets = query.Source(CfGadget){};
+    const rows = try fetch(a, &db, from g in gadgets select g);
+    try #expect(rows.len == 1 and rows[0].id > 0 and rows[0].name == "widget" and rows[0].price == 12.5 and rows[0].qty == 3 and rows[0].active);
+    try #expect(rows[0].kind == .toy and rows[0].born == null and rows[0].seen_at.to_unix() == seen.to_unix() and rows[0].tags.len == 2 and rows[0].tags[1] == "b" and rows[0].photo == null);
+    // 唯一约束：同名的插不进去
+    if (insert(a, &db, CfGadget, &.{.{ .id = 0, .name = "widget", .price = 1, .qty = 0, .active = false, .kind = .tool, .born = null, .seen_at = seen, .tags = &.{}, .photo = null }})) |_| try #expect(false) else |_| {}
+}

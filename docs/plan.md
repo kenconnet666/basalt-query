@@ -59,6 +59,10 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：按实体建表 / 删表（code-first：`create_table(a, conn, E)` / `drop_table`，query/ddl.bsl）：列的类型按字段的类型定（Dialect.type_name），
+  可空的字段可以是 NULL、别的 NOT NULL，`@Pk @Auto` 是各家的自增主键（Dialect.auto_pk），多列主键写 PRIMARY KEY (…)，`@Column(.{ .length, .unique })`，
+  JSON 列、加密的列、枚举、十进制、日期时间、UUID 都有对应的类型。顺手修了 MySQL 驱动：DateTime 参数写成不带时区的 UTC（DATETIME 不认 Z）。
+  还没做：同步（比对库里的表、改表）、索引、外键、注释、生成列、库里的默认值、@Embed。三个真库测过。
 - 2026-12-21：视图（对照 easy-query 的 defineView）：`@View` 的结构体 + 体是一句 return 的函数 `fn post_card(p: Post) PostCard { return .{ … }; }`，
   select 里 `post_card(p)`（整个 select、嵌套投影里、另一个对象里）——编译器内联、展开成各列，ORM 的解码按 @View 的字段读回。
   还没做：视图里写导航（函数体照常类型检查，实体上没有关系的字段）、视图里套列表。三个真库测过。

@@ -29,6 +29,7 @@ import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
 import .attrs.{Auto};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
+import .ddl.{create_table_stmt, drop_table_stmt};
 
 pub fn Adapter(C: type, comptime d: Dialect) type {
     return struct {
@@ -47,6 +48,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         /// 原生 SQL 的写（没有结果行）：同 sql_query 的写法
         pub fn sql_exec(a: mem.Allocator, conn: *C, text: []const u8, args: $Args) !sql.Exec {
             return run(a, conn, try render.raw(a, d, text, args));
+        }
+
+        /// 按实体建表（query/ddl.bsl：列的类型按字段的类型、可空的字段可以是 NULL、@Pk @Auto 是自增主键）
+        pub fn create_table(a: mem.Allocator, conn: *C, E: type) !void {
+            _ = try run(a, conn, create_table_stmt(E, a, d));
+        }
+
+        /// 删表（DROP TABLE IF EXISTS）
+        pub fn drop_table(a: mem.Allocator, conn: *C, E: type) !void {
+            _ = try run(a, conn, drop_table_stmt(E, a, d));
         }
 
         /// 没有结果行的语句（insert / update / delete / DDL），给影响的行数和新行的 id
