@@ -1193,4 +1193,23 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     try #expect(by_latest.len == 1 and by_latest[0] == "bob");
     const latest_u = try fetch(a, &conn, from u in users orderby u.id select .{ .name = u.name, .latest = u.latest_post.title });
     try #expect(latest_u[0].latest.! == "hi" and latest_u[2].latest == null);
+    // 显式连接：三张表、条件在连进来的表上、数一数、分页
+    const dn_comments = query.Source(DnComment){};
+    const three = from u in users join p in dn_posts on u.id equals p.user_id join c in dn_comments on p.id equals c.post_id where u.name == "alice" and c.body.contains("n") orderby c.id select .{ .title = p.title, .body = c.body };
+    const three_rows = try fetch(a, &conn, three);
+    try #expect(three_rows.len == 2 and three_rows[0].body == "nice" and three_rows[1].body == "thanks");
+    try #expect(try scalar(a, &conn, three.count()) == 2);
+    try #expect((try page(a, &conn, three, 1, 1)).total == 2);
+    // 连进来的表上的导航
+    const owners = try fetch(a, &conn, from u in users join p in dn_posts on u.id equals p.user_id where p.user.name == "bob" select .{ .title = p.title, .owner = p.user.name });
+    try #expect(owners.len == 1 and owners[0].owner.! == "bob");
+    // 自连接：同公司的不同用户
+    var r4 = try conn.query("insert into dn_users values (4, 1, 'dave', 20)");
+    r4.deinit();
+    const pairs = try fetch(a, &conn, from x in users join y in users on x.company_id equals y.company_id where x.id != y.id orderby x.id select .{ .a = x.name, .b = y.name });
+    try #expect(pairs.len == 2 and pairs[0].a == "alice" and pairs[0].b == "dave");
+    // 连一个分组的派生表
+    const per_user = from p in dn_posts group p by p.user_id into g select .{ .user_id = g.key, .posts = g.count() };
+    const with_stats = try fetch(a, &conn, from u in users left join st in per_user on u.id equals st.user_id orderby u.id select .{ .name = u.name, .posts = st.posts ?? 0 });
+    try #expect(with_stats.len == 4 and with_stats[0].posts == 1 and with_stats[2].posts == 0);
 }

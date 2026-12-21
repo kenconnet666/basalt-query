@@ -449,7 +449,7 @@ fn and_live(a: mem.Allocator, w: ?Expr, live: ?Expr) ?Expr {
     return if (w) |x| bin(a, .and_, x, l) else l;
 }
 
-fn alias_name(a: mem.Allocator, i: usize) []const u8 {
+pub fn alias_name(a: mem.Allocator, i: usize) []const u8 {
     var buf = List(u8).init(a);
     buf.push('t');
     var digits: [20]u8 = undefined;

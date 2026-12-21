@@ -400,15 +400,15 @@
 | ${name}: function library (official func/*) / window value functions: firstValue / lastValue / nthValue | 部分移植 | 窗口函数的测试 | first_value / last_value 做了，nth_value 没做 |
 | ${name}: explicit joins / inner joins two tables and selects from both | 已移植 | 显式 join（内连接） |  |
 | ${name}: explicit joins / left joins and keeps rows without a match | 已移植 | left join 到 SQL 源 |  |
-| ${name}: explicit joins / returns whole rows grouped by entity name when nothing is selected | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / returns whole rows grouped by entity name when nothing is selected | 不适用 | 三个包的“条件的组合；导航套导航的子查询”里 | basalt 的查询要写 select |
 | ${name}: explicit joins / right joins: keeps every row of the new table, earlier tables become nullable | 已移植 | right join 到 SQL 源 |  |
-| ${name}: explicit joins / joins a subquery as a derived table (official sub-query/join-sub-query) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / joins a subquery as a derived table (official sub-query/join-sub-query) | 已移植 | 三个包的“条件的组合；导航套导航的子查询”里 | left join s in 一条查询 |
 | ${name}: explicit joins / cross joins: every pair, conditions in where | 已移植 | nav 测试的两个 from | ON 恒真的内连接 |
-| ${name}: explicit joins / joins three tables, filters on joined tables and pages | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / uses navigations of a joined table | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / joins three tables, filters on joined tables and pages | 已移植 | 三个包的“条件的组合；导航套导航的子查询”里 | count / page |
+| ${name}: explicit joins / uses navigations of a joined table | 已移植 | 三个包的“条件的组合；导航套导航的子查询”里 | p.user.name |
 | ${name}: explicit joins / groups and aggregates across joined tables | 已移植 | join 以后 group |  |
-| ${name}: explicit joins / joins the same entity twice only when columns are named by select | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / rejects joins after select and joins without a condition | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / joins the same entity twice only when columns are named by select | 已移植 | 三个包的“条件的组合；导航套导航的子查询”里 | select 里起名；不写 select 的写法 basalt 没有 |
+| ${name}: explicit joins / rejects joins after select and joins without a condition | 不适用 | 三个包的“条件的组合；导航套导航的子查询”里 | 语法保证：select 在最后、join 要写 on … equals … |
 | ${name}: native SQL and execution hooks / runs db.sql with bound values, expanded arrays and quoted identifiers | 已移植 | 三个包的“空值也能比的相等”后半 | sql_query / sql_exec |
 | ${name}: native SQL and execution hooks / rejects undefined values and empty arrays instead of sending a broken statement | 已移植 | 三个包的“空值也能比的相等”后半 | 空的切片报 empty_list、个数对不上报 placeholder_count（没有 undefined） |
 | ${name}: native SQL and execution hooks / reports every statement to onExecute, with rows, duration and errors | 已移植 | sqlite/exec_test.bsl 执行钩子 | 拦截器的 on_execute |

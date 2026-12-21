@@ -9,10 +9,10 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
-import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp};
+import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
-import .translate.{translate_sym, apply_agg, distinct_agg, plan_nested, check_tree, Tree, Var, Agg, count_rows, any_rows};
+import .translate.{translate_sym, apply_agg, distinct_agg, plan_nested, check_tree, Tree, Var, Agg, count_rows, any_rows, alias_name};
 
 const MetaFn = *const fn () *const Meta;
 
@@ -34,6 +34,7 @@ pub fn Query(R: type, K: type) type {
         subqs: [4]SubPlan = undefined, // x in 子查询 的子查询（run_query 的最后一个参数给；最多 4 个）
         nsubqs: u8 = 0,
         sub: ?SubPlan = null, // 数据源是另一条查询（from t in (from p in posts select …)）：内层的计划，plan 时当派生表
+        join_subs: [2]?SubPlan = .{ null, null }, // 显式 join 进来的是另一条查询（join s in stats on …）：第 k 个 join 的计划，plan 时当派生表
         params: []const Value,
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
         nmetas: usize,
@@ -233,6 +234,11 @@ pub fn Query(R: type, K: type) type {
             return value_of(v);
         }
 
+        /// left join 进来时（编译器包一下）：范围变量是 ?行，带着这条查询的计划
+        pub fn left(self: Query(R, K)) LeftQuery(Query(R, K)) {
+            return .{ .q = self };
+        }
+
         pub fn run_query(self: Query(R, K), comptime tree: Tree, params: []const Value, f: Fn(R) $R2, subs: []const SubPlan = &.{}) Query(R2, PkType(R)) {
             _ = f;
             comptime {
@@ -250,6 +256,17 @@ pub fn Query(R: type, K: type) type {
             sel.lock = self.lock;
             sel.distinct_rows = self.dedupe;
             if (self.sub) |s| sel.from = try s.derived(a, sel.from.alias);
+            if (self.join_subs[0] != null or self.join_subs[1] != null) { // join 进来的查询：那张表换成派生表（别名同第 k 个范围变量）
+                const joins = mem.dupe(a, Join, sel.joins);
+                for k in [0..2) {
+                    const js = self.join_subs[k] ?? continue;
+                    const alias = alias_name(a, k + 1);
+                    for *j in joins {
+                        if (j.table.alias == alias) j.table = try js.derived(a, alias);
+                    }
+                }
+                sel.joins = joins;
+            }
             if (self.nunions != 0) sel.unions = try self.union_parts(a, sel);
             if (self.nsubqs != 0) { // x in 子查询：各自的计划带上自己的参数
                 if (self.nsubqs > 4) return error.too_many_subqueries;
@@ -304,6 +321,23 @@ pub fn Query(R: type, K: type) type {
         pub fn plan_nested(self: *const Query(R, K), a: mem.Allocator, ti: usize, keys: []const Value) !Select {
             const t = self.with_vars(a);
             return plan_nested(a, &t, ti, keys, self.params);
+        }
+    };
+}
+
+/// left join 进来的查询（Query.left() 给的）：范围变量是 ?行；元数据、计划同那条查询
+pub fn LeftQuery(Q: type) type {
+    return struct {
+        q: Q,
+        pub const Entity = ?Q.Row;
+        pub const skips: []const []const u8 = &.{};
+
+        pub fn meta() *const Meta {
+            return Q.meta();
+        }
+
+        pub fn as_sub(self: LeftQuery(Q)) SubPlan {
+            return self.q.as_sub();
         }
     };
 }
@@ -653,7 +687,9 @@ fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
                 const code = tree_problem(tree, &.{ Src(E, opt, skip).meta, O1.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return with_subs(Query(R, PkType(E)), .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta }, &.{ skip, O1.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O1.meta }, .nmetas = 2 }, subs);
+            var q = with_subs(Query(R, PkType(E)), .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta }, &.{ skip, O1.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O1.meta }, .nmetas = 2 }, subs);
+            if (#has_method(O1, "as_sub")) q.join_subs[0] = o1.as_sub(); // join 进来的是查询：派生表
+            return q;
         }
 
         /// 两个 join
@@ -666,7 +702,10 @@ fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
                 const code = tree_problem(tree, &.{ Src(E, opt, skip).meta, O1.meta, O2.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return with_subs(Query(R, PkType(E)), .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta, O2.meta }, &.{ skip, O1.skips, O2.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O2.meta }, .nmetas = 3 }, subs);
+            var q = with_subs(Query(R, PkType(E)), .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta, O2.meta }, &.{ skip, O1.skips, O2.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O2.meta }, .nmetas = 3 }, subs);
+            if (#has_method(O1, "as_sub")) q.join_subs[0] = o1.as_sub();
+            if (#has_method(O2, "as_sub")) q.join_subs[1] = o2.as_sub();
+            return q;
         }
     };
 }

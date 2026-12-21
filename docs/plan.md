@@ -59,6 +59,8 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：显式连接补齐：三张表、条件在连进来的表上再数 / 分页；连进来的表上的导航（编译器记下 join 变量的源，select 里的替身共用 `src_of`）；
+  自连接（同一个实体连两次，列由 select 起名）；连一条查询（`left join s in stats on …`：派生表，`Query.left()` 给 `LeftQuery`，`join_subs` 在 plan 时换表）。三个真库测过。
 - 2026-12-21：`one_of_many(Post, .{ .to, .order_by, .descending })`：一对多里排序取第一行当一对一读（LEFT JOIN，ON 里“主键 = 排序取第一行的主键”的标量子查询），select / where 都能用；
   顺手修了导航的连接条件：没写 from（has_one）时用基的主键（原来 ON 里没有关联条件）。QUALIFY（窗口函数的结果放进派生表再过滤、数、分页）补了测试；
   `(查询).take(2)` 这种查询上的方法的结果也能当源（编译器的 is_source_expr）。三个真库测过。
