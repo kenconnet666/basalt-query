@@ -2,7 +2,7 @@
 SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost/front/sema/query_sql.bsl）：
     const users = query.Source(User){};
     const q = from u in users where u.age >= min_age orderby u.name select u.name;   // Query([]const u8)
-    const rows = try sqlite.fetch(a, &db, q);                                        // [][]const u8
+    const rows = try sqlite.to_list(a, &db, q);                                        // [][]const u8
 
 编译器看到数据源类型有 `Entity` 和 `run_query`，就把 where / orderby / select 翻成 Tree 字面量（常量），范围变量以外的表达式用 `param` 转成 Value，
 最后调 `源.run_query(&树, &参数们, |u| => 选的值)`；结果类型 R 从那个 lambda 来（只用它的类型，不会被调用）。

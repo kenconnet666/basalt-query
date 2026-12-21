@@ -34,7 +34,7 @@
 驱动在 [basalt-sql-drive](https://github.com/kenconnet666/basalt-sql-drive)（用户 2026-12-21 定：三个驱动仓库和原来的 `std.db` 并成一个仓库）。它的 `sql` 包是**统一契约**
 `sql.Conn`（`execute(text, args) !Exec`、`cursor(text, args) !Rows`、`command(text)`（BEGIN、SAVEPOINT 这类控制语句，走文本协议：MySQL 的预处理协议不认它们）、`ping`、`close`，
 关联常量 `Rows`、`returning`），三个驱动各自实现。
-ORM 只对这个契约写：`query.Adapter(C, 方言)`（`query/adapter.bsl`）是一份泛型的执行（`fetch` / `scalar` / `fetch_one` / `insert` / `insert_one` / `update` / `delete` /
+ORM 只对这个契约写：`query.Adapter(C, 方言)`（`query/adapter.bsl`）是一份泛型的执行（出口方法 `to_list` / `first` / `first_or_error` / `single` / `find` / `find_or_error` / `count` / `any` / `sum` / `min` / `max` / `avg` / `page` / `stream` / `to_map` / `to_sql` / `explain`，写入 `insert` / `insert_one` / `update` / `delete` /
 `upsert` / `hard_delete` / `update_where` / `delete_where`、嵌套投影的 `Ops`），三个适配包各用自己的连接类型和方言展开一份（`exec.bsl` 里一行转发）；
 数据库之间的差别都在驱动和方言里（参数怎么绑、影响行数和新行主键从哪来：`C.returning` 为 true 时写 `INSERT … RETURNING`）。参数值 `Value`、`value_of`、连接池 `Pool` 也在 `sql` 包。
 
@@ -168,8 +168,8 @@ query/intercept.bsl）。拦截器是一个接口，`name` 必须给，其余方
 var tenant = query.Tenant{ .field = "tenant_id", .value = .{ .int = 7 } };   // 内置：读改删加条件、插入填值、更新不改它；受保护
 var audit = Audit{ … };                                                        // 自己的：实现 name、after_write
 const db = query_pg.session(&conn, .{ .interceptors = &.{ &tenant as query.Interceptor, &audit as query.Interceptor }, .keys = keys });
-try db.fetch(a, from o in orders select o);                                      // WHERE t0.tenant_id = 7
-try db.fetch(a, (from o in orders select o).no_interceptor("tenant"));           // 这条语句关掉
+try db.to_list(a, from o in orders select o);                                      // WHERE t0.tenant_id = 7
+try db.to_list(a, (from o in orders select o).no_interceptor("tenant"));           // 这条语句关掉
 const admin = db.with_interceptors(query.Toggle.skip_all());                     // 这个会话之后全关（tenant 受保护，还在）
 ```
 
@@ -178,7 +178,7 @@ const admin = db.with_interceptors(query.Toggle.skip_all());                    
 `"softDelete"`（`with_deleted()` 关掉它）；删除不加“没删”的条件（已经逻辑删除的行还能真删），按主键的更新加。
 开关会话上一份、语句上一份，语句的叠在会话的上面；查询里只在一张表上关写在数据源上：`join u in users.skipping("softDelete") on …`、`from o in orders.skipping("tenant")`；关系上还可以写 `.skip_interceptors = &.{"softDelete"}`：沿这个关系读目标表
 （导航的 LEFT JOIN、any / count、嵌套投影）时关掉（已删除的机构也能显示）；开关里写了没注册的名字报 `error.unknown_interceptor`（easy-query-ts 在编译期报：
-这里的名字是运行时的字符串，自己定的）。不经会话（`query_pg.fetch(a, &conn, q)` 这些）只有内置的 softDelete。
+这里的名字是运行时的字符串，自己定的）。不经会话（`query_pg.to_list(a, &conn, q)` 这些）只有内置的 softDelete。
 upsert 冲突时的更新不带拦截器的条件（各方言的冲突子句没法都带条件）：租户这类隔离的表用主键里带租户列，或者不用 upsert。
 
 ### 5.4 对照 easy-query-ts（`C:\Users\lionheart\IdeaProjects\easy-query-ts`）
@@ -304,7 +304,7 @@ query.sqlite / query.postgres / query.mysql  ──→  query  ──→  sql（
 读（LINQ，三个库同一个写法；`fetch` 在各适配包里）：
 
     const users = query.Source(User){};
-    const rows = try sqlite.fetch(a, &db, from u in users where u.age >= min_age orderby u.name select .{ u.id, u.name });
+    const rows = try sqlite.to_list(a, &db, from u in users where u.age >= min_age orderby u.name select .{ u.id, u.name });
 
 写（实体的值 → 语句；`@Auto` 的字段由数据库生成，insert 不写、update 不改；按主键定位）：
 

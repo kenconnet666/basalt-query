@@ -59,6 +59,9 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：出口方法补齐、改名（用户：fetch / scalar / fetch_one 的叫法别扭；对照 LINQ、easy-query java / ts）：`to_list`（原 fetch）、`first`（取一行，原 fetch_one）/ `first_or_error`、
+  `single`（0 行 no_rows、多于一行 many_rows；聚合的查询照原样跑）、`find` / `find_or_error`（按主键，带拦截器的条件）、`count` / `any` / `sum` / `min` / `max` / `avg`（直接给值，原 scalar(q.count())）、
+  `to_map(…, "字段")`（HashMap）、`to_sql`（只渲染不执行）；会话上同名。还没做：`q.all(条件)` / `none`（要编译器翻 lambda：先写 `!any(!条件)`）、to_set、to_tree。三个真库测过。
 - 2026-12-21：按实体建表 / 删表（code-first：`create_table(a, conn, E)` / `drop_table`，query/ddl.bsl）：列的类型按字段的类型定（Dialect.type_name），
   可空的字段可以是 NULL、别的 NOT NULL，`@Pk @Auto` 是各家的自增主键（Dialect.auto_pk），多列主键写 PRIMARY KEY (…)，`@Column(.{ .length, .unique })`，
   JSON 列、加密的列、枚举、十进制、日期时间、UUID 都有对应的类型。顺手修了 MySQL 驱动：DateTime 参数写成不带时区的 UTC（DATETIME 不认 Z）。

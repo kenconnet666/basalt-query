@@ -102,15 +102,15 @@ test "差分：where（含 NULL）、orderby 多键、select 取字段" {
     const min_age: i32 = 21;
     // 年龄 >= 21：age 是 NULL 的（bob）两边都不算
     const m1 = lines(a, (from p in people where p.age >= min_age orderby p.name select p.name collect list(a)).items);
-    const s1 = lines(a, try fetch(a, &db, from p in src where p.age >= min_age orderby p.name select p.name));
+    const s1 = lines(a, try to_list(a, &db, from p in src where p.age >= min_age orderby p.name select p.name));
     try #expect(m1 == s1);
     // 多键排序：年龄降序、再按名字
     const m2 = lines(a, (from p in people where p.age != null orderby p.name descending select .{ p.name, p.age } collect list(a)).items);
-    const s2 = lines(a, try fetch(a, &db, from p in src where p.age != null orderby p.name descending select .{ p.name, p.age }));
+    const s2 = lines(a, try to_list(a, &db, from p in src where p.age != null orderby p.name descending select .{ p.name, p.age }));
     try #expect(m2 == s2);
     // 字符串条件
     const m3 = lines(a, (from p in people where p.city == "london" or p.name == "eve" orderby p.id select p.id collect list(a)).items);
-    const s3 = lines(a, try fetch(a, &db, from p in src where p.city == "london" or p.name == "eve" orderby p.id select p.id));
+    const s3 = lines(a, try to_list(a, &db, from p in src where p.city == "london" or p.name == "eve" orderby p.id select p.id));
     try #expect(m3 == s3);
 }
 
@@ -123,11 +123,11 @@ test "差分：join / left join 的配对和 NULL" {
     const ps = query.Source(Person){};
     const os = query.Source(Order){};
     const m1 = lines(a, (from p in people join o in orders on p.id equals o.user_id orderby o.id select .{ p.name, o.total } collect list(a)).items);
-    const s1 = lines(a, try fetch(a, &db, from p in ps join o in os on p.id equals o.user_id orderby o.id select .{ p.name, o.total }));
+    const s1 = lines(a, try to_list(a, &db, from p in ps join o in os on p.id equals o.user_id orderby o.id select .{ p.name, o.total }));
     try #expect(m1 == s1);
     // left join：没订单的人也在（o 是 null）
     const m2 = sorted_lines(a, (from p in people left join o in orders on p.id equals o.user_id orderby p.id select .{ p.name, o.total } collect list(a)).items);
-    const s2 = sorted_lines(a, try fetch(a, &db, from p in ps left join o in os on p.id equals o.user_id orderby p.id select .{ p.name, o.total }));
+    const s2 = sorted_lines(a, try to_list(a, &db, from p in ps left join o in os on p.id equals o.user_id orderby p.id select .{ p.name, o.total }));
     try #expect(m2 == s2);
 }
 
@@ -139,10 +139,10 @@ test "差分：分组聚合" {
     defer db.close();
     const os = query.Source(Order){};
     const m1 = lines(a, (from o in orders group o by o.user_id into g orderby g.key select .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total) } collect list(a)).items);
-    const s1 = lines(a, try fetch(a, &db, from o in os group o by o.user_id into g orderby g.key select .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total) }));
+    const s1 = lines(a, try to_list(a, &db, from o in os group o by o.user_id into g orderby g.key select .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total) }));
     try #expect(m1 == s1);
     // HAVING：订单数大于 1 的
     const m2 = lines(a, (from o in orders group o by o.user_id into g where g.count() > 1 orderby g.key select .{ g.key, g.max(|x| => x.total) } collect list(a)).items);
-    const s2 = lines(a, try fetch(a, &db, from o in os group o by o.user_id into g where g.count() > 1 orderby g.key select .{ g.key, g.max(|x| => x.total) }));
+    const s2 = lines(a, try to_list(a, &db, from o in os group o by o.user_id into g where g.count() > 1 orderby g.key select .{ g.key, g.max(|x| => x.total) }));
     try #expect(m2 == s2);
 }

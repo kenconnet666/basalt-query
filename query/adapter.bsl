@@ -3,7 +3,7 @@
 三个数据库的适配包各用自己的连接类型和方言展开一份，编译期就定下来、没有间接调用：
 
     pub const exec = query.Adapter(sqlite.Db, sqlite_dialect);
-    const rows = try exec.fetch(a, &db, q);          // LINQ 写的查询
+    const rows = try exec.to_list(a, &db, q);          // LINQ 写的查询
 
 数据库之间的差别都在驱动和方言里：参数怎么绑、影响的行数和新行的主键从哪来（`C.returning`：PostgreSQL 写 INSERT … RETURNING，
 SQLite / MySQL 看 Exec.last_insert_id）、SQL 怎么写。
@@ -12,7 +12,7 @@ SQLite / MySQL 看 Exec.last_insert_id）、SQL 怎么写。
 import std.core.mem;
 import std.core.time;
 import std.core.fmt;
-import std.core.collections.{List};
+import std.core.collections.{List, HashMap};
 import sql;
 import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
@@ -23,7 +23,7 @@ import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col, col_of, int, bin};
 import .translate.{hook_of, enc_ad};
 import .tx.{TxHooks, TxOptions};
-import .source.{Page, field_names_any};
+import .source.{Page, Opt, field_names_any};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
@@ -159,7 +159,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 try w.ic.!.after_write(&x);
             }
 
-            pub fn fetch(self: *const Session, a: mem.Allocator, q: $Q) ![]Q.Row {
+            pub fn to_list(self: *const Session, a: mem.Allocator, q: $Q) ![]Q.Row {
                 return fetch_in(a, self.conn, q, self, self.keys);
             }
 
@@ -168,8 +168,29 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return stream_in(a, self.conn, q, self, self.keys);
             }
 
-            pub fn scalar(self: *const Session, a: mem.Allocator, q: $Q) !Q.Row {
-                return (try self.fetch(a, q))[0];
+            /// 聚合（同 easy-query 的 count / any / sum / min / max / avg）：直接给值
+            pub fn count(self: *const Session, a: mem.Allocator, q: $Q) !i64 {
+                return self.single(a, q.count());
+            }
+
+            pub fn any(self: *const Session, a: mem.Allocator, q: $Q) !bool {
+                return self.single(a, q.any());
+            }
+
+            pub fn sum(self: *const Session, a: mem.Allocator, q: $Q) !Opt(Q.Row) {
+                return self.single(a, q.sum());
+            }
+
+            pub fn min(self: *const Session, a: mem.Allocator, q: $Q) !Opt(Q.Row) {
+                return self.single(a, q.min());
+            }
+
+            pub fn max(self: *const Session, a: mem.Allocator, q: $Q) !Opt(Q.Row) {
+                return self.single(a, q.max());
+            }
+
+            pub fn avg(self: *const Session, a: mem.Allocator, q: $Q) !?f64 {
+                return self.single(a, q.avg());
             }
 
             /// 查询计划（带拦截器的条件）：见 Adapter.explain
@@ -182,9 +203,36 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return page_in(a, self.conn, q, index, size, self, self.keys);
             }
 
-            pub fn fetch_one(self: *const Session, a: mem.Allocator, q: $Q) !?Q.Row {
-                const rows = try self.fetch(a, q);
+            /// 第一行（只取一行），没有是 null
+            pub fn first(self: *const Session, a: mem.Allocator, q: $Q) !?Q.Row {
+                const rows = try self.to_list(a, q.take(1));
                 return if (rows.len > 0) rows[0] else null;
+            }
+
+            /// 第一行，没有报 no_rows
+            pub fn first_or_error(self: *const Session, a: mem.Allocator, q: $Q) !Q.Row {
+                return (try self.first(a, q)) ?? return error.no_rows;
+            }
+
+            /// 正好一行：没有报 no_rows，多于一行报 many_rows（取两行看；聚合的查询本来就一行）
+            pub fn single(self: *const Session, a: mem.Allocator, q: $Q) !Q.Row {
+                return only_row(Q.Row, try self.to_list(a, if (q.tree.agg != .none) q else q.take(2)));
+            }
+
+            /// 按主键取一行（带拦截器的条件、加密的列解密），没有是 null
+            pub fn find(self: *const Session, a: mem.Allocator, E: type, key: PkType(E)) !?E {
+                const w = try self.wctx(a, .{});
+                return find_in(a, self.conn, E, key, w);
+            }
+
+            /// 按主键取一行，没有报 no_rows
+            pub fn find_or_error(self: *const Session, a: mem.Allocator, E: type, key: PkType(E)) !E {
+                return (try self.find(a, E, key)) ?? return error.no_rows;
+            }
+
+            /// 按结果行的一个字段当键收成表（同一个键后来的盖掉先来的）
+            pub fn to_map(self: *const Session, a: mem.Allocator, q: $Q, comptime key: []const u8) !HashMap(FieldType(Q.Row, key), Q.Row) {
+                return map_by(a, Q.Row, try self.to_list(a, q), key);
             }
 
             pub fn insert(self: *const Session, a: mem.Allocator, E: type, rows: []const E) !void {
@@ -638,7 +686,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         };
 
         /// 跑一个 LINQ 写出来的查询（query.Query(R, K)；有嵌套投影的再发子查询拼回）
-        pub fn fetch(a: mem.Allocator, conn: *C, q: $Q) ![]Q.Row {
+        pub fn to_list(a: mem.Allocator, conn: *C, q: $Q) ![]Q.Row {
             return fetch_in(a, conn, q, null, &.{});
         }
 
@@ -758,18 +806,99 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return out.to_owned_slice();
         }
 
-        /// 聚合查询（collect count / sum / min / max / avg）的值：结果就一行一列
-        pub fn scalar(a: mem.Allocator, conn: *C, q: $Q) !Q.Row {
-            const rows = try fetch(a, conn, q);
-            return rows[0];
+        /// 聚合（同 easy-query 的 count / any / sum / min / max / avg）：直接给值——count、any 是 i64 / bool，sum / min / max 是 ?值（没有行时 null），avg 是 ?f64
+        pub fn count(a: mem.Allocator, conn: *C, q: $Q) !i64 {
+            return single(a, conn, q.count());
         }
 
-        /// collect first 的值：第一行，没有行是 null
-        pub fn fetch_one(a: mem.Allocator, conn: *C, q: $Q) !?Q.Row {
-            const rows = try fetch(a, conn, q);
+        pub fn any(a: mem.Allocator, conn: *C, q: $Q) !bool {
+            return single(a, conn, q.any());
+        }
+
+        pub fn sum(a: mem.Allocator, conn: *C, q: $Q) !Opt(Q.Row) {
+            return single(a, conn, q.sum());
+        }
+
+        pub fn min(a: mem.Allocator, conn: *C, q: $Q) !Opt(Q.Row) {
+            return single(a, conn, q.min());
+        }
+
+        pub fn max(a: mem.Allocator, conn: *C, q: $Q) !Opt(Q.Row) {
+            return single(a, conn, q.max());
+        }
+
+        pub fn avg(a: mem.Allocator, conn: *C, q: $Q) !?f64 {
+            return single(a, conn, q.avg());
+        }
+
+        /// 第一行（只取一行，LIMIT 1；同 easy-query 的 first / firstOrNull），没有是 null
+        pub fn first(a: mem.Allocator, conn: *C, q: $Q) !?Q.Row {
+            const rows = try to_list(a, conn, q.take(1));
             return if (rows.len > 0) rows[0] else null;
         }
+
+        /// 第一行，没有报 no_rows（同 firstOrThrow / firstNotNull）
+        pub fn first_or_error(a: mem.Allocator, conn: *C, q: $Q) !Q.Row {
+            return (try first(a, conn, q)) ?? return error.no_rows;
+        }
+
+        /// 正好一行（同 single / singleNotNull）：没有报 no_rows，多于一行报 many_rows（LIMIT 2 看有没有第二行）。
+        /// 聚合的查询（collect count、q.count()……）本来就一行：照原样跑
+        pub fn single(a: mem.Allocator, conn: *C, q: $Q) !Q.Row {
+            return only_row(Q.Row, try to_list(a, conn, if (q.tree.agg != .none) q else q.take(2)));
+        }
+
+        /// 按主键取一行（同 find / findOrNull；@SoftDelete 已删的不算），没有是 null
+        pub fn find(a: mem.Allocator, conn: *C, E: type, key: PkType(E)) !?E {
+            return find_in(a, conn, E, key, .{});
+        }
+
+        /// 按主键取一行，没有报 no_rows（同 findOrThrow / findNotNull）
+        pub fn find_or_error(a: mem.Allocator, conn: *C, E: type, key: PkType(E)) !E {
+            return (try find(a, conn, E, key)) ?? return error.no_rows;
+        }
+
+        fn find_in(a: mem.Allocator, conn: *C, E: type, key: PkType(E), w: WriteCtx) !?E {
+            const sel = try key_select(E, a, key, w);
+            const rows = try all_decrypted(a, conn, try select(a, d, sel), E, sel.items, w.keys);
+            return if (rows.len > 0) rows[0] else null;
+        }
+
+        /// 只渲染、不执行（同 toSQL / ToQueryString）：SQL 和参数；嵌套投影只给主查询那一条
+        pub fn to_sql(a: mem.Allocator, q: $Q) !Rendered {
+            var sel = try q.plan(a);
+            sel.ic = try active(a, null, sel.toggle);
+            return select(a, d, sel);
+        }
+
+        /// 按结果行的一个字段当键收成表（同 toMap / ToDictionary；同一个键后来的盖掉先来的）：用完 deinit(a)
+        pub fn to_map(a: mem.Allocator, conn: *C, q: $Q, comptime key: []const u8) !HashMap(FieldType(Q.Row, key), Q.Row) {
+            return map_by(a, Q.Row, try to_list(a, conn, q), key);
+        }
     };
+}
+
+// single 的判断：0 行 no_rows、多于 1 行 many_rows
+fn only_row(Row: type, rows: []Row) !Row {
+    if (rows.len == 0) return error.no_rows;
+    if (rows.len > 1) return error.many_rows;
+    return rows[0];
+}
+
+/// 结构体 Row 的字段 name 的类型（fetch_map 的键）
+pub fn FieldType(Row: type, comptime name: []const u8) type {
+    for f in #fields(Row) {
+        if (f.name == name) return f.type;
+    }
+    #compile_error("fetch_map: the row has no such field");
+}
+
+fn map_by(a: mem.Allocator, Row: type, rows: []Row, comptime key: []const u8) HashMap(FieldType(Row, key), Row) {
+    var out = HashMap(FieldType(Row, key), Row){};
+    for r in rows {
+        out.put(a, #field(r, key), r);
+    }
+    return out;
 }
 
 // 主键是不是 @Auto（库里生成）

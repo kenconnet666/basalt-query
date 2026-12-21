@@ -1,10 +1,11 @@
 //*
 经 basalt-sql-drive 的 mysql跑 ORM：照驱动的统一契约展开 query.Adapter（query/adapter.bsl），下面每个函数一行转发给它（包里的测试和使用的人照旧调这些名字）。
     const rows = try all(a, &conn, rendered, Row);
-    const rows = try fetch(a, &conn, q);            // LINQ 写的查询
+    const rows = try to_list(a, &conn, q);            // LINQ 写的查询
 *//
 
 import std.core.mem;
+import std.core.collections.{HashMap};
 import mysql;
 import query;
 import query.{Rendered, PkType};
@@ -122,14 +123,60 @@ pub fn drop_table(a: mem.Allocator, conn: *mysql.Conn, E: type) !void {
     return A.drop_table(a, conn, E);
 }
 
-pub fn fetch(a: mem.Allocator, conn: *mysql.Conn, q: $Q) ![]Q.Row {
-    return A.fetch(a, conn, q);
+/// 出口方法（同 easy-query 的 first / firstOrThrow / single / find / findOrThrow / toSQL / toMap）
+pub fn first(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !?Q.Row {
+    return A.first(a, conn, q);
 }
 
-pub fn scalar(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !Q.Row {
-    return A.scalar(a, conn, q);
+pub fn first_or_error(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !Q.Row {
+    return A.first_or_error(a, conn, q);
 }
 
-pub fn fetch_one(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !?Q.Row {
-    return A.fetch_one(a, conn, q);
+pub fn single(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !Q.Row {
+    return A.single(a, conn, q);
+}
+
+pub fn find(a: mem.Allocator, conn: *mysql.Conn, E: type, key: query.PkType(E)) !?E {
+    return A.find(a, conn, E, key);
+}
+
+pub fn find_or_error(a: mem.Allocator, conn: *mysql.Conn, E: type, key: query.PkType(E)) !E {
+    return A.find_or_error(a, conn, E, key);
+}
+
+pub fn to_sql(a: mem.Allocator, q: $Q) !query.Rendered {
+    return A.to_sql(a, q);
+}
+
+pub fn to_map(a: mem.Allocator, conn: *mysql.Conn, q: $Q, comptime key: []const u8) !HashMap(query.FieldType(Q.Row, key), Q.Row) {
+    return A.to_map(a, conn, q, key);
+}
+
+pub fn to_list(a: mem.Allocator, conn: *mysql.Conn, q: $Q) ![]Q.Row {
+    return A.to_list(a, conn, q);
+}
+
+/// 聚合：直接给值（count / any / sum / min / max / avg）
+pub fn count(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !i64 {
+    return A.count(a, conn, q);
+}
+
+pub fn any(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !bool {
+    return A.any(a, conn, q);
+}
+
+pub fn sum(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !query.Opt(Q.Row) {
+    return A.sum(a, conn, q);
+}
+
+pub fn min(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !query.Opt(Q.Row) {
+    return A.min(a, conn, q);
+}
+
+pub fn max(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !query.Opt(Q.Row) {
+    return A.max(a, conn, q);
+}
+
+pub fn avg(a: mem.Allocator, conn: *mysql.Conn, q: $Q) !?f64 {
+    return A.avg(a, conn, q);
 }

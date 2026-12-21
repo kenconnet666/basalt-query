@@ -37,10 +37,10 @@ test "端到端：建表、插入、LINQ 查（参数 ?）" {
     const persons = query.Source(Person){};
     const min_age: i32 = 21;
     const q = from p in persons where p.age >= min_age and p.name != "dee" orderby p.name descending select .{ .name = p.name, .age = p.age };
-    const rows = try fetch(a, &conn, q);
+    const rows = try to_list(a, &conn, q);
     try #expect(rows.len == 1 and rows[0].name == "ada" and rows[0].age.! == 36);
     // take / skip
-    const page = try fetch(a, &conn, (from p in persons orderby p.name select .{ .name = p.name }).skip(1).take(2));
+    const page = try to_list(a, &conn, (from p in persons orderby p.name select .{ .name = p.name }).skip(1).take(2));
     try #expect(page.len == 2 and page[0].name == "bob" and page[1].name == "cy");
 }
 
@@ -80,11 +80,11 @@ test "LINQ：Date / DateTime / Uuid 字段和参数" {
     const events = query.Source(Event){};
     const since = time.Date{ .year = 2026, .month = 12, .day = 22 };
     const q = from e in events where e.day >= since select .{ .id = e.id, .title = e.title, .at = e.at };
-    const rows = try fetch(a, &conn, q);
+    const rows = try to_list(a, &conn, q);
     try #expect(rows.len == 1 and rows[0].title == "review" and rows[0].at == null and rows[0].id.version() == 4);
     const target = try bytes.Uuid.parse("550e8400-e29b-41d4-a716-446655440000");
     const q2 = from e in events where e.id == target select .{ .title = e.title, .day = e.day, .at = e.at };
-    const r3 = try fetch(a, &conn, q2);
+    const r3 = try to_list(a, &conn, q2);
     try #expect(r3.len == 1 and r3[0].title == "launch" and r3[0].day.day == 20 and r3[0].at.!.hour == 10);
 }
 
@@ -114,15 +114,15 @@ test "LINQ：嵌套投影（一对多的子列表，两条查询）" {
     }
     const authors = query.Source(AuthorN){};
     const q = from u in authors orderby u.name select .{ .name = u.name, .posts = from p in u.posts orderby p.title select .{ .title = p.title } };
-    const rows = try fetch(a, &conn, q);
+    const rows = try to_list(a, &conn, q);
     try #expect(rows.len == 3);
     try #expect(rows[0].name == "ada" and rows[0].posts.items.len == 2 and rows[0].posts.items[0].title == "a-second" and rows[0].posts.items[1].title == "z-first");
     try #expect(rows[1].posts.items.len == 1 and rows[1].posts.items[0].title == "only" and rows[2].posts.items.len == 0);
     // 每个父行最多 n 条（ROW_NUMBER() OVER (PARTITION BY 外键)）
-    const top1 = try fetch(a, &conn, from u in authors orderby u.name select .{ .name = u.name, .posts = (from p in u.posts orderby p.title descending select .{ .title = p.title }).take(1) });
+    const top1 = try to_list(a, &conn, from u in authors orderby u.name select .{ .name = u.name, .posts = (from p in u.posts orderby p.title descending select .{ .title = p.title }).take(1) });
     try #expect(top1[0].posts.items.len == 1 and top1[0].posts.items[0].title == "z-first" and top1[1].posts.items.len == 1 and top1[2].posts.items.len == 0);
     const n: u64 = 2;
-    const top2 = try fetch(a, &conn, from u in authors orderby u.name select .{ .name = u.name, .posts = (from p in u.posts orderby p.title select .{ .title = p.title }).take(n) });
+    const top2 = try to_list(a, &conn, from u in authors orderby u.name select .{ .name = u.name, .posts = (from p in u.posts orderby p.title select .{ .title = p.title }).take(n) });
     try #expect(top2[0].posts.items.len == 2 and top2[0].posts.items[0].title == "a-second");
 }
 
@@ -142,14 +142,14 @@ test "LINQ：聚合 collect count / sum / min / max / avg / first，和一列的
     }
     const persons = query.Source(PersonA){};
     const min_age: i32 = 21;
-    try #expect((try scalar(a, &conn, from p in persons where p.age >= min_age select p.id collect count)) == 2);
-    try #expect((try scalar(a, &conn, from p in persons select p.age collect sum)).! == 108);
-    try #expect((try scalar(a, &conn, from p in persons select p.age collect max)).! == 52);
-    try #expect((try scalar(a, &conn, from p in persons select p.age collect avg)).! == 36.0);
-    try #expect((try scalar(a, &conn, from p in persons where p.age > 100 select p.age collect sum)) == null);
-    const f = try fetch_one(a, &conn, from p in persons orderby p.name descending select .{ .name = p.name } collect first);
+    try #expect((try single(a, &conn, from p in persons where p.age >= min_age select p.id collect count)) == 2);
+    try #expect((try single(a, &conn, from p in persons select p.age collect sum)).! == 108);
+    try #expect((try single(a, &conn, from p in persons select p.age collect max)).! == 52);
+    try #expect((try single(a, &conn, from p in persons select p.age collect avg)).! == 36.0);
+    try #expect((try single(a, &conn, from p in persons where p.age > 100 select p.age collect sum)) == null);
+    const f = try first(a, &conn, from p in persons orderby p.name descending select .{ .name = p.name } collect first);
     try #expect(f.!.name == "dee");
-    const names = try fetch(a, &conn, from p in persons orderby p.name select p.name);
+    const names = try to_list(a, &conn, from p in persons orderby p.name select p.name);
     try #expect(names.len == 4 and names[0] == "ada" and names[3] == "dee");
 }
 
@@ -170,7 +170,7 @@ test "LINQ：group … into g（GROUP BY、HAVING、g.key、聚合）" {
     const orders = query.Source(OrderG){};
     const min_n: i64 = 2;
     const q = from o in orders where o.total > 0 group o by o.user_id into g where g.count() >= min_n orderby g.key descending select .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total), .biggest = g.max(|x| => x.total) };
-    const rows = try fetch(a, &conn, q);
+    const rows = try to_list(a, &conn, q);
     try #expect(rows.len == 2);
     try #expect(rows[0].user == 3 and rows[0].n == 2 and rows[0].sum.! == 51 and rows[0].biggest.! == 50);
     try #expect(rows[1].user == 1 and rows[1].n == 3 and rows[1].sum.! == 35 and rows[1].biggest.! == 20);
@@ -205,7 +205,7 @@ test "LINQ：多对多的嵌套投影" {
     }
     const articles = query.Source(ArticleN){};
     const q = from r in articles orderby r.title select .{ .title = r.title, .tags = from t in r.tags orderby t.label select .{ .label = t.label } };
-    const rows = try fetch(a, &conn, q);
+    const rows = try to_list(a, &conn, q);
     try #expect(rows.len == 3);
     try #expect(rows[0].tags.items.len == 2 and rows[0].tags.items[0].label == "x" and rows[0].tags.items[1].label == "y");
     try #expect(rows[1].tags.items.len == 1 and rows[1].tags.items[0].label == "y" and rows[2].tags.items.len == 0);
@@ -241,11 +241,11 @@ test "类型钩子：参数、字段、单列、可选的 NULL" {
     r1.deinit();
     const items = query.Source(HookItem){};
     const floor = Money{ .cents = 1000 };
-    const rows = try fetch(a, &conn, from i in items where i.price >= floor orderby i.price select .{ .name = i.name, .price = i.price, .sale = i.sale });
+    const rows = try to_list(a, &conn, from i in items where i.price >= floor orderby i.price select .{ .name = i.name, .price = i.price, .sale = i.sale });
     try #expect(rows.len == 2 and rows[0].price.cents == 1250 and rows[0].sale.!.cents == 900 and rows[1].name == "pot");
-    const prices = try fetch(a, &conn, from i in items orderby i.price select i.price);
+    const prices = try to_list(a, &conn, from i in items orderby i.price select i.price);
     try #expect(prices.len == 3 and prices[0].cents == 800);
-    const sales = try fetch(a, &conn, from i in items where i.name == "mug" select i.sale);
+    const sales = try to_list(a, &conn, from i in items where i.name == "mug" select i.sale);
     try #expect(sales.len == 1 and sales[0] == null);
 }
 
@@ -272,14 +272,14 @@ test "写入：insert_one 返回新主键（LAST_INSERT_ID）、update / delete 
     try #expect(id1 == 1 and id2 == 2);
     try insert(a, &conn, Gadget, &.{ .{ .id = 0, .name = "pot", .price = .{ .cents = 4200 }, .note = null }, .{ .id = 0, .name = "jar", .price = .{ .cents = 300 }, .note = null } });
     const gadgets = query.Source(Gadget){};
-    const all_rows = try fetch(a, &conn, from g in gadgets orderby g.id select .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note });
+    const all_rows = try to_list(a, &conn, from g in gadgets orderby g.id select .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note });
     try #expect(all_rows.len == 4 and all_rows[1].note.! == "blue" and all_rows[2].price.cents == 4200);
     try #expect((try update(a, &conn, Gadget, .{ .id = id2, .name = "mug", .price = .{ .cents = 999 }, .note = null })) == 1);
-    const one = (try fetch_one(a, &conn, from g in gadgets where g.id == id2 select .{ .price = g.price, .note = g.note })).!;
+    const one = (try first(a, &conn, from g in gadgets where g.id == id2 select .{ .price = g.price, .note = g.note })).!;
     try #expect(one.price.cents == 999 and one.note == null);
     try #expect((try delete(a, &conn, Gadget, .{ .id = id1, .name = "", .price = .{ .cents = 0 }, .note = null })) == 1);
     try #expect((try delete(a, &conn, Gadget, .{ .id = 99, .name = "", .price = .{ .cents = 0 }, .note = null })) == 0);
-    const left = try fetch(a, &conn, from g in gadgets orderby g.id select g.name);
+    const left = try to_list(a, &conn, from g in gadgets orderby g.id select g.name);
     try #expect(left.len == 3 and left[0] == "mug");
 }
 
@@ -305,13 +305,13 @@ test "写入：upsert（没有就插、有就改）和 delete_where（按 LINQ �
     // upsert：id 1、2 是新的，再 upsert id 2 改了价格、id 3 新增
     try upsert(a, &conn, GadgetUp, &.{ .{ .id = 1, .name = "tea", .price = .{ .cents = 100 }, .note = null }, .{ .id = 2, .name = "mug", .price = .{ .cents = 200 }, .note = "x" } });
     try upsert(a, &conn, GadgetUp, &.{ .{ .id = 2, .name = "mug2", .price = .{ .cents = 250 }, .note = null }, .{ .id = 3, .name = "pot", .price = .{ .cents = 300 }, .note = null } });
-    const rows = try fetch(a, &conn, from g in gadgets_up orderby g.id select .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note });
+    const rows = try to_list(a, &conn, from g in gadgets_up orderby g.id select .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note });
     try #expect(rows.len == 3 and rows[1].name == "mug2" and rows[1].price.cents == 250 and rows[1].note == null and rows[2].id == 3);
     // 按条件批量删：价格大于等于 250 的两行
     const floor = Money{ .cents = 250 };
     const n = try delete_where(a, &conn, from g in gadgets_up where g.price >= floor select g.id);
     try #expect(n == 2);
-    const left = try fetch(a, &conn, from g in gadgets_up select g.name);
+    const left = try to_list(a, &conn, from g in gadgets_up select g.name);
     try #expect(left.len == 1 and left[0] == "tea");
     // 按条件批量更新：价格小于 1000 的都把备注改成 "cheap"、价格改成 1
     try upsert(a, &conn, GadgetUp, &.{ .{ .id = 10, .name = "a", .price = .{ .cents = 10 }, .note = null }, .{ .id = 11, .name = "b", .price = .{ .cents = 20 }, .note = null }, .{ .id = 12, .name = "c", .price = .{ .cents = 5000 }, .note = null } });
@@ -319,12 +319,12 @@ test "写入：upsert（没有就插、有就改）和 delete_where（按 LINQ �
     const cheap: ?[]const u8 = "cheap";
     const changed = try update_where(a, &conn, GadgetUp, .{ .note = cheap, .price = Money{ .cents = 1 } }, from g in gadgets_up where g.price < top select g.id);
     try #expect(changed == 3); // tea（100）、a、b
-    const notes = try fetch(a, &conn, from g in gadgets_up orderby g.id select .{ .id = g.id, .note = g.note, .price = g.price });
+    const notes = try to_list(a, &conn, from g in gadgets_up orderby g.id select .{ .id = g.id, .note = g.note, .price = g.price });
     try #expect(notes.len == 4 and notes[0].note.! == "cheap" and notes[0].price.cents == 1 and notes[3].note == null and notes[3].price.cents == 5000);
     // 带 orderby / take：只动排在前面的几行（主键 IN 派生表）
     const zero = Money{ .cents = 0 };
     try #expect(try delete_where(a, &conn, (from g in gadgets_up where g.price > zero orderby g.price descending select g.id).take(1)) == 1);
-    const after = try fetch(a, &conn, from g in gadgets_up orderby g.id select g.id);
+    const after = try to_list(a, &conn, from g in gadgets_up orderby g.id select g.id);
     try #expect(after.len == 3 and after[2] == 11);
     const two: ?[]const u8 = "two";
     try #expect(try update_where(a, &conn, GadgetUp, .{ .note = two }, (from g in gadgets_up where g.price > zero orderby g.id select g.id).take(2)) == 2);
@@ -359,17 +359,17 @@ test "行为属性：软删除读不到、乐观锁冲突返回 0 行、@Default
     const id1 = try insert_one(a, &conn, Note, .{ .id = 0, .title = "one", .author = "ada", .created = 0, .touched = 0, .rev = 0, .deleted = false });
     const id2 = try insert_one(a, &conn, Note, .{ .id = 0, .title = "two", .author = "bob", .created = 77, .touched = 0, .rev = 0, .deleted = false });
     const notes = query.Source(Note){};
-    const made = try fetch(a, &conn, from n in notes orderby n.id select .{ .id = n.id, .created = n.created });
+    const made = try to_list(a, &conn, from n in notes orderby n.id select .{ .id = n.id, .created = n.created });
     try #expect(made.len == 2 and made[0].created == 1700000000 and made[1].created == 77);
     try #expect((try update(a, &conn, Note, .{ .id = id1, .title = "one!", .author = "MALLORY", .created = 0, .touched = 0, .rev = 0, .deleted = false })) == 1);
-    const after = (try fetch_one(a, &conn, from n in notes where n.id == id1 select .{ .title = n.title, .author = n.author, .touched = n.touched, .rev = n.rev })).!;
+    const after = (try first(a, &conn, from n in notes where n.id == id1 select .{ .title = n.title, .author = n.author, .touched = n.touched, .rev = n.rev })).!;
     try #expect(after.title == "one!" and after.author == "ada" and after.touched == 1700000000 and after.rev == 1);
     try #expect((try update(a, &conn, Note, .{ .id = id1, .title = "stale", .author = "", .created = 0, .touched = 0, .rev = 0, .deleted = false })) == 0);
     try #expect((try delete(a, &conn, Note, .{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 0, .deleted = false })) == 1);
-    const live = try fetch(a, &conn, from n in notes orderby n.id select n.title);
+    const live = try to_list(a, &conn, from n in notes orderby n.id select n.title);
     try #expect(live.len == 1 and live[0] == "one!");
     // 回收站：with_deleted() 把已删的也读出来
-    const all_notes = try fetch(a, &conn, (from n in notes orderby n.id select n.title).with_deleted());
+    const all_notes = try to_list(a, &conn, (from n in notes orderby n.id select n.title).with_deleted());
     try #expect(all_notes.len == 2 and all_notes[1] == "two");
     try #expect((try hard_delete(a, &conn, Note, .{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 1, .deleted = false })) == 1);
 }
@@ -422,18 +422,18 @@ test "拦截器：租户只碰本租户的行、按名字关掉；delete_as 改�
     const ics = [_]query.Interceptor{ &tenant as query.Interceptor, &mark as query.Interceptor };
     const t1 = session(&conn, .{ .interceptors = ics[0..] });
     try t1.insert(a, ScopedOrder, &.{.{ .id = 0, .tenant_id = 99, .total = 5 }});
-    const mine = try t1.fetch(a, from o in orders orderby o.total select o.total);
+    const mine = try t1.to_list(a, from o in orders orderby o.total select o.total);
     try #expect(mine.len == 3 and mine[0] == 5 and mine[2] == 20);
     try #expect(try t1.update(a, ScopedOrder, .{ .id = 3, .tenant_id = 2, .total = 0 }) == 0);
-    try #expect((try t1.fetch(a, (from o in orders select o.total).no_interceptor("tenant"))).len == 4);
-    const ten = (try t1.fetch(a, from o in orders where o.total == 10 select o))[0];
+    try #expect((try t1.to_list(a, (from o in orders select o.total).no_interceptor("tenant"))).len == 4);
+    const ten = (try t1.to_list(a, from o in orders where o.total == 10 select o))[0];
     try #expect(try t1.delete(a, ScopedOrder, ten) == 1);
-    try #expect((try t1.fetch(a, from o in orders select o.total)).len == 2);
+    try #expect((try t1.to_list(a, from o in orders select o.total)).len == 2);
     const raw = t1.with_interceptors(query.Toggle.skipping("markDeleted"));
-    const gone = try raw.fetch(a, from o in orders where o.total == 10 select o);
+    const gone = try raw.to_list(a, from o in orders where o.total == 10 select o);
     try #expect(gone.len == 1 and gone[0].deleted_by.! == "ada");
     try #expect(mark.writes == 2); // insert 1、update 0、delete 1
-    try #expect((try fetch(a, &conn, from o in orders select o.total)).len == 4);
+    try #expect((try to_list(a, &conn, from o in orders select o.total)).len == 4);
 }
 
 // 事务的测试单独一张表（测试并行跑，不和别的测试抢 scoped_orders）
@@ -461,18 +461,18 @@ test "事务：隔离级别、savepoint 只回到自己、回滚不留下、lock
     var sp = try tx.savepoint();
     try sp.session.insert(a, TxOrder, &.{.{ .id = 0, .total = 40 }});
     sp.rollback();
-    const ids = try tx.session.fetch(a, from o in orders select o.id);
+    const ids = try tx.session.to_list(a, from o in orders select o.id);
     try #expect(ids.len == 1);
     try #expect(try tx.lock(TxOrder, ids[0]));
     try #expect(!try tx.lock(TxOrder, ids[0] + 1000));
     try tx.commit();
     var ro = try s.begin(a, .{ .read_only = true });
-    try #expect((try ro.session.fetch(a, from o in orders select o.total)).len == 1);
+    try #expect((try ro.session.to_list(a, from o in orders select o.total)).len == 1);
     try ro.commit();
     var undo = try s.begin(a, .{});
     try undo.session.insert(a, TxOrder, &.{.{ .id = 0, .total = 50 }});
     undo.rollback();
-    const left = try s.fetch(a, from o in orders select o.total);
+    const left = try s.to_list(a, from o in orders select o.total);
     try #expect(left.len == 1 and left[0] == 30);
 }
 
@@ -497,7 +497,7 @@ test "LINQ：?? / if / % / 字符串和数的方法翻成 SQL（COALESCE、CASE�
     var r1 = try conn.query("insert into fn_people values (1, '  Ada ', null, -7), (2, 'Bob', 'bobby', 12), (3, 'Cy', null, 30)");
     r1.deinit();
     const people = query.Source(FnPerson){};
-    const rows = try fetch(a, &conn, from p in people orderby p.id select .{
+    const rows = try to_list(a, &conn, from p in people orderby p.id select .{
         .shown = p.nick ?? p.name,
         .level = if (p.score >= 10) "high" else "low",
         .odd = p.score % 2,
@@ -514,16 +514,16 @@ test "LINQ：?? / if / % / 字符串和数的方法翻成 SQL（COALESCE、CASE�
     try #expect(rows[1].odd == 0 and rows[2].odd == 0);
     try #expect(rows[0].clean == "Ada" and rows[0].bytes == 6 and rows[1].lower == "bob");
     try #expect(rows[0].dist == 7 and rows[2].capped == 20 and rows[0].floor == 0);
-    const trimmed = try fetch(a, &conn, from p in people where p.name.trim() == "Ada" select p.id);
+    const trimmed = try to_list(a, &conn, from p in people where p.name.trim() == "Ada" select p.id);
     try #expect(trimmed.len == 1 and trimmed[0] == 1);
     // 不分大小写地找：先转小写再 contains（lower(name) LIKE '%bob%'）；LIKE 的通配符照字面找
-    const ci = try fetch(a, &conn, from p in people where p.name.to_lower_ascii(a).contains("bob") select p.id);
+    const ci = try to_list(a, &conn, from p in people where p.name.to_lower_ascii(a).contains("bob") select p.id);
     try #expect(ci.len == 1 and ci[0] == 2);
-    try #expect((try fetch(a, &conn, from p in people where p.name.contains("%") select p.id)).len == 0);
+    try #expect((try to_list(a, &conn, from p in people where p.name.contains("%") select p.id)).len == 0);
     // 截取（按字符，从 0 数、左闭右开，同 s[i..j]）和拼接（fmt.alloc_print 的插值）
-    const cut = try fetch(a, &conn, from p in people orderby p.id select .{ .head = p.name[0..2], .rest = p.name[1..], .label = fmt.alloc_print(a, $"{p.name}#{p.id}!") });
+    const cut = try to_list(a, &conn, from p in people orderby p.id select .{ .head = p.name[0..2], .rest = p.name[1..], .label = fmt.alloc_print(a, $"{p.name}#{p.id}!") });
     try #expect(cut[1].head == "Bo" and cut[1].rest == "ob" and cut[1].label == "Bob#2!" and cut[2].label == "Cy#3!");
-    const by_head = try fetch(a, &conn, from p in people where p.name[0..1] == "C" select p.id);
+    const by_head = try to_list(a, &conn, from p in people where p.name[0..1] == "C" select p.id);
     try #expect(by_head.len == 1 and by_head[0] == 3);
 }
 
@@ -543,18 +543,18 @@ test "LINQ：日期的年月日、add_days、to_days 翻成 SQL" {
     var r2 = try conn.query("insert into dates_t values (1, 'launch', '2026-12-20'), (2, 'review', '2027-02-25')");
     r2.deinit();
     const days_t = query.Source(DayRow){};
-    const rows = try fetch(a, &conn, from e in days_t orderby e.day select .{ .y = e.day.year, .m = e.day.month, .d = e.day.day, .next = e.day.add_days(10), .n = e.day.to_days() });
+    const rows = try to_list(a, &conn, from e in days_t orderby e.day select .{ .y = e.day.year, .m = e.day.month, .d = e.day.day, .next = e.day.add_days(10), .n = e.day.to_days() });
     try #expect(rows.len == 2 and rows[0].y == 2026 and rows[0].m == 12 and rows[0].d == 20);
     try #expect(rows[0].next.year == 2026 and rows[0].next.day == 30 and rows[1].next.month == 3 and rows[1].next.day == 7);
     const days = (time.Date{ .year = 2026, .month = 12, .day = 20 }).to_days();
     try #expect(rows[0].n == days);
-    const in_2027 = try fetch(a, &conn, from e in days_t where e.day.year == 2027 select e.title);
+    const in_2027 = try to_list(a, &conn, from e in days_t where e.day.year == 2027 select e.title);
     try #expect(in_2027.len == 1 and in_2027[0] == "review");
-    const late = try fetch(a, &conn, from e in days_t where e.day.add_days(-30).month == 1 select e.title);
+    const late = try to_list(a, &conn, from e in days_t where e.day.add_days(-30).month == 1 select e.title);
     try #expect(late.len == 1 and late[0] == "review");
     // 两个日期差几天：to_days 相减（基准日在外面算好当参数）
     const base_day = (time.Date{ .year = 2026, .month = 12, .day = 18 }).to_days();
-    const diffs = try fetch(a, &conn, from e in days_t orderby e.day select .{ .diff = e.day.to_days() - base_day, .plus = e.day.add_days(30).month });
+    const diffs = try to_list(a, &conn, from e in days_t orderby e.day select .{ .diff = e.day.to_days() - base_day, .plus = e.day.add_days(30).month });
     try #expect(diffs[0].diff == 2 and diffs[0].plus == 1 and diffs[1].plus == 3);
 }
 
@@ -574,7 +574,7 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
     var r2 = try conn.query("insert into win_posts values (1, 1, 'orm tips', 10.5), (2, 1, 'sql 100%', 2000), (3, 2, 'orm_v2', 1.25), (4, 2, 'last', 3)");
     r2.deinit();
     const posts = query.Source(WinPost){};
-    const rows = try fetch(a, &conn, from p in posts orderby p.id select .{
+    const rows = try to_list(a, &conn, from p in posts orderby p.id select .{
         .id = p.id,
         .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.id)),
         .running = win.sum(p.amount, win.over().partition_by(p.user_id).order_by(p.id)),
@@ -599,38 +599,38 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
     try #expect(n == 4 and ids == 10);
     // QUALIFY：窗口函数的结果放进派生表再过滤、数、分页；派生表里的 take 在外层排序之前生效
     const by_amount = from p in posts select .{ .id = p.id, .user_id = p.user_id, .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.amount)) };
-    const best = try fetch(a, &conn, from t in by_amount where t.rn == 1 orderby t.id select t.id);
+    const best = try to_list(a, &conn, from t in by_amount where t.rn == 1 orderby t.id select t.id);
     try #expect(best.len == 2 and best[0] == 2 and best[1] == 4);
-    try #expect(try scalar(a, &conn, (from t in by_amount where t.rn == 1 select t.id).count()) == 2);
+    try #expect(try count(a, &conn, from t in by_amount where t.rn == 1 select t.id) == 2);
     const ranked_page = try page(a, &conn, from t in by_amount orderby t.id select t.id, 2, 3);
     try #expect(ranked_page.total == 4 and ranked_page.rows.len == 1 and ranked_page.rows[0] == 4);
-    const first_two = try fetch(a, &conn, from t in (from p in posts orderby p.id select .{ .id = p.id }).take(2) orderby t.id descending select t.id);
+    const first_two = try to_list(a, &conn, from t in (from p in posts orderby p.id select .{ .id = p.id }).take(2) orderby t.id descending select t.id);
     try #expect(first_two.len == 2 and first_two[0] == 2 and first_two[1] == 1);
     // 聚合和 take / skip 一起：报错（不悄悄数全部）；要的话先当源再聚合
-    if (scalar(a, &conn, (from p in posts orderby p.id select p.id).take(2).count())) |_| try #expect(false) else |e| try #expect(e == error.aggregate_with_limit);
-    try #expect(try scalar(a, &conn, (from x in (from p in posts orderby p.id select .{ .id = p.id }).take(2) select x.id).count()) == 2);
+    if (count(a, &conn, (from p in posts orderby p.id select p.id).take(2))) |_| try #expect(false) else |e| try #expect(e == error.aggregate_with_limit);
+    try #expect(try count(a, &conn, from x in (from p in posts orderby p.id select .{ .id = p.id }).take(2) select x.id) == 2);
     // CTE：起了名字的查询（WITH），一个建在另一个上面；递归的（WITH RECURSIVE）也能和实体 join
     const big_cte = try (from p in posts where p.amount > 1.0 select .{ .user_id = p.user_id, .amount = p.amount }).cte(a, "big");
     const totals = try (from b in big_cte group b by b.user_id into g select .{ .user_id = g.key, .total = g.sum(|x| => x.amount) }).cte(a, "totals");
-    const tot = try fetch(a, &conn, from t in totals orderby t.user_id select .{ .user_id = t.user_id, .total = t.total });
+    const tot = try to_list(a, &conn, from t in totals orderby t.user_id select .{ .user_id = t.user_id, .total = t.total });
     try #expect(tot.len == 2 and tot[0].total.! == 2010.5 and tot[1].total.! == 4.25);
     const seq = try query.recursive(a, "seq", from p in posts where p.id == 1 select .{ .n = p.id }, |s| => from x in s where x.n < 5 select .{ .n = x.n + 1 });
-    const ns = try fetch(a, &conn, from s in seq orderby s.n select s.n);
+    const ns = try to_list(a, &conn, from s in seq orderby s.n select s.n);
     try #expect(ns.len == 5 and ns[0] == 1 and ns[4] == 5);
-    const hit = try fetch(a, &conn, from p in posts join s in seq on p.id equals s.n orderby p.id select p.id);
+    const hit = try to_list(a, &conn, from p in posts join s in seq on p.id equals s.n orderby p.id select p.id);
     try #expect(hit.len == 4);
     // 多列的分组键：g.key.u、g.key.big 一列一列地取
-    const by2 = try fetch(a, &conn, from p in posts group p by .{ .u = p.user_id, .big = p.amount > 100.0 } into g orderby g.key.u, g.key.big select .{ .u = g.key.u, .big = g.key.big, .n = g.count() });
+    const by2 = try to_list(a, &conn, from p in posts group p by .{ .u = p.user_id, .big = p.amount > 100.0 } into g orderby g.key.u, g.key.big select .{ .u = g.key.u, .big = g.key.big, .n = g.count() });
     try #expect(by2.len == 3 and by2[0].u == 1 and !by2[0].big and by2[1].big and by2[2].u == 2 and by2[2].n == 2);
     // ROLLUP：每个用户一行，再加一行总计（键是 null）
-    const rolled = try fetch(a, &conn, from p in posts group p by grouping.rollup(.{ .u = p.user_id }) into g select .{ .u = g.key.u, .n = g.count() });
+    const rolled = try to_list(a, &conn, from p in posts group p by grouping.rollup(.{ .u = p.user_id }) into g select .{ .u = g.key.u, .n = g.count() });
     var grand: i64 = 0;
     for r in rolled {
         if (r.u == null) grand = r.n;
     }
     try #expect(rolled.len == 3 and grand == 4);
     // MySQL 没有 CUBE：报错
-    if (fetch(a, &conn, from p in posts group p by grouping.cube(.{ .u = p.user_id, .big = p.amount > 100.0 }) into g select .{ .u = g.key.u, .n = g.count() })) |_| try #expect(false) else |_| {}
+    if (to_list(a, &conn, from p in posts group p by grouping.cube(.{ .u = p.user_id, .big = p.amount > 100.0 }) into g select .{ .u = g.key.u, .n = g.count() })) |_| try #expect(false) else |_| {}
     // 分页带总行数：第 2 页每页 3 行只剩 1 行；超出最后一页是空的；分组的总数数的是组（包成派生表）；去重的也是
     const pg = try page(a, &conn, from p in posts where p.id > 0 orderby p.id select p.id, 2, 3);
     try #expect(pg.total == 4 and pg.rows.len == 1 and pg.rows[0] == 4);
@@ -649,36 +649,36 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
     }
     try #expect(plan_lines.len > 0 and scans);
     // 框：前一行到当前行的和、当前行到最后的和
-    const framed = try fetch(a, &conn, from p in posts orderby p.id select .{
+    const framed = try to_list(a, &conn, from p in posts orderby p.id select .{
         .moving = win.sum(p.amount, win.over().order_by(p.id).rows(.{ .preceding = 1 }, .current_row)),
         .rest = win.sum(p.amount, win.over().order_by(p.id).rows(.current_row, .unbounded_following)),
     });
     try #expect(framed[0].moving == 10.5 and framed[1].moving == 2010.5 and framed[2].moving == 2001.25 and framed[3].moving == 4.25);
     try #expect(framed[0].rest == 2014.75 and framed[2].rest == 4.25 and framed[3].rest == 3);
     // 第一行、最后一行的值（最后一行要框到分区的末尾）
-    const ends = try fetch(a, &conn, from p in posts orderby p.id select .{
+    const ends = try to_list(a, &conn, from p in posts orderby p.id select .{
         .first = win.first_value(p.title, win.over().partition_by(p.user_id).order_by(p.id)),
         .last = win.last_value(p.title, win.over().partition_by(p.user_id).order_by(p.id).rows(.unbounded_preceding, .unbounded_following)),
     });
     try #expect(ends[0].first == "orm tips" and ends[1].first == "orm tips" and ends[0].last == "sql 100%" and ends[2].last == "last");
     // 查询值当数据源（派生表）：每个用户最新的一篇；直接写在 from 里、内外两层都有参数
     const ranked = from p in posts select .{ .id = p.id, .user_id = p.user_id, .title = p.title, .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.id)) };
-    const latest = try fetch(a, &conn, from t in ranked where t.rn == 1 orderby t.user_id select t.title);
+    const latest = try to_list(a, &conn, from t in ranked where t.rn == 1 orderby t.user_id select t.title);
     try #expect(latest.len == 2 and latest[0] == "sql 100%" and latest[1] == "last");
     const min_amount: f64 = 2;
     const top: i64 = 1;
-    const big = try fetch(a, &conn, from t in (from p in posts where p.amount >= min_amount select .{ .id = p.id, .amount = p.amount }) where t.id > top orderby t.id select t.id);
+    const big = try to_list(a, &conn, from t in (from p in posts where p.amount >= min_amount select .{ .id = p.id, .amount = p.amount }) where t.id > top orderby t.id select t.id);
     try #expect(big.len == 2 and big[0] == 2 and big[1] == 4);
     // 去重：两个用户；去重以后数一数、加一加（派生表）
-    const uids = try fetch(a, &conn, (from p in posts orderby p.user_id select p.user_id).distinct_rows());
+    const uids = try to_list(a, &conn, (from p in posts orderby p.user_id select p.user_id).distinct_rows());
     try #expect(uids.len == 2 and uids[0] == 1 and uids[1] == 2);
-    try #expect(try scalar(a, &conn, (from p in posts select p.user_id).distinct_rows().count()) == 2);
-    try #expect((try scalar(a, &conn, (from p in posts select p.user_id).distinct_rows().sum())).! == 3);
+    try #expect(try count(a, &conn, (from p in posts select p.user_id).distinct_rows()) == 2);
+    try #expect((try sum(a, &conn, (from p in posts select p.user_id).distinct_rows())).! == 3);
     // 共享锁：事务里 FOR SHARE
     const sess = session(&conn, .{});
     var tx = try sess.begin(a, .{});
     defer tx.rollback();
-    try #expect((try tx.session.fetch(a, (from p in posts where p.id == 1 select p.id).for_share())).len == 1);
+    try #expect((try tx.session.to_list(a, (from p in posts where p.id == 1 select p.id).for_share())).len == 1);
     try tx.commit();
 }
 
@@ -725,35 +725,35 @@ test "upsert 的选项：merge 指定字段、ignore、only_if_newer（照 easy-
     try upsert(a, &conn, UpUser, &.{.{ .id = 1, .name = "alice2", .age = 99 }}, .{ .merge = &.{"name"} });
     // ignore：冲突就什么也不做
     try upsert(a, &conn, UpUser, &.{.{ .id = 2, .name = "ignored", .age = 1 }}, .{ .ignore = true });
-    const after = try fetch(a, &conn, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
+    const after = try to_list(a, &conn, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
     try #expect(after[0].name == "alice2" and after[0].age == 30 and after[1].name == "bob" and after[1].age == 40);
     // only_if_newer：新行的 age 不比现有的大就不改
     try upsert(a, &conn, UpUser, &.{.{ .id = 1, .name = "older", .age = 20 }}, .{ .only_if_newer = "age" });
     try upsert(a, &conn, UpUser, &.{.{ .id = 2, .name = "bob2", .age = 41 }}, .{ .only_if_newer = "age" });
-    const last = try fetch(a, &conn, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
+    const last = try to_list(a, &conn, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
     try #expect(last[0].name == "alice2" and last[0].age == 30 and last[1].name == "bob2" and last[1].age == 41);
     // update_many：同一组列合成一条语句改几行
     const many = [_]UpUser{ .{ .id = 1, .name = "m1", .age = 50 }, .{ .id = 2, .name = "m2", .age = 60 } };
     try #expect(try update_many(a, &conn, UpUser, many[0..]) == 2);
-    const after_many = try fetch(a, &conn, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
+    const after_many = try to_list(a, &conn, from u in users orderby u.id select .{ .name = u.name, .age = u.age });
     try #expect(after_many[0].name == "m1" and after_many[0].age == 50 and after_many[1].name == "m2" and after_many[1].age == 60);
     // 行锁：conn 的事务锁住 1 号；另一个连接 SKIP LOCKED 跳过它、NOWAIT 立即报错
     const s1 = session(&conn, .{});
     var holder = try s1.begin(a, .{});
     defer holder.rollback();
-    _ = try holder.session.fetch(a, (from u in users where u.id == 1 select u.id).for_update());
+    _ = try holder.session.to_list(a, (from u in users where u.id == 1 select u.id).for_update());
     var conn2 = open(testing.allocator()) ?? return;
     defer conn2.close();
     const s2 = session(&conn2, .{});
     var other = try s2.begin(a, .{});
     defer other.rollback();
-    const free = try other.session.fetch(a, (from u in users orderby u.id select u.id).for_update_skip_locked());
+    const free = try other.session.to_list(a, (from u in users orderby u.id select u.id).for_update_skip_locked());
     try #expect(free.len == 1 and free[0] == 2);
-    if (other.session.fetch(a, (from u in users where u.id == 1 select u.id).for_update_nowait())) |_| try #expect(false) else |_| {}
+    if (other.session.to_list(a, (from u in users where u.id == 1 select u.id).for_update_nowait())) |_| try #expect(false) else |_| {}
     other.rollback();
     holder.rollback();
     // 只有 skip：MySQL 要补一个很大的 LIMIT（不认 LIMIT -1）
-    const rest = try fetch(a, &conn, (from u in users orderby u.id select u.id).skip(1));
+    const rest = try to_list(a, &conn, (from u in users orderby u.id select u.id).skip(1));
     try #expect(rest.len == 1 and rest[0] == 2);
 }
 
@@ -790,23 +790,23 @@ test "save：父行和子行一起存（新的读回主键、子行外键跟上�
     // 按主键对上：改 p1，p2 不在列表里，删掉
     const keep1 = [_]SvPost{.{ .id = r1.children[0].id, .user_id = null, .title = "p1x", .amount = 10 }};
     _ = try save(a, &conn, SvUser, .{ .id = uid, .name = "dave2" }, "posts", keep1[0..], .{ .removed = .delete });
-    const t1 = try fetch(a, &conn, from p in posts where p.user_id == uid orderby p.id select p.title);
+    const t1 = try to_list(a, &conn, from p in posts where p.user_id == uid orderby p.id select p.title);
     try #expect(t1.len == 1 and t1[0] == "p1x");
     // 按业务键（title）对上：p1x 改金额、fresh 是新的；列表里没有的留着
     const by_title = [_]SvPost{ .{ .id = 0, .user_id = null, .title = "fresh", .amount = 5 }, .{ .id = 0, .user_id = null, .title = "p1x", .amount = 99 } };
     _ = try save(a, &conn, SvUser, .{ .id = uid, .name = "dave2" }, "posts", by_title[0..], .{ .key = "title" });
-    const t2 = try fetch(a, &conn, from p in posts where p.user_id == uid orderby p.title select .{ .title = p.title, .amount = p.amount });
+    const t2 = try to_list(a, &conn, from p in posts where p.user_id == uid orderby p.title select .{ .title = p.title, .amount = p.amount });
     try #expect(t2.len == 2 and t2[0].title == "fresh" and t2[1].title == "p1x" and t2[1].amount == 99);
     // 断开：列表里只有 fresh，p1x 的 user_id 写成 NULL（行还在）
     const only_fresh = [_]SvPost{.{ .id = 0, .user_id = null, .title = "fresh", .amount = 6 }};
     _ = try save(a, &conn, SvUser, .{ .id = uid, .name = "dave2" }, "posts", only_fresh[0..], .{ .key = "title", .removed = .unlink });
-    const t3 = try fetch(a, &conn, from p in posts where p.title == "p1x" select .{ .user_id = p.user_id });
+    const t3 = try to_list(a, &conn, from p in posts where p.title == "p1x" select .{ .user_id = p.user_id });
     try #expect(t3.len == 1 and t3[0].user_id == null);
     // 出错（title 唯一，两个子行重名）：整个回滚，父行也没插进去
     const users = query.Source(SvUser){};
     const dup = [_]SvPost{ .{ .id = 0, .user_id = null, .title = "same", .amount = 1 }, .{ .id = 0, .user_id = null, .title = "same", .amount = 2 } };
     if (save(a, &conn, SvUser, .{ .id = 0, .name = "eve" }, "posts", dup[0..], .{})) |_| try #expect(false) else |_| {}
-    try #expect((try fetch(a, &conn, from u in users where u.name == "eve" select u.id)).len == 0);
+    try #expect((try to_list(a, &conn, from u in users where u.name == "eve" select u.id)).len == 0);
 }
 
 @Table(.{ .name = "stamps" })
@@ -828,7 +828,7 @@ test "日期截断：query.dates 的 trunc_date / trunc（年、季度、月、�
     }
     const days_q = query.Source(TruncDay){};
     // 2026-12-20 是星期日、2027-02-25 是星期四
-    const r = try fetch(a, &conn, from e in days_q orderby e.day select .{
+    const r = try to_list(a, &conn, from e in days_q orderby e.day select .{
         .y = dates.trunc_date(e.day, .year),
         .q = dates.trunc_date(e.day, .quarter),
         .m = dates.trunc_date(e.day, .month),
@@ -841,11 +841,11 @@ test "日期截断：query.dates 的 trunc_date / trunc（年、季度、月、�
     const mem_w = dates.trunc_date(.{ .year = 2026, .month = 12, .day = 20 }, .week);
     try #expect(mem_w.day == r[0].w.day);
     const dec = time.Date{ .year = 2026, .month = 12, .day = 1 };
-    const in_dec = try fetch(a, &conn, from e in days_q where dates.trunc_date(e.day, .month) == dec select e.title);
+    const in_dec = try to_list(a, &conn, from e in days_q where dates.trunc_date(e.day, .month) == dec select e.title);
     try #expect(in_dec.len == 1 and in_dec[0] == "launch");
     // DateTime：截到月、到小时
     const stamps = query.Source(Stamp){};
-    const s = try fetch(a, &conn, from x in stamps select .{ .m = dates.trunc(x.at, .month), .h = dates.trunc(x.at, .hour) });
+    const s = try to_list(a, &conn, from x in stamps select .{ .m = dates.trunc(x.at, .month), .h = dates.trunc(x.at, .hour) });
     try #expect(s.len == 1 and s[0].m.month == 1 and s[0].m.day == 1 and s[0].m.hour == 0 and s[0].h.hour == 3 and s[0].h.minute == 0 and s[0].h.day == 2);
 }
 
@@ -865,39 +865,39 @@ test "空值也能比的相等：query.nulls 的 same（IS / IS NOT DISTINCT FRO
     }
     const users = query.Source(NsUser){};
     const none: ?i64 = null;
-    const n1 = try fetch(a, &conn, from u in users where nulls.same(u.age, none) orderby u.id select u.name);
+    const n1 = try to_list(a, &conn, from u in users where nulls.same(u.age, none) orderby u.id select u.name);
     try #expect(n1.len == 1 and n1[0] == "bob");
     const thirty: ?i64 = 30;
-    const n2 = try fetch(a, &conn, from u in users where nulls.same(u.age, thirty) orderby u.id select u.name);
+    const n2 = try to_list(a, &conn, from u in users where nulls.same(u.age, thirty) orderby u.id select u.name);
     try #expect(n2.len == 1 and n2[0] == "alice");
     // 和自己比：same 连 NULL 也相等；普通的 == 碰到 NULL 得不到 bob
-    const n3 = try fetch(a, &conn, from u in users where nulls.same(u.age, u.age) orderby u.id select u.name);
+    const n3 = try to_list(a, &conn, from u in users where nulls.same(u.age, u.age) orderby u.id select u.name);
     try #expect(n3.len == 3);
-    const n4 = try fetch(a, &conn, from u in users where u.age == u.age orderby u.id select u.name);
+    const n4 = try to_list(a, &conn, from u in users where u.age == u.age orderby u.id select u.name);
     try #expect(n4.len == 2 and n4[1] == "carol");
     // x in 切片（运行时的一串值，渲染时展开成几个占位符）、not in、空的；x in 区间
     const want = [_]i64{ 1, 3 };
-    const picked = try fetch(a, &conn, from u in users where u.id in want[0..] orderby u.id select u.name);
+    const picked = try to_list(a, &conn, from u in users where u.id in want[0..] orderby u.id select u.name);
     try #expect(picked.len == 2 and picked[0] == "alice" and picked[1] == "carol");
-    const rest = try fetch(a, &conn, from u in users where u.id not in want[0..] select u.name);
+    const rest = try to_list(a, &conn, from u in users where u.id not in want[0..] select u.name);
     try #expect(rest.len == 1 and rest[0] == "bob");
     const empty: []const i64 = &.{};
-    try #expect((try fetch(a, &conn, from u in users where u.id in empty select u.id)).len == 0);
-    try #expect((try fetch(a, &conn, from u in users where u.id in [2..3] orderby u.id select u.id)).len == 2);
-    const half = try fetch(a, &conn, from u in users where u.id in [1..3) orderby u.id select u.id);
+    try #expect((try to_list(a, &conn, from u in users where u.id in empty select u.id)).len == 0);
+    try #expect((try to_list(a, &conn, from u in users where u.id in [2..3] orderby u.id select u.id)).len == 2);
+    const half = try to_list(a, &conn, from u in users where u.id in [1..3) orderby u.id select u.id);
     try #expect(half.len == 2 and half[1] == 2);
     // UNION ALL / UNION：两条查询的成员各带自己的参数；成员里有 orderby 报错
     const first_id: i64 = 1;
     const from_id: i64 = 2;
     const one = from u in users where u.id == first_id select .{ .name = u.name };
     const later = from u in users where u.id >= from_id select .{ .name = u.name };
-    const both = try fetch(a, &conn, one.union_all(later));
+    const both = try to_list(a, &conn, one.union_all(later));
     try #expect(both.len == 3);
-    try #expect((try fetch(a, &conn, one.union_all(one))).len == 2);
-    const once = try fetch(a, &conn, one.union_distinct(one));
+    try #expect((try to_list(a, &conn, one.union_all(one))).len == 2);
+    const once = try to_list(a, &conn, one.union_distinct(one));
     try #expect(once.len == 1 and once[0].name == "alice");
     const sorted = from u in users orderby u.id select .{ .name = u.name };
-    if (fetch(a, &conn, sorted.union_all(later))) |_| try #expect(false) else |e| try #expect(e == error.union_member_ordered);
+    if (to_list(a, &conn, sorted.union_all(later))) |_| try #expect(false) else |e| try #expect(e == error.union_member_ordered);
     // 原生 SQL：? 换成方言的占位符、切片展开、Ident 是加引号的标识符；字符串里的 ? 不算；空的列表、个数对不上报错
     const raw_ids = [_]i64{ 1, 3 };
     const raw_names = try sql_query(a, &conn, "select name from ns_users where id in (?) and name <> ? order by id", .{ raw_ids[0..], "x" }, []const u8);
@@ -937,23 +937,23 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     const tags = [_][]const u8{ "x", "y" };
     try insert(a, &conn, Pref, &.{ .{ .id = 1, .settings = .{ .theme = "light", .level = 1, .tags = tags[0..] }, .extra = null }, .{ .id = 2, .settings = .{ .theme = "dark", .level = 2, .tags = &.{} }, .extra = .{ .theme = "x", .level = 9, .tags = &.{} } } });
     // 整行读回来：JSON 列解析成结构体，可空的 NULL 是 null
-    const rows = try fetch(a, &conn, from p in prefs orderby p.id select p);
+    const rows = try to_list(a, &conn, from p in prefs orderby p.id select p);
     try #expect(rows.len == 2 and rows[0].settings.theme == "light" and rows[0].settings.tags.len == 2 and rows[0].settings.tags[1] == "y" and rows[0].extra == null);
     try #expect(rows[1].extra.!.level == 9);
     // 直接选这一列
-    const only = try fetch(a, &conn, from p in prefs where p.id == 2 select p.settings);
+    const only = try to_list(a, &conn, from p in prefs where p.id == 2 select p.settings);
     try #expect(only.len == 1 and only[0].theme == "dark");
     // 按主键改
     var first = rows[0];
     first.settings.level = 5;
     try #expect(try update(a, &conn, Pref, first) == 1);
-    const again = try fetch(a, &conn, from p in prefs where p.id == 1 select p.settings);
+    const again = try to_list(a, &conn, from p in prefs where p.id == 1 select p.settings);
     try #expect(again[0].level == 5 and again[0].theme == "light");
     // 查询里取 JSON 里的字段：条件（按整数比）、选出来（文本）
     const five: i64 = 5;
-    const lv = try fetch(a, &conn, from p in prefs where p.settings.level >= five select p.id);
+    const lv = try to_list(a, &conn, from p in prefs where p.settings.level >= five select p.id);
     try #expect(lv.len == 1 and lv[0] == 1);
-    const themes = try fetch(a, &conn, from p in prefs orderby p.id select p.settings.theme);
+    const themes = try to_list(a, &conn, from p in prefs orderby p.id select p.settings.theme);
     try #expect(themes.len == 2 and themes[0] == "light" and themes[1] == "dark");
     // 改 JSON 的一部分（一条 UPDATE）：换值（字符串按 JSON 写，带引号的也对）、数组后面加、先加一个键再删掉
     const edits = [_]query.JsonEdit{
@@ -963,7 +963,7 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
         query.JsonEdit.set(a, &.{"note"}, "tmp"),
     };
     try #expect(try update_json(a, &conn, Pref, "settings", edits[0..], from p in prefs where p.id == 1 select p.id) == 1);
-    const edited = try fetch(a, &conn, from p in prefs where p.id == 1 select p.settings);
+    const edited = try to_list(a, &conn, from p in prefs where p.id == 1 select p.settings);
     try #expect(edited[0].level == 7 and edited[0].theme == "it's \"b\"" and edited[0].tags.len == 3 and edited[0].tags[2] == "z");
     const drop = [_]query.JsonEdit{query.JsonEdit.remove(&.{"note"})};
     _ = try update_json(a, &conn, Pref, "settings", drop[0..], from p in prefs where p.id == 1 select p.id);
@@ -972,7 +972,7 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     // 合并：整个文档合并一个对象（同名的键换掉，别的不动）；某个路径上的对象合并
     const merge_root = [_]query.JsonEdit{query.JsonEdit.merge(a, &.{}, .{ .theme = "merged", .level = 11 as i64 })};
     _ = try update_json(a, &conn, Pref, "settings", merge_root[0..], from p in prefs where p.id == 1 select p.id);
-    const merged = try fetch(a, &conn, from p in prefs where p.id == 1 select p.settings);
+    const merged = try to_list(a, &conn, from p in prefs where p.id == 1 select p.settings);
     try #expect(merged[0].theme == "merged" and merged[0].level == 11 and merged[0].tags.len == 3);
     const nested = [_]query.JsonEdit{
         query.JsonEdit.set(a, &.{"profile"}, .{ .name = "a", .level = 1 as i64 }),
@@ -986,9 +986,9 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     const bad = [_]query.JsonEdit{query.JsonEdit.remove(&.{"x'; drop"})};
     if (update_json(a, &conn, Pref, "settings", bad[0..], from p in prefs where p.id == 1 select p.id)) |_| try #expect(false) else |_| {}
     // JSON 数组：个数、按下标取元素（下标是整数字面量），条件里也能用
-    const tg = try fetch(a, &conn, from p in prefs where p.settings.tags.count() > 0 orderby p.id select .{ .id = p.id, .n = p.settings.tags.count(), .first = p.settings.tags[0], .third = p.settings.tags[2] });
+    const tg = try to_list(a, &conn, from p in prefs where p.settings.tags.count() > 0 orderby p.id select .{ .id = p.id, .n = p.settings.tags.count(), .first = p.settings.tags[0], .third = p.settings.tags[2] });
     try #expect(tg.len >= 1 and tg[0].id == 1 and tg[0].n == 3 and tg[0].first == "x" and tg[0].third == "z");
-    const by_first = try fetch(a, &conn, from p in prefs where p.settings.tags[2] == "z" select p.id);
+    const by_first = try to_list(a, &conn, from p in prefs where p.settings.tags[2] == "z" select p.id);
     try #expect(by_first.len == 1 and by_first[0] == 1);
 }
 
@@ -1021,30 +1021,30 @@ test "update_only 只改给的列；按条件改、删的条件里有导航（�
     const orders = query.Source(NavOrder){};
     // update_only：只改 note，total 不动
     try #expect(try update_only(a, &conn, NavOrder, .{ .id = 1, .user_id = 1, .total = 999, .note = "changed" }, &.{"note"}) == 1);
-    const o1 = try fetch(a, &conn, from o in orders where o.id == 1 select .{ .total = o.total, .note = o.note });
+    const o1 = try to_list(a, &conn, from o in orders where o.id == 1 select .{ .total = o.total, .note = o.note });
     try #expect(o1[0].total == 10 and o1[0].note == "changed");
     // x in 子查询：子查询存在变量里、直接写在 in 后面；not in；再聚合
     const nav_users = query.Source(NavUser){};
     const bob_name = "bob";
     const bobs = from u in nav_users where u.name == bob_name select u.id;
-    const of_bob = try fetch(a, &conn, from o in orders where o.user_id in bobs orderby o.id select o.id);
+    const of_bob = try to_list(a, &conn, from o in orders where o.user_id in bobs orderby o.id select o.id);
     try #expect(of_bob.len == 2 and of_bob[0] == 2 and of_bob[1] == 3);
-    const not_bob = try fetch(a, &conn, from o in orders where o.user_id not in bobs select o.id);
+    const not_bob = try to_list(a, &conn, from o in orders where o.user_id not in bobs select o.id);
     try #expect(not_bob.len == 1 and not_bob[0] == 1);
-    const of_ada = try fetch(a, &conn, from o in orders where o.user_id in (from u in nav_users where u.name == "ada" select u.id) select o.id);
+    const of_ada = try to_list(a, &conn, from o in orders where o.user_id in (from u in nav_users where u.name == "ada" select u.id) select o.id);
     try #expect(of_ada.len == 1 and of_ada[0] == 1);
-    try #expect(try scalar(a, &conn, (from o in orders where o.user_id in bobs select o.id).count()) == 2);
+    try #expect(try count(a, &conn, from o in orders where o.user_id in bobs select o.id) == 2);
     // 两个 from：cross join（条件写在 where 里）；不带条件是每一对
-    const pairs = try fetch(a, &conn, from o in orders from u in nav_users where o.user_id == u.id orderby o.id select .{ .id = o.id, .name = u.name });
+    const pairs = try to_list(a, &conn, from o in orders from u in nav_users where o.user_id == u.id orderby o.id select .{ .id = o.id, .name = u.name });
     try #expect(pairs.len == 3 and pairs[0].name == "ada" and pairs[2].name == "bob");
-    try #expect(try scalar(a, &conn, (from o in orders from u in nav_users select o.id).count()) == 6);
+    try #expect(try count(a, &conn, from o in orders from u in nav_users select o.id) == 6);
     // 条件里有导航（多对一的 LEFT JOIN）：只改、只删 bob 的订单
     const bob = "bob";
     try #expect(try update_where(a, &conn, NavOrder, .{ .total = 0 as i64 }, from o in orders where o.user.name == bob select o.id) == 2);
-    const totals = try fetch(a, &conn, from o in orders orderby o.id select o.total);
+    const totals = try to_list(a, &conn, from o in orders orderby o.id select o.total);
     try #expect(totals[0] == 10 and totals[1] == 0 and totals[2] == 0);
     try #expect(try delete_where(a, &conn, from o in orders where o.user.name == bob select o.id) == 2);
-    try #expect((try fetch(a, &conn, from o in orders select o.id)).len == 1);
+    try #expect((try to_list(a, &conn, from o in orders select o.id)).len == 1);
 }
 
 const JItem = struct { sku: []const u8, qty: i64 };
@@ -1069,13 +1069,13 @@ test "按 JSON 数组的元素过滤：o.body.items.any(|i| => …) / count()（
     const items2 = [_]JItem{.{ .sku = "A1", .qty = 3 }};
     try insert(a, &conn, JOrder, &.{ .{ .id = 1, .body = .{ .items = items1[0..] } }, .{ .id = 2, .body = .{ .items = items2[0..] } }, .{ .id = 3, .body = .{ .items = &.{} } } });
     // 数组里有某个元素满足条件（字符串、整数各一个）
-    const a1 = try fetch(a, &conn, from o in jorders where o.body.items.any(|i| => i.sku == "A1") orderby o.id select o.id);
+    const a1 = try to_list(a, &conn, from o in jorders where o.body.items.any(|i| => i.sku == "A1") orderby o.id select o.id);
     try #expect(a1.len == 2 and a1[0] == 1 and a1[1] == 2);
     const big: i64 = 5;
-    const many = try fetch(a, &conn, from o in jorders where o.body.items.any(|i| => i.qty >= big) select o.id);
+    const many = try to_list(a, &conn, from o in jorders where o.body.items.any(|i| => i.qty >= big) select o.id);
     try #expect(many.len == 1 and many[0] == 1);
     // 数组里有几个
-    const none = try fetch(a, &conn, from o in jorders where o.body.items.count() == 0 select o.id);
+    const none = try to_list(a, &conn, from o in jorders where o.body.items.count() == 0 select o.id);
     try #expect(none.len == 1 and none[0] == 3);
 }
 
@@ -1106,11 +1106,11 @@ test "@Encrypted：会话带密钥，写入加密、读出解密；库里存的�
     const s = session(&conn, .{ .keys = keys[0..] });
     try s.insert(a, PersonEnc, &.{ .{ .id = 0, .name = "ada", .ssn = "111-11" }, .{ .id = 0, .name = "bob", .ssn = "222-22" } });
     const people = query.Source(PersonEnc){};
-    const rows = try s.fetch(a, from p in people orderby p.name select p);
+    const rows = try s.to_list(a, from p in people orderby p.name select p);
     try #expect(rows.len == 2 and rows[0].ssn == "111-11" and rows[1].ssn == "222-22");
     const raw = try all(a, &conn, .{ .sql = "select ssn from people_enc order by id", .params = &.{} }, []const u8);
     try #expect(raw[0].starts_with("enc1:"));
-    if (fetch(a, &conn, from p in people select p)) |_| try #expect(false) else |e| try #expect(e == error.key_missing);
+    if (to_list(a, &conn, from p in people select p)) |_| try #expect(false) else |e| try #expect(e == error.key_missing);
 }
 
 // 事务里先改 1 号，再改 other 号且要正好改到一行（easy-query 的 expectRows：basalt 里是 if + return error，defer 的 rollback 兜住）
@@ -1208,15 +1208,15 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     const users = query.Source(DnUser){};
     const companies = query.Source(DnCompany){};
     // (成年且叫 alice) 或者没有公司（可空的导航：LEFT JOIN 出来是 NULL）
-    try #expect(try scalar(a, &conn, (from u in users where (u.age >= 18 and u.name == "alice") or u.company.id == null select u.id).count()) == 2);
-    try #expect(try scalar(a, &conn, (from u in users where !(u.age >= 18) select u.id).count()) == 1);
+    try #expect(try count(a, &conn, from u in users where (u.age >= 18 and u.name == "alice") or u.company.id == null select u.id) == 2);
+    try #expect(try count(a, &conn, from u in users where !(u.age >= 18) select u.id) == 1);
     // 公司里有人的帖子有评论：any 里再 any（相关子查询套相关子查询）
-    const with_comments = try fetch(a, &conn, from c in companies where c.users.any(|u| => u.posts.any(|p| => p.comments.any(|m| => m.id > 0))) select c.name);
+    const with_comments = try to_list(a, &conn, from c in companies where c.users.any(|u| => u.posts.any(|p| => p.comments.any(|m| => m.id > 0))) select c.name);
     try #expect(with_comments.len == 1 and with_comments[0] == "acme");
-    const with_posts = try fetch(a, &conn, from c in companies where c.users.any(|u| => u.posts.count() > 0) orderby c.id select c.name);
+    const with_posts = try to_list(a, &conn, from c in companies where c.users.any(|u| => u.posts.count() > 0) orderby c.id select c.name);
     try #expect(with_posts.len == 2);
     // 可空的导航、带条件的聚合、关系上的 max、套着的对象
-    const stats = try fetch(a, &conn, from u in users orderby u.id select .{
+    const stats = try to_list(a, &conn, from u in users orderby u.id select .{
         .name = u.name,
         .company = u.company.name,
         .stats = .{ .posts = u.posts.count(), .hi = u.posts.count(|p| => p.title == "hi"), .max = u.posts.max(|p| => p.title) },
@@ -1225,7 +1225,7 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     try #expect(stats[0].stats.posts == 1 and stats[0].stats.hi == 1 and stats[1].stats.hi == 0 and stats[2].stats.posts == 0);
     try #expect(stats[0].stats.max.! == "hi" and stats[2].stats.max == null);
     // 两层的嵌套投影：用户 → 帖子（带作者的导航）→ 评论；一层一条 IN 子查询
-    const trees = try fetch(a, &conn, from u in users orderby u.id select .{
+    const trees = try to_list(a, &conn, from u in users orderby u.id select .{
         .name = u.name,
         .posts = from p in u.posts orderby p.id descending select .{
             .title = p.title,
@@ -1241,58 +1241,71 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     // 查询是值：同一个基查询数一数、再加条件、整行读，互不影响
     const dn_posts = query.Source(DnPost){};
     const base = from p in dn_posts where p.title.starts_with("h") or p.title.starts_with("y") select p;
-    try #expect(try scalar(a, &conn, base.count()) == 2);
-    const of_bob = try fetch(a, &conn, from p in base where p.user.name == "bob" select p.id);
+    try #expect(try count(a, &conn, base) == 2);
+    const of_bob = try to_list(a, &conn, from p in base where p.user.name == "bob" select p.id);
     try #expect(of_bob.len == 1 and of_bob[0] == 2);
-    try #expect((try fetch(a, &conn, base)).len == 2);
-    try #expect(try scalar(a, &conn, base.any()));
-    try #expect(!(try scalar(a, &conn, (from p in base where p.title == "none" select p.id).any())));
-    try #expect(try scalar(a, &conn, base.skip(1).any()) and !(try scalar(a, &conn, base.skip(2).any())));
+    try #expect((try to_list(a, &conn, base)).len == 2);
+    try #expect(try any(a, &conn, base));
+    try #expect(!(try any(a, &conn, from p in base where p.title == "none" select p.id)));
+    try #expect(try any(a, &conn, base.skip(1)) and !(try any(a, &conn, base.skip(2))));
     // 关系上的 all（没有相关的行也算满足：NOT EXISTS (… AND NOT 条件)）、count_distinct
-    const all_h = try fetch(a, &conn, from u in users where u.posts.all(|p| => p.title.starts_with("h")) orderby u.id select u.name);
+    const all_h = try to_list(a, &conn, from u in users where u.posts.all(|p| => p.title.starts_with("h")) orderby u.id select u.name);
     try #expect(all_h.len == 2 and all_h[0] == "alice" and all_h[1] == "carol");
-    const distinct_titles = try fetch(a, &conn, from u in users orderby u.id select .{ .n = u.posts.count_distinct(|p| => p.title), .every = u.posts.all(|p| => p.id > 0) });
+    const distinct_titles = try to_list(a, &conn, from u in users orderby u.id select .{ .n = u.posts.count_distinct(|p| => p.title), .every = u.posts.all(|p| => p.id > 0) });
     try #expect(distinct_titles.len == 3 and distinct_titles[0].n == 1 and distinct_titles[2].n == 0 and distinct_titles[2].every);
     // 标量子查询：关系里排好序的第一行 / 第 i 行的一个值（没有是 null）；也能放在 where 里
-    const firsts = try fetch(a, &conn, from p in dn_posts orderby p.id select .{
+    const firsts = try to_list(a, &conn, from p in dn_posts orderby p.id select .{
         .first = (from c in p.comments orderby c.id select c.body).first(),
         .second = (from c in p.comments orderby c.id select c.body).at(1),
     });
     try #expect(firsts.len == 2 and firsts[0].first.! == "nice" and firsts[0].second.! == "thanks" and firsts[1].first == null);
-    const latest = try fetch(a, &conn, from u in users orderby u.id select .{ .latest = (from p in u.posts orderby p.id descending select p.title).first() });
+    const latest = try to_list(a, &conn, from u in users orderby u.id select .{ .latest = (from p in u.posts orderby p.id descending select p.title).first() });
     try #expect(latest[0].latest.! == "hi" and latest[1].latest.! == "yo" and latest[2].latest == null);
-    const yo = try fetch(a, &conn, from u in users where (from p in u.posts orderby p.id select p.title).first() == "yo" select u.name);
+    const yo = try to_list(a, &conn, from u in users where (from p in u.posts orderby p.id select p.title).first() == "yo" select u.name);
     try #expect(yo.len == 1 and yo[0] == "bob");
     // one_of_many：一对多里排序取第一行，当一对一读（LEFT JOIN，ON 里挑那一行的主键）；select、where 都能用
-    const latest_c = try fetch(a, &conn, from p in dn_posts orderby p.id select .{ .id = p.id, .last = p.latest_comment.body });
+    const latest_c = try to_list(a, &conn, from p in dn_posts orderby p.id select .{ .id = p.id, .last = p.latest_comment.body });
     try #expect(latest_c.len == 2 and latest_c[0].last.! == "thanks" and latest_c[1].last == null);
-    const by_latest = try fetch(a, &conn, from u in users where u.latest_post.title == "yo" select u.name);
+    const by_latest = try to_list(a, &conn, from u in users where u.latest_post.title == "yo" select u.name);
     try #expect(by_latest.len == 1 and by_latest[0] == "bob");
-    const latest_u = try fetch(a, &conn, from u in users orderby u.id select .{ .name = u.name, .latest = u.latest_post.title });
+    const latest_u = try to_list(a, &conn, from u in users orderby u.id select .{ .name = u.name, .latest = u.latest_post.title });
     try #expect(latest_u[0].latest.! == "hi" and latest_u[2].latest == null);
     // include：整行带上关联的行——整个实体（展开成列再读回）、多对一的导航（没配上是 null）、一对多的列表（select p 是整行）
-    const inc = try fetch(a, &conn, from u in users where u.id <= 3 orderby u.id select .{ .user = u, .company = u.company, .posts = from p in u.posts orderby p.id select p });
+    const inc = try to_list(a, &conn, from u in users where u.id <= 3 orderby u.id select .{ .user = u, .company = u.company, .posts = from p in u.posts orderby p.id select p });
     try #expect(inc.len == 3 and inc[0].user.name == "alice" and inc[0].user.age == 30 and inc[0].company.!.name == "acme" and inc[1].company.!.name == "globex" and inc[2].company == null);
     try #expect(inc[0].posts.items.len == 1 and inc[0].posts.items[0].title == "hi" and inc[0].posts.items[0].user_id == 1 and inc[2].posts.items.len == 0);
+    // 出口方法：first / first_or_error / single / find / find_or_error / to_sql / fetch_map
+    try #expect((try first(a, &conn, from u in users orderby u.id select u.name)).! == "alice");
+    try #expect((try first(a, &conn, from u in users where u.id < 0 select u.name)) == null);
+    if (first_or_error(a, &conn, from u in users where u.id < 0 select u.name)) |_| try #expect(false) else |e| try #expect(e == error.no_rows);
+    try #expect((try single(a, &conn, from u in users where u.name == "bob" select u.id)) == 2);
+    if (single(a, &conn, from u in users select u.id)) |_| try #expect(false) else |e| try #expect(e == error.many_rows);
+    try #expect((try find(a, &conn, DnUser, 3)).!.name == "carol" and (try find(a, &conn, DnUser, 99)) == null);
+    if (find_or_error(a, &conn, DnUser, 99)) |_| try #expect(false) else |e| try #expect(e == error.no_rows);
+    const shown = try to_sql(a, from u in users where u.age > 18 select u.name);
+    try #expect(shown.sql.starts_with("SELECT") and shown.sql.contains("> 18"));
+    var by_name = try to_map(a, &conn, from u in users where u.id <= 3 select .{ .name = u.name, .age = u.age }, "name");
+    defer by_name.deinit(a);
+    try #expect(by_name.get("bob").!.age == 17 and by_name.get("nobody") == null);
     // 视图：整个 select、嵌套投影里、另一个对象里都能用
-    const cards = try fetch(a, &conn, from p in dn_posts orderby p.id select post_card(p));
+    const cards = try to_list(a, &conn, from p in dn_posts orderby p.id select post_card(p));
     try #expect(cards.len == 2 and cards[0].title == "hi" and cards[1].uid == 2);
-    const with_cards = try fetch(a, &conn, from u in users where u.id <= 3 orderby u.id select .{ .name = u.name, .posts = from p in u.posts orderby p.id select post_card(p) });
+    const with_cards = try to_list(a, &conn, from u in users where u.id <= 3 orderby u.id select .{ .name = u.name, .posts = from p in u.posts orderby p.id select post_card(p) });
     try #expect(with_cards[0].posts.items[0].title == "hi" and with_cards[2].posts.items.len == 0);
-    const mixed = try fetch(a, &conn, from p in dn_posts where p.id == 2 select .{ .card = post_card(p), .id = p.id });
+    const mixed = try to_list(a, &conn, from p in dn_posts where p.id == 2 select .{ .card = post_card(p), .id = p.id });
     try #expect(mixed.len == 1 and mixed[0].card.title == "yo" and mixed[0].id == 2);
     // 拦截器的过滤：根表、导航连进来的表（条件进 ON：帖子都在，bob 的帖子作者是 null）、关系上的 count、嵌套投影都带上
     var adults = Adults{};
     const adult_ics = [_]query.Interceptor{&adults as query.Interceptor};
     const grown = session(&conn, .{ .interceptors = adult_ics[0..] });
-    try #expect(try grown.scalar(a, (from u in users select u.id).count()) == 2);
-    try #expect(try grown.scalar(a, (from u in users select u.id).no_interceptor("adults").count()) == 3);
-    const authors = try grown.fetch(a, from p in dn_posts orderby p.id select .{ .author = p.user.name });
+    try #expect(try grown.count(a, from u in users select u.id) == 2);
+    try #expect(try grown.count(a, (from u in users select u.id).no_interceptor("adults")) == 3);
+    const authors = try grown.to_list(a, from p in dn_posts orderby p.id select .{ .author = p.user.name });
     try #expect(authors.len == 2 and authors[0].author.! == "alice" and authors[1].author == null);
-    const per_co = try grown.fetch(a, from c in companies orderby c.id select .{ .n = c.users.count(), .names = from u in c.users orderby u.id select u.name });
+    const per_co = try grown.to_list(a, from c in companies orderby c.id select .{ .n = c.users.count(), .names = from u in c.users orderby u.id select u.name });
     try #expect(per_co[0].n == 1 and per_co[0].names.items.len == 1 and per_co[1].n == 0 and per_co[1].names.items.len == 0);
     // 函数库：转换、nullif（if … null）、文字模板（插值）、带 NULL 的 max / min（?? 写明）、不以 … 开头
-    const fx = try fetch(a, &conn, from u in users where u.name == "alice" select .{
+    const fx = try to_list(a, &conn, from u in users where u.name == "alice" select .{
         .dbl = u.age as f64,
         .nulled = if (u.age == 30) null else u.age,
         .kept = if (u.age == 31) null else u.age,
@@ -1301,30 +1314,30 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
         .lo = u.age.min(20),
     });
     try #expect(fx[0].dbl == 30.0 and fx[0].nulled == null and fx[0].kept.! == 30 and fx[0].label == "用户 alice，30 岁" and fx[0].hi == 40 and fx[0].lo == 20);
-    const not_a = try fetch(a, &conn, from u in users where !u.name.starts_with("a") and !u.name.ends_with("ol") orderby u.id select u.name);
+    const not_a = try to_list(a, &conn, from u in users where !u.name.starts_with("a") and !u.name.ends_with("ol") orderby u.id select u.name);
     try #expect(not_a.len == 1 and not_a[0] == "bob");
     // 显式连接：三张表、条件在连进来的表上、数一数、分页
     const dn_comments = query.Source(DnComment){};
     const three = from u in users join p in dn_posts on u.id equals p.user_id join c in dn_comments on p.id equals c.post_id where u.name == "alice" and c.body.contains("n") orderby c.id select .{ .title = p.title, .body = c.body };
-    const three_rows = try fetch(a, &conn, three);
+    const three_rows = try to_list(a, &conn, three);
     try #expect(three_rows.len == 2 and three_rows[0].body == "nice" and three_rows[1].body == "thanks");
-    try #expect(try scalar(a, &conn, three.count()) == 2);
+    try #expect(try count(a, &conn, three) == 2);
     try #expect((try page(a, &conn, three, 1, 1)).total == 2);
     // 连进来的表上的导航
-    const owners = try fetch(a, &conn, from u in users join p in dn_posts on u.id equals p.user_id where p.user.name == "bob" select .{ .title = p.title, .owner = p.user.name });
+    const owners = try to_list(a, &conn, from u in users join p in dn_posts on u.id equals p.user_id where p.user.name == "bob" select .{ .title = p.title, .owner = p.user.name });
     try #expect(owners.len == 1 and owners[0].owner.! == "bob");
     // 自连接：同公司的不同用户
     var r4 = try conn.query("insert into dn_users values (4, 1, 'dave', 20)");
     r4.deinit();
-    const pairs = try fetch(a, &conn, from x in users join y in users on x.company_id equals y.company_id where x.id != y.id orderby x.id select .{ .a = x.name, .b = y.name });
+    const pairs = try to_list(a, &conn, from x in users join y in users on x.company_id equals y.company_id where x.id != y.id orderby x.id select .{ .a = x.name, .b = y.name });
     try #expect(pairs.len == 2 and pairs[0].a == "alice" and pairs[0].b == "dave");
     // 连一个分组的派生表
     const per_user = from p in dn_posts group p by p.user_id into g select .{ .user_id = g.key, .posts = g.count() };
-    const with_stats = try fetch(a, &conn, from u in users left join st in per_user on u.id equals st.user_id orderby u.id select .{ .name = u.name, .posts = st.posts ?? 0 });
+    const with_stats = try to_list(a, &conn, from u in users left join st in per_user on u.id equals st.user_id orderby u.id select .{ .name = u.name, .posts = st.posts ?? 0 });
     try #expect(with_stats.len == 4 and with_stats[0].posts == 1 and with_stats[2].posts == 0);
     // 值是表达式的按条件改：age = age + 1
     try #expect(try update_set(a, &conn, DnUser, from u in users where u.name == "alice" select .{ .age = u.age + 1, .name = "alice2" }) == 1);
-    const alice2 = try fetch(a, &conn, from u in users where u.id == 1 select .{ .name = u.name, .age = u.age });
+    const alice2 = try to_list(a, &conn, from u in users where u.id == 1 select .{ .name = u.name, .age = u.age });
     try #expect(alice2[0].name == "alice2" and alice2[0].age == 31);
     // 条件里是一对多的 any：只改有 "yo" 帖子的人
     try #expect(try update_where(a, &conn, DnUser, .{ .age = 99 as i64 }, from u in users where u.posts.any(|p| => p.title == "yo") select u.id) == 1);
@@ -1332,17 +1345,17 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     const dn_s = session(&conn, .{});
     try bump_then_expect(a, dn_s, users, 1);
     if (bump_then_expect(a, dn_s, users, -1)) |_| try #expect(false) else |e| try #expect(e == error.not_exactly_one);
-    const after = try fetch(a, &conn, from u in users where u.id == 1 select u.age);
+    const after = try to_list(a, &conn, from u in users where u.id == 1 select u.age);
     try #expect(after[0] == 9);
     // 存一棵：公司 → 用户和帖子 → 帖子的评论
     try save_tree(a, dn_s);
-    const erin = try fetch(a, &conn, from u in users where u.id == 5 select .{ .company = u.company.name, .with_comments = u.posts.count(|p| => p.comments.any(|c| => c.id > 0)) });
+    const erin = try to_list(a, &conn, from u in users where u.id == 5 select .{ .company = u.company.name, .with_comments = u.posts.count(|p| => p.comments.any(|c| => c.id > 0)) });
     try #expect(erin.len == 1 and erin[0].company.! == "initech" and erin[0].with_comments == 1);
     // 删一行和它拥有的子行：帖子 1 和它的两条评论；再删一次给 false
     try #expect(try dn_s.remove(a, DnPost, 1, &.{"comments"}));
     try #expect(!(try dn_s.remove(a, DnPost, 1, &.{"comments"})));
-    try #expect(try scalar(a, &conn, (from c in dn_comments where c.post_id == 1 select c.id).count()) == 0);
-    try #expect(try scalar(a, &conn, (from c in dn_comments select c.id).count()) == 2);
+    try #expect(try count(a, &conn, from c in dn_comments where c.post_id == 1 select c.id) == 0);
+    try #expect(try count(a, &conn, from c in dn_comments select c.id) == 2);
 }
 
 @Table(.{ .name = "lk_users" })
@@ -1360,7 +1373,7 @@ fn bump_locked() !void {
     defer tx.rollback();
     if (!try tx.lock(LkUser, 1)) return error.missing_row;
     const users = query.Source(LkUser){};
-    const age = (try tx.session.fetch(a, from u in users where u.id == 1 select u.age))[0];
+    const age = (try tx.session.to_list(a, from u in users where u.id == 1 select u.age))[0];
     thread.sleep(time.Duration.from_ms(5));
     _ = try tx.session.update_set(a, LkUser, from u in users where u.id == 1 select .{ .age = age + 1 });
     try tx.commit();
@@ -1384,7 +1397,7 @@ test "lock：几个事务一起改同一行时排队（先锁再读再写，加�
     try t2.join();
     try t3.join();
     const users = query.Source(LkUser){};
-    try #expect((try fetch(a, &conn, from u in users where u.id == 1 select u.age))[0] == 33);
+    try #expect((try to_list(a, &conn, from u in users where u.id == 1 select u.age))[0] == 33);
     const s = session(&conn, .{});
     var tx = try s.begin(a, .{});
     defer tx.rollback();
@@ -1442,11 +1455,11 @@ test "多对多：经过中间表的 any / 没有 / count、列表和第一个�
     }
     const users = query.Source(MmUser){};
     const roles = query.Source(MmRole){};
-    const devs = try fetch(a, &conn, from u in users where u.roles.any(|r| => r.name == "dev") orderby u.id select u.name);
+    const devs = try to_list(a, &conn, from u in users where u.roles.any(|r| => r.name == "dev") orderby u.id select u.name);
     try #expect(devs.len == 2 and devs[0] == "alice" and devs[1] == "bob");
-    const not_admin = try fetch(a, &conn, from u in users where !u.roles.any(|r| => r.name == "admin") orderby u.id select u.name);
+    const not_admin = try to_list(a, &conn, from u in users where !u.roles.any(|r| => r.name == "admin") orderby u.id select u.name);
     try #expect(not_admin.len == 2 and not_admin[0] == "bob" and not_admin[1] == "carol");
-    const trees = try fetch(a, &conn, from u in users orderby u.id select .{
+    const trees = try to_list(a, &conn, from u in users orderby u.id select .{
         .name = u.name,
         .n = u.roles.count(),
         .roles = from r in u.roles orderby r.name select .{ .name = r.name },
@@ -1455,11 +1468,11 @@ test "多对多：经过中间表的 any / 没有 / count、列表和第一个�
     try #expect(trees.len == 3 and trees[0].n == 2 and trees[2].n == 0);
     try #expect(trees[0].roles.items.len == 2 and trees[0].roles.items[0].name == "admin" and trees[0].first.! == "dev");
     try #expect(trees[2].roles.items.len == 0 and trees[2].first == null);
-    const by_role = try fetch(a, &conn, from r in roles orderby r.id select .{ .name = r.name, .users = from u in r.users orderby u.id select u.name });
+    const by_role = try to_list(a, &conn, from r in roles orderby r.id select .{ .name = r.name, .users = from u in r.users orderby u.id select u.name });
     try #expect(by_role.len == 3 and by_role[1].users.items.len == 2 and by_role[2].users.items.len == 0);
     // 复合外键：m1 和 m3 的 id 一样、租户不同，只比 id 会把租户 2 的笔记算给 m1
     const members = query.Source(MmMember){};
-    const counts = try fetch(a, &conn, from m in members orderby m.tenant_id, m.id select .{ .name = m.name, .n = m.notes.count(), .any_c = m.notes.any(|x| => x.body == "c") });
+    const counts = try to_list(a, &conn, from m in members orderby m.tenant_id, m.id select .{ .name = m.name, .n = m.notes.count(), .any_c = m.notes.any(|x| => x.body == "c") });
     try #expect(counts.len == 3 and counts[0].n == 2 and counts[1].n == 1 and counts[2].n == 1);
     try #expect(!counts[0].any_c and counts[2].any_c);
 }
@@ -1495,14 +1508,14 @@ test "@Encrypted(.{ .deterministic = true })：同一个值密文一样，能在
     const raw = try all(a, &conn, .{ .sql = "select email from det_people order by id", .params = &.{} }, []const u8);
     try #expect(raw[0].starts_with("enc1:") and raw[0] == raw[2] and raw[0] != raw[1]);
     const people = query.Source(DetPerson){};
-    const same = try s.fetch(a, from p in people where p.email == "a@x" orderby p.id select .{ .id = p.id, .email = p.email });
+    const same = try s.to_list(a, from p in people where p.email == "a@x" orderby p.id select .{ .id = p.id, .email = p.email });
     try #expect(same.len == 2 and same[0].id == 1 and same[1].id == 3 and same[1].email == "a@x");
     const who = "b@x";
-    const others = try s.fetch(a, from p in people where p.email != who orderby p.id select p.id);
+    const others = try s.to_list(a, from p in people where p.email != who orderby p.id select p.id);
     try #expect(others.len == 2 and others[0] == 1 and others[1] == 3);
-    try #expect(try s.scalar(a, (from p in people where p.email == who select p.id).count()) == 1);
+    try #expect(try s.count(a, from p in people where p.email == who select p.id) == 1);
     // 没有密钥：渲染时报错
-    if (fetch(a, &conn, from p in people where p.email == "a@x" select p.id)) |_| try #expect(false) else |_| {}
+    if (to_list(a, &conn, from p in people where p.email == "a@x" select p.id)) |_| try #expect(false) else |_| {}
 }
 
 const DocStatus = enum { draft, published };
@@ -1525,15 +1538,15 @@ test "枚举列：存成员名的文本、读回成员；条件里和 .published
     const raw = try all(a, &conn, .{ .sql = "select status from en_docs order by id", .params = &.{} }, []const u8);
     try #expect(raw[0] == "published" and raw[1] == "draft");
     const docs = query.Source(EnDoc){};
-    const rows = try fetch(a, &conn, from d in docs orderby d.id select d);
+    const rows = try to_list(a, &conn, from d in docs orderby d.id select d);
     try #expect(rows[0].status == .published and rows[0].prev.! == .draft and rows[1].prev == null);
-    const pub_ids = try fetch(a, &conn, from d in docs where d.status == .published select d.id);
+    const pub_ids = try to_list(a, &conn, from d in docs where d.status == .published select d.id);
     try #expect(pub_ids.len == 1 and pub_ids[0] == 1);
     const want: DocStatus = .draft;
-    try #expect((try fetch(a, &conn, from d in docs where d.status == want select d.id))[0] == 2);
+    try #expect((try to_list(a, &conn, from d in docs where d.status == want select d.id))[0] == 2);
     // 库里被写进了不认识的值：读的时候报错，不悄悄当成哪个成员
     _ = try sql_exec(a, &conn, "update en_docs set status = ? where id = ?", .{ "weird", 1 as i64 });
-    if (fetch(a, &conn, from d in docs select d)) |_| try #expect(false) else |e| try #expect(e == error.bad_value);
+    if (to_list(a, &conn, from d in docs select d)) |_| try #expect(false) else |e| try #expect(e == error.bad_value);
 }
 
 @Table(.{ .name = "ver_docs" })
@@ -1566,7 +1579,7 @@ test "@Version：批量改每行带旧版本（加密的列照常加密）、拿
     const s = session(&conn, .{ .keys = keys[0..] });
     try s.insert(a, VerDoc, &.{ .{ .id = 1, .title = "a", .secret = "sa", .version = 0, .deleted = false }, .{ .id = 2, .title = "b", .secret = "sb", .version = 0, .deleted = false } });
     const docs = query.Source(VerDoc){};
-    const v0 = try s.fetch(a, from d in docs orderby d.id select d);
+    const v0 = try s.to_list(a, from d in docs orderby d.id select d);
     // 批量改：两行都改到，版本加一，加密的列读回来是新的明文
     var edited = [_]VerDoc{ v0[0], v0[1] };
     edited[0].title = "a!";
@@ -1574,7 +1587,7 @@ test "@Version：批量改每行带旧版本（加密的列照常加密）、拿
     edited[1].title = "b!";
     edited[1].secret = "new b";
     try #expect(try s.update_many(a, VerDoc, edited[0..]) == 2);
-    const v1 = try s.fetch(a, from d in docs orderby d.id select d);
+    const v1 = try s.to_list(a, from d in docs orderby d.id select d);
     try #expect(v1[0].title == "a!" and v1[0].secret == "new a" and v1[0].version == 1 and v1[1].secret == "new b");
     // 还拿着版本 0：两行都没改到（调用的人按 0 行处理：别人先改过了）
     try #expect(try s.update_many(a, VerDoc, v0) == 0);
@@ -1585,14 +1598,14 @@ test "@Version：批量改每行带旧版本（加密的列照常加密）、拿
     forced.title = "a2";
     forced.version = 41;
     try #expect(try s.update_ignoring_version(a, VerDoc, forced) == 1);
-    const after = try s.fetch(a, from d in docs where d.id == 1 select .{ .title = d.title, .version = d.version });
+    const after = try s.to_list(a, from d in docs where d.id == 1 select .{ .title = d.title, .version = d.version });
     try #expect(after[0].title == "a2" and after[0].version == 1);
     // 删除带版本条件：版本不对删不到；对了是逻辑删除，顺带换版本
     var stale = v1[1];
     stale.version = 7;
     try #expect(try s.delete(a, VerDoc, stale) == 0);
     try #expect(try s.delete(a, VerDoc, v1[1]) == 1);
-    const gone = try s.fetch(a, (from d in docs where d.id == 2 select .{ .deleted = d.deleted, .version = d.version }).with_deleted());
+    const gone = try s.to_list(a, (from d in docs where d.id == 2 select .{ .deleted = d.deleted, .version = d.version }).with_deleted());
     try #expect(gone.len == 1 and gone[0].deleted and gone[0].version == 2);
 }
 
@@ -1612,17 +1625,17 @@ test "十进制列（d64）：往返、和十进制的值比、精确的算式�
     }
     try insert(a, &conn, ExtRow, &.{ .{ .id = 1, .amount = 0.10, .big = 9007199254740993 }, .{ .id = 2, .amount = 0.20, .big = 2 } });
     const exts = query.Source(ExtRow){};
-    const back = try fetch(a, &conn, from e in exts orderby e.id select e);
+    const back = try to_list(a, &conn, from e in exts orderby e.id select e);
     try #expect(back[0].amount == 0.1 and back[0].big == 9007199254740993 and back[1].amount == 0.2);
     const lim: d64 = 0.15;
-    try #expect(try scalar(a, &conn, (from e in exts where e.amount > lim select e.id).count()) == 1);
-    const total = try scalar(a, &conn, (from e in exts select e.amount).sum());
+    try #expect(try count(a, &conn, from e in exts where e.amount > lim select e.id) == 1);
+    const total = try sum(a, &conn, from e in exts select e.amount);
     try #expect(total.! == 0.3);
-    try #expect((try scalar(a, &conn, (from e in exts select e.amount).max())).! == 0.2);
+    try #expect((try max(a, &conn, from e in exts select e.amount)).! == 0.2);
     const step: d64 = 1.05;
-    const rows = try fetch(a, &conn, from e in exts orderby e.id select .{ .doubled = e.amount * 2, .shifted = e.amount + step, .next = e.big + 1 });
+    const rows = try to_list(a, &conn, from e in exts orderby e.id select .{ .doubled = e.amount * 2, .shifted = e.amount + step, .next = e.big + 1 });
     try #expect(rows[0].doubled == 0.2 and rows[0].shifted == 1.15 and rows[0].next == 9007199254740994 and rows[1].shifted == 1.25);
-    try #expect((try scalar(a, &conn, (from e in exts select e.big).sum())).! == 9007199254740995);
+    try #expect((try sum(a, &conn, from e in exts select e.big)).! == 9007199254740995);
 }
 
 const GadgetKind = enum { tool, toy };
@@ -1654,7 +1667,7 @@ test "按实体建表（code-first）：各种类型的列往返、可空的列�
     const tags = [_][]const u8{ "a", "b" };
     try insert(a, &conn, CfGadget, &.{.{ .id = 0, .name = "widget", .price = 12.50, .qty = 3, .active = true, .kind = .toy, .born = null, .seen_at = seen, .tags = tags[0..], .photo = null }});
     const gadgets = query.Source(CfGadget){};
-    const rows = try fetch(a, &conn, from g in gadgets select g);
+    const rows = try to_list(a, &conn, from g in gadgets select g);
     try #expect(rows.len == 1 and rows[0].id > 0 and rows[0].name == "widget" and rows[0].price == 12.5 and rows[0].qty == 3 and rows[0].active);
     try #expect(rows[0].kind == .toy and rows[0].born == null and rows[0].seen_at.to_unix() == seen.to_unix() and rows[0].tags.len == 2 and rows[0].tags[1] == "b" and rows[0].photo == null);
     // 唯一约束：同名的插不进去
