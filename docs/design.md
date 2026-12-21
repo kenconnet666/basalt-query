@@ -247,3 +247,30 @@ query.sqlite / query.postgres / query.mysql  ──→  query  ──→  std
 2. 迁移放在 basalt-query 里（子包 `migrate/`），不拆仓库；
 3. 属性里放函数：试过了，可以（第 5.5 节）；
 4. 第一个里程碑两条并行：SQLite 端到端（Plan + SQLite 方言 + `from / where / select / orderby / limit`，对真 SQLite 跑通，再加 PG、MySQL 方言）；语言侧的 `#QueryExpr` / `translate`（在 basalt 仓库）。
+
+## 9. 用法速查（2026-12-21）
+
+读（LINQ，三个库同一个写法；`fetch` 在各适配包里）：
+
+    const users = query.Source(User){};
+    const rows = try sqlite.fetch(a, &db, from u in users where u.age >= min_age orderby u.name select .{ u.id, u.name });
+
+写（实体的值 → 语句；`@Auto` 的字段由数据库生成，insert 不写、update 不改；按主键定位）：
+
+    try sqlite.insert(a, &db, User, &.{ ada, bob });                 // 几行一次写（超过方言的参数上限自动拆成几条）
+    const id = try sqlite.insert_one(a, &db, User, ada);             // 返回新主键（SQLite last_insert_rowid、MySQL LAST_INSERT_ID、PG RETURNING）
+    const n = try sqlite.update(a, &db, User, ada);                  // 返回影响的行数
+    _ = try sqlite.delete(a, &db, User, ada);
+    try sqlite.upsert(a, &db, User, &.{ ada });                      // 主键已经有就改成这一行的值（主键由调用的人给）
+    _ = try sqlite.update_where(a, &db, User, .{ .age = @as(?i32, null) }, from u in users where u.id < 10 select u.id);  // 改的字段是匿名结构体，字段名对着实体编译期检查
+    _ = try sqlite.delete_where(a, &db, from u in users where u.age < 18 select u.id);   // 条件取查询的 where（选什么无所谓；有 join 报错）
+
+类型钩子（用户自己的类型当列用）：类型里写 `pub const DbType = i64;`（库里存什么）、`pub fn to_db(self) DbType`、`pub fn from_db(x: DbType) Self`（或 `!Self`）。
+读、写、条件里的参数都走它；可选的 `?Self` 的 NULL 是 null，不进钩子。
+
+语句缓存：带参数的查询按 SQL 文本缓存预备语句（SQLite 每连接 32 条、PostgreSQL 和 MySQL 的 `Options.statement_cache` 默认 64 条，0 是关掉；淘汰最久没用的，
+出错的语句会被忘掉重新准备）。
+
+整棵 LINQ 树在**编译期**翻成 Plan（参数留占位，运行时只填参数和 take / skip / 聚合）；字段名、关系名写错是编译错误。
+
+测试：每个适配包的 `diff_test.bsl` 是差分测试——同一份数据、同一条查询，一次对内存数组、一次对真数据库，结果必须一样（已知的语义差异记在 plan.md）。
