@@ -375,3 +375,47 @@ test "LINQ：多对多的嵌套投影（中间表出发连目标表，一条 IN 
     try #expect(rows[1].title == "a2" and rows[1].tags.items.len == 1 and rows[1].tags.items[0].label == "y");
     try #expect(rows[2].tags.items.len == 0);
 }
+
+// 类型钩子：用户自己的类型。库里存什么是 DbType（分，整数），写靠 to_db、读靠 from_db
+const Money = struct {
+    cents: i64,
+    pub const DbType = i64;
+    pub fn from_db(x: i64) !Money {
+        if (x < 0) return error.bad_value; // 金额不能是负的
+        return .{ .cents = x };
+    }
+    pub fn to_db(self: Money) i64 {
+        return self.cents;
+    }
+};
+
+const Item = struct {
+    @Pk id: i64,
+    name: []const u8,
+    price: Money,
+    sale: ?Money,
+};
+
+test "类型钩子：条件里的参数、选出来的字段、可选字段（NULL 是 null）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table items(id integer primary key, name text, price integer, sale integer)");
+    try db.exec("insert into items(name, price, sale) values ('tea', 1250, 900), ('mug', 800, null), ('pot', 4200, 3900)");
+
+    const items = query.Source(Item){};
+    const floor = Money{ .cents = 1000 };
+    const q = from i in items where i.price >= floor orderby i.price select .{ .name = i.name, .price = i.price, .sale = i.sale };
+    const rows = try fetch(a, &db, q);
+    try #expect(rows.len == 2);
+    try #expect(rows[0].name == "tea" and rows[0].price.cents == 1250 and rows[0].sale.!.cents == 900);
+    try #expect(rows[1].name == "pot" and rows[1].price.cents == 4200);
+    // 一列的结果也走钩子
+    const prices = try fetch(a, &db, from i in items orderby i.price select i.price);
+    try #expect(prices.len == 3 and prices[0].cents == 800 and prices[2].cents == 4200);
+    // 可选的钩子字段是 NULL
+    const sales = try fetch(a, &db, from i in items where i.name == "mug" select i.sale);
+    try #expect(sales.len == 1 and sales[0] == null);
+}

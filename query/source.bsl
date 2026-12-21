@@ -386,6 +386,7 @@ pub fn value_of(v: $T) Value {
         if (v) |x| return value_of(x);
         return .null_;
     }
+    if (#has_decl(T, "DbType")) return value_of(v.to_db()); // 用户自己的类型：库里存的是 DbType，写的一侧靠它的 to_db（读的一侧 std.db.read_column 靠 from_db）
     if (k == .int) return .{ .int = v as i64 };
     if (k == .float) return .{ .float = v as f64 };
     if (k == .bool) return .{ .boolean = v };

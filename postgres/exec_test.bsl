@@ -215,3 +215,39 @@ test "LINQ：多对多的嵌套投影" {
     try #expect(rows[0].tags.items.len == 2 and rows[0].tags.items[0].label == "x" and rows[0].tags.items[1].label == "y");
     try #expect(rows[1].tags.items.len == 1 and rows[1].tags.items[0].label == "y" and rows[2].tags.items.len == 0);
 }
+
+// 类型钩子（文本协议）：Money 在库里是 bigint（分）
+const Money = struct {
+    cents: i64,
+    pub const DbType = i64;
+    pub fn from_db(x: i64) !Money {
+        if (x < 0) return error.bad_value; // 金额不能是负的
+        return .{ .cents = x };
+    }
+    pub fn to_db(self: Money) i64 {
+        return self.cents;
+    }
+};
+
+@Table(.{ .name = "hook_items_t" })
+const HookItem = struct { @Pk id: i64, name: []const u8, price: Money, sale: ?Money };
+
+test "类型钩子：参数、字段、单列、可选的 NULL" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists hook_items_t; create table hook_items_t(id bigserial primary key, name text, price bigint, sale bigint)");
+    r0.deinit();
+    var r1 = try conn.query("insert into hook_items_t(name, price, sale) values ('tea', 1250, 900), ('mug', 800, null), ('pot', 4200, 3900)");
+    r1.deinit();
+    const items = query.Source(HookItem){};
+    const floor = Money{ .cents = 1000 };
+    const rows = try fetch(a, &conn, from i in items where i.price >= floor orderby i.price select .{ .name = i.name, .price = i.price, .sale = i.sale });
+    try #expect(rows.len == 2 and rows[0].price.cents == 1250 and rows[0].sale.!.cents == 900 and rows[1].name == "pot");
+    const prices = try fetch(a, &conn, from i in items orderby i.price select i.price);
+    try #expect(prices.len == 3 and prices[0].cents == 800);
+    const sales = try fetch(a, &conn, from i in items where i.name == "mug" select i.sale);
+    try #expect(sales.len == 1 and sales[0] == null);
+}
