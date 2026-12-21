@@ -658,6 +658,12 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
         .last = win.last_value(p.title, win.over().partition_by(p.user_id).order_by(p.id).rows(.unbounded_preceding, .unbounded_following)),
     })).to_list();
     try #expect(ends[0].first == "orm tips" and ends[1].first == "orm tips" and ends[0].last == "sql 100%" and ends[2].last == "last");
+    // 框里第 n 行的值（没有那么多行是 null）
+    const nths = try orm.query(posts.order_by(|p| => p.id).select(|p| => .{
+        .second = win.nth_value(p.title, 2, win.over().partition_by(p.user_id).order_by(p.id).rows(.unbounded_preceding, .unbounded_following)),
+        .third = win.nth_value(p.title, 3, win.over().partition_by(p.user_id).order_by(p.id).rows(.unbounded_preceding, .unbounded_following)),
+    })).to_list();
+    try #expect(nths[0].second.! == "sql 100%" and nths[2].second.! == "last" and nths[0].third == null);
     // 查询值当数据源（派生表）：每个用户最新的一篇；直接写在 from 里、内外两层都有参数
     const ranked = posts.select(|p| => .{ .id = p.id, .user_id = p.user_id, .title = p.title, .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.id)) });
     const latest = try orm.query(ranked.where(|t| => t.rn == 1).order_by(|t| => t.user_id).select(|t| => t.title)).to_list();

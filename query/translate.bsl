@@ -81,6 +81,7 @@ pub const NestedTerm = struct {
 pub const WindowTerm = struct {
     func: WinFunc,
     value: u32 = 0,
+    nth: i64 = 0, // nth_value 的第几行
     partition: []const u32 = &.{},
     orders: []const OrderTerm = &.{},
     frame: Frame = .{}, // .rows(…) / .range(…)：编译期就知道的边界
@@ -523,7 +524,7 @@ const Tr = struct {
             ord[i] = .{ .expr = try self.expr(o.node), .desc = o.desc };
         }
         const w = mem.create(self.a, Window);
-        w.* = .{ .func = term.func, .arg = if (term.value != 0) try self.expr(term.value - 1) else null, .partition = part, .order = ord, .frame = term.frame };
+        w.* = .{ .func = term.func, .arg = if (term.value != 0) try self.expr(term.value - 1) else null, .nth = term.nth, .partition = part, .order = ord, .frame = term.frame };
         return .{ .window = w };
     }
 

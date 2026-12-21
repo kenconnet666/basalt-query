@@ -133,6 +133,14 @@ pub fn last_value(v: $T, o: Over) T {
     only_in_queries();
 }
 
+/// 窗口的框里第 n 行的值（n 从 1 数、是字面量；框里没有那么多行时是 null）。默认的框只到当前行：要看整个分区写 .rows(.unbounded_preceding, .unbounded_following)
+pub fn nth_value(v: $T, n: i64, o: Over) ?T {
+    _ = v;
+    _ = n;
+    _ = o;
+    only_in_queries();
+}
+
 /// 窗口里后一行的值（最后一行是 null）
 pub fn lead(v: $T, o: Over) ?T {
     _ = v;

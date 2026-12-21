@@ -147,7 +147,7 @@ pub const JsonEditExpr = struct { base: Expr, op: JsonOp, path: []const []const 
 pub const CaseOn = struct { subject: Expr, whens: []const Expr, thens: []const Expr, otherwise: Expr };
 
 /// 窗口函数（query.win）
-pub const WinFunc = enum { row_number, rank, dense_rank, count, sum, avg, min, max, lag, lead, first_value, last_value };
+pub const WinFunc = enum { row_number, rank, dense_rank, count, sum, avg, min, max, lag, lead, first_value, last_value, nth_value };
 
 /// 框：ROWS / RANGE BETWEEN 两个边界（none 是不写、用数据库默认的）
 pub const FrameKind = enum { none, rows, range };
@@ -156,7 +156,7 @@ pub const FrameBound = struct { kind: BoundKind = .current_row, n: u32 = 0 };
 pub const Frame = struct { kind: FrameKind = .none, from: FrameBound = .{}, to: FrameBound = .{} };
 
 /// 窗口：函数、值（row_number 这些没有；count 没有是 COUNT(*)）、分区、排序和框
-pub const Window = struct { func: WinFunc = .row_number, arg: ?Expr = null, partition: []const Expr = &.{}, order: []const Order = &.{}, frame: Frame = .{} };
+pub const Window = struct { func: WinFunc = .row_number, arg: ?Expr = null, nth: i64 = 0, partition: []const Expr = &.{}, order: []const Order = &.{}, frame: Frame = .{} }; // nth：nth_value 的第几行（从 1 数）
 
 /// 拦截器的占位：这张表（别名）是哪个实体、哪种语句
 pub const Hook = struct {

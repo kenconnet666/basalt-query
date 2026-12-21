@@ -342,8 +342,10 @@ const Printer = struct {
                     .lead => "LEAD(",
                     .first_value => "FIRST_VALUE(",
                     .last_value => "LAST_VALUE(",
+                    .nth_value => "NTH_VALUE(",
                 });
                 if (w.arg) |x| self.expr(x) else if (w.func == .count) self.put("*");
+                if (w.func == .nth_value) self.put(fmt.alloc_print(self.a, $", {w.nth}"));
                 self.put(") OVER (");
                 for p, i in w.partition, [0..) {
                     self.put(if (i == 0) "PARTITION BY " else ", ");

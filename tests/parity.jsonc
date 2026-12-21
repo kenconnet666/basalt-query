@@ -115,5 +115,7 @@
   "packages/test/src/suite.ts::builds CASE WHEN with literal and expression branches": {"status": "ported", "ours": "三个库的 exec_test.bsl 查询里的 if (c) a else b 翻成 CASE"},
   "packages/test/src/suite.ts::implicit subqueries: all, at(i), countDistinct (official sub-query/README)": {"status": "ported", "ours": "sqlite/schema_test.bsl 隐式子查询", "note": "u.posts.all(|p| => …)、u.posts.order_by(…).select(…).first() / .at(i)、count_distinct"},
   "packages/test/src/suite.ts::joining: in groups, on navigations and on group joins": {"status": "ported", "ours": "三个库：g.join_text(|p| => p.title, \"|\")、u.posts.join_text(…)", "note": "GROUP_CONCAT / string_agg；分隔符是字符串字面量。还没做：拼的先后（orderBy）、groupJoin 那一种"},
-  "packages/test/src/suite.ts::date functions: parts, format, add, diff, now": {"status": "ported", "ours": "三个库的 exec_test.bsl 日期函数", "note": "std.core.time 的方法照写：add_seconds / minutes / hours / days / months / years、seconds_until、days_until、weekday、day_of_year。还没做：按格式成文字（format）、now()"}
+  "packages/test/src/suite.ts::date functions: parts, format, add, diff, now": {"status": "ported", "ours": "三个库的 exec_test.bsl 日期函数", "note": "std.core.time 的方法照写：add_seconds / minutes / hours / days / months / years、seconds_until、days_until、weekday、day_of_year。还没做：按格式成文字（format）、now()"},
+  "packages/test/src/suite.ts::window value functions: firstValue / lastValue / nthValue": {"status": "ported", "ours": "三个库的 exec_test.bsl 窗口函数", "note": "win.first_value / last_value / nth_value(v, n, over)"},
+  "packages/test/src/suite.ts::greatest / least ignore NULL": {"status": "rewrite", "note": "basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL"}
 }
