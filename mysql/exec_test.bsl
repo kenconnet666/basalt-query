@@ -6,7 +6,7 @@ import std.core.bytes;
 import std.io;
 import mysql;
 import query;
-import query.{Table, Pk, has_many, many_to_many};
+import query.{Table, Pk, Auto, has_many, many_to_many};
 
 @Table(.{ .name = "persons_t" })
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
@@ -235,4 +235,38 @@ test "类型钩子：参数、字段、单列、可选的 NULL" {
     try #expect(prices.len == 3 and prices[0].cents == 800);
     const sales = try fetch(a, &conn, from i in items where i.name == "mug" select i.sale);
     try #expect(sales.len == 1 and sales[0] == null);
+}
+
+// 写入：insert / insert_one / update / delete
+const Gadget = struct {
+    @Pk @Auto id: i64,
+    name: []const u8,
+    price: Money,
+    note: ?[]const u8,
+};
+
+test "写入：insert_one 返回新主键（LAST_INSERT_ID）、update / delete 返回影响的行数、读回来对" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists gadgets");
+    r0.deinit();
+    var rc = try conn.query("create table gadgets(id bigint primary key auto_increment, name varchar(40), price bigint, note varchar(40))");
+    rc.deinit();
+    const id1 = try insert_one(a, &conn, Gadget, .{ .id = 0, .name = "tea", .price = .{ .cents = 1250 }, .note = null });
+    const id2 = try insert_one(a, &conn, Gadget, .{ .id = 0, .name = "mug", .price = .{ .cents = 800 }, .note = "blue" });
+    try #expect(id1 == 1 and id2 == 2);
+    try insert(a, &conn, Gadget, &.{ .{ .id = 0, .name = "pot", .price = .{ .cents = 4200 }, .note = null }, .{ .id = 0, .name = "jar", .price = .{ .cents = 300 }, .note = null } });
+    const gadgets = query.Source(Gadget){};
+    const all_rows = try fetch(a, &conn, from g in gadgets orderby g.id select .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note });
+    try #expect(all_rows.len == 4 and all_rows[1].note.! == "blue" and all_rows[2].price.cents == 4200);
+    try #expect((try update(a, &conn, Gadget, .{ .id = id2, .name = "mug", .price = .{ .cents = 999 }, .note = null })) == 1);
+    const one = (try fetch_one(a, &conn, from g in gadgets where g.id == id2 select .{ .price = g.price, .note = g.note })).!;
+    try #expect(one.price.cents == 999 and one.note == null);
+    try #expect((try delete(a, &conn, Gadget, .{ .id = id1, .name = "", .price = .{ .cents = 0 }, .note = null })) == 1);
+    try #expect((try delete(a, &conn, Gadget, .{ .id = 99, .name = "", .price = .{ .cents = 0 }, .note = null })) == 0);
+    const left = try fetch(a, &conn, from g in gadgets orderby g.id select g.name);
+    try #expect(left.len == 3 and left[0] == "mug");
 }

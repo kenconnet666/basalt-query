@@ -47,6 +47,33 @@ pub fn run(a: mem.Allocator, conn: *mysql.Conn, r: Rendered) !void {
     res.deinit();
 }
 
+/// 写入（实体的 INSERT / UPDATE / DELETE，query.write）：insert 一次写几行，update / delete 按主键，后两个返回影响的行数
+pub fn insert(a: mem.Allocator, conn: *mysql.Conn, E: type, rows: []const E) !void {
+    for st in try query.insert_stmts(E, a, mysql_dialect, rows) { try run(a, conn, st); }
+}
+
+/// 写一行，返回新行的主键（自增列的 LAST_INSERT_ID；主键不是自增列的实体用 insert）
+pub fn insert_one(a: mem.Allocator, conn: *mysql.Conn, E: type, row: E) !query.PkType(E) {
+    const stmts = try query.insert_stmts(E, a, mysql_dialect, &.{row});
+    var res = try conn.query_params(stmts[0].sql, param_texts(a, stmts[0].params));
+    defer res.deinit();
+    return res.last_insert_id as query.PkType(E);
+}
+
+pub fn update(a: mem.Allocator, conn: *mysql.Conn, E: type, row: E) !u64 {
+    const r = try query.update_stmt(E, a, mysql_dialect, row);
+    var res = try conn.query_params(r.sql, param_texts(a, r.params));
+    defer res.deinit();
+    return res.affected_rows;
+}
+
+pub fn delete(a: mem.Allocator, conn: *mysql.Conn, E: type, row: E) !u64 {
+    const r = try query.delete_stmt(E, a, mysql_dialect, row);
+    var res = try conn.query_params(r.sql, param_texts(a, r.params));
+    defer res.deinit();
+    return res.affected_rows;
+}
+
 /// 嵌套投影要的（query.fetch_nested）：方言，和“每行解码成 Row 再读后面的键列”
 pub const Ops = struct {
     pub const dialect = mysql_dialect;

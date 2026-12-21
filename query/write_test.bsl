@@ -1,0 +1,72 @@
+// 实体的写入语句：按元数据和值生成 INSERT / UPDATE / DELETE
+import std.core.testing;
+import std.core.mem;
+
+const Money = struct {
+    cents: i64,
+    pub const DbType = i64;
+    pub fn from_db(x: i64) Money {
+        return .{ .cents = x };
+    }
+    pub fn to_db(self: Money) i64 {
+        return self.cents;
+    }
+};
+
+const Product = struct {
+    @Pk @Auto id: i64,
+    name: []const u8,
+    price: Money,
+    note: ?[]const u8,
+};
+
+const Link = struct {
+    @Pk a: i64,
+    @Pk b: i64,
+    tag: []const u8,
+};
+
+const Bare = struct { @Pk id: i64 };
+
+test "INSERT：@Auto 的字段不写、值按类型钩子转、多行一条语句" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const rows = [_]Product{
+        .{ .id = 0, .name = "tea", .price = .{ .cents = 1250 }, .note = null },
+        .{ .id = 0, .name = "mug", .price = .{ .cents = 800 }, .note = "blue" },
+    };
+    const stmts = try insert_stmts(Product, a, ansi, &rows);
+    try #expect(stmts.len == 1);
+    try #expect(stmts[0].sql == "INSERT INTO \"products\" (\"name\", \"price\", \"note\") VALUES (?, ?, NULL), (?, ?, ?)");
+    try #expect(stmts[0].params.len == 5 and stmts[0].params[0].text == "tea" and stmts[0].params[1].int == 1250);
+    try #expect(stmts[0].params[4].text == "blue");
+}
+
+test "UPDATE：除主键和 @Auto 的都写、按主键定位；多列主键用 AND" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = Product{ .id = 7, .name = "tea", .price = .{ .cents = 99 }, .note = null };
+    const u = try update_stmt(Product, a, ansi, p);
+    try #expect(u.sql == "UPDATE \"products\" SET \"name\" = ?, \"price\" = ?, \"note\" = NULL WHERE \"id\" = ?");
+    try #expect(u.params.len == 3 and u.params[2].int == 7);
+    const l = Link{ .a = 1, .b = 2, .tag = "x" };
+    const lu = try update_stmt(Link, a, ansi, l);
+    try #expect(lu.sql == "UPDATE \"links\" SET \"tag\" = ? WHERE \"a\" = ? AND \"b\" = ?");
+    try #expect(lu.params.len == 3 and lu.params[1].int == 1 and lu.params[2].int == 2);
+}
+
+fn update_fails(a: mem.Allocator) bool {
+    _ = update_stmt(Bare, a, ansi, .{ .id = 1 }) catch return true;
+    return false;
+}
+
+test "DELETE：按主键；只有主键没有别的字段时 UPDATE 是 nothing_to_update" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const d = try delete_stmt(Product, a, ansi, .{ .id = 3, .name = "", .price = .{ .cents = 0 }, .note = null });
+    try #expect(d.sql == "DELETE FROM \"products\" WHERE \"id\" = ?" and d.params[0].int == 3);
+    try #expect(update_fails(a));
+}

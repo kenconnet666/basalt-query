@@ -47,6 +47,50 @@ pub fn run(a: mem.Allocator, conn: *postgres.Conn, r: Rendered) !void {
     res.deinit();
 }
 
+/// 写入（实体的 INSERT / UPDATE / DELETE，query.write）：insert 一次写几行，update / delete 按主键，后两个返回影响的行数
+pub fn insert(a: mem.Allocator, conn: *postgres.Conn, E: type, rows: []const E) !void {
+    for st in try query.insert_stmts(E, a, postgres_dialect, rows) { try run(a, conn, st); }
+}
+
+/// 写一行，返回新行的主键（INSERT … RETURNING 主键列；要求实体恰好一个主键列）
+pub fn insert_one(a: mem.Allocator, conn: *postgres.Conn, E: type, row: E) !query.PkType(E) {
+    const meta = query.MetaOf(E).get();
+    if (meta.pk.len != 1) return error.no_single_primary_key;
+    const pk_col = (meta.field(meta.pk[0]) ?? return error.no_single_primary_key).column;
+    const stmts = try query.insert_stmts(E, a, postgres_dialect, &.{row});
+    const sql = fmt.alloc_print(a, $"{stmts[0].sql} RETURNING \"{pk_col}\"");
+    var res = try conn.query_params(sql, param_texts(a, stmts[0].params));
+    defer res.deinit();
+    return db.parse_text(query.PkType(E), res.get(0, 0));
+}
+
+// 命令标签（"UPDATE 3"、"DELETE 0"）最后的数：影响的行数
+fn affected(tag: []const u8) u64 {
+    var n: u64 = 0;
+    var mult: u64 = 1;
+    var i = tag.len;
+    while (i > 0 and tag[i - 1] >= '0' and tag[i - 1] <= '9') {
+        i -= 1;
+        n += (tag[i] - '0') as u64 * mult;
+        mult *= 10;
+    }
+    return n;
+}
+
+pub fn update(a: mem.Allocator, conn: *postgres.Conn, E: type, row: E) !u64 {
+    const r = try query.update_stmt(E, a, postgres_dialect, row);
+    var res = try conn.query_params(r.sql, param_texts(a, r.params));
+    defer res.deinit();
+    return affected(res.tag);
+}
+
+pub fn delete(a: mem.Allocator, conn: *postgres.Conn, E: type, row: E) !u64 {
+    const r = try query.delete_stmt(E, a, postgres_dialect, row);
+    var res = try conn.query_params(r.sql, param_texts(a, r.params));
+    defer res.deinit();
+    return affected(res.tag);
+}
+
 /// 嵌套投影要的（query.fetch_nested）：方言，和“每行解码成 Row 再读后面的键列”
 pub const Ops = struct {
     pub const dialect = postgres_dialect;

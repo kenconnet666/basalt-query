@@ -54,6 +54,27 @@ pub fn run(a: mem.Allocator, conn: *sqlite.Db, r: Rendered) !void {
     _ = try st.step();
 }
 
+/// 写入（实体的 INSERT / UPDATE / DELETE，query.write）：insert 一次写几行，update / delete 按主键，后两个返回影响的行数
+pub fn insert(a: mem.Allocator, conn: *sqlite.Db, E: type, rows: []const E) !void {
+    for st in try query.insert_stmts(E, a, sqlite_dialect, rows) { try run(a, conn, st); }
+}
+
+/// 写一行，返回新行的主键（SQLite 的 last_insert_rowid；主键不是整数自增的实体用 insert）
+pub fn insert_one(a: mem.Allocator, conn: *sqlite.Db, E: type, row: E) !query.PkType(E) {
+    try insert(a, conn, E, &.{row});
+    return conn.last_insert_rowid() as query.PkType(E);
+}
+
+pub fn update(a: mem.Allocator, conn: *sqlite.Db, E: type, row: E) !u64 {
+    try run(a, conn, try query.update_stmt(E, a, sqlite_dialect, row));
+    return conn.changes() as u64;
+}
+
+pub fn delete(a: mem.Allocator, conn: *sqlite.Db, E: type, row: E) !u64 {
+    try run(a, conn, try query.delete_stmt(E, a, sqlite_dialect, row));
+    return conn.changes() as u64;
+}
+
 /// 嵌套投影要的（query.fetch_nested）：方言，和“每行解码成 Row 再读后面的键列”
 pub const Ops = struct {
     pub const dialect = sqlite_dialect;

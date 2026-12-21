@@ -6,6 +6,6 @@ query.sqlite：SQLite 的方言（dialect.bsl）+ 经 basalt-sqlite 跑 Plan（e
 *//
 
 pub import .dialect.{sqlite_dialect};
-pub import .exec.{all, run, fetch, scalar, fetch_one};
+pub import .exec.{all, run, fetch, scalar, fetch_one, insert, insert_one, update, delete};
 pub import .migrator.{Migrator};
 pub import .verify.{verify};
