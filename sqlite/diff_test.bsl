@@ -1,0 +1,148 @@
+// 差分测试：同一份数据、同一条查询，一次对内存数组（语言自己的 LINQ 展开成循环）、一次对 SQLite（翻成 SQL），结果必须一样。
+// 这是“内存和 SQL 语义对齐”（basalt 仓库 docs/query.md 第 5 节）的守门：where 里的 NULL、联接的配对、分组聚合的口径都在这里比。
+import std.core.testing;
+import std.core.mem;
+import std.core.fmt;
+import std.core.collections.{List};
+import sqlite;
+import query;
+import query.{Table};
+import .dialect.{sqlite_dialect};
+
+@Table(.{ .name = "people" })
+const Person = struct { id: i64, name: []const u8, age: ?i32, city: []const u8 };
+
+@Table(.{ .name = "orders" })
+const Order = struct { id: i64, user_id: i64, total: i64 };
+
+const people = [_]Person{
+    .{ .id = 1, .name = "ada", .age = 36, .city = "london" },
+    .{ .id = 2, .name = "bob", .age = null, .city = "paris" },
+    .{ .id = 3, .name = "cy", .age = 20, .city = "london" },
+    .{ .id = 4, .name = "dee", .age = 52, .city = "rome" },
+    .{ .id = 5, .name = "eve", .age = 36, .city = "paris" },
+};
+
+const orders = [_]Order{
+    .{ .id = 1, .user_id = 1, .total = 10 },
+    .{ .id = 2, .user_id = 1, .total = 20 },
+    .{ .id = 3, .user_id = 3, .total = 5 },
+    .{ .id = 4, .user_id = 4, .total = 70 },
+    .{ .id = 5, .user_id = 4, .total = 30 },
+    .{ .id = 6, .user_id = 4, .total = 1 },
+};
+
+fn open_db() !sqlite.Db {
+    var db = try sqlite.Db.open(":memory:");
+    try db.exec("create table people(id integer primary key, name text, age integer, city text)");
+    try db.exec("create table orders(id integer primary key, user_id integer, total integer)");
+    try db.exec("insert into people values (1,'ada',36,'london'),(2,'bob',null,'paris'),(3,'cy',20,'london'),(4,'dee',52,'rome'),(5,'eve',36,'paris')");
+    try db.exec("insert into orders values (1,1,10),(2,1,20),(3,3,5),(4,4,70),(5,4,30),(6,4,1)");
+    return db;
+}
+
+// 一个值的文本：结构体 / 元组逐字段（空值写 null、整数不分有无符号和宽度），所以内存和 SQL 两边类型略有不同（usize / i64、i64 / ?i64）也能比
+fn show(a: mem.Allocator, v: $T) []const u8 {
+    if (#type_kind(T) == .optional) {
+        if (v) |x| return show(a, x);
+        return "null";
+    } else if (#type_kind(T) == .struct_) {
+        var out = List(u8).init(a);
+        out.push('(');
+        var first = true;
+        for f in #fields(T) {
+            if (!first) out.append_slice(", ");
+            first = false;
+            out.append_slice(show(a, #field(v, f.name)));
+        }
+        out.push(')');
+        return out.to_owned_slice();
+    }
+    return fmt.alloc_print(a, $"{v}");
+}
+
+// 一行一个，按行文本接起来，两边比
+fn lines(a: mem.Allocator, rows: $S) []const u8 {
+    var out = List(u8).init(a);
+    for r in rows {
+        out.append_slice(show(a, r));
+        out.push('\n');
+    }
+    return out.to_owned_slice();
+}
+
+// 按行排序后再比（SQL 对 orderby 键相同的几行不定先后）
+fn sorted_lines(a: mem.Allocator, rows: $S) []const u8 {
+    var items = List([]const u8).init(a);
+    for r in rows { items.push(show(a, r)); }
+    var i: usize = 1;
+    while (i < items.items.len) : (i += 1) {
+        var j = i;
+        while (j > 0 and mem.less(items.items[j], items.items[j - 1])) : (j -= 1) {
+            const tmp = items.items[j];
+            items.items[j] = items.items[j - 1];
+            items.items[j - 1] = tmp;
+        }
+    }
+    var out = List(u8).init(a);
+    for l in items.items {
+        out.append_slice(l);
+        out.push('\n');
+    }
+    return out.to_owned_slice();
+}
+
+test "差分：where（含 NULL）、orderby 多键、select 取字段" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try open_db();
+    defer db.close();
+    const src = query.Source(Person){};
+    const min_age: i32 = 21;
+    // 年龄 >= 21：age 是 NULL 的（bob）两边都不算
+    const m1 = lines(a, (from p in people where p.age >= min_age orderby p.name select p.name collect list(a)).items);
+    const s1 = lines(a, try fetch(a, &db, from p in src where p.age >= min_age orderby p.name select p.name));
+    try #expect(m1 == s1);
+    // 多键排序：年龄降序、再按名字
+    const m2 = lines(a, (from p in people where p.age != null orderby p.name descending select .{ p.name, p.age } collect list(a)).items);
+    const s2 = lines(a, try fetch(a, &db, from p in src where p.age != null orderby p.name descending select .{ p.name, p.age }));
+    try #expect(m2 == s2);
+    // 字符串条件
+    const m3 = lines(a, (from p in people where p.city == "london" or p.name == "eve" orderby p.id select p.id collect list(a)).items);
+    const s3 = lines(a, try fetch(a, &db, from p in src where p.city == "london" or p.name == "eve" orderby p.id select p.id));
+    try #expect(m3 == s3);
+}
+
+test "差分：join / left join 的配对和 NULL" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try open_db();
+    defer db.close();
+    const ps = query.Source(Person){};
+    const os = query.Source(Order){};
+    const m1 = lines(a, (from p in people join o in orders on p.id equals o.user_id orderby o.id select .{ p.name, o.total } collect list(a)).items);
+    const s1 = lines(a, try fetch(a, &db, from p in ps join o in os on p.id equals o.user_id orderby o.id select .{ p.name, o.total }));
+    try #expect(m1 == s1);
+    // left join：没订单的人也在（o 是 null）
+    const m2 = sorted_lines(a, (from p in people left join o in orders on p.id equals o.user_id orderby p.id select .{ p.name, o.total } collect list(a)).items);
+    const s2 = sorted_lines(a, try fetch(a, &db, from p in ps left join o in os on p.id equals o.user_id orderby p.id select .{ p.name, o.total }));
+    try #expect(m2 == s2);
+}
+
+test "差分：分组聚合" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try open_db();
+    defer db.close();
+    const os = query.Source(Order){};
+    const m1 = lines(a, (from o in orders group o by o.user_id into g orderby g.key select .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total) } collect list(a)).items);
+    const s1 = lines(a, try fetch(a, &db, from o in os group o by o.user_id into g orderby g.key select .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total) }));
+    try #expect(m1 == s1);
+    // HAVING：订单数大于 1 的
+    const m2 = lines(a, (from o in orders group o by o.user_id into g where g.count() > 1 orderby g.key select .{ g.key, g.max(|x| => x.total) } collect list(a)).items);
+    const s2 = lines(a, try fetch(a, &db, from o in os group o by o.user_id into g where g.count() > 1 orderby g.key select .{ g.key, g.max(|x| => x.total) }));
+    try #expect(m2 == s2);
+}

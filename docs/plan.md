@@ -3,12 +3,12 @@
 | 步 | 内容 | 状态 |
 |---|---|---|
 | 0 | 仓库、设计（分层、方言怎么分） | ✅（2026-12-20） |
-| 1 | `Plan`（和方言无关的 SQL 语法树）和渲染器的骨架；SQLite 方言：`select … from … where … order by … limit`，参数收集 | ⬜ |
-| 2 | 语言侧的口子：`#QueryExpr` + `translate`（basalt 仓库）；`from / where / select` 翻成 `Plan` | ⬜ |
-| 3 | 实体和导航（`LEFT JOIN`）、`left join` / `join`、`group by`、聚合 | ⬜ |
-| 4 | PostgreSQL、MySQL 方言（占位符、引号、分页、函数映射、能力表）；不够的写法编译错误 | ⬜ |
+| 1 | `Plan`（和方言无关的 SQL 语法树）和渲染器的骨架；SQLite 方言：`select … from … where … order by … limit`，参数收集 | ✅（2026-12-20）|
+| 2 | 语言侧的口子：`#QueryExpr` + `translate`（basalt 仓库）；`from / where / select` 翻成 `Plan` | ✅（2026-12-20）|
+| 3 | 实体和导航（`LEFT JOIN`）、`left join` / `join`、`group by`、聚合 | ✅（2026-12-20）|
+| 4 | PostgreSQL、MySQL 方言（占位符、引号、分页、函数映射、能力表）；不够的写法编译错误 | ✅（2026-12-20）|
 | 5 | 写入：`insert` / `update` / `delete`、`RETURNING` | ✅（2026-12-21；upsert 和按 LINQ 条件批量 delete 也做了；按条件批量 update 也做了） |
-| 6 | 内存查询和真数据库的差分测试 | ⬜ |
+| 6 | 内存查询和真数据库的差分测试 | ✅（2026-12-21，`sqlite/postgres/mysql` 的 `diff_test.bsl`；发现的差异见下） |
 
 - 2026-12-20：`MetaOf`（实体元数据）、`translate`（节点树 → Plan：列、导航 LEFT JOIN、LIKE、参数、orderby/分页，`query/translate.bsl`）、PG 和 MySQL 的方言做了；下一步编译器那边把检查完的 query 序列化成这棵树（basalt 仓库 `selfhost/front/sema/query.bsl`）。
 - 2026-12-20：LINQ 在 SQL 数据源上跑通（`query.Source(E)`：编译器把 from/where/orderby/select 翻成节点树，`run_query` 收，`sqlite.fetch` 跑，结果类型从 select 推）；迁移的文件解析、校验和、执行计划、`migrate.up/status`、SQLite 的 Migrator 做了（子包依赖名是 `migrate`，带点的包名没法当模块路径导入）。
@@ -33,3 +33,8 @@
 - 2026-12-21：写入做了（`query.write`：`insert_stmts` / `update_stmt` / `delete_stmt`，按实体元数据和值生成；`@Auto` 的字段 insert 不写、update 不改，主键定位；字段值走 `value_of`，类型钩子照常）；三个适配层有 `insert`（几行）/ `insert_one`（返回新主键：SQLite `last_insert_rowid`、MySQL `LAST_INSERT_ID`、PG `RETURNING`）/ `update` / `delete`（返回影响行数），对三个真库测过。语句缓存（三个驱动）、类型钩子、`left join` 加 `group` 的口径也是这天做的。
 - 2026-12-21：upsert（`upsert`：SQLite / PG 是 `ON CONFLICT (主键) DO UPDATE SET c = excluded.c`，MySQL 是 `AS new ON DUPLICATE KEY UPDATE c = new.c`，`Dialect.conflict` 选风格；主键由调用的人给）和按条件批量删（`delete_where(a, conn, from … where … select …)`，只用查询的 where，有 join 报 `delete_needs_a_single_table`）做了，三个真库测过。
 - 2026-12-21：按条件批量更新做了（`update_where(a, conn, E, .{ .字段 = 值 }, 查询)`：改的字段是匿名结构体、字段名对着实体编译期检查，条件取查询的 where，有 join 报 `update_needs_a_single_table`，返回改了几行），三个真库测过；写入这一块（insert / update / delete / upsert / 批量）到此做完。
+- 2026-12-21：差分测试做了（同一份数据、同一条查询，一次对内存数组、一次对真数据库，逐字段规范化后比，三个库都一致：where 含 NULL、多键排序、join、left join、分组聚合和 HAVING）。它发现并修了 basalt 里的两个内存查询 bug：`left join … orderby` 的范围变量过了分界丢了“取字段遇 null 整个是 null”，以及展开两遍的 `orderby` 记录表建了两个（配上的行丢了）。**内存和 SQL 还有的已知差异**（语义没完全对齐，不是 bug，记在这里）：
+  - 分组聚合的结果类型：内存里 `g.count()` 是 `usize`、`g.sum(f)` 是 `f` 的类型；SQL 里是 `i64` 和 `?i64`（没有行时 sum 是 NULL）。
+  - `orderby` 的键是 `?T` 时：SQL 可以（NULL 排最前或最后看数据库：SQLite / MySQL 最前、PostgreSQL 最后）；内存里 `?T` 没有 `<`，是编译错误，要先 `where … != null` 或取值。
+  - `left join` 的变量在 `orderby` 的键里：内存里不做空值传播（要写 `o?.id`），SQL 里照常。
+  - SQL 对 `orderby` 键相同的几行不定先后；内存里是源的顺序。
