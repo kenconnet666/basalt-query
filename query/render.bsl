@@ -273,9 +273,21 @@ fn finish(p: *Printer) !Rendered {
     return .{ .sql = p.out.items, .params = p.params.items };
 }
 
+/// 标识符加方言的引号（引号字符翻倍）
+pub fn quote_ident(a: mem.Allocator, d: Dialect, name: []const u8) []const u8 {
+    var out = List(u8).init(a);
+    out.push(d.quote_open);
+    for ch in name {
+        if (ch == d.quote_close) out.push(ch);
+        out.push(ch);
+    }
+    out.push(d.quote_close);
+    return out.to_owned_slice();
+}
+
 /// UPDATE "t" AS t0 SET "a" = <表达式>, … [FROM …] [WHERE …]
 pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = u.bound };
     p.put("UPDATE ");
     p.ident(u.table.name);
     if (u.table.alias.len != 0) {
@@ -303,7 +315,7 @@ pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
 
 /// DELETE FROM "t" AS t0 [WHERE …]
 pub fn delete(a: mem.Allocator, d: Dialect, x: Delete) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = x.bound };
     p.put("DELETE FROM ");
     p.ident(x.table.name);
     if (x.table.alias.len != 0) {

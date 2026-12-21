@@ -75,6 +75,25 @@ pub fn delete(a: mem.Allocator, conn: *sqlite.Db, E: type, row: E) !u64 {
     return conn.changes() as u64;
 }
 
+/// 写一行或几行：主键已经有就改成这一行的值（主键由调用的人给；ON CONFLICT … DO UPDATE）
+pub fn upsert(a: mem.Allocator, conn: *sqlite.Db, E: type, rows: []const E) !void {
+    for st in try query.upsert_stmts(E, a, sqlite_dialect, rows) { try run(a, conn, st); }
+}
+
+/// 按条件批量删除：条件取一个查询的 where（选什么无所谓），返回删了几行
+pub fn delete_where(a: mem.Allocator, conn: *sqlite.Db, q: $Q) !u64 {
+    const sel = try q.plan(a);
+    try run(a, conn, try query.delete_where_stmt(a, sqlite_dialect, sel));
+    return conn.changes() as u64;
+}
+
+/// 按条件批量更新：sets 是要改的字段（`.{ .price = … }`），条件取一个查询的 where；返回改了几行
+pub fn update_where(a: mem.Allocator, conn: *sqlite.Db, E: type, sets: $S, q: $Q) !u64 {
+    const sel = try q.plan(a);
+    try run(a, conn, try query.update_where_stmt(E, a, sqlite_dialect, sets, sel));
+    return conn.changes() as u64;
+}
+
 /// 嵌套投影要的（query.fetch_nested）：方言，和“每行解码成 Row 再读后面的键列”
 pub const Ops = struct {
     pub const dialect = sqlite_dialect;

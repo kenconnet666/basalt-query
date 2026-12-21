@@ -3,6 +3,6 @@ query.postgres：PostgreSQL 的方言（dialect.bsl）+ 经 basalt-postgres 跑 
 *//
 
 pub import .dialect.{postgres_dialect};
-pub import .exec.{all, run, fetch, scalar, fetch_one, insert, insert_one, update, delete};
+pub import .exec.{all, run, fetch, scalar, fetch_one, insert, insert_one, upsert, update, update_where, delete, delete_where};
 pub import .migrator.{Migrator};
 pub import .verify.{verify};

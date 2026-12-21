@@ -453,3 +453,32 @@ test "写入：insert_one 返回新主键、update / delete 返回影响的行�
     const left = try fetch(a, &db, from g in gadgets orderby g.id select g.name);
     try #expect(left.len == 3 and left[0] == "mug");
 }
+
+test "写入：upsert（没有就插、有就改）和 delete_where（按 LINQ 条件批量删）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table gadgets(id integer primary key autoincrement, name text, price integer, note text)");
+    const gadgets = query.Source(Gadget){};
+    // upsert：id 1、2 是新的，再 upsert id 2 改了价格、id 3 新增
+    try upsert(a, &db, Gadget, &.{ .{ .id = 1, .name = "tea", .price = .{ .cents = 100 }, .note = null }, .{ .id = 2, .name = "mug", .price = .{ .cents = 200 }, .note = "x" } });
+    try upsert(a, &db, Gadget, &.{ .{ .id = 2, .name = "mug2", .price = .{ .cents = 250 }, .note = null }, .{ .id = 3, .name = "pot", .price = .{ .cents = 300 }, .note = null } });
+    const rows = try fetch(a, &db, from g in gadgets orderby g.id select .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note });
+    try #expect(rows.len == 3 and rows[1].name == "mug2" and rows[1].price.cents == 250 and rows[1].note == null and rows[2].id == 3);
+    // 按条件批量删：价格大于等于 250 的两行
+    const floor = Money{ .cents = 250 };
+    const n = try delete_where(a, &db, from g in gadgets where g.price >= floor select g.id);
+    try #expect(n == 2);
+    const left = try fetch(a, &db, from g in gadgets select g.name);
+    try #expect(left.len == 1 and left[0] == "tea");
+    // 按条件批量更新：价格小于 1000 的都把备注改成 "cheap"、价格改成 1
+    try upsert(a, &db, Gadget, &.{ .{ .id = 10, .name = "a", .price = .{ .cents = 10 }, .note = null }, .{ .id = 11, .name = "b", .price = .{ .cents = 20 }, .note = null }, .{ .id = 12, .name = "c", .price = .{ .cents = 5000 }, .note = null } });
+    const top = Money{ .cents = 1000 };
+    const cheap: ?[]const u8 = "cheap";
+    const changed = try update_where(a, &db, Gadget, .{ .note = cheap, .price = Money{ .cents = 1 } }, from g in gadgets where g.price < top select g.id);
+    try #expect(changed == 3); // tea（100）、a、b
+    const notes = try fetch(a, &db, from g in gadgets orderby g.id select .{ .id = g.id, .note = g.note, .price = g.price });
+    try #expect(notes.len == 4 and notes[0].note.! == "cheap" and notes[0].price.cents == 1 and notes[3].note == null and notes[3].price.cents == 5000);
+}

@@ -70,3 +70,22 @@ test "DELETE：按主键；只有主键没有别的字段时 UPDATE 是 nothing_
     try #expect(d.sql == "DELETE FROM \"products\" WHERE \"id\" = ?" and d.params[0].int == 3);
     try #expect(update_fails(a));
 }
+
+test "UPSERT：ON CONFLICT（ansi）；没有可改的列时 DO NOTHING；MySQL 风格" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = Product{ .id = 5, .name = "tea", .price = .{ .cents = 10 }, .note = null };
+    const s1 = try upsert_stmts(Product, a, ansi, &.{p});
+    try #expect(s1.len == 1);
+    try #expect(s1[0].sql == "INSERT INTO \"products\" (\"id\", \"name\", \"price\", \"note\") VALUES (?, ?, ?, NULL) ON CONFLICT (\"id\") DO UPDATE SET \"name\" = excluded.\"name\", \"price\" = excluded.\"price\", \"note\" = excluded.\"note\"");
+    try #expect(s1[0].params[0].int == 5);
+    const s2 = try upsert_stmts(Bare, a, ansi, &.{.{ .id = 1 }});
+    try #expect(s2[0].sql == "INSERT INTO \"bares\" (\"id\") VALUES (?) ON CONFLICT (\"id\") DO NOTHING");
+    var my = ansi;
+    my.conflict = .on_duplicate_key;
+    my.quote_open = '`';
+    my.quote_close = '`';
+    const s3 = try upsert_stmts(Product, a, my, &.{p});
+    try #expect(s3[0].sql == "INSERT INTO `products` (`id`, `name`, `price`, `note`) VALUES (?, ?, ?, NULL) AS new ON DUPLICATE KEY UPDATE `name` = new.`name`, `price` = new.`price`, `note` = new.`note`");
+}

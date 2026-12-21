@@ -15,6 +15,9 @@ pub const Caps = struct {
     cte: bool = true,
 };
 
+/// upsert 的语法：SQLite / PostgreSQL 是 `ON CONFLICT (主键) DO UPDATE SET c = excluded.c`；MySQL 是 `AS new ON DUPLICATE KEY UPDATE c = new.c`
+pub const ConflictStyle = enum { on_conflict, on_duplicate_key };
+
 pub const Dialect = struct {
     name: []const u8,
     placeholder: Placeholder,
@@ -27,6 +30,7 @@ pub const Dialect = struct {
     offset_needs_limit: bool,
     /// 一条语句最多几个绑定参数（超过要拆：INSERT 按行拆，IN 列表太长是错误）
     max_params: u32 = 32766,
+    conflict: ConflictStyle = .on_conflict,
 };
 
 fn ansi_func(f: Func) ?[]const u8 {

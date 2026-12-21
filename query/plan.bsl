@@ -88,9 +88,9 @@ pub const Assign = struct { column: []const u8, value: Expr };
 /// UPDATE … FROM（改的条件要连别的表时）：from 的表和它的连接
 pub const FromClause = struct { table: TableRef, joins: []const Join = &.{} };
 
-pub const Update = struct { table: TableRef, sets: []const Assign, from: ?FromClause = null, where: ?Expr = null };
+pub const Update = struct { table: TableRef, sets: []const Assign, from: ?FromClause = null, where: ?Expr = null, bound: []const Value = &.{} };
 
-pub const Delete = struct { table: TableRef, where: ?Expr = null };
+pub const Delete = struct { table: TableRef, where: ?Expr = null, bound: []const Value = &.{} }; // bound：where 里 Expr.param(i) 的值
 
 // ---------------------------------------------------------------- 构造的小帮手（节点放在分配器里）
 

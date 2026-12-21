@@ -7,7 +7,7 @@
 | 2 | 语言侧的口子：`#QueryExpr` + `translate`（basalt 仓库）；`from / where / select` 翻成 `Plan` | ⬜ |
 | 3 | 实体和导航（`LEFT JOIN`）、`left join` / `join`、`group by`、聚合 | ⬜ |
 | 4 | PostgreSQL、MySQL 方言（占位符、引号、分页、函数映射、能力表）；不够的写法编译错误 | ⬜ |
-| 5 | 写入：`insert` / `update` / `delete`、`RETURNING` | ✅（2026-12-21；upsert、批量 `where` 条件的 update / delete 还没做） |
+| 5 | 写入：`insert` / `update` / `delete`、`RETURNING` | ✅（2026-12-21；upsert 和按 LINQ 条件批量 delete 也做了；按条件批量 update 也做了） |
 | 6 | 内存查询和真数据库的差分测试 | ⬜ |
 
 - 2026-12-20：`MetaOf`（实体元数据）、`translate`（节点树 → Plan：列、导航 LEFT JOIN、LIKE、参数、orderby/分页，`query/translate.bsl`）、PG 和 MySQL 的方言做了；下一步编译器那边把检查完的 query 序列化成这棵树（basalt 仓库 `selfhost/front/sema/query.bsl`）。
@@ -31,3 +31,5 @@
 - 2026-12-20：嵌套投影也认多对多（子查询从中间表出发连目标表，外键列是中间表里的 through_from），三个库真库测过。
 - 2026-12-20：整棵查询树在**编译期**翻成 Plan：`run_query` / `run_join` 在编译期跑 `translate_sym`，参数留 `Expr.param(i)` 占位，结果是常量的 `Select`；`Query.plan` 在运行时只填 `Select.bound`（参数）、`limit` / `offset`，聚合用 `apply_agg` 套在上面（`translate` 的聚合也走同一个函数）；渲染时 `.param(i)` 按下标取 `bound`。嵌套投影的子查询（父键是运行时的值）仍在运行时翻。要的编译器能力（编译期分配、接口值、`*const T` 物化）在 basalt 里做了（`run/comptime_alloc`）。三个数据库的测试数量和结果同改之前。
 - 2026-12-21：写入做了（`query.write`：`insert_stmts` / `update_stmt` / `delete_stmt`，按实体元数据和值生成；`@Auto` 的字段 insert 不写、update 不改，主键定位；字段值走 `value_of`，类型钩子照常）；三个适配层有 `insert`（几行）/ `insert_one`（返回新主键：SQLite `last_insert_rowid`、MySQL `LAST_INSERT_ID`、PG `RETURNING`）/ `update` / `delete`（返回影响行数），对三个真库测过。语句缓存（三个驱动）、类型钩子、`left join` 加 `group` 的口径也是这天做的。
+- 2026-12-21：upsert（`upsert`：SQLite / PG 是 `ON CONFLICT (主键) DO UPDATE SET c = excluded.c`，MySQL 是 `AS new ON DUPLICATE KEY UPDATE c = new.c`，`Dialect.conflict` 选风格；主键由调用的人给）和按条件批量删（`delete_where(a, conn, from … where … select …)`，只用查询的 where，有 join 报 `delete_needs_a_single_table`）做了，三个真库测过。
+- 2026-12-21：按条件批量更新做了（`update_where(a, conn, E, .{ .字段 = 值 }, 查询)`：改的字段是匿名结构体、字段名对着实体编译期检查，条件取查询的 where，有 join 报 `update_needs_a_single_table`，返回改了几行），三个真库测过；写入这一块（insert / update / delete / upsert / 批量）到此做完。

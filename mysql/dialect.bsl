@@ -29,4 +29,5 @@ pub const mysql_dialect = Dialect{
     .func_name = func_name,
     .offset_needs_limit = true,
     .max_params = 65535,
+    .conflict = .on_duplicate_key,
 };
