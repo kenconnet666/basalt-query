@@ -11,7 +11,8 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 import std.core.mem;
 import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef};
 import sql.{value_of};
-import .meta.{Meta, MetaOf, RelTarget, PkType};
+import .meta.{Meta, MetaOf, MetaIn, RelTarget, PkType};
+import .model.schema.{NoSchema};
 import .translate.{translate_sym, apply_agg, distinct_agg, plan_nested, check_tree, Tree, Var, Agg, count_rows, any_rows, alias_name};
 
 const MetaFn = *const fn () *const Meta;
@@ -253,7 +254,7 @@ pub fn Query(R: type, E: type) type {
         }
 
         /// from t in (查询) group …：分组的源是这条查询（派生表）
-        pub fn grouped_by(self: Query(R, E), f: Fn(R) $K2) GroupSrc(R, K2) {
+        pub fn grouped_by(self: Query(R, E), f: Fn(R) $K2) GroupSrc(NoSchema, R, K2) {
             _ = f;
             return .{ .sub = self.as_sub() };
         }
@@ -371,7 +372,7 @@ pub fn Cte(R: type) type {
             return .{ .q = self };
         }
 
-        pub fn grouped_by(self: Cte(R), f: Fn(R) $K2) GroupSrc(R, K2) {
+        pub fn grouped_by(self: Cte(R), f: Fn(R) $K2) GroupSrc(NoSchema, R, K2) {
             _ = f;
             return .{ .sub = self.as_sub() };
         }
@@ -497,29 +498,30 @@ pub fn GroupView(E: type, K: type) type {
 }
 
 /// group_by 返回的源：Entity 是 GroupView，run_query 收 select 的 lambda（参数是 g）
-pub fn GroupSrc(E: type, K: type) type {
+pub fn GroupSrc(G: type, E: type, K: type) type {
     return struct {
+        pub const Schema = G;
         sub: ?SubPlan = null, // 分组的是一条查询 / CTE（from b in big group …）：plan 时当派生表
         pub const Entity = GroupView(E, K);
         pub const Base = E; // 分组前的实体（查询的根实体）
 
         pub fn meta() *const Meta {
-            return MetaOf(E).get();
+            return MetaIn(G, E).get();
         }
 
-        pub fn param(self: GroupSrc(E, K), v: $T) Value {
+        pub fn param(self: GroupSrc(G, E, K), v: $T) Value {
             _ = self;
             return value_of(v);
         }
 
-        pub fn run_query(self: GroupSrc(E, K), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Query(R, E) {
+        pub fn run_query(self: GroupSrc(G, E, K), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Query(R, E) {
             _ = self;
             _ = f;
             comptime {
-                const code = tree_problem(tree, &.{GroupSrc(E, K).meta});
+                const code = tree_problem(tree, &.{GroupSrc(G, E, K).meta});
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .base = comptime base_plan(tree, &.{GroupSrc(E, K).meta}), .params = params, .metas = .{ GroupSrc(E, K).meta, GroupSrc(E, K).meta, GroupSrc(E, K).meta }, .nmetas = 1, .sub = self.sub };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{GroupSrc(G, E, K).meta}), .params = params, .metas = .{ GroupSrc(G, E, K).meta, GroupSrc(G, E, K).meta, GroupSrc(G, E, K).meta }, .nmetas = 1, .sub = self.sub };
         }
     };
 }
@@ -653,19 +655,20 @@ fn field_names(T: type) []const []const u8 {
 }
 
 pub fn Source(E: type) type {
-    return Src(E, false, &.{});
+    return Src(NoSchema, E, false, &.{});
 }
 
 // opt：这个范围变量可空（left join 的右边、right join 的左边）：lambda 里它是 ?Entity，用 `源.left()` 得到；
 // skip：这张表上关掉的拦截器（`源.skipping("softDelete")`），只作用于这个范围变量的那张表
-pub fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type {
+pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const u8) type {
     return struct {
+        pub const Schema = G; // 关系图（query.Schema(…)）：编译器和元数据按它找关系
         pub const Entity = if (opt) ?E else E;
         pub const Base = E; // 实体本身（Entity 在可空的源里是 ?E）
 
         /// 实体的元数据
         pub fn meta() *const Meta {
-            return MetaOf(E).get();
+            return MetaIn(G, E).get();
         }
 
         /// 同一个源，但在 lambda 里是 ?实体（left join 的连接变量、right join 前面的变量）
@@ -673,25 +676,25 @@ pub fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type 
         pub const optional = opt; // 可空的源（left join 的右边）
 
         /// 只在这张表上关掉拦截器 name（对照 easy-query-ts 的“只在一张 join 的表上关”）：`join u in users.skipping("softDelete") on …`
-        pub fn skipping(self: Src(E, opt, skip), comptime name: []const u8) Src(E, opt, comptime appended(skip, name)) {
+        pub fn skipping(self: Src(G, E, opt, skip), comptime name: []const u8) Src(G, E, opt, comptime appended(skip, name)) {
             _ = self;
             return .{};
         }
 
-        pub fn left(self: Src(E, opt, skip)) Src(E, true, skip) {
+        pub fn left(self: Src(G, E, opt, skip)) Src(G, E, true, skip) {
             _ = self;
             return .{};
         }
 
         /// 一对多的关系当子查询的数据源（select 里的嵌套投影用）：rel("posts") 是 posts 的目标实体的源
-        pub fn rel(self: Src(E, opt, skip), comptime name: []const u8) Src(RelTarget(E, name), false, &.{}) {
+        pub fn rel(self: Src(G, E, opt, skip), comptime name: []const u8) Src(G, RelTarget(G, E, name), false, &.{}) {
             _ = self;
             return .{};
         }
 
         /// select 里经过多对一关系的字段（u.company.name）的替身：编译器换成 源.rel("company").nav_of(|t| => t.name)，只为推类型；
         /// 是 ?R（LEFT JOIN：没有关联的行时是 null）
-        pub fn nav_of(self: Src(E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+        pub fn nav_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
             _ = self;
             _ = f;
             return null;
@@ -699,46 +702,46 @@ pub fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type 
 
         /// select 里关系上的聚合的替身（编译器换进 lambda 的体，只为推结果的类型；值是标量子查询算的）：
         /// u.posts.sum(|p| => p.amount) / min / max 是 ?R（没有相关的行时是 null），avg 是 ?f64
-        pub fn sum_of(self: Src(E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+        pub fn sum_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
             _ = self;
             _ = f;
             return null;
         }
 
-        pub fn min_of(self: Src(E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+        pub fn min_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
             _ = self;
             _ = f;
             return null;
         }
 
-        pub fn max_of(self: Src(E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+        pub fn max_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
             _ = self;
             _ = f;
             return null;
         }
 
-        pub fn avg_of(self: Src(E, opt, skip), f: Fn(Entity) $R) ?f64 {
+        pub fn avg_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) ?f64 {
             _ = self;
             _ = f;
             return null;
         }
 
         /// 嵌套投影的占位：结果行里这个字段的类型是 Nested(子查询每行的类型)，值由适配器的第二条查询填
-        pub fn nest(self: Src(E, opt, skip), f: Fn(Entity) $R) Nested(R, E) {
+        pub fn nest(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Nested(R, E) {
             _ = self;
             _ = f;
             return .{};
         }
 
         /// group o by 键 into g：分组以后的源（lambda 里 g 是 GroupView：g.key、g.count()、g.sum(|x| => …) 的类型从这来；运行时不构造）
-        pub fn grouped_by(self: Src(E, opt, skip), f: Fn(Entity) $K) GroupSrc(E, K) {
+        pub fn grouped_by(self: Src(G, E, opt, skip), f: Fn(Entity) $K) GroupSrc(G, E, K) {
             _ = self;
             _ = f;
             return .{};
         }
 
         /// from … join … group by 键 into g：两个范围变量分组（聚合的 lambda 收两个参数）
-        pub fn group_join(self: Src(E, opt, skip), o1: $O1, f: Fn(Entity, O1.Entity) $K) GroupSrc2(Src(E, opt, skip), O1, K) {
+        pub fn group_join(self: Src(G, E, opt, skip), o1: $O1, f: Fn(Entity, O1.Entity) $K) GroupSrc2(Src(G, E, opt, skip), O1, K) {
             _ = self;
             _ = o1;
             _ = f;
@@ -746,46 +749,46 @@ pub fn Src(E: type, comptime opt: bool, comptime skip: []const []const u8) type 
         }
 
         /// 参数转 Value：整数、浮点、布尔、文本，可选的 null 是 SQL 的 NULL
-        pub fn param(self: Src(E, opt, skip), v: $T) Value {
+        pub fn param(self: Src(G, E, opt, skip), v: $T) Value {
             _ = self;
             return value_of(v);
         }
 
-        pub fn run_query(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}) Query(R, E) {
+        pub fn run_query(self: Src(G, E, opt, skip), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}) Query(R, E) {
             _ = self;
             _ = f;
             comptime {
-                const code = tree_problem(tree, &.{Src(E, opt, skip).meta});
+                const code = tree_problem(tree, &.{Src(G, E, opt, skip).meta});
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return with_subs(Query(R, E), .{ .tree = tree, .base = comptime base_plan(tree, &.{Src(E, opt, skip).meta}, &.{skip}), .params = params, .metas = .{ Src(E, opt, skip).meta, Src(E, opt, skip).meta, Src(E, opt, skip).meta }, .nmetas = 1 }, subs);
+            return with_subs(Query(R, E), .{ .tree = tree, .base = comptime base_plan(tree, &.{Src(G, E, opt, skip).meta}, &.{skip}), .params = params, .metas = .{ Src(G, E, opt, skip).meta, Src(G, E, opt, skip).meta, Src(G, E, opt, skip).meta }, .nmetas = 1 }, subs);
         }
 
         /// from … join o in 另一个源 on … equals …：lambda 的两个参数是两个实体（可空的源里是 ?实体）
-        pub fn run_join(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}) Query(R, E) {
+        pub fn run_join(self: Src(G, E, opt, skip), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}) Query(R, E) {
             _ = self;
             _ = o1;
             _ = f;
             comptime {
-                const code = tree_problem(tree, &.{ Src(E, opt, skip).meta, O1.meta });
+                const code = tree_problem(tree, &.{ Src(G, E, opt, skip).meta, O1.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            var q = with_subs(Query(R, E), .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta }, &.{ skip, O1.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O1.meta }, .nmetas = 2 }, subs);
+            var q = with_subs(Query(R, E), .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(G, E, opt, skip).meta, O1.meta }, &.{ skip, O1.skips }), .params = params, .metas = .{ Src(G, E, opt, skip).meta, O1.meta, O1.meta }, .nmetas = 2 }, subs);
             if (#has_method(O1, "as_sub")) q.join_subs[0] = o1.as_sub(); // join 进来的是查询：派生表
             return q;
         }
 
         /// 两个 join
-        pub fn run_join3(self: Src(E, opt, skip), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R, subs: []const SubPlan = &.{}) Query(R, E) {
+        pub fn run_join3(self: Src(G, E, opt, skip), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R, subs: []const SubPlan = &.{}) Query(R, E) {
             _ = self;
             _ = o1;
             _ = o2;
             _ = f;
             comptime {
-                const code = tree_problem(tree, &.{ Src(E, opt, skip).meta, O1.meta, O2.meta });
+                const code = tree_problem(tree, &.{ Src(G, E, opt, skip).meta, O1.meta, O2.meta });
                 if (code != 0) #compile_error(problem_message(code));
             }
-            var q = with_subs(Query(R, E), .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(E, opt, skip).meta, O1.meta, O2.meta }, &.{ skip, O1.skips, O2.skips }), .params = params, .metas = .{ Src(E, opt, skip).meta, O1.meta, O2.meta }, .nmetas = 3 }, subs);
+            var q = with_subs(Query(R, E), .{ .tree = tree, .base = comptime base_plan(tree, &.{ Src(G, E, opt, skip).meta, O1.meta, O2.meta }, &.{ skip, O1.skips, O2.skips }), .params = params, .metas = .{ Src(G, E, opt, skip).meta, O1.meta, O2.meta }, .nmetas = 3 }, subs);
             if (#has_method(O1, "as_sub")) q.join_subs[0] = o1.as_sub();
             if (#has_method(O2, "as_sub")) q.join_subs[1] = o2.as_sub();
             return q;

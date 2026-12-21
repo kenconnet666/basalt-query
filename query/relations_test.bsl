@@ -22,7 +22,7 @@ const User = struct {
 
     pub const relations = comptime .{
         .company = belongs_to(Company, .{ .from = &.{"company_id"} }),
-        .roles = many_to_many(Role, .{ .through = UserRole, .through_from = &.{"user_id"}, .through_to = &.{"role_id"} }),
+        .roles = many_to_many(Role, .{ .through = UserRole, .through_from = .user_id, .through_to = .role_id }),
     };
 };
 

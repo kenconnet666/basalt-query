@@ -60,16 +60,17 @@
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
 - 2026-12-21 起：**实体改成构建链（第 ④ 步，用户定）**——不用注解；映射（表名、列名、命名规则）写在实体的链上，`query.Schema` 只描述关系图；
-  字段引用用枚举字面量（`.to = .user_id`，类型是从实体字段造的枚举）。目标写法：
-      pub const User = query.Entity(query.table("t_user").columns(.as_is).fields(.{ .id = col.i64().pk().auto(), .name = col.text().length(50).named("UserName") }));
-      pub const App = query.Schema(.{ User, Post }, .{ .User = .{ .posts = query.many(Post, .{ .to = .user_id }) }, .Post = .{ .user = query.one(User, .{ .from = .user_id }) } });
-      var db = sqlite.session(App, a, &conn);   // db.from(User) 认得 App 里的关系
-  拆成：4a（做完）编译器 `#Struct` 带字段 / 类型的属性、`#attr_set(.{ … })` 造属性集——构建链在编译期变成现有的属性（Table、Pk、Column……），
-  读属性的代码不用改；4b（做完：`query/model/` 的 entity.bsl、col.bsl，用例 entity_test；plan 构造表达式的 col / int / text 改名 col_ref / int_lit / text_lit 让出 `query.col`；表名改成编译期拼字符串、去掉 96 字节的缓冲）`query.Entity` + `col` 的链（含命名规则：表 .snake / .snake_plural / .upper_snake / .as_is、前缀，列 .as_is / .upper_snake / .camel，
-  单列 `.named(…)`）；4c `query.Schema` 和关系的查找——编译器从数据源的类型拿 Schema、按常量求值找 `rels.<实体名>.<关系名>.target`
-  （现在是读实体 relations 声明的语法树），ORM 的元数据带上 Schema（MetaOf(E) → 经会话 / 数据源的 Schema），会话从 Schema 开；
-  4d 字段引用改成 `query.Field(E)` 的枚举（编译器给从字段造的枚举成员带上字段的位置：悬停、跳转到字段）；4e 测试里的实体声明换掉；
-  以后：生成的字段带上构建链里那一项的位置（LSP 跳转）、匿名字面量项的文档注释。
+  字段引用用枚举字面量（`.to = .user_id`）。写法见 design.md 第 5.1、5.2 节，端到端的用例 `sqlite/schema_test.bsl`。
+  - 4a（做完）编译器：`#Struct` 带字段 / 类型的属性、`#attr_set(.{ … }, 已有的)`、编译期参数可以是一串调用（解释器算）——构建链在编译期落成现有的属性。
+  - 4b（做完）`query/model/`：entity.bsl（`query.Entity` + `table(…).columns(.as_is / .upper_snake / .camel).indexes(…)`）、col.bsl（`col.bigint()…` 的入口）；
+    plan 构造表达式的 col / int / text 改名 col_ref / int_lit / text_lit；表名改成编译期拼字符串。
+  - 4c（做完）关系图：schema.bsl（`query.Schema`、`one` / `many` / `many_to_many` / `one_of_many`、`keys`）；关系图作类型参数一路带着
+    （`SessionOf(App)` → `From(Src(App, E, …))` → `MetaIn(App, E)`），会话 `sqlite.session(App, a, &conn)`；编译器从数据源的 `Schema` 按常量找关系的目标。
+    编译器为它补的：枚举字面量（同 Zig）、只在编译期有的常量在用处折成值、签名只有编译期类型的函数不生成（体里能放编译期的值、不报逃逸）、
+    `#Struct` 造的类型叫第一个别名、类型位置上的 `A.SessionOf(App)` 和套着的类型函数的别名、comptime 块里的编译期变量。
+  - 4e（下一步）测试里的实体换成构建链 + Schema（现在用 `query.NoSchema` 开会话、读手写结构体上的 relations），换完去掉 NoSchema 和 relations 的旧写法。
+  - 4d 字段引用改成 `query.Field(E)` 的枚举（`.only(&.{ .name })`、索引的列、`update_json` 的字段、`save` 的关系名……），编译器给造出来的枚举成员带上字段的位置。
+  - 以后：生成的字段带上构建链里那一项的位置（LSP 跳转、悬停）、匿名字面量项的文档注释；关系的 LSP 跳转现在指到 Schema 的那一项的常量（整个图），要细到那一项。
 - 2026-12-21：查询改成链式（用户定：去掉 `from … select`，改成 easy-query-ts 式的链，方案 B：编译器翻译调用链）。① 编译器把 SQL 数据源上的子句链
   （where / order_by / then_by / join / left_join / right_join / cross_join / group_by / select）拼成查询、照旧翻成节点树，lambda 里关系上的链是嵌套投影、
   别的源上的是子查询，`(….select(…)).where(…)` 是派生表；ORM 加 `db.from(E)`（带会话的源）、分组以后的 `Grouped`、Bound 上的运行时修饰。

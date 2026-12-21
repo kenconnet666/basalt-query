@@ -1,0 +1,98 @@
+//*
+关系图（用户 2026-12-21 定：映射写在实体的构建链上，Schema 只管实体之间的关系）：
+
+    pub const App = query.Schema(.{ User, Post, Company }, .{
+        .User = .{
+            .company = query.one(Company, .{ .from = .company_id }),                  // 多对一：我这边的外键 → 对方的主键
+            .posts = query.many(Post, .{ .to = .user_id }),                           // 一对多：对方指向我的外键
+            .roles = query.many_to_many(Role, .{ .through = UserRole, .through_from = .user_id, .through_to = .role_id }),
+            .latest = query.one_of_many(Post, .{ .to = .user_id, .order_by = .id, .descending = true }),
+        },
+    });
+    var db = sqlite.session(App, a, &conn);   // db.from(User) 认得 App 里的关系：u.company.name、u.posts.count()
+
+字段名写成枚举字面量（`.company_id`，不是字符串），Schema 在编译期对着实体的字段查：写错是编译错误。几列的键经 `query.keys(.tenant_id, .id)` 给
+（`.{ .a, .b }` 在 basalt 里是字段的简写）。图的键是实体的名字（`const User = query.Entity(…)` 叫 User）。
+关系落成 relations.bsl 的 Relation（种类、目标、两边的列），元数据（meta.bsl）、翻译、写入都按它。
+*//
+
+/// 几列的键：query.keys(.tenant_id, .id)
+pub const Keys = struct { names: []const []const u8 };
+
+pub fn keys(a: $A, b: $B) Keys {
+    return .{ .names = &.{ #tag_name(a), #tag_name(b) } };
+}
+
+pub fn keys3(a: $A, b: $B, c: $C) Keys {
+    return .{ .names = &.{ #tag_name(a), #tag_name(b), #tag_name(c) } };
+}
+
+/// 没有关系图：关系读实体上的 `pub const relations`（手写结构体的旧写法）
+pub const NoSchema = struct {
+    pub const graph = .{};
+};
+
+/// 多对一（`.from`：我这边的外键，对方默认是主键）或一对一（`.to`：对方指向我的外键）
+pub fn one(T: type, o: $O) Relation {
+    if (comptime #has_field(O, "from")) return .{ .kind = .belongs_to, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .skip_interceptors = skips_of(o) };
+    if (comptime #has_field(O, "to")) return .{ .kind = .has_one, .target = T, .to = names_of(o, "to"), .skip_interceptors = skips_of(o) };
+    #compile_error("query.one needs .from (my foreign key: many-to-one) or .to (its foreign key to me: one-to-one)");
+}
+
+/// 一对多（`.to`：对方指向我的外键；`.from` 默认是我的主键）
+pub fn many(T: type, o: $O) Relation {
+    if (comptime !#has_field(O, "to")) #compile_error("query.many needs .to: the target's foreign key to me");
+    return .{ .kind = .has_many, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .skip_interceptors = skips_of(o) };
+}
+
+/// 多对多：经中间表（也是个实体）；through_from 指向我、through_to 指向对方
+pub fn many_to_many(T: type, o: $O) Relation {
+    if (comptime !#has_field(O, "through")) #compile_error("query.many_to_many needs .through: the link entity");
+    return .{ .kind = .many_to_many, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .through = o.through, .through_from = names_of(o, "through_from"), .through_to = names_of(o, "through_to"), .skip_interceptors = skips_of(o) };
+}
+
+/// 一对多里挑一行当一对一读（对照 easy-query 的 oneOfMany）：按 order_by 排序取第一行（descending 倒着排）
+pub fn one_of_many(T: type, o: $O) Relation {
+    if (comptime !#has_field(O, "to")) #compile_error("query.one_of_many needs .to: the target's foreign key to me");
+    const desc = if (comptime #has_field(O, "descending")) o.descending else false;
+    return .{ .kind = .one_of_many, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .order_by = names_of(o, "order_by"), .descending = desc, .skip_interceptors = skips_of(o) };
+}
+
+// 选项里 field 那一项的列名：没写给空的，枚举字面量给一个，Keys 给几个；一串字符串（&.{"user_id"}，旧写法）照原样
+fn names_of(o: $O, comptime field: []const u8) []const []const u8 {
+    if (comptime !#has_field(O, field)) return &.{};
+    const k = #field(o, field);
+    if (comptime #TypeOf(k) == Keys) return k.names;
+    if (comptime #TypeOf(k) == #TypeOf(.name)) return &.{#tag_name(k)};
+    const xs: []const []const u8 = k;
+    return xs;
+}
+
+// 沿这个关系读目标表时关掉的拦截器（.skip = &.{"softDelete"}：拦截器按名字登记，所以是字符串）
+fn skips_of(o: $O) []const []const u8 {
+    if (comptime #has_field(O, "skip")) return o.skip;
+    return &.{};
+}
+
+/// 关系图：entities 是一串实体，graph 是 .{ .实体名 = .{ .关系名 = query.one / many …(…) } }；编译期查：
+/// 图的键是列出的实体、关系名不和字段重名、两边的列都是那个实体的字段
+pub fn Schema(comptime entities: $L, comptime graph: $G) type {
+    comptime {
+        for owner in #fields(G) {
+            var found = false;
+            for e in #fields(L) {
+                if (#type_name(#field(entities, e.name)) == owner.name) found = true;
+            }
+            if (!found) #compile_error("query.Schema: '" ++ owner.name ++ "' isn't one of the listed entities");
+        }
+    }
+    return struct {
+        pub const list = entities;
+        pub const graph = graph;
+    };
+}
+
+/// 实体 E 在 G 的图里有没有一项
+pub fn in_graph(G: type, E: type) bool {
+    return #has_field(#TypeOf(G.graph), #type_name(E));
+}

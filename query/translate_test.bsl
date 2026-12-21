@@ -129,7 +129,7 @@ const Article = struct {
     title: []const u8,
 
     pub const relations = comptime .{
-        .tags = many_to_many(Tag, .{ .through = PostTag, .through_from = &.{"post_id"}, .through_to = &.{"tag_id"} }),
+        .tags = many_to_many(Tag, .{ .through = PostTag, .through_from = .post_id, .through_to = .tag_id }),
     };
 };
 

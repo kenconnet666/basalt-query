@@ -6,7 +6,8 @@
 *//
 
 import .model.attrs.{Table, Pk, Column, SoftDelete, Version, Embed};
-import .relations.{Kind};
+import .model.relations.{Kind, Relation};
+import .model.schema.{NoSchema, in_graph};
 
 pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool, enc_key: []const u8 = "", json: bool = false, enc_det: bool = false, bytes: bool = false }; // enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本；bytes：.store = .bytes，二进制
 
@@ -64,12 +65,18 @@ pub const Meta = struct {
     }
 };
 
+/// 实体 E 的元数据，关系读实体上的 relations（没有关系图时；有图的经 MetaIn(G, E)）
 pub fn MetaOf(E: type) type {
+    return MetaIn(NoSchema, E);
+}
+
+/// 实体 E 在关系图 G（query.Schema(…)）下的元数据：列、主键同 MetaOf，关系按 G 的图（导航到的目标也按 G）
+pub fn MetaIn(G: type, E: type) type {
     return struct {
         const n = comptime leaf_count(E);
         const fields_arr: [n]FieldMeta = comptime build_fields(E, n);
         const pk_info: PkInfo(#fields(E).len) = comptime build_pk(E);
-        const rels_arr: [comptime rel_count(E)]RelMeta = comptime build_rels(E);
+        const rels_arr: [comptime rel_count(G, E)]RelMeta = comptime build_rels(G, E);
         pub const meta: Meta = .{
             .table = comptime table_name(E),
             .pk = pk_info.names[0..pk_info.count],
@@ -266,54 +273,78 @@ fn build_pk(E: type) PkInfo(#fields(E).len) {
     return out;
 }
 
-fn RelationsOf(E: type) type {
+// 实体 E 的关系那一组（匿名结构体：一个关系一个字段）：G 的图里有它的那一项，不然实体上的 relations（旧写法），都没有是空的
+fn RelationsOf(G: type, E: type) type {
+    if (comptime in_graph(G, E)) return #TypeOf(#field(G.graph, #type_name(E)));
     if (!#has_decl(E, "relations")) return struct {};
     return #TypeOf(E.relations);
 }
 
-fn rel_count(E: type) usize {
-    return #fields(RelationsOf(E)).len;
+fn rel_count(G: type, E: type) usize {
+    return #fields(RelationsOf(G, E)).len;
+}
+
+/// 实体 E 叫 name 的关系（只在编译期有）
+pub fn rel_of(G: type, E: type, comptime name: []const u8) Relation {
+    if (comptime in_graph(G, E)) return #field(#field(G.graph, #type_name(E)), name);
+    return #field(E.relations, name);
 }
 
 // 关系里的类型（Relation 只存在于编译期，取类型要走类型函数）
-pub fn RelTarget(E: type, comptime name: []const u8) type {
-    return #field(E.relations, name).target;
+pub fn RelTarget(G: type, E: type, comptime name: []const u8) type {
+    return rel_of(G, E, name).target;
 }
 
-fn RelThrough(E: type, comptime name: []const u8) type {
-    return #field(E.relations, name).through.!;
+// 多对多的中间表
+fn RelThrough(G: type, E: type, comptime name: []const u8) type {
+    return rel_of(G, E, name).through.!;
 }
 
-// 取 T 的元数据的函数；函数体在用到时才分析，两个实体互相引用时 MetaOf 不会互相等着对方展开
-fn Getter(T: type) type {
+// T 有没有叫 name 的字段（name 是编译期跑出来的值，#has_field 要常量）
+fn has_field_named(T: type, name: []const u8) bool {
+    for f in #fields(T) {
+        if (f.name == name) return true;
+    }
+    return false;
+}
+
+// 取 T 的元数据的函数；函数体在用到时才分析，两个实体互相引用时 MetaIn 不会互相等着对方展开
+fn Getter(G: type, T: type) type {
     return struct {
         fn get() *const Meta {
-            return MetaOf(T).get();
+            return MetaIn(G, T).get();
         }
     };
 }
 
-fn getter(T: type) *const fn () *const Meta {
-    return Getter(T).get;
+fn getter(G: type, T: type) *const fn () *const Meta {
+    return Getter(G, T).get;
 }
 
-fn build_rels(E: type) [comptime rel_count(E)]RelMeta {
-    comptime var out: [comptime rel_count(E)]RelMeta = undefined;
-    if (!#has_decl(E, "relations")) return out;
+fn build_rels(G: type, E: type) [comptime rel_count(G, E)]RelMeta {
+    comptime var out: [comptime rel_count(G, E)]RelMeta = undefined;
     comptime {
-        for f, i in #fields(RelationsOf(E)), [0..) {
+        for f, i in #fields(RelationsOf(G, E)), [0..) {
+            const r = rel_of(G, E, f.name);
+            for c in r.from {
+                if (!has_field_named(E, c)) #compile_error("relation '" ++ f.name ++ "': '" ++ c ++ "' isn't a field of the entity (from)");
+            }
+            for c in r.to {
+                if (!has_field_named(RelTarget(G, E, f.name), c)) #compile_error("relation '" ++ f.name ++ "': '" ++ c ++ "' isn't a field of its target (to)");
+            }
+            if (has_field_named(E, f.name)) #compile_error("relation '" ++ f.name ++ "' has the same name as a field");
             out[i] = .{
                 .name = f.name,
-                .kind = #field(E.relations, f.name).kind,
-                .target = getter(RelTarget(E, f.name)),
-                .from = #field(E.relations, f.name).from,
-                .to = #field(E.relations, f.name).to,
-                .through = if (#field(E.relations, f.name).kind == .many_to_many) getter(RelThrough(E, f.name)) else null,
-                .through_from = #field(E.relations, f.name).through_from,
-                .through_to = #field(E.relations, f.name).through_to,
-                .skip_interceptors = #field(E.relations, f.name).skip_interceptors,
-                .order_by = #field(E.relations, f.name).order_by,
-                .descending = #field(E.relations, f.name).descending,
+                .kind = r.kind,
+                .target = getter(G, RelTarget(G, E, f.name)),
+                .from = r.from,
+                .to = r.to,
+                .through = if (comptime rel_of(G, E, f.name).kind == .many_to_many) getter(G, RelThrough(G, E, f.name)) else null, // 检查时就定：别的关系不展开中间表
+                .through_from = r.through_from,
+                .through_to = r.through_to,
+                .skip_interceptors = r.skip_interceptors,
+                .order_by = r.order_by,
+                .descending = r.descending,
             };
         }
     }

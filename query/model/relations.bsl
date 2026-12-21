@@ -1,5 +1,6 @@
 //*
-实体之间的关系（写在实体的 `pub const relations = .{ … }` 里，设计见 docs/design.md 第 5.2 节）。
+实体之间的关系：关系图（schema.bsl 的 query.Schema、query.one / many …）落成这里的 Relation；手写结构体的实体也能在 `pub const relations = .{ … }` 里用
+belongs_to / has_one / has_many 写（旧写法，设计见 docs/design.md 第 5.2 节）。
 这里只是描述：一个关系是 { 种类、目标实体、外键列 }，查询在编译期按它展开导航（u.company.name → LEFT JOIN）。
 *//
 
@@ -49,14 +50,4 @@ pub fn has_one(Target: type, o: Options) Relation {
 
 pub fn has_many(Target: type, o: Options) Relation {
     return .{ .kind = .has_many, .target = Target, .from = o.from, .to = o.to, .skip_interceptors = o.skip_interceptors };
-}
-
-/// 一对多里挑一行当一对一读（对照 easy-query 的 oneOfMany）：`.latest_post = one_of_many(Post, .{ .to = &.{"user_id"}, .order_by = &.{"id"}, .descending = true })`，
-/// `u.latest_post.title` 是那一行的列（没有相关的行是 null）。SQL 里是 LEFT JOIN，ON 里多一个“主键 = 排序取第一行的主键”的标量子查询
-pub fn one_of_many(Target: type, o: Options) Relation {
-    return .{ .kind = .one_of_many, .target = Target, .from = o.from, .to = o.to, .skip_interceptors = o.skip_interceptors, .order_by = o.order_by, .descending = o.descending };
-}
-
-pub fn many_to_many(Target: type, o: Options) Relation {
-    return .{ .kind = .many_to_many, .target = Target, .from = o.from, .to = o.to, .through = o.through, .through_from = o.through_from, .through_to = o.through_to, .skip_interceptors = o.skip_interceptors };
 }

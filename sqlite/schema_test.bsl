@@ -1,0 +1,98 @@
+// 不用注解：实体是构建链（query.Entity(query.table(…).fields(.{ … }))），关系图是 query.Schema（用户 2026-12-21 定）；
+// 会话从关系图开，导航、嵌套投影、多对多、one_of_many、写一对多的子行都按图找关系
+import std.core.testing;
+import std.core.mem;
+import sqlite;
+import query;
+import query.{col};
+
+pub const Company = query.Entity(query.table("sc_companies").fields(.{
+    .id = col.bigint().pk().auto(),
+    .name = col.text(),
+}));
+
+pub const User = query.Entity(query.table("sc_users").fields(.{
+    .id = col.bigint().pk().auto(),
+    .name = col.text().length(40),
+    .company_id = col.bigint().nullable(),
+}));
+
+pub const Post = query.Entity(query.table("sc_posts").fields(.{
+    .id = col.bigint().pk().auto(),
+    .user_id = col.bigint(),
+    .title = col.text(),
+    .published = col.boolean(),
+}));
+
+pub const Role = query.Entity(query.table("sc_roles").fields(.{
+    .id = col.bigint().pk().auto(),
+    .name = col.text(),
+}));
+
+pub const UserRole = query.Entity(query.table("sc_user_roles").fields(.{
+    .user_id = col.bigint().pk(),
+    .role_id = col.bigint().pk(),
+}));
+
+pub const App = query.Schema(.{ Company, User, Post, Role, UserRole }, .{
+    .Company = .{ .users = query.many(User, .{ .to = .company_id }) },
+    .User = .{
+        .company = query.one(Company, .{ .from = .company_id }),
+        .posts = query.many(Post, .{ .to = .user_id }),
+        .latest = query.one_of_many(Post, .{ .to = .user_id, .order_by = .id, .descending = true }),
+        .roles = query.many_to_many(Role, .{ .through = UserRole, .through_from = .user_id, .through_to = .role_id }),
+    },
+    .Post = .{ .author = query.one(User, .{ .from = .user_id }) },
+});
+
+fn seed(db: *const A.SessionOf(App)) !void {
+    try db.create_table(Company);
+    try db.create_table(User);
+    try db.create_table(Post);
+    try db.create_table(Role);
+    try db.create_table(UserRole);
+    _ = try db.insert(Company).values(&.{.{ .id = 0, .name = "acme" }}).execute();
+    _ = try db.insert(User).values(&.{
+        .{ .id = 0, .name = "ada", .company_id = 1 },
+        .{ .id = 0, .name = "bob", .company_id = null },
+    }).execute();
+    _ = try db.insert(Post).values(&.{
+        .{ .id = 0, .user_id = 1, .title = "a1", .published = true },
+        .{ .id = 0, .user_id = 1, .title = "a2", .published = false },
+        .{ .id = 0, .user_id = 2, .title = "b1", .published = true },
+    }).execute();
+    _ = try db.insert(Role).values(&.{ .{ .id = 0, .name = "admin" }, .{ .id = 0, .name = "dev" } }).execute();
+    _ = try db.insert(UserRole).values(&.{ .{ .user_id = 1, .role_id = 1 }, .{ .user_id = 1, .role_id = 2 }, .{ .user_id = 2, .role_id = 2 } }).execute();
+}
+
+test "构建链的实体 + Schema 的关系：导航、嵌套投影、any / count、多对多、one_of_many" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+
+    // 多对一：LEFT JOIN（外键可空，没有公司的是 null）
+    const where = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .company = u.company.name }).to_list();
+    try #expect(where.len == 2 and where[0].company.! == "acme" and where[1].company == null);
+
+    // 一对多：嵌套投影、count、any
+    const with_posts = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .n = u.posts.count(), .titles = u.posts.where(|p| => p.published).select(|p| => p.title) }).to_list();
+    try #expect(with_posts[0].n == 2 and with_posts[0].titles.items.len == 1 and with_posts[0].titles.items[0] == "a1");
+    const writers = try db.from(User).where(|u| => u.posts.any(|p| => p.title == "b1")).select(|u| => u.name).to_list();
+    try #expect(writers.len == 1 and writers[0] == "bob");
+
+    // 反过来的多对一、两段导航
+    const authors = try db.from(Post).where(|p| => p.author.company.name == "acme").select(|p| => p.title).to_list();
+    try #expect(authors.len == 2);
+
+    // one_of_many：最新的一篇
+    const latest = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .last = u.latest.title }).to_list();
+    try #expect(latest[0].last.! == "a2" and latest[1].last.! == "b1");
+
+    // 多对多
+    const devs = try db.from(User).where(|u| => u.roles.any(|r| => r.name == "admin")).select(|u| => u.name).to_list();
+    try #expect(devs.len == 1 and devs[0] == "ada");
+}

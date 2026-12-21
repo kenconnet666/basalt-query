@@ -13,9 +13,9 @@ import .dialect.{sqlite_dialect};
 /// sqlite 的那一份
 pub const A = query.Adapter(sqlite.Db, sqlite_dialect);
 
-/// 会话：读写都经它（查询的出口在 db.query(q) 上，写实体在 db.insert / update / delete 上）
-pub fn session(a: mem.Allocator, conn: *sqlite.Db, opts: A.SessionOptions = .{}) A.Session {
-    return A.session(a, conn, opts);
+/// 会话：读写都经它；Sch 是关系图（query.Schema(…)，没有时 query.NoSchema）。（查询的出口在 db.query(q) 上，写实体在 db.insert / update / delete 上）
+pub fn session(Sch: type, a: mem.Allocator, conn: *sqlite.Db, opts: A.SessionOptions = .{}) A.SessionOf(Sch) {
+    return A.session(Sch, a, conn, opts);
 }
 
 import query;

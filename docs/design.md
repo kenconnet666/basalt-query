@@ -77,17 +77,38 @@ pub const User = query.Entity(query.table("t_user").columns(.as_is).fields(.{
   单列 `.named(…)` 优先。`.indexes(&.{ … })` 一起建索引（`Index` 的 columns 是字段名）。表名不写 `table(…)` 时从结构体名算（蛇形 + s），构建链总要写 `table`。
 - 自己定的：列的类型做在描述的类型参数里（`ColT(T)`）——描述本身只是普通的值，才能当编译期参数；`.nullable()` 换成 `ColT(?T)`。
 
-### 5.2 关系：写在实体里
+### 5.2 关系：写在关系图（query.Schema）里（2026-12-21，用户定：Schema 只管关系图，映射在实体上）
+
+```zig
+pub const App = query.Schema(.{ Company, User, Post, Role, UserRole }, .{
+    .Company = .{ .users = query.many(User, .{ .to = .company_id }) },
+    .User = .{
+        .company = query.one(Company, .{ .from = .company_id }),          // 多对一
+        .posts = query.many(Post, .{ .to = .user_id }),                   // 一对多
+        .latest = query.one_of_many(Post, .{ .to = .user_id, .order_by = .id, .descending = true }),
+        .roles = query.many_to_many(Role, .{ .through = UserRole, .through_from = .user_id, .through_to = .role_id }),
+    },
+    .Post = .{ .author = query.one(User, .{ .from = .user_id }) },
+});
+var db = sqlite.session(App, a, &conn);   // 会话从关系图开：db.from(User) 的导航、save / remove 的子行都按 App 找
+```
+
+- 字段名是**枚举字面量**（`.company_id`，basalt 的 enum literal：没有类型可落时只在编译期有，`#tag_name` 读名字）；几列的键 `query.keys(.tenant_id, .id)`
+  （`.{ .a, .b }` 在 basalt 里是字段的简写，不能当一串枚举字面量）。建元数据时对着两边实体的字段查：写错、关系名和字段重名都是编译错误。
+- 图的键是实体的名字：`const User = query.Entity(…)` 造的类型叫 `User`（编译器给 `#Struct` 造的类型起第一个别名）；Schema 查键都是列出的实体。
+- 实现（自己定的）：关系图是类型参数一路带着——`SessionOf(App)` → `From(Src(App, User, …))` → 元数据 `MetaIn(App, User)`（导航到的目标也按 App）；
+  编译器翻链式查询时从数据源类型的 `Schema` 声明拿图，按 `Schema.graph.<实体>.<关系>.target` 找目标类型（图是编译期的常量，取字段在检查时折掉）。
+  `query.NoSchema`（空的图）时照旧读手写结构体上的 `pub const relations`（下面的旧写法，测试换完以后去掉）。
+
+旧写法（手写结构体 + 属性，关系写在实体里）：
 
 ```zig
 const User = struct {
     @Pk @Auto id: i64,
-    company_id: ?i64,                                   // 外键列：就是一个普通的列
-
-    pub const relations = comptime .{                   // comptime：初始化里调函数要写它（试过：没有它是 S019）
+    company_id: ?i64,
+    pub const relations = comptime .{
         .company = belongs_to(Company, .{ .from = &.{"company_id"} }),
         .posts   = has_many(Post, .{ .to = &.{"user_id"} }),
-        .roles   = many_to_many(Role, .{ .through = UserRole, .through_from = &.{"user_id"}, .through_to = &.{"role_id"} }),
     };
 };
 ```

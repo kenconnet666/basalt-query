@@ -17,13 +17,13 @@ import sql;
 import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .render;
-import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType};
+import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of};
 import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin};
 import .translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
-import .source.{Page, Opt, field_names_any, Source, Src, Query, Nested, GroupSrc, SubPlan, appended};
+import .source.{Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, SubPlan, appended};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
@@ -40,981 +40,979 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return sql.all(a, conn, r.sql, r.params, Row);
         }
 
-
-
-
-
         // 没有结果行的语句（insert / update / delete / DDL），给影响的行数和新行的 id
         fn run_rendered(conn: *C, r: Rendered) !sql.Exec {
             return conn.execute(r.sql, r.params);
         }
 
         /// 会话：拦截器（intercept.bsl：tenant、touch、自己写的）和数据密钥（@Encrypted）都挂在上面，读写都经它
-        pub fn session(a: mem.Allocator, conn: *C, opts: SessionOptions = .{}) Session {
+        pub fn session(Sch: type, a: mem.Allocator, conn: *C, opts: SessionOptions = .{}) SessionOf(Sch) {
             return .{ .a, .conn, .interceptors = opts.interceptors, .keys = opts.keys };
         }
 
-        pub const Session = struct {
-            a: mem.Allocator, // 这个会话的分配器：读出来的行、渲染的 SQL 都拷进它（通常是一次请求的 arena）
-            conn: *C,
-            interceptors: []const Interceptor = &.{},
-            keys: []const DataKey = &.{},
-            toggle: Toggle = .{},
-            hooks: ?*TxHooks = null, // 在事务里：WriteEvent.after_commit 登记到这里
+        /// 会话的类型：Sch 是关系图（query.Schema(…)：db.from(User) 的导航、save / remove 的关系按它找；query.NoSchema 时读实体上的 relations）
+        pub fn SessionOf(Sch: type) type {
+            return struct {
+                const Session = SessionOf(Sch);
 
-            /// 开事务：返回的 Tx 用 defer 收尾（没提交就回滚），tx.session 是带着这个事务的会话（tx.bsl）
-            pub fn begin(self: *const Session, opts: TxOptions) !Tx {
-                const a = self.a;
-                if (self.hooks != null) return error.already_in_transaction; // 嵌套用 tx.savepoint()
-                for st in d.begin(opts) {
-                    if (st.len != 0) try self.conn.command(st);
-                }
-                const h = mem.create(a, TxHooks);
-                h.* = TxHooks.init(a, null);
-                var s = self.*;
-                s.hooks = h;
-                return .{ .a, .session = s, .hooks = h };
-            }
+                a: mem.Allocator, // 这个会话的分配器：读出来的行、渲染的 SQL 都拷进它（通常是一次请求的 arena）
+                conn: *C,
+                interceptors: []const Interceptor = &.{},
+                keys: []const DataKey = &.{},
+                toggle: Toggle = .{},
+                hooks: ?*TxHooks = null, // 在事务里：WriteEvent.after_commit 登记到这里
 
-            /// 这个会话之后的语句按 t 开关拦截器（叠在原来的开关上；返回新的一份，原来的不变）
-            pub fn with_interceptors(self: *const Session, t: Toggle) Session {
-                var s = self.*;
-                s.toggle = s.toggle.then(t);
-                return s;
-            }
-
-            /// 链式查询的起点（同 easy-query-ts 的 db.queryable(E)）：`db.from(User).where(|u| => …).order_by(|u| => …).select(|u| => …).to_list()`；
-            /// 子句由编译器拼成查询、编译期翻成 SQL 计划（basalt 的 query_chain.bsl），出口接在链后面（Bound）
-            pub fn from(self: *const Session, E: type) From(Source(E)) {
-                return .{ .s = self.*, .src = .{} };
-            }
-
-            /// 一条已经写好的查询值（Query）接上这个会话：出口方法在返回的 Bound 上
-            pub fn query(self: *const Session, q: $Q) Bound(Q) {
-                return .{ .s = self.*, .q = q };
-            }
-
-            /// 按实体建表（query/ddl.bsl：列的类型按字段的类型、可空的字段可以是 NULL、@Pk @Auto 是自增主键、索引、值对象）
-            pub fn create_table(self: *const Session, E: type) !void {
-                for st in try create_table_stmts(E, self.a, d) { _ = try run_rendered(self.conn, st); }
-            }
-
-            /// 删表（DROP TABLE IF EXISTS）
-            pub fn drop_table(self: *const Session, E: type) !void {
-                _ = try run_rendered(self.conn, drop_table_stmt(E, self.a, d));
-            }
-
-            /// 原生 SQL 的查询：text 里的 ? 依次换成 args（值是参数、切片展开、query.Ident 是加引号的标识符），结果解码成 Row
-            pub fn sql_query(self: *const Session, text: []const u8, args: $Args, Row: type) ![]Row {
-                return all_rendered(self.a, self.conn, try render.raw(self.a, d, text, args), Row);
-            }
-
-            /// 原生 SQL 的写（没有结果行）：同 sql_query 的写法
-            pub fn sql_exec(self: *const Session, text: []const u8, args: $Args) !sql.Exec {
-                return run_rendered(self.conn, try render.raw(self.a, d, text, args));
-            }
-
-            /// 渲染好的语句（Rendered）：有结果行的全部读成 Row（文本拷进会话的分配器）
-            pub fn all(self: *const Session, r: Rendered, Row: type) ![]Row {
-                return all_rendered(self.a, self.conn, r, Row);
-            }
-
-            /// 渲染好的语句：没有结果行的（insert / update / delete / DDL），给影响的行数和新行的 id
-            pub fn run(self: *const Session, r: Rendered) !sql.Exec {
-                return run_rendered(self.conn, r);
-            }
-
-            fn active(self: *const Session, a: mem.Allocator, t: Toggle) !*const Active {
-                const x = mem.create(a, Active);
-                x.* = .{ .list = self.interceptors, .toggle = self.toggle.then(t) };
-                try x.check();
-                return x;
-            }
-
-            // 写入要的：生效的拦截器、密钥，和记下写了什么的地方（WriteEvent.values）
-            fn wctx(self: *const Session, a: mem.Allocator, t: Toggle) !WriteCtx {
-                const seen = mem.create(a, List(Values));
-                seen.* = List(Values).init(a);
-                return .{ .ic = try self.active(a, t), .keys = self.keys, .seen = seen };
-            }
-
-            // 有拦截器要改之前的整行：按主键读出来（读不到是空的）
-            fn before_of(self: *const Session, a: mem.Allocator, E: type, row: E, w: WriteCtx) ![]const Values {
-                if (!w.ic.!.wants_before()) return &.{};
-                const sel = try row_select(E, a, row, w);
-                const old = try all_decrypted(a, self.conn, try select(a, d, sel), E, sel.items, self.keys);
-                var out = List(Values).init(a);
-                for r in old { out.push(values_of(E, a, r)); }
-                return out.to_owned_slice();
-            }
-
-            // 按条件改之前：条件对上的那些行（拦截器要 wants_before 时才读；同一个条件、同一个事务里先读再改）
-            fn before_where(self: *const Session, a: mem.Allocator, E: type, sel: Select, w: WriteCtx) ![]const Values {
-                if (!w.ic.!.wants_before()) return &.{};
-                const meta = MetaOf(E).get();
-                const items = mem.alloc(a, SelectItem, meta.fields.len);
-                for f, i in meta.fields, [0..) {
-                    items[i] = .{ .expr = col_of(sel.from.alias, f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, &f) } else null, .json = f.json };
-                }
-                var rsel = sel;
-                rsel.items = items;
-                rsel.lock = .none;
-                rsel.ic = w.ic;
-                rsel.as_kind = .update; // 拦截器的条件按改的语句展开：读到的就是要改的那些行
-                const old = try all_decrypted(a, self.conn, try select(a, d, rsel), E, rsel.items, self.keys);
-                var out = List(Values).init(a);
-                for r in old { out.push(values_of(E, a, r)); }
-                return out.to_owned_slice();
-            }
-
-            // 执行一条写的语句，报给拦截器的 on_execute（SQL、参数、改了几行、用了多久、出错了没有）
-            fn exec(self: *const Session, w: WriteCtx, r: Rendered) !sql.Exec {
-                const t0 = time.Instant.now();
-                const res = run_rendered(self.conn, r) catch |e| {
-                    if (w.ic) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .elapsed_ns = time.Instant.now().since(t0).ns, .failed = e });
-                    return e;
-                };
-                if (w.ic) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .affected = res.affected, .elapsed_ns = time.Instant.now().since(t0).ns });
-                return res;
-            }
-
-            fn event(self: *const Session, w: WriteCtx, ev: WriteEvent) !void {
-                var x = ev;
-                x.values = w.seen.!.items;
-                x.hooks = self.hooks;
-                try w.ic.!.after_write(&x);
-            }
-
-
-
-
-
-
-
-
-            /// 按主键取一行（带拦截器的条件、加密的列解密），没有是 null
-            pub fn find(self: *const Session, E: type, key: PkType(E)) !?E {
-                const a = self.a;
-                const w = try self.wctx(a, .{});
-                return find_in(a, self.conn, E, key, w);
-            }
-
-            /// 按主键取一行，没有报 no_rows
-            pub fn find_or_error(self: *const Session, E: type, key: PkType(E)) !E {
-                return (try self.find(E, key)) ?? return error.no_rows;
-            }
-
-
-            /// 写实体（同 easy-query-ts 的 db.insert(E) / Java 的 insertable）：`db.insert(User).values(&rows).execute()`、
-            /// `.value(row).return_id()`、`.return_entity()`、`.on_conflict(.{ … })`（upsert）；选项都在 Insert 上
-            pub fn insert(self: *const Session, E: type) Insert(E) {
-                return .{ .s = self.* };
-            }
-
-            /// 按主键改实体（同 db.update(E).entity(row) / updatable）：`db.update(User).entity(row).execute()`、`.entities(&rows)`（批量）、
-            /// `.only(&.{"name"})`、`.ignore_version()`；按条件改是 `db.query(q).update()` / `.set(…)`
-            pub fn update(self: *const Session, E: type) Update(E, &.{}) {
-                return .{ .s = self.* };
-            }
-
-            /// 按主键删实体（同 db.delete(E).entity(row) / deletable）：`db.delete(User).entity(row).execute()`、`.hard()`；按条件删是 `db.query(q).delete()`
-            pub fn delete(self: *const Session, E: type) Delete(E) {
-                return .{ .s = self.* };
-            }
-
-            // ---- 写实体的实现（构建器调；t 是这条语句的拦截器开关）
-
-            fn insert_rows(self: *const Session, E: type, rows: []const E, t: Toggle) !u64 {
-                const a = self.a;
-                const w = try self.wctx(a, t);
-                var n: u64 = 0;
-                for st in try insert_stmts(E, a, d, rows, w) { n += (try self.exec(w, st)).affected; }
-                try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
-                return n;
-            }
-
-            fn insert_id(self: *const Session, E: type, row: E, t: Toggle) !PkType(E) {
-                const a = self.a;
-                const w = try self.wctx(a, t);
-                const id = try insert_one_in(a, self.conn, E, row, w);
-                try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
-                return id;
-            }
-
-            // 插一行、读回整行（库里的默认值、@Default 的值、自增的主键；加密的列解密）
-            fn insert_entity(self: *const Session, E: type, row: E, t: Toggle) !E {
-                const a = self.a;
-                const w = try self.wctx(a, t);
-                const id = try insert_one_in(a, self.conn, E, row, w);
-                try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
-                return reload(a, self.conn, E, id, w);
-            }
-
-            /// 存一个父行和它一个一对多关系（rel）的子行（对照 easy-query-ts 的 db.save）：
-            /// 父行的 @Auto 主键是 0 就插（读回主键），不然按主键改（没改到行就插）；子行的外键写成父行的键，按 opts.key（默认主键）对上库里已有的——
-            /// 对上的改、没对上的插，库里有、列表里没有的按 opts.removed 处理。不在事务里时自己开一个：哪一步出错整个回滚
-            pub fn save(self: *const Session, P: type, parent: P, comptime rel: []const u8, children: []const RelTarget(P, rel), comptime opts: SaveOptions) !Saved(P, RelTarget(P, rel)) {
-                const a = self.a;
-                if (self.hooks == null) {
-                    var tx = try self.begin(.{});
-                    defer tx.rollback();
-                    const r = try tx.session.save(P, parent, rel, children, opts);
-                    try tx.commit();
-                    return r;
-                }
-                const Child = RelTarget(P, rel);
-                comptime {
-                    if (#field(P.relations, rel).kind != .has_many) #compile_error("save: the relation must be has_many");
-                    if (#field(P.relations, rel).to.len != 1) #compile_error("save: the relation needs a single foreign key column (to)");
-                    // 移除的子行写 NULL：外键要可空（不然只能 keep / delete，不替你猜）
-                    if (opts.removed == .unlink and !field_is_optional(RelTarget(P, rel), #field(P.relations, rel).to[0])) #compile_error("save: removed = .unlink writes NULL into the foreign key, but it can't be null; use .keep or .delete");
-                }
-                const fk = comptime #field(P.relations, rel).to[0];
-                const ppk = comptime pk_field(P);
-                const pkey = comptime if (#field(P.relations, rel).from.len == 1) #field(P.relations, rel).from[0] else ppk;
-                const cpk = comptime pk_field(Child);
-                const key = comptime if (opts.key.len != 0) opts.key else cpk;
-                // 父行
-                var p = parent;
-                var is_new = false;
-                if (#type_kind(#TypeOf(#field(p, ppk))) == .int) is_new = #field(p, ppk) == 0;
-                if (is_new) {
-                    p = try self.insert_entity(P, p, .{});
-                } else if (try self.update_row(P, p, .{}, false) == 0) {
-                    _ = try self.insert_rows(P, &.{p}, .{});
-                }
-                const parent_key = #field(p, pkey);
-                // 库里已有的子行
-                const w = try self.wctx(a, .{});
-                const cmeta = MetaOf(Child).get();
-                const fk_col = (cmeta.field(fk) ?? return error.no_such_field).column;
-                const sel = Select{ .items = entity_items(a, cmeta), .from = .{ .name = cmeta.table }, .where = bin(a, .and_, bin(a, .eq, col_ref(fk_col), .{ .value = value_of(parent_key) }), hook_of(a, cmeta, "")), .ic = w.ic };
-                const existing = try all_decrypted(a, self.conn, try select(a, d, sel), Child, sel.items, self.keys);
-                const used = mem.alloc(a, bool, existing.len);
-                for *u in used { u.* = false; }
-                var out = List(Child).init(a);
-                for c in children {
-                    var x = c;
-                    #field(x, fk) = parent_key;
-                    var hit: ?usize = null;
-                    for e, i in existing, [0..) {
-                        if (!used[i] and #field(e, key) == #field(x, key)) {
-                            hit = i;
-                            break;
-                        }
+                /// 开事务：返回的 Tx 用 defer 收尾（没提交就回滚），tx.session 是带着这个事务的会话（tx.bsl）
+                pub fn begin(self: *const Session, opts: TxOptions) !Tx {
+                    const a = self.a;
+                    if (self.hooks != null) return error.already_in_transaction; // 嵌套用 tx.savepoint()
+                    for st in d.begin(opts) {
+                        if (st.len != 0) try self.conn.command(st);
                     }
-                    if (hit) |i| {
-                        used[i] = true;
-                        #field(x, cpk) = #field(existing[i], cpk); // 按业务键对上的：用库里那行的主键改
-                        _ = try self.update_row(Child, x, .{}, false);
-                        out.push(x);
-                    } else {
-                        if (#type_kind(#TypeOf(#field(x, cpk))) == .int and #field(x, cpk) != 0 and key != cpk) #field(x, cpk) = 0; // 业务键没对上：当新行插（主键让库里生成）
-                        out.push(try self.insert_entity(Child, x, .{}));
+                    const h = mem.create(a, TxHooks);
+                    h.* = TxHooks.init(a, null);
+                    var s = self.*;
+                    s.hooks = h;
+                    return .{ .a, .session = s, .hooks = h };
+                }
+
+                /// 这个会话之后的语句按 t 开关拦截器（叠在原来的开关上；返回新的一份，原来的不变）
+                pub fn with_interceptors(self: *const Session, t: Toggle) Session {
+                    var s = self.*;
+                    s.toggle = s.toggle.then(t);
+                    return s;
+                }
+
+                /// 链式查询的起点（同 easy-query-ts 的 db.queryable(E)）：`db.from(User).where(|u| => …).order_by(|u| => …).select(|u| => …).to_list()`；
+                /// 子句由编译器拼成查询、编译期翻成 SQL 计划（basalt 的 query_chain.bsl），出口接在链后面（Bound）
+                pub fn from(self: *const Session, E: type) From(Src(Sch, E, false, &.{})) {
+                    return .{ .s = self.*, .src = .{} };
+                }
+
+                /// 一条已经写好的查询值（Query）接上这个会话：出口方法在返回的 Bound 上
+                pub fn query(self: *const Session, q: $Q) Bound(Q) {
+                    return .{ .s = self.*, .q = q };
+                }
+
+                /// 按实体建表（query/ddl.bsl：列的类型按字段的类型、可空的字段可以是 NULL、@Pk @Auto 是自增主键、索引、值对象）
+                pub fn create_table(self: *const Session, E: type) !void {
+                    for st in try create_table_stmts(E, self.a, d) { _ = try run_rendered(self.conn, st); }
+                }
+
+                /// 删表（DROP TABLE IF EXISTS）
+                pub fn drop_table(self: *const Session, E: type) !void {
+                    _ = try run_rendered(self.conn, drop_table_stmt(E, self.a, d));
+                }
+
+                /// 原生 SQL 的查询：text 里的 ? 依次换成 args（值是参数、切片展开、query.Ident 是加引号的标识符），结果解码成 Row
+                pub fn sql_query(self: *const Session, text: []const u8, args: $Args, Row: type) ![]Row {
+                    return all_rendered(self.a, self.conn, try render.raw(self.a, d, text, args), Row);
+                }
+
+                /// 原生 SQL 的写（没有结果行）：同 sql_query 的写法
+                pub fn sql_exec(self: *const Session, text: []const u8, args: $Args) !sql.Exec {
+                    return run_rendered(self.conn, try render.raw(self.a, d, text, args));
+                }
+
+                /// 渲染好的语句（Rendered）：有结果行的全部读成 Row（文本拷进会话的分配器）
+                pub fn all(self: *const Session, r: Rendered, Row: type) ![]Row {
+                    return all_rendered(self.a, self.conn, r, Row);
+                }
+
+                /// 渲染好的语句：没有结果行的（insert / update / delete / DDL），给影响的行数和新行的 id
+                pub fn run(self: *const Session, r: Rendered) !sql.Exec {
+                    return run_rendered(self.conn, r);
+                }
+
+                fn active(self: *const Session, a: mem.Allocator, t: Toggle) !*const Active {
+                    const x = mem.create(a, Active);
+                    x.* = .{ .list = self.interceptors, .toggle = self.toggle.then(t) };
+                    try x.check();
+                    return x;
+                }
+
+                // 写入要的：生效的拦截器、密钥，和记下写了什么的地方（WriteEvent.values）
+                fn wctx(self: *const Session, a: mem.Allocator, t: Toggle) !WriteCtx {
+                    const seen = mem.create(a, List(Values));
+                    seen.* = List(Values).init(a);
+                    return .{ .ic = try self.active(a, t), .keys = self.keys, .seen = seen };
+                }
+
+                // 有拦截器要改之前的整行：按主键读出来（读不到是空的）
+                fn before_of(self: *const Session, a: mem.Allocator, E: type, row: E, w: WriteCtx) ![]const Values {
+                    if (!w.ic.!.wants_before()) return &.{};
+                    const sel = try row_select(E, a, row, w);
+                    const old = try all_decrypted(a, self.conn, try select(a, d, sel), E, sel.items, self.keys);
+                    var out = List(Values).init(a);
+                    for r in old { out.push(values_of(E, a, r)); }
+                    return out.to_owned_slice();
+                }
+
+                // 按条件改之前：条件对上的那些行（拦截器要 wants_before 时才读；同一个条件、同一个事务里先读再改）
+                fn before_where(self: *const Session, a: mem.Allocator, E: type, sel: Select, w: WriteCtx) ![]const Values {
+                    if (!w.ic.!.wants_before()) return &.{};
+                    const meta = MetaOf(E).get();
+                    const items = mem.alloc(a, SelectItem, meta.fields.len);
+                    for f, i in meta.fields, [0..) {
+                        items[i] = .{ .expr = col_of(sel.from.alias, f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, &f) } else null, .json = f.json };
                     }
+                    var rsel = sel;
+                    rsel.items = items;
+                    rsel.lock = .none;
+                    rsel.ic = w.ic;
+                    rsel.as_kind = .update; // 拦截器的条件按改的语句展开：读到的就是要改的那些行
+                    const old = try all_decrypted(a, self.conn, try select(a, d, rsel), E, rsel.items, self.keys);
+                    var out = List(Values).init(a);
+                    for r in old { out.push(values_of(E, a, r)); }
+                    return out.to_owned_slice();
                 }
-                for e, i in existing, [0..) {
-                    if (used[i]) continue;
-                    switch (opts.removed) {
-                        .keep => {},
-                        .delete => _ = try self.delete_row(Child, e, .{}, false),
-                        .unlink => _ = (try self.exec(w, try unlink_stmt(Child, a, d, fk, e, w))).affected,
-                    }
+
+                // 执行一条写的语句，报给拦截器的 on_execute（SQL、参数、改了几行、用了多久、出错了没有）
+                fn exec(self: *const Session, w: WriteCtx, r: Rendered) !sql.Exec {
+                    const t0 = time.Instant.now();
+                    const res = run_rendered(self.conn, r) catch |e| {
+                        if (w.ic) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .elapsed_ns = time.Instant.now().since(t0).ns, .failed = e });
+                        return e;
+                    };
+                    if (w.ic) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .affected = res.affected, .elapsed_ns = time.Instant.now().since(t0).ns });
+                    return res;
                 }
-                return .{ .parent = p, .children = out.to_owned_slice() };
-            }
 
-            /// 删一行和它拥有的子行（对照 easy-query 的 remove(E, key, { include })）：owned 里列的一对多关系的子行先按外键删
-            /// （@SoftDelete 的照常是逻辑删除），再删这一行；这一行不在给 false。不在事务里时自己开一个：哪一步出错整个回滚
-            pub fn remove(self: *const Session, E: type, key: PkType(E), comptime owned: []const []const u8) !bool {
-                const a = self.a;
-                if (self.hooks == null) {
-                    var tx = try self.begin(.{});
-                    defer tx.rollback();
-                    const r = try tx.session.remove(E, key, owned);
-                    try tx.commit();
-                    return r;
+                fn event(self: *const Session, w: WriteCtx, ev: WriteEvent) !void {
+                    var x = ev;
+                    x.values = w.seen.!.items;
+                    x.hooks = self.hooks;
+                    try w.ic.!.after_write(&x);
                 }
-                const meta = MetaOf(E).get();
-                const pk_col = (meta.field(comptime pk_field(E)) ?? return error.no_primary_key).column;
-                const w = try self.wctx(a, .{});
-                const sel = Select{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = bin(a, .and_, bin(a, .eq, col_ref(pk_col), .{ .value = value_of(key) }), hook_of(a, meta, "")), .ic = w.ic };
-                const rows = try all_decrypted(a, self.conn, try select(a, d, sel), E, sel.items, self.keys);
-                if (rows.len == 0) return false;
-                for rel in comptime owned {
-                    comptime {
-                        if (#field(E.relations, rel).kind != .has_many) #compile_error("remove: owned children come through has_many relations");
-                        if (#field(E.relations, rel).to.len != 1) #compile_error("remove: the relation needs a single foreign key column (to)");
-                    }
-                    const Child = RelTarget(E, rel);
-                    const cmeta = MetaOf(Child).get();
-                    const fk_col = (cmeta.field(comptime #field(E.relations, rel).to[0]) ?? return error.no_such_field).column;
-                    const pkey = comptime if (#field(E.relations, rel).from.len == 1) #field(E.relations, rel).from[0] else pk_field(E);
-                    const csel = Select{ .items = &.{}, .from = .{ .name = cmeta.table }, .where = bin(a, .eq, col_ref(fk_col), .{ .value = value_of(#field(rows[0], pkey)) }), .ic = w.ic };
-                    const n = (try self.exec(w, try delete_where_stmt(a, d, cmeta, csel, w))).affected;
-                    try self.event(w, .{ .kind = .delete, .table = cmeta.table, .affected = n });
+
+                /// 按主键取一行（带拦截器的条件、加密的列解密），没有是 null
+                pub fn find(self: *const Session, E: type, key: PkType(E)) !?E {
+                    const a = self.a;
+                    const w = try self.wctx(a, .{});
+                    return find_in(a, self.conn, E, key, w);
                 }
-                _ = try self.delete_row(E, rows[0], .{}, false);
-                return true;
-            }
 
-            fn upsert_rows(self: *const Session, E: type, rows: []const E, opts: UpsertOptions, t: Toggle) !u64 {
-                const a = self.a;
-                const w = try self.wctx(a, t);
-                var n: u64 = 0;
-                for st in try upsert_stmts(E, a, d, rows, w, opts) { n += (try self.exec(w, st)).affected; }
-                try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
-                return n;
-            }
+                /// 按主键取一行，没有报 no_rows
+                pub fn find_or_error(self: *const Session, E: type, key: PkType(E)) !E {
+                    return (try self.find(E, key)) ?? return error.no_rows;
+                }
 
-            // 按主键改一行；ignore_version：不带版本条件、版本列不动（对照 easy-query 的 ignoreVersion：管理员强改、数据修复）
-            fn update_row(self: *const Session, E: type, row: E, t: Toggle, ignore_version: bool) !u64 {
-                const a = self.a;
-                var w = try self.wctx(a, t);
-                w.ignore_version = ignore_version;
-                const before = try self.before_of(a, E, row, w);
-                const n = (try self.exec(w, try update_stmt(E, a, d, row, w))).affected;
-                try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n, .before = before });
-                return n;
-            }
+                /// 写实体（同 easy-query-ts 的 db.insert(E) / Java 的 insertable）：`db.insert(User).values(&rows).execute()`、
+                /// `.value(row).return_id()`、`.return_entity()`、`.on_conflict(.{ … })`（upsert）；选项都在 Insert 上
+                pub fn insert(self: *const Session, E: type) Insert(E) {
+                    return .{ .s = self.* };
+                }
 
-            // 按主键只改这几个字段（update_only_stmt）
-            fn update_fields(self: *const Session, E: type, row: E, comptime fields: []const []const u8, t: Toggle) !u64 {
-                const a = self.a;
-                const w = try self.wctx(a, t);
-                const n = (try self.exec(w, try update_only_stmt(E, a, d, row, fields, w))).affected;
-                try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
-                return n;
-            }
+                /// 按主键改实体（同 db.update(E).entity(row) / updatable）：`db.update(User).entity(row).execute()`、`.entities(&rows)`（批量）、
+                /// `.only(&.{"name"})`、`.ignore_version()`；按条件改是 `db.query(q).update()` / `.set(…)`
+                pub fn update(self: *const Session, E: type) Update(E, &.{}) {
+                    return .{ .s = self.* };
+                }
 
-            // 按主键批量改（同一组列合成一条 CASE … WHEN 的语句；有 @Version 的一行一条）
-            fn update_rows(self: *const Session, E: type, rows: []const E, t: Toggle) !u64 {
-                const a = self.a;
-                const w = try self.wctx(a, t);
-                var n: u64 = 0;
-                for st in try update_many_stmts(E, a, d, rows, w) { n += (try self.exec(w, st)).affected; }
-                try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
-                return n;
-            }
+                /// 按主键删实体（同 db.delete(E).entity(row) / deletable）：`db.delete(User).entity(row).execute()`、`.hard()`；按条件删是 `db.query(q).delete()`
+                pub fn delete(self: *const Session, E: type) Delete(E) {
+                    return .{ .s = self.* };
+                }
 
-            // 按主键删一行：@SoftDelete 的是标记删除；hard 时真删
-            fn delete_row(self: *const Session, E: type, row: E, t: Toggle, hard: bool) !u64 {
-                const a = self.a;
-                const w = try self.wctx(a, t);
-                const before = try self.before_of(a, E, row, w);
-                if (hard) {
-                    const n = (try self.exec(w, try hard_delete_stmt(E, a, d, row, w))).affected;
-                    try self.event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .before = before });
+                // ---- 写实体的实现（构建器调；t 是这条语句的拦截器开关）
+
+                fn insert_rows(self: *const Session, E: type, rows: []const E, t: Toggle) !u64 {
+                    const a = self.a;
+                    const w = try self.wctx(a, t);
+                    var n: u64 = 0;
+                    for st in try insert_stmts(E, a, d, rows, w) { n += (try self.exec(w, st)).affected; }
+                    try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
                     return n;
                 }
-                const dp = try delete_plan(E, a, d, row, w);
-                const n = (try self.exec(w, dp.r)).affected;
-                try self.event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .soft = dp.soft, .before = before });
-                return n;
-            }
-        };
 
-        /// 会话上的一条查询（Session.query 给的）：会话的一份拷贝和查询本身，按值传，所以能连着写 `db.query(q).to_list()`。
-        /// 读的出口（同 easy-query 的 toList / firstOrNull / singleOrNull / count / any / sum / toPageResult / toMap / toSQL）和按条件写的出口
-        /// （同 EF Core 的 ExecuteDelete / ExecuteUpdate：delete、update、set、update_json）。读到的行、渲染的 SQL 都拷进会话的分配器
-        /// db.from(E) 给的：链式查询的数据源（带着会话）。编译器在它上面认 Entity / run_query（同 query.Source），
-        /// 翻译时调的 param / rel / nav_of / left / nest / group_by 这些转给里面的源；run_query 给带着会话的 Bound
-        pub fn From(S: type) type {
-            return struct {
-                s: Session,
-                src: S,
-
-                pub const Entity = S.Entity;
-                pub const Base = S.Base;
-                pub const skips = S.skips;
-                pub const optional = S.optional;
-
-                pub fn meta() *const Meta {
-                    return S.meta();
-                }
-
-                /// 这张表上关掉一个拦截器（只在这条查询的这个源上）
-                pub fn skipping(self: From(S), comptime name: []const u8) From(Src(S.Base, S.optional, comptime appended(S.skips, name))) {
-                    return .{ .s = self.s, .src = self.src.skipping(name) };
-                }
-
-                pub fn left(self: From(S)) From(Src(S.Base, true, S.skips)) {
-                    return .{ .s = self.s, .src = self.src.left() };
-                }
-
-                pub fn rel(self: From(S), comptime name: []const u8) Src(RelTarget(S.Base, name), false, &.{}) {
-                    return self.src.rel(name);
-                }
-
-                pub fn nav_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
-                    return self.src.nav_of(f);
-                }
-
-                pub fn nest(self: From(S), f: Fn(Entity) $R) Nested(R, S.Base) {
-                    return self.src.nest(f);
-                }
-
-                pub fn grouped_by(self: From(S), f: Fn(Entity) $K) Grouped(GroupSrc(S.Base, K)) {
-                    return .{ .s = self.s, .src = self.src.grouped_by(f) };
-                }
-
-                pub fn param(self: From(S), v: $T) Value {
-                    return self.src.param(v);
-                }
-
-                pub fn run_query(self: From(S), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
-                    return .{ .s = self.s, .q = self.src.run_query(tree, params, f, subs) };
-                }
-
-                pub fn run_join(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
-                    return .{ .s = self.s, .q = self.src.run_join(tree, params, o1, f, subs) };
-                }
-
-                pub fn run_join3(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
-                    return .{ .s = self.s, .q = self.src.run_join3(tree, params, o1, o2, f, subs) };
-                }
-            };
-        }
-
-        /// From.grouped_by 给的：分组以后的源（编译器翻 group_by 以后的子句时用），run_query 给带着会话的 Bound
-        pub fn Grouped(G: type) type {
-            return struct {
-                s: Session,
-                src: G,
-
-                pub const Entity = G.Entity;
-
-                pub fn meta() *const Meta {
-                    return G.meta();
-                }
-
-                pub fn param(self: Grouped(G), v: $T) Value {
-                    return self.src.param(v);
-                }
-
-                pub fn run_query(self: Grouped(G), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Bound(Query(R, G.Base)) {
-                    return .{ .s = self.s, .q = self.src.run_query(tree, params, f) };
-                }
-            };
-        }
-
-        pub fn Bound(Q: type) type {
-            return struct {
-                s: Session,
-                q: Q,
-                expect: ?u64 = null, // expect_rows(n)：按条件写改到的行数不是 n 报 unexpected_rows
-
-                // ---- 运行时的修饰（转给查询值；子句由编译器拼好了，这些接在后面）
-                fn with_q(self: Bound(Q), q: Q) Bound(Q) {
-                    var b = self;
-                    b.q = q;
-                    return b;
-                }
-
-                pub fn take(self: Bound(Q), n: u64) Bound(Q) {
-                    return self.with_q(self.q.take(n));
-                }
-
-                pub fn skip(self: Bound(Q), n: u64) Bound(Q) {
-                    return self.with_q(self.q.skip(n));
-                }
-
-                /// SELECT DISTINCT
-                pub fn distinct_rows(self: Bound(Q)) Bound(Q) {
-                    return self.with_q(self.q.distinct_rows());
-                }
-
-                /// 回收站：@SoftDelete 已删的也读出来
-                pub fn with_deleted(self: Bound(Q)) Bound(Q) {
-                    return self.with_q(self.q.with_deleted());
-                }
-
-                pub fn no_interceptor(self: Bound(Q), name: []const u8) Bound(Q) {
-                    return self.with_q(self.q.no_interceptor(name));
-                }
-
-                pub fn use_interceptor(self: Bound(Q), name: []const u8) Bound(Q) {
-                    return self.with_q(self.q.use_interceptor(name));
-                }
-
-                pub fn with_interceptors(self: Bound(Q), t: Toggle) Bound(Q) {
-                    return self.with_q(self.q.with_interceptors(t));
-                }
-
-                pub fn for_update(self: Bound(Q)) Bound(Q) {
-                    return self.with_q(self.q.for_update());
-                }
-
-                pub fn for_share(self: Bound(Q)) Bound(Q) {
-                    return self.with_q(self.q.for_share());
-                }
-
-                pub fn for_update_nowait(self: Bound(Q)) Bound(Q) {
-                    return self.with_q(self.q.for_update_nowait());
-                }
-
-                pub fn for_update_skip_locked(self: Bound(Q)) Bound(Q) {
-                    return self.with_q(self.q.for_update_skip_locked());
-                }
-
-                /// 按条件写时明确要整张表（没写 where 的 delete / update 要它）
-                pub fn all(self: Bound(Q)) Bound(Q) {
-                    return self.with_q(self.q.all());
-                }
-
-                /// x in 子查询：子查询的计划（编译器在外层查询里取它）
-                pub fn as_sub(self: Bound(Q)) SubPlan {
-                    return self.q.as_sub();
-                }
-
-                /// 按条件写（delete / update / set / update_json）改到的行数要正好是 n，不是报 unexpected_rows（同 expectRows）
-                pub fn expect_rows(self: Bound(Q), n: u64) Bound(Q) {
-                    var b = self;
-                    b.expect = n;
-                    return b;
-                }
-
-                /// 全部结果行（有嵌套投影的再发子查询拼回）
-                pub fn to_list(self: Bound(Q)) ![]Q.Row {
-                    return fetch_in(self.s.a, self.s.conn, self.q, &self.s, self.s.keys);
-                }
-
-                /// 一行一行读（驱动的游标是流式的：大结果集不用一次装进内存）。嵌套投影不行（要先读完父行的键）；用完 deinit（defer）
-                pub fn stream(self: Bound(Q)) !RowStream(C.Rows, Q.Row) {
-                    return stream_in(self.s.a, self.s.conn, self.q, &self.s, self.s.keys);
-                }
-
-                /// 第一行（LIMIT 1），没有是 null
-                pub fn first(self: Bound(Q)) !?Q.Row {
-                    const rows = try self.s.query(self.q.take(1)).to_list();
-                    return if (rows.len > 0) rows[0] else null;
-                }
-
-                /// 第一行，没有报 no_rows
-                pub fn first_or_error(self: Bound(Q)) !Q.Row {
-                    return (try self.first()) ?? return error.no_rows;
-                }
-
-                /// 正好一行：没有报 no_rows，多于一行报 many_rows（LIMIT 2 看有没有第二行）；聚合的查询本来就一行，照原样跑
-                pub fn single(self: Bound(Q)) !Q.Row {
-                    return only_row(Q.Row, try self.s.query(if (self.q.tree.agg != .none) self.q else self.q.take(2)).to_list());
-                }
-
-                /// 聚合：count、any 是 i64 / bool，sum / min / max 是 ?值（没有行时 null），avg 是 ?f64
-                pub fn count(self: Bound(Q)) !i64 {
-                    return self.s.query(self.q.count()).single();
-                }
-
-                pub fn any(self: Bound(Q)) !bool {
-                    return self.s.query(self.q.any()).single();
-                }
-
-                pub fn sum(self: Bound(Q)) !Opt(Q.Row) {
-                    return self.s.query(self.q.sum()).single();
-                }
-
-                pub fn min(self: Bound(Q)) !Opt(Q.Row) {
-                    return self.s.query(self.q.min()).single();
-                }
-
-                pub fn max(self: Bound(Q)) !Opt(Q.Row) {
-                    return self.s.query(self.q.max()).single();
-                }
-
-                pub fn avg(self: Bound(Q)) !?f64 {
-                    return self.s.query(self.q.avg()).single();
-                }
-
-                /// 分页：第 index 页（从 1 数）、每页 size 行，带上不分页时一共几行（总数另发一条 COUNT(*)；查询自己的 take / skip 不算数）
-                pub fn page(self: Bound(Q), index: u64, size: u64) !Page(Q.Row) {
-                    return page_in(self.s.a, self.s.conn, self.q, index, size, &self.s, self.s.keys);
-                }
-
-                /// 按结果行的一个字段当键收成表（同一个键后来的盖掉先来的）：用完 deinit(a)
-                pub fn to_map(self: Bound(Q), comptime key: []const u8) !HashMap(FieldType(Q.Row, key), Q.Row) {
-                    return map_by(self.s.a, Q.Row, try self.to_list(), key);
-                }
-
-                /// 查询计划（方言能看的在 SELECT 前面加 EXPLAIN …），结果拆成一行一行的文字；不支持报 explain_unsupported
-                pub fn explain(self: Bound(Q)) ![]const []const u8 {
-                    return explain_in(self.s.a, self.s.conn, self.q, &self.s);
-                }
-
-                /// 只渲染、不执行（同 toSQL / ToQueryString）：SQL 和参数（带会话的拦截器的条件）；嵌套投影只给主查询那一条
-                pub fn to_sql(self: Bound(Q)) !Rendered {
-                    var sel = try self.q.plan(self.s.a);
-                    sel.ic = try active(self.s.a, &self.s, sel.toggle);
-                    sel.keys = self.s.keys;
-                    return select(self.s.a, d, sel);
-                }
-
-                /// 按条件删除（表达式删除：条件取查询的 where，选什么无所谓）：@SoftDelete 的实体同按主键删一样是标记删除；返回删了几行
-                pub fn delete(self: Bound(Q)) !u64 {
-                    const a = self.s.a;
-                    try self.q.check_bulk();
-                    const sel = try self.q.plan(a);
-                    const w = try self.s.wctx(a, sel.toggle);
-                    const dp = try delete_where_plan(Q.Target, a, d, sel, w);
-                    const n = (try self.s.exec(w, dp.r)).affected;
-                    try self.s.event(w, .{ .kind = .delete, .table = sel.from.name, .affected = n, .soft = dp.soft });
-                    return expected(self.expect, n);
-                }
-
-                /// 按条件真删（不管 @SoftDelete）
-                pub fn hard_delete(self: Bound(Q)) !u64 {
-                    var b = self;
-                    b.q = self.q.no_interceptor(soft_delete_name);
-                    return b.delete();
-                }
-
-                /// 按条件改、值是表达式：`db.query(from u in users where u.name == "alice" select .{ .age = u.age + 1 }).update()`——
-                /// select 的字段名是要改的字段（实体里要有），值是 SET 的表达式（这张表自己的列、参数、函数）；返回改了几行
-                pub fn update(self: Bound(Q)) !u64 {
-                    const E = Q.Target;
-                    comptime set_fields_check(E, Q.Row);
-                    const a = self.s.a;
-                    try self.q.check_bulk();
-                    const sel = try self.q.plan(a);
-                    const w = try self.s.wctx(a, sel.toggle);
-                    const before = try self.s.before_where(a, E, sel, w);
-                    const n = (try self.s.exec(w, try update_set_stmt(E, a, d, comptime field_names_any(Q.Row), sel, w))).affected;
-                    try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
-                    return expected(self.expect, n);
-                }
-
-                /// 按条件改成给的值：`db.query(from u in users where u.age < 18 select u).set(.{ .status = "minor" })`；返回改了几行
-                pub fn set(self: Bound(Q), sets: $S) !u64 {
-                    const E = Q.Target;
-                    const a = self.s.a;
-                    try self.q.check_bulk();
-                    const sel = try self.q.plan(a);
-                    const w = try self.s.wctx(a, sel.toggle);
-                    const before = try self.s.before_where(a, E, sel, w);
-                    const n = (try self.s.exec(w, try update_where_stmt(E, a, d, sets, sel, w))).affected;
-                    try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
-                    return expected(self.expect, n);
-                }
-
-                /// 按条件改 JSON 列 field 的几处（json_set / jsonb_set / JSON_SET，一条 UPDATE），返回改了几行
-                pub fn update_json(self: Bound(Q), comptime field: []const u8, edits: []const JsonEdit) !u64 {
-                    const E = Q.Target;
-                    const a = self.s.a;
-                    try self.q.check_bulk();
-                    const sel = try self.q.plan(a);
-                    const w = try self.s.wctx(a, sel.toggle);
-                    const n = (try self.s.exec(w, try update_json_stmt(E, a, d, field, edits, sel, w))).affected;
-                    try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
-                    return expected(self.expect, n);
-                }
-            };
-        }
-
-        // 按条件写、构建器的 expect_rows：改到的行数要正好是 n
-        fn expected(expect: ?u64, n: u64) !u64 {
-            if (expect) |x| {
-                if (n != x) return error.unexpected_rows;
-            }
-            return n;
-        }
-
-        /// db.insert(E) 给的：要写的行和选项，execute / return_id / return_entity 执行
-        pub fn Insert(E: type) type {
-            return struct {
-                s: Session,
-                rows: []const E = &.{},
-                conflict: ?UpsertOptions = null,
-                toggle: Toggle = .{},
-                expect: ?u64 = null,
-
-                /// 要写的几行（一条语句写几行，参数超过方言的上限时拆成几条）
-                pub fn values(self: Insert(E), rows: []const E) Insert(E) {
-                    var x = self;
-                    x.rows = rows;
-                    return x;
-                }
-
-                /// 写一行（拷进会话的分配器）
-                pub fn value(self: Insert(E), row: E) Insert(E) {
-                    var x = self;
-                    x.rows = mem.dupe(self.s.a, E, &.{row});
-                    return x;
-                }
-
-                /// 主键（或 opts 里的唯一键）已经有就改成这一行的值（upsert：ON CONFLICT / ON DUPLICATE KEY）
-                pub fn on_conflict(self: Insert(E), opts: UpsertOptions) Insert(E) {
-                    var x = self;
-                    x.conflict = opts;
-                    return x;
-                }
-
-                /// 这条语句关掉一个拦截器（按名字）/ 打开一个 / 按 t 开关
-                pub fn no_interceptor(self: Insert(E), name: []const u8) Insert(E) {
-                    var x = self;
-                    x.toggle.add_skip(name);
-                    return x;
-                }
-
-                pub fn use_interceptor(self: Insert(E), name: []const u8) Insert(E) {
-                    var x = self;
-                    x.toggle.add_use(name);
-                    return x;
-                }
-
-                pub fn with_interceptors(self: Insert(E), t: Toggle) Insert(E) {
-                    var x = self;
-                    x.toggle = x.toggle.then(t);
-                    return x;
-                }
-
-                pub fn expect_rows(self: Insert(E), n: u64) Insert(E) {
-                    var x = self;
-                    x.expect = n;
-                    return x;
-                }
-
-                /// 写，返回影响的行数
-                pub fn execute(self: Insert(E)) !u64 {
-                    const n = if (self.conflict) |o| try self.s.upsert_rows(E, self.rows, o, self.toggle) else try self.s.insert_rows(E, self.rows, self.toggle);
-                    return expected(self.expect, n);
-                }
-
-                /// 写一行，返回新行的主键（RETURNING 或者自增列的新值；要求实体恰好一个主键列）
-                pub fn return_id(self: Insert(E)) !PkType(E) {
-                    if (self.rows.len != 1 or self.conflict != null) return error.returning_needs_one_plain_row;
-                    return self.s.insert_id(E, self.rows[0], self.toggle);
-                }
-
-                /// 写一行，读回整行（库里的默认值、@Default 的值、自增的主键；加密的列解密）
-                pub fn return_entity(self: Insert(E)) !E {
-                    if (self.rows.len != 1 or self.conflict != null) return error.returning_needs_one_plain_row;
-                    return self.s.insert_entity(E, self.rows[0], self.toggle);
-                }
-            };
-        }
-
-        /// db.update(E) 给的：按主键改的行和选项；fields 不空时只改这几个字段（only）
-        pub fn Update(E: type, comptime fields: []const []const u8) type {
-            return struct {
-                s: Session,
-                rows: []const E = &.{},
-                ignore_ver: bool = false,
-                toggle: Toggle = .{},
-                expect: ?u64 = null,
-
-                /// 改一行（拷进会话的分配器）
-                pub fn entity(self: Update(E, fields), row: E) Update(E, fields) {
-                    var x = self;
-                    x.rows = mem.dupe(self.s.a, E, &.{row});
-                    return x;
-                }
-
-                /// 改几行：要写的列一样的合成一条 CASE … WHEN 的语句（有 @Version、only、ignore_version 的一行一条）
-                pub fn entities(self: Update(E, fields), rows: []const E) Update(E, fields) {
-                    var x = self;
-                    x.rows = rows;
-                    return x;
-                }
-
-                /// 只改这几个字段（别的列不动；字段名编译期核对）
-                pub fn only(self: Update(E, fields), comptime names: []const []const u8) Update(E, names) {
-                    return .{ .s = self.s, .rows = self.rows, .ignore_ver = self.ignore_ver, .toggle = self.toggle, .expect = self.expect };
-                }
-
-                /// 不管 @Version：不带版本条件、版本列不动（管理员强改、数据修复）
-                pub fn ignore_version(self: Update(E, fields)) Update(E, fields) {
-                    var x = self;
-                    x.ignore_ver = true;
-                    return x;
-                }
-
-                pub fn no_interceptor(self: Update(E, fields), name: []const u8) Update(E, fields) {
-                    var x = self;
-                    x.toggle.add_skip(name);
-                    return x;
-                }
-
-                pub fn use_interceptor(self: Update(E, fields), name: []const u8) Update(E, fields) {
-                    var x = self;
-                    x.toggle.add_use(name);
-                    return x;
-                }
-
-                pub fn with_interceptors(self: Update(E, fields), t: Toggle) Update(E, fields) {
-                    var x = self;
-                    x.toggle = x.toggle.then(t);
-                    return x;
-                }
-
-                pub fn expect_rows(self: Update(E, fields), n: u64) Update(E, fields) {
-                    var x = self;
-                    x.expect = n;
-                    return x;
-                }
-
-                /// 改，返回改了几行（@Version 的实体版本对不上的行不算）
-                pub fn execute(self: Update(E, fields)) !u64 {
-                    var n: u64 = 0;
-                    if (comptime fields.len != 0) {
-                        for r in self.rows { n += try self.s.update_fields(E, r, fields, self.toggle); }
-                    } else if (self.rows.len > 1 and !self.ignore_ver) {
-                        n = try self.s.update_rows(E, self.rows, self.toggle);
-                    } else {
-                        for r in self.rows { n += try self.s.update_row(E, r, self.toggle, self.ignore_ver); }
+                fn insert_id(self: *const Session, E: type, row: E, t: Toggle) !PkType(E) {
+                    const a = self.a;
+                    const w = try self.wctx(a, t);
+                    const id = try insert_one_in(a, self.conn, E, row, w);
+                    try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
+                    return id;
+                }
+
+                // 插一行、读回整行（库里的默认值、@Default 的值、自增的主键；加密的列解密）
+                fn insert_entity(self: *const Session, E: type, row: E, t: Toggle) !E {
+                    const a = self.a;
+                    const w = try self.wctx(a, t);
+                    const id = try insert_one_in(a, self.conn, E, row, w);
+                    try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
+                    return reload(a, self.conn, E, id, w);
+                }
+
+                /// 存一个父行和它一个一对多关系（rel）的子行（对照 easy-query-ts 的 db.save）：
+                /// 父行的 @Auto 主键是 0 就插（读回主键），不然按主键改（没改到行就插）；子行的外键写成父行的键，按 opts.key（默认主键）对上库里已有的——
+                /// 对上的改、没对上的插，库里有、列表里没有的按 opts.removed 处理。不在事务里时自己开一个：哪一步出错整个回滚
+                pub fn save(self: *const Session, P: type, parent: P, comptime rel: []const u8, children: []const RelTarget(Sch, P, rel), comptime opts: SaveOptions) !Saved(P, RelTarget(Sch, P, rel)) {
+                    const a = self.a;
+                    if (self.hooks == null) {
+                        var tx = try self.begin(.{});
+                        defer tx.rollback();
+                        const r = try tx.session.save(P, parent, rel, children, opts);
+                        try tx.commit();
+                        return r;
                     }
-                    return expected(self.expect, n);
+                    const Child = RelTarget(Sch, P, rel);
+                    comptime {
+                        if (rel_of(Sch, P, rel).kind != .has_many) #compile_error("save: the relation must be has_many");
+                        if (rel_of(Sch, P, rel).to.len != 1) #compile_error("save: the relation needs a single foreign key column (to)");
+                        // 移除的子行写 NULL：外键要可空（不然只能 keep / delete，不替你猜）
+                        if (opts.removed == .unlink and !field_is_optional(RelTarget(Sch, P, rel), rel_of(Sch, P, rel).to[0])) #compile_error("save: removed = .unlink writes NULL into the foreign key, but it can't be null; use .keep or .delete");
+                    }
+                    const fk = comptime rel_of(Sch, P, rel).to[0];
+                    const ppk = comptime pk_field(P);
+                    const pkey = comptime if (rel_of(Sch, P, rel).from.len == 1) rel_of(Sch, P, rel).from[0] else ppk;
+                    const cpk = comptime pk_field(Child);
+                    const key = comptime if (opts.key.len != 0) opts.key else cpk;
+                    // 父行
+                    var p = parent;
+                    var is_new = false;
+                    if (#type_kind(#TypeOf(#field(p, ppk))) == .int) is_new = #field(p, ppk) == 0;
+                    if (is_new) {
+                        p = try self.insert_entity(P, p, .{});
+                    } else if (try self.update_row(P, p, .{}, false) == 0) {
+                        _ = try self.insert_rows(P, &.{p}, .{});
+                    }
+                    const parent_key = #field(p, pkey);
+                    // 库里已有的子行
+                    const w = try self.wctx(a, .{});
+                    const cmeta = MetaOf(Child).get();
+                    const fk_col = (cmeta.field(fk) ?? return error.no_such_field).column;
+                    const sel = Select{ .items = entity_items(a, cmeta), .from = .{ .name = cmeta.table }, .where = bin(a, .and_, bin(a, .eq, col_ref(fk_col), .{ .value = value_of(parent_key) }), hook_of(a, cmeta, "")), .ic = w.ic };
+                    const existing = try all_decrypted(a, self.conn, try select(a, d, sel), Child, sel.items, self.keys);
+                    const used = mem.alloc(a, bool, existing.len);
+                    for *u in used { u.* = false; }
+                    var out = List(Child).init(a);
+                    for c in children {
+                        var x = c;
+                        #field(x, fk) = parent_key;
+                        var hit: ?usize = null;
+                        for e, i in existing, [0..) {
+                            if (!used[i] and #field(e, key) == #field(x, key)) {
+                                hit = i;
+                                break;
+                            }
+                        }
+                        if (hit) |i| {
+                            used[i] = true;
+                            #field(x, cpk) = #field(existing[i], cpk); // 按业务键对上的：用库里那行的主键改
+                            _ = try self.update_row(Child, x, .{}, false);
+                            out.push(x);
+                        } else {
+                            if (#type_kind(#TypeOf(#field(x, cpk))) == .int and #field(x, cpk) != 0 and key != cpk) #field(x, cpk) = 0; // 业务键没对上：当新行插（主键让库里生成）
+                            out.push(try self.insert_entity(Child, x, .{}));
+                        }
+                    }
+                    for e, i in existing, [0..) {
+                        if (used[i]) continue;
+                        switch (opts.removed) {
+                            .keep => {},
+                            .delete => _ = try self.delete_row(Child, e, .{}, false),
+                            .unlink => _ = (try self.exec(w, try unlink_stmt(Child, a, d, fk, e, w))).affected,
+                        }
+                    }
+                    return .{ .parent = p, .children = out.to_owned_slice() };
                 }
-            };
-        }
 
-        /// db.delete(E) 给的：按主键删的行和选项
-        pub fn Delete(E: type) type {
-            return struct {
-                s: Session,
-                rows: []const E = &.{},
-                really: bool = false, // hard()：真删
-                toggle: Toggle = .{},
-                expect: ?u64 = null,
-
-                pub fn entity(self: Delete(E), row: E) Delete(E) {
-                    var x = self;
-                    x.rows = mem.dupe(self.s.a, E, &.{row});
-                    return x;
+                /// 删一行和它拥有的子行（对照 easy-query 的 remove(E, key, { include })）：owned 里列的一对多关系的子行先按外键删
+                /// （@SoftDelete 的照常是逻辑删除），再删这一行；这一行不在给 false。不在事务里时自己开一个：哪一步出错整个回滚
+                pub fn remove(self: *const Session, E: type, key: PkType(E), comptime owned: []const []const u8) !bool {
+                    const a = self.a;
+                    if (self.hooks == null) {
+                        var tx = try self.begin(.{});
+                        defer tx.rollback();
+                        const r = try tx.session.remove(E, key, owned);
+                        try tx.commit();
+                        return r;
+                    }
+                    const meta = MetaOf(E).get();
+                    const pk_col = (meta.field(comptime pk_field(E)) ?? return error.no_primary_key).column;
+                    const w = try self.wctx(a, .{});
+                    const sel = Select{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = bin(a, .and_, bin(a, .eq, col_ref(pk_col), .{ .value = value_of(key) }), hook_of(a, meta, "")), .ic = w.ic };
+                    const rows = try all_decrypted(a, self.conn, try select(a, d, sel), E, sel.items, self.keys);
+                    if (rows.len == 0) return false;
+                    for rel in comptime owned {
+                        comptime {
+                            if (rel_of(Sch, E, rel).kind != .has_many) #compile_error("remove: owned children come through has_many relations");
+                            if (rel_of(Sch, E, rel).to.len != 1) #compile_error("remove: the relation needs a single foreign key column (to)");
+                        }
+                        const Child = RelTarget(Sch, E, rel);
+                        const cmeta = MetaOf(Child).get();
+                        const fk_col = (cmeta.field(comptime rel_of(Sch, E, rel).to[0]) ?? return error.no_such_field).column;
+                        const pkey = comptime if (rel_of(Sch, E, rel).from.len == 1) rel_of(Sch, E, rel).from[0] else pk_field(E);
+                        const csel = Select{ .items = &.{}, .from = .{ .name = cmeta.table }, .where = bin(a, .eq, col_ref(fk_col), .{ .value = value_of(#field(rows[0], pkey)) }), .ic = w.ic };
+                        const n = (try self.exec(w, try delete_where_stmt(a, d, cmeta, csel, w))).affected;
+                        try self.event(w, .{ .kind = .delete, .table = cmeta.table, .affected = n });
+                    }
+                    _ = try self.delete_row(E, rows[0], .{}, false);
+                    return true;
                 }
 
-                pub fn entities(self: Delete(E), rows: []const E) Delete(E) {
-                    var x = self;
-                    x.rows = rows;
-                    return x;
-                }
-
-                /// 真删：不管 @SoftDelete
-                pub fn hard(self: Delete(E)) Delete(E) {
-                    var x = self;
-                    x.really = true;
-                    return x;
-                }
-
-                pub fn no_interceptor(self: Delete(E), name: []const u8) Delete(E) {
-                    var x = self;
-                    x.toggle.add_skip(name);
-                    return x;
-                }
-
-                pub fn use_interceptor(self: Delete(E), name: []const u8) Delete(E) {
-                    var x = self;
-                    x.toggle.add_use(name);
-                    return x;
-                }
-
-                pub fn with_interceptors(self: Delete(E), t: Toggle) Delete(E) {
-                    var x = self;
-                    x.toggle = x.toggle.then(t);
-                    return x;
-                }
-
-                pub fn expect_rows(self: Delete(E), n: u64) Delete(E) {
-                    var x = self;
-                    x.expect = n;
-                    return x;
-                }
-
-                /// 删，返回删了几行（@SoftDelete 的是标记删除）
-                pub fn execute(self: Delete(E)) !u64 {
+                fn upsert_rows(self: *const Session, E: type, rows: []const E, opts: UpsertOptions, t: Toggle) !u64 {
+                    const a = self.a;
+                    const w = try self.wctx(a, t);
                     var n: u64 = 0;
-                    for r in self.rows { n += try self.s.delete_row(E, r, self.toggle, self.really); }
-                    return expected(self.expect, n);
+                    for st in try upsert_stmts(E, a, d, rows, w, opts) { n += (try self.exec(w, st)).affected; }
+                    try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
+                    return n;
                 }
+
+                // 按主键改一行；ignore_version：不带版本条件、版本列不动（对照 easy-query 的 ignoreVersion：管理员强改、数据修复）
+                fn update_row(self: *const Session, E: type, row: E, t: Toggle, ignore_version: bool) !u64 {
+                    const a = self.a;
+                    var w = try self.wctx(a, t);
+                    w.ignore_version = ignore_version;
+                    const before = try self.before_of(a, E, row, w);
+                    const n = (try self.exec(w, try update_stmt(E, a, d, row, w))).affected;
+                    try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n, .before = before });
+                    return n;
+                }
+
+                // 按主键只改这几个字段（update_only_stmt）
+                fn update_fields(self: *const Session, E: type, row: E, comptime fields: []const []const u8, t: Toggle) !u64 {
+                    const a = self.a;
+                    const w = try self.wctx(a, t);
+                    const n = (try self.exec(w, try update_only_stmt(E, a, d, row, fields, w))).affected;
+                    try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
+                    return n;
+                }
+
+                // 按主键批量改（同一组列合成一条 CASE … WHEN 的语句；有 @Version 的一行一条）
+                fn update_rows(self: *const Session, E: type, rows: []const E, t: Toggle) !u64 {
+                    const a = self.a;
+                    const w = try self.wctx(a, t);
+                    var n: u64 = 0;
+                    for st in try update_many_stmts(E, a, d, rows, w) { n += (try self.exec(w, st)).affected; }
+                    try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
+                    return n;
+                }
+
+                // 按主键删一行：@SoftDelete 的是标记删除；hard 时真删
+                fn delete_row(self: *const Session, E: type, row: E, t: Toggle, hard: bool) !u64 {
+                    const a = self.a;
+                    const w = try self.wctx(a, t);
+                    const before = try self.before_of(a, E, row, w);
+                    if (hard) {
+                        const n = (try self.exec(w, try hard_delete_stmt(E, a, d, row, w))).affected;
+                        try self.event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .before = before });
+                        return n;
+                    }
+                    const dp = try delete_plan(E, a, d, row, w);
+                    const n = (try self.exec(w, dp.r)).affected;
+                    try self.event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .soft = dp.soft, .before = before });
+                    return n;
+                }
+
+                /// 读的出口要的：会话上的拦截器和开关
+                fn reads(self: *const Session) Reads {
+                    return .{ .interceptors = self.interceptors, .toggle = self.toggle, .keys = self.keys };
+                }
+
+                /// 会话上的一条查询（Session.query 给的）：会话的一份拷贝和查询本身，按值传，所以能连着写 `db.query(q).to_list()`。
+                /// 读的出口（同 easy-query 的 toList / firstOrNull / singleOrNull / count / any / sum / toPageResult / toMap / toSQL）和按条件写的出口
+                /// （同 EF Core 的 ExecuteDelete / ExecuteUpdate：delete、update、set、update_json）。读到的行、渲染的 SQL 都拷进会话的分配器
+                /// db.from(E) 给的：链式查询的数据源（带着会话）。编译器在它上面认 Entity / run_query（同 query.Source），
+                /// 翻译时调的 param / rel / nav_of / left / nest / group_by 这些转给里面的源；run_query 给带着会话的 Bound
+                pub fn From(S: type) type {
+                    return struct {
+                        s: Session,
+                        src: S,
+
+                        pub const Entity = S.Entity;
+                        pub const Base = S.Base;
+                        pub const Schema = S.Schema;
+                        pub const skips = S.skips;
+                        pub const optional = S.optional;
+
+                        pub fn meta() *const Meta {
+                            return S.meta();
+                        }
+
+                        /// 这张表上关掉一个拦截器（只在这条查询的这个源上）
+                        pub fn skipping(self: From(S), comptime name: []const u8) From(Src(S.Schema, S.Base, S.optional, comptime appended(S.skips, name))) {
+                            return .{ .s = self.s, .src = self.src.skipping(name) };
+                        }
+
+                        pub fn left(self: From(S)) From(Src(S.Schema, S.Base, true, S.skips)) {
+                            return .{ .s = self.s, .src = self.src.left() };
+                        }
+
+                        pub fn rel(self: From(S), comptime name: []const u8) Src(S.Schema, RelTarget(S.Schema, S.Base, name), false, &.{}) {
+                            return self.src.rel(name);
+                        }
+
+                        pub fn nav_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
+                            return self.src.nav_of(f);
+                        }
+
+                        pub fn nest(self: From(S), f: Fn(Entity) $R) Nested(R, S.Base) {
+                            return self.src.nest(f);
+                        }
+
+                        pub fn grouped_by(self: From(S), f: Fn(Entity) $K) Grouped(GroupSrc(S.Schema, S.Base, K)) {
+                            return .{ .s = self.s, .src = self.src.grouped_by(f) };
+                        }
+
+                        pub fn param(self: From(S), v: $T) Value {
+                            return self.src.param(v);
+                        }
+
+                        pub fn run_query(self: From(S), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
+                            return .{ .s = self.s, .q = self.src.run_query(tree, params, f, subs) };
+                        }
+
+                        pub fn run_join(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
+                            return .{ .s = self.s, .q = self.src.run_join(tree, params, o1, f, subs) };
+                        }
+
+                        pub fn run_join3(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(R, S.Base)) {
+                            return .{ .s = self.s, .q = self.src.run_join3(tree, params, o1, o2, f, subs) };
+                        }
+                    };
+                }
+
+                /// From.grouped_by 给的：分组以后的源（编译器翻 group_by 以后的子句时用），run_query 给带着会话的 Bound
+                pub fn Grouped(G: type) type {
+                    return struct {
+                        s: Session,
+                        src: G,
+
+                        pub const Entity = G.Entity;
+
+                        pub fn meta() *const Meta {
+                            return G.meta();
+                        }
+
+                        pub fn param(self: Grouped(G), v: $T) Value {
+                            return self.src.param(v);
+                        }
+
+                        pub fn run_query(self: Grouped(G), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Bound(Query(R, G.Base)) {
+                            return .{ .s = self.s, .q = self.src.run_query(tree, params, f) };
+                        }
+                    };
+                }
+
+                pub fn Bound(Q: type) type {
+                    return struct {
+                        s: Session,
+                        q: Q,
+                        expect: ?u64 = null, // expect_rows(n)：按条件写改到的行数不是 n 报 unexpected_rows
+
+                        // ---- 运行时的修饰（转给查询值；子句由编译器拼好了，这些接在后面）
+                        fn with_q(self: Bound(Q), q: Q) Bound(Q) {
+                            var b = self;
+                            b.q = q;
+                            return b;
+                        }
+
+                        pub fn take(self: Bound(Q), n: u64) Bound(Q) {
+                            return self.with_q(self.q.take(n));
+                        }
+
+                        pub fn skip(self: Bound(Q), n: u64) Bound(Q) {
+                            return self.with_q(self.q.skip(n));
+                        }
+
+                        /// SELECT DISTINCT
+                        pub fn distinct_rows(self: Bound(Q)) Bound(Q) {
+                            return self.with_q(self.q.distinct_rows());
+                        }
+
+                        /// 回收站：@SoftDelete 已删的也读出来
+                        pub fn with_deleted(self: Bound(Q)) Bound(Q) {
+                            return self.with_q(self.q.with_deleted());
+                        }
+
+                        pub fn no_interceptor(self: Bound(Q), name: []const u8) Bound(Q) {
+                            return self.with_q(self.q.no_interceptor(name));
+                        }
+
+                        pub fn use_interceptor(self: Bound(Q), name: []const u8) Bound(Q) {
+                            return self.with_q(self.q.use_interceptor(name));
+                        }
+
+                        pub fn with_interceptors(self: Bound(Q), t: Toggle) Bound(Q) {
+                            return self.with_q(self.q.with_interceptors(t));
+                        }
+
+                        pub fn for_update(self: Bound(Q)) Bound(Q) {
+                            return self.with_q(self.q.for_update());
+                        }
+
+                        pub fn for_share(self: Bound(Q)) Bound(Q) {
+                            return self.with_q(self.q.for_share());
+                        }
+
+                        pub fn for_update_nowait(self: Bound(Q)) Bound(Q) {
+                            return self.with_q(self.q.for_update_nowait());
+                        }
+
+                        pub fn for_update_skip_locked(self: Bound(Q)) Bound(Q) {
+                            return self.with_q(self.q.for_update_skip_locked());
+                        }
+
+                        /// 按条件写时明确要整张表（没写 where 的 delete / update 要它）
+                        pub fn all(self: Bound(Q)) Bound(Q) {
+                            return self.with_q(self.q.all());
+                        }
+
+                        /// x in 子查询：子查询的计划（编译器在外层查询里取它）
+                        pub fn as_sub(self: Bound(Q)) SubPlan {
+                            return self.q.as_sub();
+                        }
+
+                        /// 按条件写（delete / update / set / update_json）改到的行数要正好是 n，不是报 unexpected_rows（同 expectRows）
+                        pub fn expect_rows(self: Bound(Q), n: u64) Bound(Q) {
+                            var b = self;
+                            b.expect = n;
+                            return b;
+                        }
+
+                        /// 全部结果行（有嵌套投影的再发子查询拼回）
+                        pub fn to_list(self: Bound(Q)) ![]Q.Row {
+                            return fetch_in(self.s.a, self.s.conn, self.q, self.s.reads(), self.s.keys);
+                        }
+
+                        /// 一行一行读（驱动的游标是流式的：大结果集不用一次装进内存）。嵌套投影不行（要先读完父行的键）；用完 deinit（defer）
+                        pub fn stream(self: Bound(Q)) !RowStream(C.Rows, Q.Row) {
+                            return stream_in(self.s.a, self.s.conn, self.q, self.s.reads(), self.s.keys);
+                        }
+
+                        /// 第一行（LIMIT 1），没有是 null
+                        pub fn first(self: Bound(Q)) !?Q.Row {
+                            const rows = try self.s.query(self.q.take(1)).to_list();
+                            return if (rows.len > 0) rows[0] else null;
+                        }
+
+                        /// 第一行，没有报 no_rows
+                        pub fn first_or_error(self: Bound(Q)) !Q.Row {
+                            return (try self.first()) ?? return error.no_rows;
+                        }
+
+                        /// 正好一行：没有报 no_rows，多于一行报 many_rows（LIMIT 2 看有没有第二行）；聚合的查询本来就一行，照原样跑
+                        pub fn single(self: Bound(Q)) !Q.Row {
+                            return only_row(Q.Row, try self.s.query(if (self.q.tree.agg != .none) self.q else self.q.take(2)).to_list());
+                        }
+
+                        /// 聚合：count、any 是 i64 / bool，sum / min / max 是 ?值（没有行时 null），avg 是 ?f64
+                        pub fn count(self: Bound(Q)) !i64 {
+                            return self.s.query(self.q.count()).single();
+                        }
+
+                        pub fn any(self: Bound(Q)) !bool {
+                            return self.s.query(self.q.any()).single();
+                        }
+
+                        pub fn sum(self: Bound(Q)) !Opt(Q.Row) {
+                            return self.s.query(self.q.sum()).single();
+                        }
+
+                        pub fn min(self: Bound(Q)) !Opt(Q.Row) {
+                            return self.s.query(self.q.min()).single();
+                        }
+
+                        pub fn max(self: Bound(Q)) !Opt(Q.Row) {
+                            return self.s.query(self.q.max()).single();
+                        }
+
+                        pub fn avg(self: Bound(Q)) !?f64 {
+                            return self.s.query(self.q.avg()).single();
+                        }
+
+                        /// 分页：第 index 页（从 1 数）、每页 size 行，带上不分页时一共几行（总数另发一条 COUNT(*)；查询自己的 take / skip 不算数）
+                        pub fn page(self: Bound(Q), index: u64, size: u64) !Page(Q.Row) {
+                            return page_in(self.s.a, self.s.conn, self.q, index, size, self.s.reads(), self.s.keys);
+                        }
+
+                        /// 按结果行的一个字段当键收成表（同一个键后来的盖掉先来的）：用完 deinit(a)
+                        pub fn to_map(self: Bound(Q), comptime key: []const u8) !HashMap(FieldType(Q.Row, key), Q.Row) {
+                            return map_by(self.s.a, Q.Row, try self.to_list(), key);
+                        }
+
+                        /// 查询计划（方言能看的在 SELECT 前面加 EXPLAIN …），结果拆成一行一行的文字；不支持报 explain_unsupported
+                        pub fn explain(self: Bound(Q)) ![]const []const u8 {
+                            return explain_in(self.s.a, self.s.conn, self.q, self.s.reads());
+                        }
+
+                        /// 只渲染、不执行（同 toSQL / ToQueryString）：SQL 和参数（带会话的拦截器的条件）；嵌套投影只给主查询那一条
+                        pub fn to_sql(self: Bound(Q)) !Rendered {
+                            var sel = try self.q.plan(self.s.a);
+                            sel.ic = try active(self.s.a, self.s.reads(), sel.toggle);
+                            sel.keys = self.s.keys;
+                            return select(self.s.a, d, sel);
+                        }
+
+                        /// 按条件删除（表达式删除：条件取查询的 where，选什么无所谓）：@SoftDelete 的实体同按主键删一样是标记删除；返回删了几行
+                        pub fn delete(self: Bound(Q)) !u64 {
+                            const a = self.s.a;
+                            try self.q.check_bulk();
+                            const sel = try self.q.plan(a);
+                            const w = try self.s.wctx(a, sel.toggle);
+                            const dp = try delete_where_plan(Q.Target, a, d, sel, w);
+                            const n = (try self.s.exec(w, dp.r)).affected;
+                            try self.s.event(w, .{ .kind = .delete, .table = sel.from.name, .affected = n, .soft = dp.soft });
+                            return expected(self.expect, n);
+                        }
+
+                        /// 按条件真删（不管 @SoftDelete）
+                        pub fn hard_delete(self: Bound(Q)) !u64 {
+                            var b = self;
+                            b.q = self.q.no_interceptor(soft_delete_name);
+                            return b.delete();
+                        }
+
+                        /// 按条件改、值是表达式：`db.query(from u in users where u.name == "alice" select .{ .age = u.age + 1 }).update()`——
+                        /// select 的字段名是要改的字段（实体里要有），值是 SET 的表达式（这张表自己的列、参数、函数）；返回改了几行
+                        pub fn update(self: Bound(Q)) !u64 {
+                            const E = Q.Target;
+                            comptime set_fields_check(E, Q.Row);
+                            const a = self.s.a;
+                            try self.q.check_bulk();
+                            const sel = try self.q.plan(a);
+                            const w = try self.s.wctx(a, sel.toggle);
+                            const before = try self.s.before_where(a, E, sel, w);
+                            const n = (try self.s.exec(w, try update_set_stmt(E, a, d, comptime field_names_any(Q.Row), sel, w))).affected;
+                            try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
+                            return expected(self.expect, n);
+                        }
+
+                        /// 按条件改成给的值：`db.query(from u in users where u.age < 18 select u).set(.{ .status = "minor" })`；返回改了几行
+                        pub fn set(self: Bound(Q), sets: $S) !u64 {
+                            const E = Q.Target;
+                            const a = self.s.a;
+                            try self.q.check_bulk();
+                            const sel = try self.q.plan(a);
+                            const w = try self.s.wctx(a, sel.toggle);
+                            const before = try self.s.before_where(a, E, sel, w);
+                            const n = (try self.s.exec(w, try update_where_stmt(E, a, d, sets, sel, w))).affected;
+                            try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
+                            return expected(self.expect, n);
+                        }
+
+                        /// 按条件改 JSON 列 field 的几处（json_set / jsonb_set / JSON_SET，一条 UPDATE），返回改了几行
+                        pub fn update_json(self: Bound(Q), comptime field: []const u8, edits: []const JsonEdit) !u64 {
+                            const E = Q.Target;
+                            const a = self.s.a;
+                            try self.q.check_bulk();
+                            const sel = try self.q.plan(a);
+                            const w = try self.s.wctx(a, sel.toggle);
+                            const n = (try self.s.exec(w, try update_json_stmt(E, a, d, field, edits, sel, w))).affected;
+                            try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
+                            return expected(self.expect, n);
+                        }
+                    };
+                }
+
+                // 按条件写、构建器的 expect_rows：改到的行数要正好是 n
+                fn expected(expect: ?u64, n: u64) !u64 {
+                    if (expect) |x| {
+                        if (n != x) return error.unexpected_rows;
+                    }
+                    return n;
+                }
+
+                /// db.insert(E) 给的：要写的行和选项，execute / return_id / return_entity 执行
+                pub fn Insert(E: type) type {
+                    return struct {
+                        s: Session,
+                        rows: []const E = &.{},
+                        conflict: ?UpsertOptions = null,
+                        toggle: Toggle = .{},
+                        expect: ?u64 = null,
+
+                        /// 要写的几行（一条语句写几行，参数超过方言的上限时拆成几条）
+                        pub fn values(self: Insert(E), rows: []const E) Insert(E) {
+                            var x = self;
+                            x.rows = rows;
+                            return x;
+                        }
+
+                        /// 写一行（拷进会话的分配器）
+                        pub fn value(self: Insert(E), row: E) Insert(E) {
+                            var x = self;
+                            x.rows = mem.dupe(self.s.a, E, &.{row});
+                            return x;
+                        }
+
+                        /// 主键（或 opts 里的唯一键）已经有就改成这一行的值（upsert：ON CONFLICT / ON DUPLICATE KEY）
+                        pub fn on_conflict(self: Insert(E), opts: UpsertOptions) Insert(E) {
+                            var x = self;
+                            x.conflict = opts;
+                            return x;
+                        }
+
+                        /// 这条语句关掉一个拦截器（按名字）/ 打开一个 / 按 t 开关
+                        pub fn no_interceptor(self: Insert(E), name: []const u8) Insert(E) {
+                            var x = self;
+                            x.toggle.add_skip(name);
+                            return x;
+                        }
+
+                        pub fn use_interceptor(self: Insert(E), name: []const u8) Insert(E) {
+                            var x = self;
+                            x.toggle.add_use(name);
+                            return x;
+                        }
+
+                        pub fn with_interceptors(self: Insert(E), t: Toggle) Insert(E) {
+                            var x = self;
+                            x.toggle = x.toggle.then(t);
+                            return x;
+                        }
+
+                        pub fn expect_rows(self: Insert(E), n: u64) Insert(E) {
+                            var x = self;
+                            x.expect = n;
+                            return x;
+                        }
+
+                        /// 写，返回影响的行数
+                        pub fn execute(self: Insert(E)) !u64 {
+                            const n = if (self.conflict) |o| try self.s.upsert_rows(E, self.rows, o, self.toggle) else try self.s.insert_rows(E, self.rows, self.toggle);
+                            return expected(self.expect, n);
+                        }
+
+                        /// 写一行，返回新行的主键（RETURNING 或者自增列的新值；要求实体恰好一个主键列）
+                        pub fn return_id(self: Insert(E)) !PkType(E) {
+                            if (self.rows.len != 1 or self.conflict != null) return error.returning_needs_one_plain_row;
+                            return self.s.insert_id(E, self.rows[0], self.toggle);
+                        }
+
+                        /// 写一行，读回整行（库里的默认值、@Default 的值、自增的主键；加密的列解密）
+                        pub fn return_entity(self: Insert(E)) !E {
+                            if (self.rows.len != 1 or self.conflict != null) return error.returning_needs_one_plain_row;
+                            return self.s.insert_entity(E, self.rows[0], self.toggle);
+                        }
+                    };
+                }
+
+                /// db.update(E) 给的：按主键改的行和选项；fields 不空时只改这几个字段（only）
+                pub fn Update(E: type, comptime fields: []const []const u8) type {
+                    return struct {
+                        s: Session,
+                        rows: []const E = &.{},
+                        ignore_ver: bool = false,
+                        toggle: Toggle = .{},
+                        expect: ?u64 = null,
+
+                        /// 改一行（拷进会话的分配器）
+                        pub fn entity(self: Update(E, fields), row: E) Update(E, fields) {
+                            var x = self;
+                            x.rows = mem.dupe(self.s.a, E, &.{row});
+                            return x;
+                        }
+
+                        /// 改几行：要写的列一样的合成一条 CASE … WHEN 的语句（有 @Version、only、ignore_version 的一行一条）
+                        pub fn entities(self: Update(E, fields), rows: []const E) Update(E, fields) {
+                            var x = self;
+                            x.rows = rows;
+                            return x;
+                        }
+
+                        /// 只改这几个字段（别的列不动；字段名编译期核对）
+                        pub fn only(self: Update(E, fields), comptime names: []const []const u8) Update(E, names) {
+                            return .{ .s = self.s, .rows = self.rows, .ignore_ver = self.ignore_ver, .toggle = self.toggle, .expect = self.expect };
+                        }
+
+                        /// 不管 @Version：不带版本条件、版本列不动（管理员强改、数据修复）
+                        pub fn ignore_version(self: Update(E, fields)) Update(E, fields) {
+                            var x = self;
+                            x.ignore_ver = true;
+                            return x;
+                        }
+
+                        pub fn no_interceptor(self: Update(E, fields), name: []const u8) Update(E, fields) {
+                            var x = self;
+                            x.toggle.add_skip(name);
+                            return x;
+                        }
+
+                        pub fn use_interceptor(self: Update(E, fields), name: []const u8) Update(E, fields) {
+                            var x = self;
+                            x.toggle.add_use(name);
+                            return x;
+                        }
+
+                        pub fn with_interceptors(self: Update(E, fields), t: Toggle) Update(E, fields) {
+                            var x = self;
+                            x.toggle = x.toggle.then(t);
+                            return x;
+                        }
+
+                        pub fn expect_rows(self: Update(E, fields), n: u64) Update(E, fields) {
+                            var x = self;
+                            x.expect = n;
+                            return x;
+                        }
+
+                        /// 改，返回改了几行（@Version 的实体版本对不上的行不算）
+                        pub fn execute(self: Update(E, fields)) !u64 {
+                            var n: u64 = 0;
+                            if (comptime fields.len != 0) {
+                                for r in self.rows { n += try self.s.update_fields(E, r, fields, self.toggle); }
+                            } else if (self.rows.len > 1 and !self.ignore_ver) {
+                                n = try self.s.update_rows(E, self.rows, self.toggle);
+                            } else {
+                                for r in self.rows { n += try self.s.update_row(E, r, self.toggle, self.ignore_ver); }
+                            }
+                            return expected(self.expect, n);
+                        }
+                    };
+                }
+
+                /// db.delete(E) 给的：按主键删的行和选项
+                pub fn Delete(E: type) type {
+                    return struct {
+                        s: Session,
+                        rows: []const E = &.{},
+                        really: bool = false, // hard()：真删
+                        toggle: Toggle = .{},
+                        expect: ?u64 = null,
+
+                        pub fn entity(self: Delete(E), row: E) Delete(E) {
+                            var x = self;
+                            x.rows = mem.dupe(self.s.a, E, &.{row});
+                            return x;
+                        }
+
+                        pub fn entities(self: Delete(E), rows: []const E) Delete(E) {
+                            var x = self;
+                            x.rows = rows;
+                            return x;
+                        }
+
+                        /// 真删：不管 @SoftDelete
+                        pub fn hard(self: Delete(E)) Delete(E) {
+                            var x = self;
+                            x.really = true;
+                            return x;
+                        }
+
+                        pub fn no_interceptor(self: Delete(E), name: []const u8) Delete(E) {
+                            var x = self;
+                            x.toggle.add_skip(name);
+                            return x;
+                        }
+
+                        pub fn use_interceptor(self: Delete(E), name: []const u8) Delete(E) {
+                            var x = self;
+                            x.toggle.add_use(name);
+                            return x;
+                        }
+
+                        pub fn with_interceptors(self: Delete(E), t: Toggle) Delete(E) {
+                            var x = self;
+                            x.toggle = x.toggle.then(t);
+                            return x;
+                        }
+
+                        pub fn expect_rows(self: Delete(E), n: u64) Delete(E) {
+                            var x = self;
+                            x.expect = n;
+                            return x;
+                        }
+
+                        /// 删，返回删了几行（@SoftDelete 的是标记删除）
+                        pub fn execute(self: Delete(E)) !u64 {
+                            var n: u64 = 0;
+                            for r in self.rows { n += try self.s.delete_row(E, r, self.toggle, self.really); }
+                            return expected(self.expect, n);
+                        }
+                    };
+                }
+
+                /// 事务（Session.begin、Tx.savepoint 给的）：commit 以后才做 after_commit 登记的事；没提交就 rollback（放在 defer 里）
+                pub const Tx = struct {
+                    a: mem.Allocator,
+                    session: Session,
+                    hooks: *TxHooks,
+                    depth: u32 = 0, // 0 是最外层；> 0 是第几层 savepoint
+                    name: []const u8 = "",
+                    closed: bool = false,
+                    next_savepoint: u32 = 0,
+
+                    /// 嵌套：SAVEPOINT。返回的 Tx 提交 = RELEASE，回滚 = ROLLBACK TO（只回到这里，外层照常）
+                    pub fn savepoint(self: *Tx) !Tx {
+                        if (self.closed) return error.tx_closed;
+                        self.next_savepoint += 1;
+                        const name = fmt.alloc_print(self.a, $"bsl_sp_{self.depth + 1}_{self.next_savepoint}");
+                        try self.command($"savepoint {name}");
+                        const h = mem.create(self.a, TxHooks);
+                        h.* = TxHooks.init(self.a, self.hooks);
+                        var s = self.session;
+                        s.hooks = h;
+                        return .{ .a = self.a, .session = s, .hooks = h, .depth = self.depth + 1, .name };
+                    }
+
+                    /// 提交：最外层 COMMIT 以后做 after_commit 登记的事（都做完再报第一个错误）；savepoint 是 RELEASE，要做的事交给外一层
+                    pub fn commit(self: *Tx) !void {
+                        if (self.closed) return error.tx_closed;
+                        self.closed = true;
+                        if (self.depth == 0) {
+                            try self.session.conn.command("commit");
+                            return self.hooks.run_commit();
+                        }
+                        try self.command($"release savepoint {self.name}");
+                        self.hooks.merge_up();
+                    }
+
+                    /// 回滚：没提交过才做（放在 defer 里）；错误吞掉，回滚以后做 after_rollback 登记的事
+                    pub fn rollback(self: *Tx) void {
+                        if (self.closed) return;
+                        self.closed = true;
+                        if (self.depth == 0) {
+                            self.session.conn.command("rollback") catch {};
+                        } else {
+                            self.command($"rollback to savepoint {self.name}") catch {};
+                        }
+                        self.hooks.run_rollback();
+                    }
+
+                    pub fn after_commit(self: *Tx, f: Fn() !void) void {
+                        self.hooks.after_commit(f);
+                    }
+
+                    pub fn after_rollback(self: *Tx, f: Fn() !void) void {
+                        self.hooks.after_rollback(f);
+                    }
+
+                    /// 锁住主键是 key 的那一行直到事务结束，返回这一行在不在：并发改同一行的事务在这里排队（聚合根先锁再读改写）。
+                    /// 有行锁的库 SELECT … FOR UPDATE；SQLite 把主键写回自己（UPDATE 拿写锁）。不经拦截器、不动版本列
+                    pub fn lock(self: *Tx, E: type, key: PkType(E)) !bool {
+                        if (self.closed) return error.tx_closed;
+                        const meta = MetaOf(E).get();
+                        if (meta.pk.len != 1) return error.lock_needs_single_pk;
+                        const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
+                        const where = bin(self.a, .eq, col_ref(pk), .{ .value = value_of(key) });
+                        switch (d.row_lock) {
+                            .for_update => {
+                                const r = try select(self.a, d, .{ .items = &.{.{ .expr = int_lit(1) }}, .from = .{ .name = meta.table }, .where = where });
+                                const rows = try all_rendered(self.a, self.session.conn, .{ .sql = fmt.alloc_print(self.a, $"{r.sql} FOR UPDATE"), .params = r.params }, i64);
+                                return rows.len > 0;
+                            },
+                            .write_back => {
+                                const assigns = [_]Assign{.{ .column = pk, .value = col_ref(pk) }};
+                                const r = try render.update(self.a, d, .{ .table = .{ .name = meta.table }, .sets = assigns[0..], .where = where });
+                                return (try run_rendered(self.session.conn, r)).affected > 0;
+                            },
+                        }
+                    }
+
+                    fn command(self: *Tx, text: fmt.Interp) !void {
+                        try self.session.conn.command(fmt.alloc_print(self.a, text));
+                    }
+                };
             };
         }
 
-        /// 事务（Session.begin、Tx.savepoint 给的）：commit 以后才做 after_commit 登记的事；没提交就 rollback（放在 defer 里）
-        pub const Tx = struct {
-            a: mem.Allocator,
-            session: Session,
-            hooks: *TxHooks,
-            depth: u32 = 0, // 0 是最外层；> 0 是第几层 savepoint
-            name: []const u8 = "",
-            closed: bool = false,
-            next_savepoint: u32 = 0,
-
-            /// 嵌套：SAVEPOINT。返回的 Tx 提交 = RELEASE，回滚 = ROLLBACK TO（只回到这里，外层照常）
-            pub fn savepoint(self: *Tx) !Tx {
-                if (self.closed) return error.tx_closed;
-                self.next_savepoint += 1;
-                const name = fmt.alloc_print(self.a, $"bsl_sp_{self.depth + 1}_{self.next_savepoint}");
-                try self.command($"savepoint {name}");
-                const h = mem.create(self.a, TxHooks);
-                h.* = TxHooks.init(self.a, self.hooks);
-                var s = self.session;
-                s.hooks = h;
-                return .{ .a = self.a, .session = s, .hooks = h, .depth = self.depth + 1, .name };
-            }
-
-            /// 提交：最外层 COMMIT 以后做 after_commit 登记的事（都做完再报第一个错误）；savepoint 是 RELEASE，要做的事交给外一层
-            pub fn commit(self: *Tx) !void {
-                if (self.closed) return error.tx_closed;
-                self.closed = true;
-                if (self.depth == 0) {
-                    try self.session.conn.command("commit");
-                    return self.hooks.run_commit();
-                }
-                try self.command($"release savepoint {self.name}");
-                self.hooks.merge_up();
-            }
-
-            /// 回滚：没提交过才做（放在 defer 里）；错误吞掉，回滚以后做 after_rollback 登记的事
-            pub fn rollback(self: *Tx) void {
-                if (self.closed) return;
-                self.closed = true;
-                if (self.depth == 0) {
-                    self.session.conn.command("rollback") catch {};
-                } else {
-                    self.command($"rollback to savepoint {self.name}") catch {};
-                }
-                self.hooks.run_rollback();
-            }
-
-            pub fn after_commit(self: *Tx, f: Fn() !void) void {
-                self.hooks.after_commit(f);
-            }
-
-            pub fn after_rollback(self: *Tx, f: Fn() !void) void {
-                self.hooks.after_rollback(f);
-            }
-
-            /// 锁住主键是 key 的那一行直到事务结束，返回这一行在不在：并发改同一行的事务在这里排队（聚合根先锁再读改写）。
-            /// 有行锁的库 SELECT … FOR UPDATE；SQLite 把主键写回自己（UPDATE 拿写锁）。不经拦截器、不动版本列
-            pub fn lock(self: *Tx, E: type, key: PkType(E)) !bool {
-                if (self.closed) return error.tx_closed;
-                const meta = MetaOf(E).get();
-                if (meta.pk.len != 1) return error.lock_needs_single_pk;
-                const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
-                const where = bin(self.a, .eq, col_ref(pk), .{ .value = value_of(key) });
-                switch (d.row_lock) {
-                    .for_update => {
-                        const r = try select(self.a, d, .{ .items = &.{.{ .expr = int_lit(1) }}, .from = .{ .name = meta.table }, .where = where });
-                        const rows = try all_rendered(self.a, self.session.conn, .{ .sql = fmt.alloc_print(self.a, $"{r.sql} FOR UPDATE"), .params = r.params }, i64);
-                        return rows.len > 0;
-                    },
-                    .write_back => {
-                        const assigns = [_]Assign{.{ .column = pk, .value = col_ref(pk) }};
-                        const r = try render.update(self.a, d, .{ .table = .{ .name = meta.table }, .sets = assigns[0..], .where = where });
-                        return (try run_rendered(self.session.conn, r)).affected > 0;
-                    },
-                }
-            }
-
-            fn command(self: *Tx, text: fmt.Interp) !void {
-                try self.session.conn.command(fmt.alloc_print(self.a, text));
-            }
-        };
+        // 读的出口要的会话的部分（拦截器、开关、数据密钥）：不随关系图变，辅助函数不必跟着泛型
+        const Reads = struct { interceptors: []const Interceptor, toggle: Toggle, keys: []const DataKey };
 
         /// 会话的选项
         pub const SessionOptions = struct { interceptors: []const Interceptor = &.{}, keys: []const DataKey = &.{} };
-
-
-
-
 
         fn reload(a: mem.Allocator, conn: *C, E: type, id: PkType(E), w: WriteCtx) !E {
             const sel = try key_select(E, a, id, w);
@@ -1040,16 +1038,6 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             }
             return (r.last_insert_id ?? return error.no_insert_id) as PkType(E);
         }
-
-
-
-
-
-
-
-
-
-
 
         /// 嵌套投影要的（fetch_nested）：方言，和“每行解码成 Row 再读后面的键列”
         pub const Ops = struct {
@@ -1077,9 +1065,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             }
         };
 
-
-
-        fn stream_in(a: mem.Allocator, conn: *C, q: $Q, s: ?*const Session, keys: []const DataKey) !RowStream(C.Rows, Q.Row) {
+        fn stream_in(a: mem.Allocator, conn: *C, q: $Q, s: ?Reads, keys: []const DataKey) !RowStream(C.Rows, Q.Row) {
             comptime {
                 if (Q.has_nested) #compile_error("stream: a query with a nested projection is read with fetch");
             }
@@ -1096,7 +1082,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return .{ .a, .cur = try conn.cursor(r.sql, r.params), .cols, .keys, .single_json = sel.items.len == 1 and sel.items[0].json, .report = if (s != null) ic else null, .r, .t0 };
         }
 
-        fn fetch_in(a: mem.Allocator, conn: *C, q: $Q, s: ?*const Session, keys: []const DataKey) ![]Q.Row {
+        fn fetch_in(a: mem.Allocator, conn: *C, q: $Q, s: ?Reads, keys: []const DataKey) ![]Q.Row {
             var sel = try q.plan(a);
             const ic = try active(a, s, sel.toggle);
             if (Q.has_nested) return fetch_nested(Ops, a, conn, q, ic);
@@ -1106,7 +1092,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         }
 
         // 会话上的拦截器叠上这条查询自己的开关
-        fn active(a: mem.Allocator, s: ?*const Session, t: Toggle) !*Active {
+        fn active(a: mem.Allocator, s: ?Reads, t: Toggle) !*Active {
             const ic = mem.create(a, Active);
             ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(t) } else .{ .toggle = t };
             try ic.check();
@@ -1126,8 +1112,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return rows;
         }
 
-
-        fn explain_in(a: mem.Allocator, conn: *C, q: $Q, s: ?*const Session) ![]const []const u8 {
+        fn explain_in(a: mem.Allocator, conn: *C, q: $Q, s: ?Reads) ![]const []const u8 {
             const pre = d.explain ?? return error.explain_unsupported;
             var sel = try q.plan(a);
             sel.ic = try active(a, s, sel.toggle);
@@ -1149,8 +1134,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return out.to_owned_slice();
         }
 
-
-        fn page_in(a: mem.Allocator, conn: *C, q: $Q, index: u64, size: u64, s: ?*const Session, keys: []const DataKey) !Page(Q.Row) {
+        fn page_in(a: mem.Allocator, conn: *C, q: $Q, index: u64, size: u64, s: ?Reads, keys: []const DataKey) !Page(Q.Row) {
             if (index == 0 or size == 0) return error.page_out_of_range;
             var csel = try q.plan_count(a);
             const ic = try active(a, s, csel.toggle);
@@ -1179,19 +1163,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return out.to_owned_slice();
         }
 
-
-
-
-
-
-
         fn find_in(a: mem.Allocator, conn: *C, E: type, key: PkType(E), w: WriteCtx) !?E {
             const sel = try key_select(E, a, key, w);
             const rows = try all_decrypted(a, conn, try select(a, d, sel), E, sel.items, w.keys);
             return if (rows.len > 0) rows[0] else null;
         }
-
-
     };
 }
 

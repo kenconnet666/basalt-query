@@ -2,6 +2,7 @@
 import std.core.testing;
 import std.core.mem;
 import sqlite;
+import query;
 import query.{Pk, Auto, Table, has_many, belongs_to};
 
 @Table(.{ .name = "ch_users" })
@@ -28,7 +29,7 @@ const ChPost = struct {
     };
 };
 
-fn seed(db: *const A.Session) !void {
+fn seed(db: *const A.SessionOf(query.NoSchema)) !void {
     try db.create_table(ChUser);
     try db.create_table(ChPost);
     _ = try db.insert(ChUser).values(&.{
@@ -49,7 +50,7 @@ test "链式：where / order_by / then_by / select、出口、join、group_by、
     const a = arena.allocator();
     var conn = try sqlite.Db.open(":memory:");
     defer conn.close();
-    const db = session(a, &conn);
+    const db = session(query.NoSchema, a, &conn);
     try seed(&db);
 
     const min_age: i32 = 18;
