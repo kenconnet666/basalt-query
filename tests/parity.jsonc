@@ -21,5 +21,8 @@
   "packages/test/test/filter-by.test.ts::区间：任一端为空不限": { "status": "ported", "ours": "sqlite/schema_test.bsl 按输入对象筛选", "note": "(f.min == null or u.age >= f.min.!) and (f.max == null or u.age <= f.max.!)：同一个写法" },
   "packages/test/test/compose.test.ts::mergeSchemas：两组的实体、各自的导航与跨组导航都能用": { "status": "ported", "ours": "sqlite/schema_test.bsl 两组关系图合成一组", "note": "query.Merge(Accounts, Content)" },
   "packages/test/test/compose.test.ts::mount：在已有的 Db 上挂另一组，共用事务": { "status": "ported", "ours": "sqlite/schema_test.bsl 换一张关系图", "note": "db.with_schema(query.Merge(…))：同一个连接、事务；挂的时候补的关系写进合成的那组（Merge 的第二个参数）" },
-  "packages/test/test/compose.test.ts::重名在调用处就报类型错误，运行时也拦住": { "status": "ported", "ours": "", "note": "两组的图里有同一个实体是编译错误（query.Merge 里 #compile_error）" }
+  "packages/test/test/compose.test.ts::重名在调用处就报类型错误，运行时也拦住": { "status": "ported", "ours": "", "note": "两组的图里有同一个实体是编译错误（query.Merge 里 #compile_error）" },
+  "packages/test/test/path.test.ts::一对多的直达关系：count、any、toList 与普通导航一样用": { "status": "ported", "ours": "sqlite/schema_test.bsl 直达关系", "note": "query.path(Post, query.via(.users, .posts))：count / any / 嵌套投影" },
+  "packages/test/test/path.test.ts::经几条路径到达同一个目标只算一次": { "status": "ported", "ours": "sqlite/schema_test.bsl 直达关系", "note": "外层从目标表出发、路径是 EXISTS 条件；嵌套投影用 DISTINCT" },
+  "packages/test/test/path.test.ts::多对一的直达关系等同于一段段访问导航，共用同样的 JOIN": { "status": "ported", "ours": "sqlite/schema_test.bsl 直达关系", "note": "段段多对一的像多对一一样点列，JOIN 和一段段点的共用" }
 }

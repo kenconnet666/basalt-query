@@ -35,14 +35,22 @@ pub const UserRole = query.Entity(query.table("sc_user_roles").fields(.{
 }));
 
 pub const App = query.Schema(.{ Company, User, Post, Role, UserRole }, .{
-    .Company = .{ .users = query.many(User, .{ .to = .company_id }) },
+    .Company = .{
+        .users = query.many(User, .{ .to = .company_id }),
+        .posts = query.path(Post, query.via(.users, .posts)), // 直达：公司的人写的帖子
+    },
     .User = .{
         .company = query.one(Company, .{ .from = .company_id }),
         .posts = query.many(Post, .{ .to = .user_id }),
         .latest = query.one_of_many(Post, .{ .to = .user_id, .order_by = .id, .descending = true }),
         .roles = query.many_to_many(Role, .{ .through = UserRole, .through_from = .user_id, .through_to = .role_id }),
+        .peers = query.path(User, query.via(.roles, .users)), // 有共同角色的人（含自己）：两段多对多
     },
-    .Post = .{ .author = query.one(User, .{ .from = .user_id }) },
+    .Role = .{ .users = query.many_to_many(User, .{ .through = UserRole, .through_from = .role_id, .through_to = .user_id }) },
+    .Post = .{
+        .author = query.one(User, .{ .from = .user_id }),
+        .company = query.path(Company, query.via(.author, .company)), // 段段多对一：像多对一一样点列
+    },
 });
 
 fn seed(db: *const A.SessionOf(App)) !void {
@@ -197,4 +205,22 @@ test "换一张关系图（对照 mount）：同一个事务" {
     const before = try base.from(Post).count();
     try draft_in_tx(&base, before);
     try #expect(try base.from(Post).count() == before); // 挂上去的那一组写的也一起回滚了
+}
+
+test "直达关系（path）：一对多的 count / 嵌套投影、多对一的点列、经几条路到同一个人只算一次" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+
+    const per_company = try db.from(Company).select(|c| => .{ .name = c.name, .n = c.posts.count(), .titles = c.posts.order_by(|p| => p.title).select(|p| => p.title) }).to_list();
+    try #expect(per_company.len == 1 and per_company[0].n == 2 and per_company[0].titles.items.len == 2 and per_company[0].titles.items[0] == "a1");
+    try #expect(try db.from(Company).where(|c| => c.posts.any(|p| => p.title == "b1")).count() == 0);
+    const acme_posts = try db.from(Post).where(|p| => p.company.name == "acme").order_by(|p| => p.id).select(|p| => p.title).to_list();
+    try #expect(acme_posts.len == 2 and acme_posts[1] == "a2");
+    const peers = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .n = u.peers.count() }).to_list();
+    try #expect(peers[0].n == 2 and peers[1].n == 2); // ada：admin、dev 两条路都到 ada 自己，只算一次
 }

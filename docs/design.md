@@ -124,7 +124,7 @@ const User = struct {
 | `has_one(Profile, .{ .to = &.{"user_id"} })` | 一对一：它有个外键指向我 | 对方（`to`） | `from` = 我的主键 | `?Profile` |
 | `has_many(Post, .{ .to = &.{"user_id"} })` | 一对多 | 对方（`to`） | `from` = 我的主键 | 一串 `Post`（查询里 `from p in u.posts`、`u.posts.count()`） |
 | `many_to_many(Role, .{ .through = UserRole, .through_from = &.{"user_id"}, .through_to = &.{"role_id"} })` | 多对多，经中间表（它也是个实体，常常是复合主键） | 中间表 | `from` / `to` = 两边的主键 | 一串 `Role` |
-| `path(Menu, .{ .roles, .menus })`（后做） | 直达：沿着已有的导航一路走到目标 | — | — | 同最后一段；经过一对多就去重（DISTINCT 的桥） |
+| `query.path(Menu, query.via(.roles, .menus))` | 直达：沿着已有的导航一路走到目标（段段多对一的像多对一一样点列、共用 JOIN；有一对多 / 多对多的段时 any / count / 嵌套投影，经几条路到同一行只算一次） | — | — | 同最后一段 |
 
 - **复合外键**：`.from = &.{ "tenant_id", "id" }`、`.to = &.{ "tenant_id", "member_id" }`，两边个数必须一样（编译期检查，不一样是编译错误），按位置一一对应。
 - **带固定条件**：`has_many(Post, .{ .to = &.{"user_id"}, .where = big_posts })`，条件是个函数（和 5.3 的可复用条件同一种），进 `ON`（`LEFT JOIN` 因此不会丢主表的行）；

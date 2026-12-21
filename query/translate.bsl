@@ -221,7 +221,14 @@ const Tr = struct {
 
     // 沿一个关系走一步：belongs_to / has_one 连一张表（LEFT JOIN，只连一次）；has_many 要用 exists / count，不能这样走
     fn navigate(self: *Tr, base: Entity, r: *const RelMeta) !Entity {
-        if (r.kind == .has_many or r.kind == .many_to_many or r.kind == .path) return error.unsupported_navigation;
+        if (r.kind == .path) { // 直达：一段段走（段段都要是多对一 / 一对一；JOIN 和直接点导航的共用）
+            var cur = base;
+            for seg in r.path {
+                cur = try self.navigate(cur, cur.meta.rel(seg) ?? return error.unknown_member);
+            }
+            return cur;
+        }
+        if (r.kind == .has_many or r.kind == .many_to_many) return error.unsupported_navigation;
         for s in self.seen.items {
             if (s.base == base.alias and s.rel == r.name) return .{ .alias = s.alias, .meta = r.target() };
         }
@@ -316,7 +323,7 @@ const Tr = struct {
             else => return error.not_an_entity,
         };
         const r = base.meta.rel(rd.rel) ?? return error.unknown_member;
-        if (r.kind != .has_many and r.kind != .many_to_many) return error.unsupported_navigation;
+        if (r.kind != .has_many and r.kind != .many_to_many and r.kind != .path) return error.unsupported_navigation;
         const target = r.target();
         // many_to_many：子查询从中间表出发，再连上目标表（EXISTS (select 1 from 中间表 t1 join 目标 t2 on … where t1.through_from = 基.from …)）
         const mid_alias = alias_name(self.a, self.next_alias);
@@ -328,7 +335,9 @@ const Tr = struct {
         var cond: ?Expr = null;
         var mid_join: ?Join = null;
         var i: usize = 0;
-        if (r.kind == .many_to_many) {
+        if (r.kind == .path) {
+            cond = try self.path_cond(base, r, alias, target);
+        } else if (r.kind == .many_to_many) {
             const mid = r.through.!();
             var on: ?Expr = null;
             while (i < r.through_to.len) {
@@ -383,6 +392,63 @@ const Tr = struct {
         self.seen.items = self.seen.items[0..seen_at];
         self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
         return if (rd.kind == .exists) exists(self.a, sel, false) else subquery(self.a, sel);
+    }
+
+    // 直达关系的条件：EXISTS (SELECT 1 FROM 第一段 s0 [JOIN 中间表] JOIN 第二段 s1 ON … WHERE s0 连着父行 AND 最后一段的主键 = 目标 t 的主键)；
+    // 经几条路到同一行只算一次（外层从目标表出发，路径只当条件）。中间各段的拦截器条件照常
+    fn path_cond(self: *Tr, base: Entity, r: *const RelMeta, t_alias: []const u8, target: *const Meta) !Expr {
+        const a = self.a;
+        var cur = base;
+        var from: ?TableRef = null;
+        var joins = List(Join).init(a);
+        var where: ?Expr = null;
+        for seg in r.path {
+            const s = cur.meta.rel(seg) ?? return error.unknown_member;
+            if (s.kind == .path) return error.unsupported_navigation;
+            const nt = s.target();
+            const na = alias_name(a, self.next_alias);
+            self.next_alias += 1;
+            if (s.kind == .many_to_many) {
+                const mid = s.through.!();
+                const ma = alias_name(a, self.next_alias);
+                self.next_alias += 1;
+                var up: ?Expr = null; // 中间表连着上一段
+                for c, k in s.through_from, [0..) {
+                    up = and_live(a, up, bin(a, .eq, col_of(ma, column_of(mid, c)), col_of(cur.alias, column_of(cur.meta, if (s.from.len > k) s.from[k] else cur.meta.pk[k]))));
+                }
+                var down: ?Expr = null; // 这一段的表连着中间表
+                for c, k in s.through_to, [0..) {
+                    down = and_live(a, down, bin(a, .eq, col_of(na, column_of(nt, if (s.to.len > k) s.to[k] else nt.pk[k])), col_of(ma, column_of(mid, c))));
+                }
+                if (from == null) {
+                    from = .{ .name = mid.table, .alias = ma };
+                    where = and_live(a, where, up);
+                } else {
+                    joins.push(.{ .kind = .inner, .table = .{ .name = mid.table, .alias = ma }, .on = up.! });
+                }
+                joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .alias = na }, .on = down.! });
+            } else {
+                var on: ?Expr = null; // 外键那一边没写的是自己的主键（同 navigate）
+                const n = s.from.len.max(s.to.len);
+                for k in [0..n) {
+                    on = and_live(a, on, bin(a, .eq, col_of(cur.alias, column_of(cur.meta, if (s.from.len > k) s.from[k] else cur.meta.pk[k])), col_of(na, column_of(nt, if (s.to.len > k) s.to[k] else nt.pk[k]))));
+                }
+                if (from == null) {
+                    from = .{ .name = nt.table, .alias = na };
+                    where = and_live(a, where, on);
+                } else {
+                    joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .alias = na }, .on = on.! });
+                }
+            }
+            where = and_live(a, where, hook_skipping(a, nt, na, s.skip_interceptors));
+            cur = .{ .alias = na, .meta = nt };
+        }
+        if (cur.meta != target) return error.unsupported_navigation; // 走到的不是声明的目标
+        for p in target.pk {
+            where = and_live(a, where, bin(a, .eq, col_of(cur.alias, column_of(target, p)), col_of(t_alias, column_of(target, p))));
+        }
+        const sel = Select{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = int_lit(1) }}), .from = from.!, .joins = joins.to_owned_slice(), .where = where };
+        return exists(a, sel, false);
     }
 
     // JSON 数组的 any / count（对照 easy-query-ts 的 jsonSome）：数组的元素当表，lambda 的参数是元素（元素的 JSON 在 alias.value 里）——
@@ -738,6 +804,7 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     if (owner.kind != .var_) return error.unsupported_nested_owner;
     const root = try var_meta(tree, owner.n); // 关系的基：主查询的实体，或者外一层嵌套投影的目标实体（两层）
     const r = root.rel(term.rel) ?? return error.unknown_member;
+    if (r.kind == .path) return plan_nested_path(a, &t, root, r, term, keys);
     if (r.kind != .has_many and r.kind != .many_to_many) return error.unsupported_navigation;
     const m2m = r.kind == .many_to_many;
     // 外键列：一对多是目标表里的 to；多对多是中间表里指向父键的 through_from
@@ -790,6 +857,87 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
         .order = order.to_owned_slice(),
         .auto_alias = true,
     };
+}
+
+// 直达关系的嵌套投影：从第一段往前一段段连到目标（第一段要是一对多 / 多对多：它指向父行的那一列当外键，IN 父行的键），
+// 选目标的列 + 外键；经几条路到同一行只要一行（DISTINCT）
+fn plan_nested_path(a: mem.Allocator, t: *Tr, root: *const Meta, r: *const RelMeta, term: NestedTerm, keys: []const Value) !Select {
+    var cur_meta = root;
+    var cur_alias: []const u8 = "";
+    var from: ?TableRef = null;
+    var joins = List(Join).init(a);
+    var fk: ?Expr = null;
+    for seg, si in r.path, [0..) {
+        const s = cur_meta.rel(seg) ?? return error.unknown_member;
+        if (s.kind == .path) return error.unsupported_navigation;
+        const nt = s.target();
+        const na = alias_name(a, t.next_alias);
+        t.next_alias += 1;
+        if (si == 0) { // 第一段：外键在它这边（一对多的 to、多对多中间表的 through_from）
+            if (s.kind == .has_many) {
+                if (s.to.len != 1) return error.nested_needs_single_pk;
+                from = .{ .name = nt.table, .alias = na };
+                fk = col_of(na, column_of(nt, s.to[0]));
+            } else if (s.kind == .many_to_many) {
+                if (s.through_from.len != 1 or s.through_to.len != 1) return error.nested_needs_single_pk;
+                const mid = s.through.!();
+                const ma = alias_name(a, t.next_alias);
+                t.next_alias += 1;
+                from = .{ .name = mid.table, .alias = ma };
+                fk = col_of(ma, column_of(mid, s.through_from[0]));
+                joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .alias = na }, .on = bin(a, .eq, col_of(na, column_of(nt, if (s.to.len > 0) s.to[0] else nt.pk[0])), col_of(ma, column_of(mid, s.through_to[0]))) });
+            } else {
+                return error.unsupported_navigation; // 第一段是多对一：按父行的键取不了，直接点导航
+            }
+        } else if (s.kind == .many_to_many) {
+            const mid = s.through.!();
+            const ma = alias_name(a, t.next_alias);
+            t.next_alias += 1;
+            var up: ?Expr = null;
+            for c, k in s.through_from, [0..) {
+                up = and_live(a, up, bin(a, .eq, col_of(ma, column_of(mid, c)), col_of(cur_alias, column_of(cur_meta, if (s.from.len > k) s.from[k] else cur_meta.pk[k]))));
+            }
+            var down: ?Expr = null;
+            for c, k in s.through_to, [0..) {
+                down = and_live(a, down, bin(a, .eq, col_of(na, column_of(nt, if (s.to.len > k) s.to[k] else nt.pk[k])), col_of(ma, column_of(mid, c))));
+            }
+            joins.push(.{ .kind = .inner, .table = .{ .name = mid.table, .alias = ma }, .on = up.! });
+            joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .alias = na }, .on = down.! });
+        } else {
+            var on: ?Expr = null;
+            const n = s.from.len.max(s.to.len);
+            for k in [0..n) {
+                on = and_live(a, on, bin(a, .eq, col_of(cur_alias, column_of(cur_meta, if (s.from.len > k) s.from[k] else cur_meta.pk[k])), col_of(na, column_of(nt, if (s.to.len > k) s.to[k] else nt.pk[k]))));
+            }
+            joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .alias = na }, .on = on.! });
+        }
+        cur_meta = nt;
+        cur_alias = na;
+    }
+    t.bound.push(.{ .var_ = term.var_, .ent = .{ .alias = cur_alias, .meta = cur_meta } });
+    var items = List(SelectItem).init(a);
+    for n in term.select {
+        items.push(.{ .expr = try t.expr(n) });
+    }
+    items.push(.{ .expr = fk.! });
+    const key_exprs = mem.alloc(a, Expr, keys.len);
+    for k, i in keys, [0..) {
+        key_exprs[i] = .{ .value = k };
+    }
+    var where: Expr = in_list(a, fk.!, key_exprs, false);
+    for n in term.wheres {
+        where = bin(a, .and_, where, try t.expr(n));
+    }
+    where = and_live(a, where, hook_skipping(a, cur_meta, cur_alias, r.skip_interceptors)).!;
+    var order = List(Order).init(a);
+    for o in term.orders {
+        order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });
+    }
+    for j in t.joins.items {
+        joins.push(j);
+    }
+    if (term.limit != 0) return error.unsupported_navigation; // 直达关系上每个父行取前 n 条：以后再做
+    return .{ .items = items.to_owned_slice(), .from = from.!, .joins = joins.to_owned_slice(), .where = where, .order = order.to_owned_slice(), .auto_alias = true, .distinct_rows = true };
 }
 
 // 范围变量 n 的实体：0 是主查询的；嵌套投影的变量是它那一项的关系的目标（外一层的再往上找）
@@ -875,12 +1023,24 @@ fn resolve(tree: *const Tree, bound: *[8]?*const Meta, jb: *const [8]bool, n: u3
         if (m.field(node.s)) |f| return .{ .meta = null, .code = 0, .json = f.json };
         if (m.embedded(node.s)) return .{ .meta = m, .code = 0, .embed = node.s };
         if (m.rel(node.s)) |r| {
-            if (r.kind == .has_many or r.kind == .many_to_many or r.kind == .path) return .{ .meta = null, .code = 4 };
+            if (r.kind == .has_many or r.kind == .many_to_many) return .{ .meta = null, .code = 4 };
+            if (r.kind == .path and !path_to_one(m, r)) return .{ .meta = null, .code = 4 };
             return .{ .meta = r.target(), .code = 0 };
         }
         return .{ .meta = null, .code = 1 };
     }
     return .{ .meta = null, .code = 2 };
+}
+
+// 直达关系是不是段段都是多对一 / 一对一（能像多对一一样点列）
+fn path_to_one(m: *const Meta, r: *const RelMeta) bool {
+    var cur = m;
+    for seg in r.path {
+        const s = cur.rel(seg) ?? return false;
+        if (s.kind == .has_many or s.kind == .many_to_many or s.kind == .path) return false;
+        cur = s.target();
+    }
+    return true;
 }
 
 /// 编译期校验一棵树（tree.vars 已经填好各范围变量的实体）：字段名、关系名、导航的方式对不对。不分配，编译期能跑。
@@ -901,7 +1061,7 @@ pub fn check_tree(tree: *const Tree) u8 {
             if (owner.code != 0) return owner.code;
             const m = owner.meta ?? return 2;
             const r = m.rel(term.rel) ?? return 1;
-            if (r.kind != .has_many and r.kind != .many_to_many) return 4;
+            if (r.kind != .has_many and r.kind != .many_to_many and r.kind != .path) return 4;
             if (term.var_ < 8) bound[term.var_ as usize] = r.target();
         }
         for term in tree.scalars {
@@ -910,7 +1070,7 @@ pub fn check_tree(tree: *const Tree) u8 {
             if (owner.code != 0) return owner.code;
             const m = owner.meta ?? return 2;
             const r = m.rel(term.rel) ?? return 1;
-            if (r.kind != .has_many and r.kind != .many_to_many) return 4;
+            if (r.kind != .has_many and r.kind != .many_to_many and r.kind != .path) return 4;
             if (term.var_ < 8) bound[term.var_ as usize] = r.target();
         }
         for node in tree.nodes {
@@ -924,7 +1084,7 @@ pub fn check_tree(tree: *const Tree) u8 {
             }
             const m = owner.meta ?? return 2;
             const r = m.rel(node.s) ?? return 1;
-            if (r.kind != .has_many and r.kind != .many_to_many) return 4;
+            if (r.kind != .has_many and r.kind != .many_to_many and r.kind != .path) return 4;
             if (node.n < 8) bound[node.n as usize] = r.target();
         }
     }

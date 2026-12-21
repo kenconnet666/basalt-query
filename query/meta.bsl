@@ -27,6 +27,7 @@ pub const RelMeta = struct {
     skip_interceptors: []const []const u8 = &.{}, // 沿这个关系读目标表时关掉的拦截器
     order_by: []const []const u8 = &.{}, // one_of_many：按这几个字段排序取第一行
     descending: bool = false,
+    path: []const []const u8 = &.{}, // path：沿着这几个关系走到目标
 };
 
 pub const Meta = struct {
@@ -359,6 +360,7 @@ fn build_rels(G: type, E: type) [comptime rel_count(G, E)]RelMeta {
                 .skip_interceptors = r.skip_interceptors,
                 .order_by = r.order_by,
                 .descending = r.descending,
+                .path = r.path,
             };
         }
     }

@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 286 |
+| 待移植 | 283 |
 | 重写 | 31 |
 | 暂缓 | 80 |
 | 不适合 | 15 |
-| 已移植 | 18 |
+| 已移植 | 21 |
 
 ## 按区域
 
@@ -50,8 +50,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 1 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 10 | query.Merge(Accounts, Content) |
-| 核心 | 待移植 | 91 |  |
+| 核心 | 已移植 | 13 | query.Merge(Accounts, Content) |
+| 核心 | 待移植 | 88 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -646,9 +646,9 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: path relations / 一对多的直达关系：count、any、toList 与普通导航一样用 | 待移植 |  |  |
-| sqlite: path relations / 经几条路径到达同一个目标只算一次 | 待移植 |  |  |
-| sqlite: path relations / 多对一的直达关系等同于一段段访问导航，共用同样的 JOIN | 待移植 |  |  |
+| sqlite: path relations / 一对多的直达关系：count、any、toList 与普通导航一样用 | 已移植 | sqlite/schema_test.bsl 直达关系 | query.path(Post, query.via(.users, .posts))：count / any / 嵌套投影 |
+| sqlite: path relations / 经几条路径到达同一个目标只算一次 | 已移植 | sqlite/schema_test.bsl 直达关系 | 外层从目标表出发、路径是 EXISTS 条件；嵌套投影用 DISTINCT |
+| sqlite: path relations / 多对一的直达关系等同于一段段访问导航，共用同样的 JOIN | 已移植 | sqlite/schema_test.bsl 直达关系 | 段段多对一的像多对一一样点列，JOIN 和一段段点的共用 |
 | sqlite: path relations / 定义时核对导航名、终点与种类 | 待移植 |  |  |
 
 ### `packages/test/test/performance.test.ts`（性能）

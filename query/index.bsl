@@ -32,5 +32,5 @@ pub import .adapter.{Adapter, RowStream};
 pub import .meta.{FieldType};
 pub import .model.entity.{Entity, table, NameRule, TableSpec, ColT, Field, tag_names};
 pub import .model.col;
-pub import .model.schema.{Schema, Merge, NoSchema, Keys, keys, keys3, one, many, many_to_many, one_of_many};
+pub import .model.schema.{Schema, Merge, NoSchema, Keys, keys, keys3, one, many, many_to_many, one_of_many, path, via, via3};
 pub import .nested.{fetch_nested, own_key};

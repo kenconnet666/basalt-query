@@ -32,6 +32,21 @@ pub const NoSchema = struct {
     pub const graph = .{};
 };
 
+/// 直达：沿着已有的关系一路走到目标（对照 easy-query 的 r.path / pathOne）：`.posts = query.path(Post, query.via(.users, .posts))`——
+/// 段段都是多对一 / 一对一的像多对一一样点列（共用导航的 JOIN）；有一对多 / 多对多的段时像一对多一样 any / count / 嵌套投影，经几条路到同一行只算一次
+pub fn path(T: type, segments: Keys) Relation {
+    return .{ .kind = .path, .target = T, .path = segments.names };
+}
+
+/// 路径的几段：query.via(.users, .posts)
+pub fn via(a: $A, b: $B) Keys {
+    return keys(a, b);
+}
+
+pub fn via3(a: $A, b: $B, c: $C) Keys {
+    return keys3(a, b, c);
+}
+
 /// 多对一（`.from`：我这边的外键，对方默认是主键）或一对一（`.to`：对方指向我的外键）
 pub fn one(T: type, o: $O) Relation {
     if (comptime #has_field(O, "from")) return .{ .kind = .belongs_to, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .skip_interceptors = skips_of(o) };
