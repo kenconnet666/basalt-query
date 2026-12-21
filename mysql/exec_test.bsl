@@ -6,6 +6,7 @@ import std.core.fmt;
 import std.core.time;
 import std.core.bytes;
 import std.io;
+import std.thread;
 import mysql;
 import query;
 import query.win;
@@ -1243,4 +1244,50 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     if (bump_then_expect(a, dn_s, users, -1)) |_| try #expect(false) else |e| try #expect(e == error.not_exactly_one);
     const after = try fetch(a, &conn, from u in users where u.id == 1 select u.age);
     try #expect(after[0] == 9);
+}
+
+@Table(.{ .name = "lk_users" })
+const LkUser = struct { @Pk id: i64, age: i64 };
+
+// 一个线程：自己的连接，事务里先锁 1 号行、再读、睡一会儿、写回 age + 1（不锁的话几个线程读到同一个值，加的数会丢）
+fn bump_locked() !void {
+    var arena = mem.Arena.init(mem.c_allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(mem.c_allocator()) ?? return error.no_database;
+    defer conn.close();
+    const s = session(&conn, .{});
+    var tx = try s.begin(a, .{});
+    defer tx.rollback();
+    if (!try tx.lock(LkUser, 1)) return error.missing_row;
+    const users = query.Source(LkUser){};
+    const age = (try tx.session.fetch(a, from u in users where u.id == 1 select u.age))[0];
+    thread.sleep(time.Duration.from_ms(5));
+    _ = try tx.session.update_set(a, LkUser, from u in users where u.id == 1 select .{ .age = age + 1 });
+    try tx.commit();
+}
+
+test "lock：几个事务一起改同一行时排队（先锁再读再写，加的数一个不丢）；没有的行给 false" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const setup = [_][]const u8{ "drop table if exists lk_users", "create table lk_users(id bigint primary key, age bigint)", "insert into lk_users values (1, 30)" };
+    for sq in setup {
+        var rr = try conn.query(sq);
+        rr.deinit();
+    }
+    var t1 = try thread.spawn(mem.c_allocator(), .{}, bump_locked, .{});
+    var t2 = try thread.spawn(mem.c_allocator(), .{}, bump_locked, .{});
+    var t3 = try thread.spawn(mem.c_allocator(), .{}, bump_locked, .{});
+    try t1.join();
+    try t2.join();
+    try t3.join();
+    const users = query.Source(LkUser){};
+    try #expect((try fetch(a, &conn, from u in users where u.id == 1 select u.age))[0] == 33);
+    const s = session(&conn, .{});
+    var tx = try s.begin(a, .{});
+    defer tx.rollback();
+    try #expect(!(try tx.lock(LkUser, -1)));
 }
