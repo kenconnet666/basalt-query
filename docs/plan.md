@@ -59,6 +59,10 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：查询改成链式（用户定：去掉 `from … select`，改成 easy-query-ts 式的链，方案 B：编译器翻译调用链）。① 编译器把 SQL 数据源上的子句链
+  （where / order_by / then_by / join / left_join / right_join / cross_join / group_by / select）拼成查询、照旧翻成节点树，lambda 里关系上的链是嵌套投影、
+  别的源上的是子查询，`(….select(…)).where(…)` 是派生表；ORM 加 `db.from(E)`（带会话的源）、分组以后的 `Grouped`、Bound 上的运行时修饰。
+  ② 三个包的执行测试（约 800 条查询）用脚本改成链，三个真库全过。还没做：差分测试里内存那一半（等 std.seq 补齐，第 ③ 步）、实体的构建链（第 ④ 步）。
 - 2026-12-21：接口重构（用户定的，对照 easy-query-ts 的 db 和 Java 的 client）：会话拿着分配器（`sqlite.session(a, &conn)`）；读的出口在 `db.query(q)` 上
   （to_list / first / single / count / page / to_map / to_sql……）；写实体是 `db.insert(E)` / `db.update(E)` / `db.delete(E)` 的构建器 + `execute()`
   （values / value / on_conflict / return_id / return_entity；entity / entities / only / ignore_version；hard；每个都有拦截器的开关和 expect_rows）；

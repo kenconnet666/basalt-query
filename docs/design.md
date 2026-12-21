@@ -302,16 +302,20 @@ query.sqlite / query.postgres / query.mysql  ──→  query  ──→  sql（
 ## 9. 用法速查（2026-12-21）
 
 会话（2026-12-21，用户定的：对照 easy-query-ts 的 `db` 和 Java 的 client）：拿着分配器、连接、拦截器、数据密钥、事务，读写都经它。
-分四层：**读什么**写在 LINQ 里（条件、排序、投影、导航、嵌套列表、视图）；**这一条查询的开关**是查询值的方法（`with_deleted()`、
-`no_interceptor("tenant")`、`for_update()`、`take` / `skip`）；**怎么执行**是 `db.query(q)` 上的出口；**会话级的**在 `db` 上（`begin`、`with_interceptors`）。
+查询是链（用户 2026-12-21 定：去掉 `from … select`，改成 easy-query-ts 式的链；编译器把子句链拼成查询、编译期翻成 SQL 计划，
+lambda 的参数是真的实体类型、用原生的运算符；同一条查询里 lambda 的参数名一样）。
 
     var db = sqlite.session(a, &conn);                       // 选项：sqlite.session(a, &conn, .{ .interceptors = …, .keys = … })
-    const users = query.Source(User){};
 
-读（出口同 easy-query 的 toList / firstOrNull / singleOrNull / count / any / toPageResult / toMap / toSQL）：
+读（子句：where、order_by / order_by_desc、then_by / then_by_desc、join / left_join / right_join / cross_join、group_by、select；
+出口同 easy-query 的 toList / firstOrNull / singleOrNull / count / any / toPageResult / toMap / toSQL）：
 
-    const rows = try db.query(from u in users where u.age >= min_age orderby u.name select .{ u.id, u.name }).to_list();
+    const rows = try db.from(User).where(|u| => u.age >= min_age).order_by(|u| => u.name).select(|u| => .{ u.id, u.name }).to_list();
     //   first / first_or_error / single / count / any / sum / min / max / avg / page(i, n) / to_map("id") / stream / explain / to_sql
+    //   运行时的修饰接在后面：take(n) / skip(n) / distinct_rows() / with_deleted() / no_interceptor("tenant") / for_update()
+    const pairs = try db.from(User).join(db.from(Post), |u, p| => u.id == p.user_id).where(|u, p| => p.published).select(|u, p| => .{ u.name, p.title }).to_list();
+    const by = try db.from(User).group_by(|u| => u.dept).select(|g| => .{ .dept = g.key, .n = g.count(), .oldest = g.max(|x| => x.age) }).to_list();
+    const tree = try db.from(User).select(|u| => .{ .name = u.name, .titles = u.posts.where(|p| => p.published).select(|p| => p.title) }).to_list();   // 嵌套投影
     const u = try db.find(User, 1);                           // 按主键；find_or_error 没有报 no_rows
 
 写实体（同 easy-query-ts 的 db.insert / update / delete 和 Java 的 insertable / updatable / deletable：入口 + 选项 + execute）：
@@ -324,12 +328,12 @@ query.sqlite / query.postgres / query.mysql  ──→  query  ──→  sql（
     _ = try db.delete(User).entity(ada).execute();                           // @SoftDelete 的是标记删除；.hard() 真删
     //   每个构建器：.no_interceptor("tenant") / .use_interceptor(…) / .expect_rows(n)（行数不对报 unexpected_rows）
 
-按条件写（表达式更新、表达式删除：条件和值都是 LINQ，同 EF Core 的 ExecuteUpdate / ExecuteDelete）：
+按条件写（表达式更新、表达式删除：同 EF Core 的 ExecuteUpdate / ExecuteDelete）：
 
-    _ = try db.query(from u in users where u.vip select .{ .score = u.score + 10 }).update();   // select 的字段是要改的列，值是 SET 的表达式
-    _ = try db.query(from u in users where u.age < 18 select u).set(.{ .status = "minor" });  // 改成给的值，字段名对着实体编译期检查
-    _ = try db.query(from u in users where u.age < 18 select u.id).delete();                  // @SoftDelete 的是标记删除；.hard_delete() 真删
-    _ = try db.query((from u in users select u.id).all()).delete();                            // 没写 where 要加 all()，不然报 no_where_condition
+    _ = try db.from(User).where(|u| => u.vip).select(|u| => .{ .score = u.score + 10 }).update();   // select 的字段是要改的列，值是 SET 的表达式
+    _ = try db.from(User).where(|u| => u.age < 18).set(.{ .status = "minor" });                    // 改成给的值，字段名对着实体编译期检查
+    _ = try db.from(User).where(|u| => u.age < 18).delete();                                       // @SoftDelete 的是标记删除；.hard_delete() 真删
+    _ = try db.from(User).all().delete();                                                           // 没写 where 要加 all()，不然报 no_where_condition
 
 其他：`db.save(P, parent, "rel", children, .{})` / `db.remove(E, key, &.{"rel"})`（聚合）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
 `db.create_table(E)` / `db.drop_table(E)`、`db.begin(.{})`（事务：`tx.session` 是带着事务的会话）。
