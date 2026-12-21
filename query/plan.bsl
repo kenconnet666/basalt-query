@@ -54,6 +54,53 @@ pub const Expr = union(enum) {
 
 pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
 
+/// 只看参数的条件按这次的参数值折掉（空值过滤，对照 easy-query 的 where(条件, …) / 条件为空时不加）：
+/// `参数 == null`、`参数 != null`、bool 的参数在运行时就有值——折成 TRUE / FALSE，再化简 and / or / not：
+/// `.where(|u| => name == null or u.name == name)` 在 name 是 null 时整个条件没了；条件折成 TRUE 时给 null（不写 WHERE）
+pub fn fold_params(a: mem.Allocator, e: Expr, bound: []const Value) ?Expr {
+    const f = fold(a, e, bound);
+    if (f == .lit and f.lit == .boolean and f.lit.boolean) return null;
+    return f;
+}
+
+fn fold(a: mem.Allocator, e: Expr, bound: []const Value) Expr {
+    switch (e) {
+        .param => |i| {
+            if (i < bound.len and bound[i] == .boolean) return .{ .lit = bound[i] };
+            return e;
+        },
+        .is_null => |x| {
+            if (x.* == .param and x.param < bound.len) return .{ .lit = .{ .boolean = bound[x.param] == .null_ } };
+            return e;
+        },
+        .is_not_null => |x| {
+            if (x.* == .param and x.param < bound.len) return .{ .lit = .{ .boolean = bound[x.param] != .null_ } };
+            return e;
+        },
+        .not => |x| {
+            const v = fold(a, x.*, bound);
+            if (truth(v)) |t| return .{ .lit = .{ .boolean = !t } };
+            return not(a, v);
+        },
+        .bin => |b| {
+            if (b.op != .and_ and b.op != .or_) return e;
+            const l = fold(a, b.lhs, bound);
+            const r = fold(a, b.rhs, bound);
+            const absorb = b.op == .or_; // or 里有 TRUE、and 里有 FALSE：整个就是它
+            if (truth(l)) |t| return if (t == absorb) l else r;
+            if (truth(r)) |t| return if (t == absorb) r else l;
+            return bin(a, b.op, l, r);
+        },
+        else => return e,
+    }
+}
+
+// 折出来的常量真假（不是常量给 null）
+fn truth(e: Expr) ?bool {
+    if (e == .lit and e.lit == .boolean) return e.lit.boolean;
+    return null;
+}
+
 /// 要加密的值（参数或字面量）：key 是密钥名、ad 是附加数据（表.列）
 pub const Seal = struct { key: []const u8, ad: []const u8, value: Expr };
 

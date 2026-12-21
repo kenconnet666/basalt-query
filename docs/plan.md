@@ -59,6 +59,8 @@
 - 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
+- 2026-12-21：空值过滤（做完）——不加新的接口，照写条件：`.where(|u| => name == null or u.name == name)`；计划时（Query.plan）只看参数的条件
+  （`参数 == null` / `!= null`、bool 的参数）按这次的值折成 TRUE / FALSE、化简 and / or / not，整个是 TRUE 时不写 WHERE（plan.bsl 的 fold_params，用例 sqlite/chain_test）。
 - 2026-12-21 起：**实体改成构建链（第 ④ 步，用户定）**——不用注解；映射（表名、列名、命名规则）写在实体的链上，`query.Schema` 只描述关系图；
   字段引用用枚举字面量（`.to = .user_id`）。写法见 design.md 第 5.1、5.2 节，端到端的用例 `sqlite/schema_test.bsl`。
   - 4a（做完）编译器：`#Struct` 带字段 / 类型的属性、`#attr_set(.{ … }, 已有的)`、编译期参数可以是一串调用（解释器算）——构建链在编译期落成现有的属性。

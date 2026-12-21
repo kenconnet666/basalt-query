@@ -9,7 +9,7 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
-import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef};
+import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, fold_params};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, MetaIn, RelTarget, PkType};
 import .model.schema.{NoSchema};
@@ -273,6 +273,8 @@ pub fn Query(G: type, R: type, E: type) type {
         pub fn plan(self: *const Query(G, R, E), a: mem.Allocator) !Select {
             var sel = self.base;
             sel.bound = self.params;
+            if (sel.where) |w| sel.where = fold_params(a, w, self.params); // 空值过滤：只看参数的条件按这次的值折掉
+            if (sel.having) |h| sel.having = fold_params(a, h, self.params);
             sel.toggle = self.toggle;
             sel.lock = self.lock;
             sel.distinct_rows = self.dedupe;

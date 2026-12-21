@@ -62,6 +62,18 @@ test "链式：where / order_by / then_by / select、出口、join、group_by、
     const by_dept = try db.from(ChUser).group_by(|u| => u.dept).order_by(|g| => g.key).select(|g| => .{ .dept = g.key, .n = g.count(), .oldest = g.max(|x| => x.age) }).to_list();
     try #expect(by_dept.len == 2 and by_dept[0].dept == "eng" and by_dept[0].n == 2 and by_dept[0].oldest.! == 52);
 
+    // 空值过滤：只看参数的条件按这次的值折掉（参数是 null / false 时那一截条件没了，SQL 里也不写）
+    const no_name: ?[]const u8 = null;
+    const ada: ?[]const u8 = "ada";
+    try #expect(try db.from(ChUser).where(|u| => no_name == null or u.name == no_name).count() == 3);
+    try #expect(try db.from(ChUser).where(|u| => ada == null or u.name == ada).count() == 1);
+    const only_adults = false;
+    try #expect(try db.from(ChUser).where(|u| => !only_adults or u.age >= 18).count() == 3);
+    const sql_all = try db.from(ChUser).where(|u| => no_name == null or u.name == no_name).to_sql();
+    try #expect(!sql_all.sql.contains("WHERE"));
+    const sql_one = try db.from(ChUser).where(|u| => ada == null or u.name == ada).to_sql();
+    try #expect(sql_one.sql.contains("WHERE") and !sql_one.sql.contains("NULL"));
+
     // 关系上的链：嵌套投影
     const with_posts = try db.from(ChUser).where(|u| => u.dept == "eng").order_by(|u| => u.id).select(|u| => .{ .name = u.name, .titles = u.posts.where(|p| => p.published).order_by(|p| => p.title).select(|p| => p.title) }).to_list();
     try #expect(with_posts.len == 2 and with_posts[0].titles.items.len == 1 and with_posts[0].titles.items[0] == "a1" and with_posts[1].titles.items[0] == "c1");
