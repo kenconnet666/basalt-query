@@ -1183,6 +1183,18 @@ test "空值也能比的相等：query.nulls 的 same（IS / IS NOT DISTINCT FRO
     try #expect((try fetch(a, &db, from u in users where u.id in [2..3] orderby u.id select u.id)).len == 2);
     const half = try fetch(a, &db, from u in users where u.id in [1..3) orderby u.id select u.id);
     try #expect(half.len == 2 and half[1] == 2);
+    // UNION ALL / UNION：两条查询的成员各带自己的参数；成员里有 orderby 报错
+    const first_id: i64 = 1;
+    const from_id: i64 = 2;
+    const one = from u in users where u.id == first_id select .{ .name = u.name };
+    const later = from u in users where u.id >= from_id select .{ .name = u.name };
+    const both = try fetch(a, &db, one.union_all(later));
+    try #expect(both.len == 3);
+    try #expect((try fetch(a, &db, one.union_all(one))).len == 2);
+    const once = try fetch(a, &db, one.union_distinct(one));
+    try #expect(once.len == 1 and once[0].name == "alice");
+    const sorted = from u in users orderby u.id select .{ .name = u.name };
+    if (fetch(a, &db, sorted.union_all(later))) |_| try #expect(false) else |e| try #expect(e == error.union_member_ordered);
 }
 
 const Settings = struct { theme: []const u8, level: i64, tags: []const []const u8 };

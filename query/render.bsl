@@ -647,6 +647,13 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
         }
     }
     p.from_tail(sel);
+    for u in sel.unions { // UNION 的成员：里面的 param(i) 取成员自己的参数
+        p.put(if (u.all) " UNION ALL " else " UNION ");
+        const saved = p.bound;
+        p.bound = u.sel.bound;
+        p.select_body(u.sel.*, false);
+        p.bound = saved;
+    }
     if (sel.lock != .none) {
         if (!d.caps.row_locks) p.fail(fmt.alloc_print(a, $"{d.name} has no row locks (FOR UPDATE)"));
         p.put(switch (sel.lock) {

@@ -122,10 +122,14 @@ pub const Select = struct {
     auto_alias: bool = false, // 没写别名的列按 c0、c1 … 加
     lock: LockMode = .none, // FOR UPDATE（顶层的 SELECT 才有）
     distinct_rows: bool = false, // SELECT DISTINCT
+    unions: []const SetOp = &.{}, // 后面接的 UNION / UNION ALL（成员各带自己的参数）
     bound: []const Value = &.{}, // param(i) 的值：编译期翻好的 Plan 在运行时填上这一项
     ic: ?*const Active = null, // 生效的拦截器（会话在运行时填上；没有时只有内置的 softDelete）
     toggle: Toggle = .{}, // 这条查询自己的开关（no_interceptor / with_deleted），会话叠在它前面
 };
+
+/// UNION（all：UNION ALL）的一个成员
+pub const SetOp = struct { all: bool, sel: *const Select };
 
 /// 读的时候锁行（事务里用）：FOR UPDATE、碰到锁着的立即报错（NOWAIT）、跳过锁着的（SKIP LOCKED）
 pub const LockMode = enum { none, update, update_nowait, update_skip_locked, share };

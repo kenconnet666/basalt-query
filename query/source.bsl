@@ -9,7 +9,7 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
-import .plan.{Value, Select, SelectItem, TableRef, LockMode};
+import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, RelTarget, PkType};
 import .translate.{translate_sym, apply_agg, distinct_agg, plan_nested, check_tree, Tree, Var, Agg};
@@ -28,10 +28,41 @@ pub fn Query(R: type, K: type) type {
         whole_table: bool = false, // all()：按条件删、改时明确要整张表
         lock: LockMode = .none, // for_update()：读的时候锁行
         dedupe: bool = false, // distinct_rows()：SELECT DISTINCT
+        unions: [4]SubPlan = undefined, // union_all / union_distinct 接上的查询（最多 4 个）
+        union_all_flags: [4]bool = undefined,
+        nunions: u8 = 0,
         sub: ?SubPlan = null, // 数据源是另一条查询（from t in (from p in posts select …)）：内层的计划，plan 时当派生表
         params: []const Value,
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
         nmetas: usize,
+
+        /// UNION ALL：后面接上另一条查询的结果（两条查询选的行类型一样；成员里不能有 orderby / take / skip，要排序、分页在外面再套一层查询）
+        pub fn union_all(self: Query(R, K), other: $Q2) Query(R, K) {
+            return self.set_op(other, true);
+        }
+
+        /// UNION：同 union_all，去掉重复的行（union 是 basalt 的关键字）
+        pub fn union_distinct(self: Query(R, K), other: $Q2) Query(R, K) {
+            return self.set_op(other, false);
+        }
+
+        fn set_op(self: Query(R, K), other: $Q2, all: bool) Query(R, K) {
+            comptime {
+                if (Q2.Row != R) #compile_error("union: both queries must select the same row type");
+            }
+            var q = self;
+            if (q.nunions < 4) {
+                q.unions[q.nunions] = other.as_sub();
+                q.union_all_flags[q.nunions] = all;
+            }
+            q.nunions += 1; // 超过 4 个在 plan 时报错
+            return q;
+        }
+
+        // 这条查询当别的查询的一部分（派生表、UNION 的成员）：编译期的计划、自己的参数、take / skip
+        pub fn as_sub(self: Query(R, K)) SubPlan {
+            return .{ .base = self.base, .params = self.params, .toggle = self.toggle, .limit = self.tree.limit, .offset = self.tree.offset, .agg = self.tree.agg, .names = comptime field_names_any(R), .nunions = self.nunions };
+        }
 
         /// 读的时候锁住读到的行直到事务结束（SELECT … FOR UPDATE；在事务里用）。SQLite 没有行锁，报 unsupported
         pub fn for_update(self: Query(R, K)) Query(R, K) {
@@ -157,10 +188,27 @@ pub fn Query(R: type, K: type) type {
             return self.take(1);
         }
 
+        // UNION 的成员：各自的计划带上自己的参数；成员（包括第一条）不能有排序、分页、聚合
+        fn union_parts(self: *const Query(R, K), a: mem.Allocator, first: Select) ![]const SetOp {
+            if (self.nunions > 4) return error.too_many_unions;
+            if (first.order.len != 0 or self.tree.limit != null or self.tree.offset != null or self.tree.agg != .none) return error.union_member_ordered;
+            const out = mem.alloc(a, SetOp, self.nunions);
+            for i in [0..self.nunions) {
+                const u = self.unions[i];
+                if (u.base.order.len != 0 or u.limit != null or u.offset != null or u.agg != .none or u.nunions != 0) return error.union_member_ordered;
+                const p = mem.create(a, Select);
+                p.* = u.base;
+                p.bound = u.params;
+                p.toggle = u.toggle;
+                out[i] = .{ .all = self.union_all_flags[i], .sel = p };
+            }
+            return out;
+        }
+
         fn aggregate(self: Query(R, K), R2: type, kind: Agg) Query(R2, K) {
             var t = self.tree;
             t.agg = kind;
-            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub, .lock = self.lock, .dedupe = self.dedupe };
+            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub, .lock = self.lock, .dedupe = self.dedupe, .unions = self.unions, .union_all_flags = self.union_all_flags, .nunions = self.nunions }; // 带着 UNION 的成员：聚合在 plan 时报不支持，不悄悄丢掉
         }
 
         // ---- 查询值当数据源：from t in (from p in posts select .{ … }) where … select …（编译器看到 Entity 和 run_query 就当 SQL 源）
@@ -185,7 +233,7 @@ pub fn Query(R: type, K: type) type {
                 const code = tree_problem(tree, &.{Query(R, K).meta});
                 if (code != 0) #compile_error(problem_message(code));
             }
-            return .{ .tree = tree, .base = comptime base_plan(tree, &.{Query(R, K).meta}), .params = params, .metas = .{ Query(R, K).meta, Query(R, K).meta, Query(R, K).meta }, .nmetas = 1, .sub = .{ .base = self.base, .params = self.params, .toggle = self.toggle, .limit = self.tree.limit, .offset = self.tree.offset, .agg = self.tree.agg, .names = comptime field_names(R) } };
+            return .{ .tree = tree, .base = comptime base_plan(tree, &.{Query(R, K).meta}), .params = params, .metas = .{ Query(R, K).meta, Query(R, K).meta, Query(R, K).meta }, .nmetas = 1, .sub = self.as_sub() };
         }
 
         pub fn plan(self: *const Query(R, K), a: mem.Allocator) !Select {
@@ -195,6 +243,7 @@ pub fn Query(R: type, K: type) type {
             sel.lock = self.lock;
             sel.distinct_rows = self.dedupe;
             if (self.sub) |s| sel.from = try s.derived(a, sel.from.alias);
+            if (self.nunions != 0) sel.unions = try self.union_parts(a, sel);
             if (self.tree.agg != .none) {
                 if (self.dedupe) return distinct_agg(a, sel, self.tree.agg, self.tree.select.len == 0); // 去重以后再聚合：派生表
                 return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
@@ -377,9 +426,11 @@ pub const SubPlan = struct {
     offset: ?u64 = null,
     agg: Agg = .none,
     names: []const []const u8, // 内层结果行的字段名：派生表的列名
+    nunions: u8 = 0, // 它自己接了几个 UNION（当 UNION 的成员时不支持再套）
 
     fn derived(self: SubPlan, a: mem.Allocator, alias: []const u8) !TableRef {
         if (self.agg != .none) return error.aggregate_as_source; // 聚合只剩一行一列，当数据源没有意义
+        if (self.nunions != 0) return error.union_as_source; // 还没做：UNION 当派生表
         var inner = self.base;
         inner.bound = self.params;
         inner.toggle = self.toggle;
@@ -405,6 +456,12 @@ fn appended(xs: []const []const u8, x: []const u8) []const []const u8 {
     for v, i in xs, [0..) { out[i] = v; }
     out[xs.len] = x;
     return out;
+}
+
+// 结果行的字段名：结构体的字段；一列的结果（select p.id）是一个名字 v
+fn field_names_any(T: type) []const []const u8 {
+    if (#type_kind(T) == .struct_) return field_names(T);
+    return &.{"v"};
 }
 
 // 结构体的字段名（在编译期调：分配落在编译期的格子上，同 base_plan）
