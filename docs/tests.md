@@ -307,8 +307,8 @@
 | ${name}: queries / uses dialect functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / rejects outer navigations inside toList filters | 已移植 | basalt 的 tests/cases/sema/query_sql_source.bsl | 编译错误（不到运行时） |
 | ${name}: queries / runs subqueries through deep navigation | 已移植 | 三个包的“条件的组合；导航套导航的子查询” | any 里再 any |
-| ${name}: writes / updates with expressions and conditions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / updates and deletes through many-navigation subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / updates with expressions and conditions | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | update_set |
+| ${name}: writes / updates and deletes through many-navigation subqueries | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | update_where 的条件里 any |
 | ${name}: writes / updates a whole row by primary key | 已移植 | 写入：update 按主键 |  |
 | ${name}: writes / updates and deletes in batches with orderBy().limit(n) | 已移植 | 三个包的 upsert 和 delete_where | 主键 IN 派生表 |
 | ${name}: writes / deletes everything only with all() | 已移植 | sqlite/exec_test.bsl upsert 和 delete_where | 没写 where 报 no_where_condition，`.all()` 才是整张表 |
@@ -316,7 +316,7 @@
 | ${name}: writes / serializes concurrent transactions that lock the same row | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / lock() serializes read-modify-write on the same row and reports whether it exists | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / afterCommit runs after commit only; afterRollback after rollback only | 已移植 | sqlite/exec_test.bsl 事务 |  |
-| ${name}: writes / expectRows throws its error and rolls back when the update hits another number of rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / expectRows throws its error and rolls back when the update hits another number of rows | 已移植 | 三个包的“条件的组合；导航套导航的子查询”末尾 | if + return error，defer rollback |
 | ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 已移植 | 三个包的“upsert 的选项” | only_if_newer（只做“新的大才改”这一种条件） |
 | ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 已移植 | 三个包的“upsert 的选项” | merge / ignore |
 | ${name}: upsert and interceptors / applies filters to the root, joins, subqueries, toList and writes | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |

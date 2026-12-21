@@ -556,7 +556,7 @@ fn with_subs(Q: type, q: Q, subs: []const SubPlan) Q {
 }
 
 // 结果行的字段名：结构体的字段；一列的结果（select p.id）是一个名字 v
-fn field_names_any(T: type) []const []const u8 {
+pub fn field_names_any(T: type) []const []const u8 {
     if (#type_kind(T) == .struct_) return field_names(T);
     return &.{"v"};
 }

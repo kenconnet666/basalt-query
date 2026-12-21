@@ -385,6 +385,30 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
     return update(a, d, .{ .table = sel.from, .sets = try assigns_of(a, meta, &v), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
 }
 
+/// 按条件改、值是表达式（对照 easy-query 的 update().set(u => ({ age: u.age.plus(1) }))）：sel 是 `from u in … where … select .{ .age = u.age + 1 }` 的计划，
+/// names 是 select 的字段名（要改的字段），值翻成 SET 的表达式（UPDATE t t0 SET age = t0.age + 1 …）；拦截器补的值（@Version、@OnUpdate、before_update 设的）接在后面。
+/// 加密的列不能这样改（表达式过不了加密）；SET 里只能读这张表自己的列（条件里可以有导航：照 update_where 放进主键 IN 的子查询）
+pub fn update_set_stmt(E: type, a: mem.Allocator, d: Dialect, names: []const []const u8, sel: Select, w: WriteCtx = .{}) !Rendered {
+    if (sel.group.len != 0) return error.update_needs_a_single_table;
+    if (names.len != sel.items.len) return error.update_set_columns_mismatch;
+    const meta = MetaOf(E).get();
+    var sets = List(Assign).init(a);
+    for n, i in names, [0..) {
+        const fm = meta.field(n) ?? return error.no_such_field;
+        if (fm.enc_key.len != 0) return error.update_set_encrypted;
+        sets.push(.{ .column = fm.column, .value = sel.items[i].expr });
+    }
+    var v = Values.init(a, meta); // 拦截器、@Version、@OnUpdate 补的值
+    const act = active_of(w);
+    act.before_update(&v);
+    try finish_values(a, meta, &v, w);
+    for vn, i in v.names.items, [0..) {
+        if (names.contains(vn)) continue; // select 里写了的为准
+        sets.push(.{ .column = (meta.field(vn) ?? return error.no_such_field).column, .value = .{ .value = v.values.items[i] } });
+    }
+    return update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
+}
+
 // 没有会话时：只有内置的 softDelete，按这条查询自己的开关
 fn bare(a: mem.Allocator, sel: Select) *const Active {
     const x = mem.create(a, Active);

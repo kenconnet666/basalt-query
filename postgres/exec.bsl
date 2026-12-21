@@ -108,6 +108,11 @@ pub fn explain(a: mem.Allocator, conn: *postgres.Conn, q: $Q) ![]const []const u
     return A.explain(a, conn, q);
 }
 
+/// 按条件改、值是表达式：select 的字段名是要改的字段
+pub fn update_set(a: mem.Allocator, conn: *postgres.Conn, E: type, q: $Q) !u64 {
+    return A.update_set(a, conn, E, q);
+}
+
 pub fn fetch(a: mem.Allocator, conn: *postgres.Conn, q: $Q) ![]Q.Row {
     return A.fetch(a, conn, q);
 }

@@ -1486,6 +1486,15 @@ test "@Encrypted：会话带密钥，写入加密、读出解密（整行、投�
     if (insert(a, &db, PersonEnc, &.{.{ .id = 0, .name = "cy", .ssn = "x", .note = null }})) |_| try #expect(false) else |e| try #expect(e == error.key_missing);
 }
 
+// 事务里先改 1 号，再改 other 号且要正好改到一行（easy-query 的 expectRows：basalt 里是 if + return error，defer 的 rollback 兜住）
+fn bump_then_expect(a: mem.Allocator, s: $Ses, users: $U, other: i64) !void {
+    var tx = try s.begin(a, .{});
+    defer tx.rollback();
+    _ = try tx.session.update_set(a, DnUser, from u in users where u.id == 1 select .{ .age = 8 as i64 });
+    if (try tx.session.update_set(a, DnUser, from u in users where u.id == other select .{ .age = 9 as i64 }) != 1) return error.not_exactly_one;
+    try tx.commit();
+}
+
 @Table(.{ .name = "dn_companies" })
 const DnCompany = struct {
     @Pk id: i64,
@@ -1623,4 +1632,16 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     const per_user = from p in dn_posts group p by p.user_id into g select .{ .user_id = g.key, .posts = g.count() };
     const with_stats = try fetch(a, &db, from u in users left join st in per_user on u.id equals st.user_id orderby u.id select .{ .name = u.name, .posts = st.posts ?? 0 });
     try #expect(with_stats.len == 4 and with_stats[0].posts == 1 and with_stats[2].posts == 0);
+    // 值是表达式的按条件改：age = age + 1
+    try #expect(try update_set(a, &db, DnUser, from u in users where u.name == "alice" select .{ .age = u.age + 1, .name = "alice2" }) == 1);
+    const alice2 = try fetch(a, &db, from u in users where u.id == 1 select .{ .name = u.name, .age = u.age });
+    try #expect(alice2[0].name == "alice2" and alice2[0].age == 31);
+    // 条件里是一对多的 any：只改有 "yo" 帖子的人
+    try #expect(try update_where(a, &db, DnUser, .{ .age = 99 as i64 }, from u in users where u.posts.any(|p| => p.title == "yo") select u.id) == 1);
+    // 改到的行数不对：报错、整个事务回滚
+    const dn_s = session(&db, .{});
+    try bump_then_expect(a, dn_s, users, 1);
+    if (bump_then_expect(a, dn_s, users, -1)) |_| try #expect(false) else |e| try #expect(e == error.not_exactly_one);
+    const after = try fetch(a, &db, from u in users where u.id == 1 select u.age);
+    try #expect(after[0] == 9);
 }

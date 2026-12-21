@@ -18,12 +18,12 @@ import .dialect.{Dialect};
 import .render.{Rendered, select, quote_ident};
 import .render;
 import .meta.{MetaOf, PkType, RelTarget};
-import .write.{update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
+import .write.{update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col, int, bin};
 import .translate.{hook_of};
 import .tx.{TxHooks, TxOptions};
-import .source.{Page};
+import .source.{Page, field_names_any};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent};
 import .crypt.{DataKey, ColXform, Decrypting};
@@ -317,6 +317,17 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return n;
             }
 
+            /// 按条件改、值是表达式（见 Adapter.update_set）
+            pub fn update_set(self: *const Session, a: mem.Allocator, E: type, q: $Q) !u64 {
+                comptime set_fields_check(E, Q.Row);
+                try q.check_bulk();
+                const sel = try q.plan(a);
+                const w = try self.wctx(a, sel.toggle);
+                const n = (try self.exec(a, w, try update_set_stmt(E, a, d, comptime field_names_any(Q.Row), sel, w))).affected;
+                try self.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
+                return n;
+            }
+
             pub fn update_where(self: *const Session, a: mem.Allocator, E: type, sets: $S, q: $Q) !u64 {
                 try q.check_bulk();
                 const sel = try q.plan(a);
@@ -507,6 +518,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return (try run(a, conn, try update_where_stmt(E, a, d, sets, sel))).affected;
         }
 
+        /// 按条件改、值是表达式：`update_set(a, conn, User, from u in users where u.name == "alice" select .{ .age = u.age + 1, .name = "alice2" })`——
+        /// select 的字段名是要改的字段（实体里要有），值是 SET 的表达式（这张表自己的列、参数、函数）；给改了几行
+        pub fn update_set(a: mem.Allocator, conn: *C, E: type, q: $Q) !u64 {
+            comptime set_fields_check(E, Q.Row);
+            try q.check_bulk();
+            const sel = try q.plan(a);
+            return (try run(a, conn, try update_set_stmt(E, a, d, comptime field_names_any(Q.Row), sel))).affected;
+        }
+
         /// 嵌套投影要的（fetch_nested）：方言，和“每行解码成 Row 再读后面的键列”
         pub const Ops = struct {
             pub const dialect = d;
@@ -661,6 +681,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return if (rows.len > 0) rows[0] else null;
         }
     };
+}
+
+// update_set：select 的行是结构体、每个字段实体里都有
+fn set_fields_check(E: type, Row: type) void {
+    if (#type_kind(Row) != .struct_) #compile_error("update_set: select the fields to set: select .{ .age = u.age + 1 }");
+    for f in #fields(Row) {
+        if (!#has_field(E, f.name)) #compile_error("update_set: the entity has no such field");
+    }
 }
 
 /// 一行一行读的结果（stream 给的）：next() 读下一行并解码（文本拷进 a），没有了是 null；用完 deinit（defer）
