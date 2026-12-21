@@ -59,7 +59,7 @@ pub fn json_get(a: mem.Allocator, c: Expr, path: []const []const u8, kind: i64) 
 }
 
 /// base 这份 JSON 上改一处：set 换值、remove 删掉、append 往数组后面加；value 是 JSON 文本（remove 没有）
-pub const JsonOp = enum { set, remove, append };
+pub const JsonOp = enum { set, remove, append, merge };
 pub const JsonEditExpr = struct { base: Expr, op: JsonOp, path: []const []const u8, value: []const u8 = "" };
 
 pub const CaseOn = struct { subject: Expr, whens: []const Expr, thens: []const Expr, otherwise: Expr };

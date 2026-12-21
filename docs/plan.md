@@ -67,7 +67,8 @@
   三个真库测过（PG 的 jsonb、MySQL 的 json）。
   UPDATE 里改 JSON 的一部分也做了：`update_json(a, conn, E, "settings", &.{ JsonEdit.set(a, &.{"level"}, 7), JsonEdit.append(…), JsonEdit.remove(…) }, 查询)`，
   一条 UPDATE、编辑一层层套在列上（SQLite json_set / json_remove / json_insert '$.t[#]'，PG jsonb_set / #- / jsonb_insert，MySQL JSON_SET / JSON_REMOVE / JSON_ARRAY_APPEND）；
-  值走参数（JSON 文本），路径直接写进 SQL、只认字母数字下划线。
+  值走参数（JSON 文本），路径直接写进 SQL、只认字母数字下划线。`JsonEdit.merge(a, path, 对象)`：合并（SQLite json_patch、MySQL JSON_MERGE_PATCH、
+  PG `||`；嵌套的对象前两家递归合并、PG 只合并一层，路径上的对象取出来合并再写回去）。
   查询里取 JSON 里的字段也做了：`where p.settings.level >= n`、`select p.settings.theme`——编译器给字段节点带上叶子的类型（文本 / 整数 / 浮点 / 布尔），
   翻成 SQLite `json_extract`、PG `CAST(col #>> '{a}' AS BIGINT)`、MySQL `CAST(JSON_EXTRACT(…) AS SIGNED)` / `JSON_UNQUOTE(…)`。
   按 JSON 数组的元素过滤也做了（jsonSome）：`o.body.items.any(|i| => i.sku == "A1")` / `.count()`，数组的元素当表（SQLite json_each、PG jsonb_array_elements、

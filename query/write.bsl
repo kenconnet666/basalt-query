@@ -303,6 +303,12 @@ pub const JsonEdit = struct {
         return .{ .op = .append, .path, .value = json_text(a, v) };
     }
 
+    /// 把对象 v 合并进路径上的对象（路径空是整个文档）：同名的键换成 v 的。嵌套的对象 SQLite / MySQL 递归合并（RFC 7396 的 merge patch），
+    /// PostgreSQL 的 || 只合并一层——只合并一层的对象三家一样
+    pub fn merge(a: mem.Allocator, path: []const []const u8, v: $T) JsonEdit {
+        return .{ .op = .merge, .path, .value = json_text(a, v) };
+    }
+
     /// 删掉路径上的成员
     pub fn remove(path: []const []const u8) JsonEdit {
         return .{ .op = .remove, .path };

@@ -1,6 +1,7 @@
 // Plan / LINQ → SQL → 真 PostgreSQL（WSL 里的容器 127.0.0.1:55432；没有就跳过）→ 结构体
 import std.core.testing;
 import std.core.mem;
+import std.core.json;
 import std.core.fmt;
 import std.core.time;
 import std.core.bytes;
@@ -798,6 +799,8 @@ test "空值也能比的相等：query.nulls 的 same（IS / IS NOT DISTINCT FRO
 }
 
 const Settings = struct { theme: []const u8, level: i64, tags: []const []const u8 };
+const JProfile = struct { name: []const u8, level: i64 };
+const JProf = struct { profile: JProfile }; // 合并以后读原文看 profile（Settings 里没有这个字段）
 
 @Table(.{ .name = "j_prefs" })
 const Pref = struct {
@@ -850,6 +853,19 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     _ = try update_json(a, &conn, Pref, "settings", drop[0..], from p in prefs where p.id == 1 select p.id);
     const raw = try all(a, &conn, .{ .sql = "select settings from j_prefs where id = 1", .params = &.{} }, []const u8);
     try #expect(raw.len == 1 and !raw[0].contains("note") and raw[0].contains("level"));
+    // 合并：整个文档合并一个对象（同名的键换掉，别的不动）；某个路径上的对象合并
+    const merge_root = [_]query.JsonEdit{query.JsonEdit.merge(a, &.{}, .{ .theme = "merged", .level = 11 as i64 })};
+    _ = try update_json(a, &conn, Pref, "settings", merge_root[0..], from p in prefs where p.id == 1 select p.id);
+    const merged = try fetch(a, &conn, from p in prefs where p.id == 1 select p.settings);
+    try #expect(merged[0].theme == "merged" and merged[0].level == 11 and merged[0].tags.len == 3);
+    const nested = [_]query.JsonEdit{
+        query.JsonEdit.set(a, &.{"profile"}, .{ .name = "a", .level = 1 as i64 }),
+        query.JsonEdit.merge(a, &.{"profile"}, .{ .level = 2 as i64 }),
+    };
+    _ = try update_json(a, &conn, Pref, "settings", nested[0..], from p in prefs where p.id == 1 select p.id);
+    const raw2 = try all(a, &conn, .{ .sql = "select settings from j_prefs where id = 1", .params = &.{} }, []const u8);
+    const prof = try json.parse(JProf, a, raw2[0], .{});
+    try #expect(prof.profile.name == "a" and prof.profile.level == 2);
     // 路径里只认字母、数字、下划线
     const bad = [_]query.JsonEdit{query.JsonEdit.remove(&.{"x'; drop"})};
     if (update_json(a, &conn, Pref, "settings", bad[0..], from p in prefs where p.id == 1 select p.id)) |_| try #expect(false) else |_| {}

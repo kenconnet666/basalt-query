@@ -291,6 +291,64 @@ const Printer = struct {
         }
     }
 
+    // 合并一个对象（路径空：整个文档；不空：取出那一处、合并、再写回去）
+    fn json_merge(self: *Printer, j: *const JsonEditExpr, val: Value) void {
+        const whole = j.path.len == 0;
+        switch (self.d.json_style) {
+            .sqlite, .mysql => {
+                const my = self.d.json_style == .mysql;
+                if (!whole) {
+                    self.put(if (my) "JSON_SET(" else "json_set(");
+                    self.expr(j.base);
+                    self.json_dollar_path(j.path);
+                    self.put(", ");
+                }
+                self.put(if (my) "JSON_MERGE_PATCH(" else "json_patch(");
+                if (whole) {
+                    self.expr(j.base);
+                } else {
+                    self.put(if (my) "JSON_EXTRACT(" else "json_extract(");
+                    self.expr(j.base);
+                    self.json_dollar_path(j.path);
+                    self.put(")");
+                }
+                self.put(if (my) ", CAST(" else ", json(");
+                self.param(val);
+                self.put(if (my) " AS JSON))" else "))");
+                if (!whole) self.put(")");
+            },
+            .postgres => {
+                if (!whole) {
+                    self.put("jsonb_set(");
+                    self.expr(j.base);
+                    self.put(", '{");
+                    for seg, i in j.path, [0..) {
+                        if (i != 0) self.put(",");
+                        self.put(seg);
+                    }
+                    self.put("}', ");
+                }
+                self.put("(");
+                if (whole) {
+                    self.expr(j.base);
+                } else {
+                    self.put("(");
+                    self.expr(j.base);
+                    self.put(" #> '{");
+                    for seg, i in j.path, [0..) {
+                        if (i != 0) self.put(",");
+                        self.put(seg);
+                    }
+                    self.put("}')");
+                }
+                self.put(" || CAST(");
+                self.param(val);
+                self.put(" AS jsonb))");
+                if (!whole) self.put(")");
+            },
+        }
+    }
+
     // JSON 列里一个路径上的值：SQLite json_extract（本来就按 JSON 的类型给）；PG #>> 取文本再按叶子的类型转；MySQL JSON_EXTRACT 再转
     fn json_get(self: *Printer, j: *const JsonGet) void {
         for seg in j.path {
@@ -365,11 +423,12 @@ const Printer = struct {
             }
         }
         const val = Value{ .text = j.value };
+        if (j.op == .merge) return self.json_merge(j, val);
         switch (self.d.json_style) {
             .sqlite, .mysql => {
                 const my = self.d.json_style == .mysql;
                 self.put(switch (j.op) {
-                    .set => if (my) "JSON_SET(" else "json_set(",
+                    .set, .merge => if (my) "JSON_SET(" else "json_set(",
                     .remove => if (my) "JSON_REMOVE(" else "json_remove(",
                     .append => if (my) "JSON_ARRAY_APPEND(" else "json_insert(",
                 });
@@ -391,7 +450,7 @@ const Printer = struct {
             },
             .postgres => {
                 switch (j.op) {
-                    .set, .append => {
+                    .set, .append, .merge => {
                         self.put(if (j.op == .set) "jsonb_set(" else "jsonb_insert(");
                         self.expr(j.base);
                         self.put(", '{");
