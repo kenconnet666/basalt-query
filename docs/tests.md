@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 271 |
+| 待移植 | 268 |
 | 重写 | 31 |
 | 暂缓 | 80 |
 | 不适合 | 15 |
-| 已移植 | 33 |
+| 已移植 | 36 |
 
 ## 按区域
 
@@ -51,8 +51,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 1 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 21 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 80 |  |
+| 核心 | 已移植 | 24 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 77 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -583,9 +583,9 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: json functions / 按字段、数组下标取值；数字、布尔有类型；元素解析成对象 | 待移植 |  |  |
-| sqlite: json functions / 条件里用：字段等于、数字比较、数组里的对象 | 待移植 |  |  |
-| sqlite: json functions / 路径与终点类型在编译期检查 | 待移植 |  |  |
+| sqlite: json functions / 按字段、数组下标取值；数字、布尔有类型；元素解析成对象 | 已移植 | sqlite/schema_test.bsl JSON 列 | 路径就是字段：t.extra.profile.age、t.extra.items[0].name、t.extra.items.count()；叶子是对象 / 数组的读出后解析成它的类型 |
+| sqlite: json functions / 条件里用：字段等于、数字比较、数组里的对象 | 已移植 | sqlite/schema_test.bsl JSON 列 | t.extra.items.any(|i| => i.name == "Rose") |
+| sqlite: json functions / 路径与终点类型在编译期检查 | 已移植 |  | JSON 列的类型是结构体（col.json(T)）：路径写错、类型不对都是编译错误 |
 
 ### `packages/test/test/json-schema.test.ts`（JSON 列）
 

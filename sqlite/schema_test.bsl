@@ -312,3 +312,36 @@ test "按条件改带版本（对照 withVersion）：条件带版本、写下�
     try #expect(try db.from(VDoc).where(|x| => x.id == 1).select(|x| => .{ .title = "z" }).with_version(1).update() == 1);
     try #expect((try db.find(VDoc, 1)).!.rev == 2);
 }
+
+const TItem = struct { name: []const u8, qty: i64 };
+const TProfile = struct { age: i64, tags: []const []const u8 };
+const TExtra = struct { code: []const u8, success: bool, profile: TProfile, items: []const TItem };
+
+pub const Topic = query.Entity(query.table("sc_topics").fields(.{
+    .id = col.bigint().pk().auto(),
+    .extra = col.json(TExtra),
+}));
+
+test "JSON 列（对照 json functions）：按路径取字段、下标取数组的元素、数组长度、条件、数组里的对象" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try db.create_table(Topic);
+    _ = try db.insert(Topic).values(&.{
+        .{ .id = 0, .extra = .{ .code = "200", .success = true, .profile = .{ .age = 18, .tags = &.{ "a", "b" } }, .items = &.{ .{ .name = "Jack", .qty = 2 }, .{ .name = "Rose", .qty = 1 } } } },
+        .{ .id = 0, .extra = .{ .code = "500", .success = false, .profile = .{ .age = 30, .tags = &.{} }, .items = &.{} } },
+    }).execute();
+    const rows = try db.from(Topic).order_by(|t| => t.id).select(|t| => .{ .code = t.extra.code, .ok = t.extra.success, .age = t.extra.profile.age, .n = t.extra.items.count() }).to_list();
+    try #expect(rows[0].code == "200" and rows[0].ok and rows[0].age == 18 and rows[0].n == 2);
+    try #expect(!rows[1].ok and rows[1].n == 0);
+    try #expect(try db.from(Topic).where(|t| => t.extra.code == "200").count() == 1);
+    try #expect(try db.from(Topic).where(|t| => t.extra.profile.age > 20).count() == 1);
+    try #expect(try db.from(Topic).where(|t| => t.extra.items.any(|i| => i.name == "Rose" and i.qty == 1)).count() == 1);
+    // 下标取数组的元素（basalt 的下标不是可空的：只取有元素的行）、整个子对象解析成结构体
+    const firsts = try db.from(Topic).where(|t| => t.extra.items.count() > 0).select(|t| => .{ .first = t.extra.items[0].name, .profile = t.extra.profile }).to_list();
+    try #expect(firsts.len == 1 and firsts[0].first == "Jack");
+    try #expect(firsts[0].profile.age == 18 and firsts[0].profile.tags.len == 2);
+}

@@ -476,7 +476,10 @@ const Tr = struct {
 
     // JSON 列（路径是空的）或者它里面一个路径上的值（按叶子的类型 kind 取）
     fn json_value(self: *Tr, j: JsonPlace, kind: i64) Expr {
-        if (j.path.len != 0) return json_get(self.a, j.col, j.path, kind);
+        if (j.path.len != 0) {
+            if (kind == 0 and self.allow_enc) self.json_seen = true; // 路径的叶子是对象 / 数组（t.extra.profile）：选出来的是 JSON 文本，读出后解析
+            return json_get(self.a, j.col, j.path, kind);
+        }
         if (self.allow_enc) self.json_seen = true; // 直接选出整个 JSON 列：读出后解析
         return j.col;
     }

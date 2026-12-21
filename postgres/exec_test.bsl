@@ -935,6 +935,9 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     try #expect(lv.len == 1 and lv[0] == 1);
     const themes = try orm.query(prefs.order_by(|p| => p.id).select(|p| => p.settings.theme)).to_list();
     try #expect(themes.len == 2 and themes[0] == "light" and themes[1] == "dark");
+    // 路径的叶子是数组 / 对象：选出来的 JSON 文本读出后解析成它的类型
+    const tag_lists = try orm.query(prefs.order_by(|p| => p.id).select(|p| => p.settings.tags)).to_list();
+    try #expect(tag_lists.len == 2 and tag_lists[0].len == 2 and tag_lists[0][1] == "y" and tag_lists[1].len == 0);
     // 改 JSON 的一部分（一条 UPDATE）：换值（字符串按 JSON 写，带引号的也对）、数组后面加、先加一个键再删掉
     const edits = [_]query.JsonEdit{
         query.JsonEdit.set(a, &.{"level"}, 7 as i64),
