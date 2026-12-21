@@ -5,7 +5,6 @@
 
 import std.core.collections.{List};
 import std.core.mem;
-import std.core.c;
 import sqlite;
 import std.db;
 import query;
@@ -34,10 +33,10 @@ fn bind_values(st: *sqlite.Stmt, params: []const Value) !void {
 
 /// 全部结果行（文本字段拷进 a）
 pub fn all(a: mem.Allocator, conn: *sqlite.Db, r: Rendered, Row: type) ![]Row {
-    const sql = c.dupe_z(a, r.sql);
-    var st = try conn.prepare(sql);
-    defer st.finalize();
-    try bind_values(&st, r.params);
+    var lease = try conn.lease(r.sql); // 语句缓存：同样的 SQL 文本不再重新 prepare（参数每次重绑）
+    defer lease.done();
+    const st = lease.stmt();
+    try bind_values(st, r.params);
     var out = List(Row).init(a); // 放在调用的人给的分配器（一般是 arena）里，整个放掉
     while (try st.step()) { // 不用 next：行类型是 ?T（一列可空的结果）时它的 ?Row 是 ??T
         out.push(query.own_row(a, Row, try st.row(Row)));
@@ -47,10 +46,11 @@ pub fn all(a: mem.Allocator, conn: *sqlite.Db, r: Rendered, Row: type) ![]Row {
 
 /// 没有结果的语句（insert / update / delete）
 pub fn run(a: mem.Allocator, conn: *sqlite.Db, r: Rendered) !void {
-    const sql = c.dupe_z(a, r.sql);
-    var st = try conn.prepare(sql);
-    defer st.finalize();
-    try bind_values(&st, r.params);
+    _ = a;
+    var lease = try conn.lease(r.sql);
+    defer lease.done();
+    const st = lease.stmt();
+    try bind_values(st, r.params);
     _ = try st.step();
 }
 
@@ -59,13 +59,13 @@ pub const Ops = struct {
     pub const dialect = sqlite_dialect;
 
     pub fn rows(a: mem.Allocator, d: *sqlite.Db, r: Rendered, Row: type, Key: type) ![]db.Keyed(Row, Key) {
-        const sql = c.dupe_z(a, r.sql);
-        var st = try d.prepare(sql);
-        defer st.finalize();
-        try bind_values(&st, r.params);
+        var lease = try d.lease(r.sql);
+        defer lease.done();
+        const st = lease.stmt();
+        try bind_values(st, r.params);
         var out = List(db.Keyed(Row, Key)).init(a);
         while (try st.step()) {
-            const kr = try db.decode_keyed(Row, Key, &st);
+            const kr = try db.decode_keyed(Row, Key, st);
             out.push(.{ .row = query.own_row(a, Row, kr.row), .key = query.own_key(a, Key, kr.key) });
         }
         return out.to_owned_slice();
