@@ -127,6 +127,20 @@ const Printer = struct {
                 self.put(" IS NOT NULL");
             },
             .call => |c| {
+                if (self.d.func_sql(c.func)) |tpl| { // 模板：$1 / $2 换成参数
+                    var i: usize = 0;
+                    while (i < tpl.len) {
+                        if (tpl[i] == '$' and i + 1 < tpl.len and tpl[i + 1] >= '1' and tpl[i + 1] <= '9') {
+                            const k = (tpl[i + 1] - '1') as usize;
+                            if (k < c.args.len) self.expr(c.args[k]) else self.fail("function template wants more arguments");
+                            i += 2;
+                        } else {
+                            self.out.push(tpl[i]);
+                            i += 1;
+                        }
+                    }
+                    return;
+                }
                 const name = self.d.func_name(c.func) ?? {
                     self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no function {c.func}"));
                     return;

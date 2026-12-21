@@ -232,6 +232,26 @@ test "LINQ：Date / DateTime / Uuid 字段和参数" {
     try #expect(r2.len == 1 and r2[0].title == "launch" and r2[0].day.day == 20 and r2[0].at.!.hour == 10);
 }
 
+test "LINQ：日期的年月日、add_days、to_days 翻成 SQL" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    try db.exec("create table events(id text primary key, title text, day text, at text)");
+    try db.exec("insert into events values ('550e8400-e29b-41d4-a716-446655440000', 'launch', '2026-12-20', '2026-12-20T10:30:00Z'), ('11111111-1111-4111-8111-111111111111', 'review', '2027-02-25', null)");
+    const events = query.Source(Event){};
+    const rows = try fetch(a, &db, from e in events orderby e.day select .{ .y = e.day.year, .m = e.day.month, .d = e.day.day, .next = e.day.add_days(10), .n = e.day.to_days() });
+    try #expect(rows.len == 2 and rows[0].y == 2026 and rows[0].m == 12 and rows[0].d == 20);
+    try #expect(rows[0].next.year == 2026 and rows[0].next.day == 30 and rows[1].next.month == 3 and rows[1].next.day == 7);
+    const days = (time.Date{ .year = 2026, .month = 12, .day = 20 }).to_days();
+    try #expect(rows[0].n == days);
+    const in_2027 = try fetch(a, &db, from e in events where e.day.year == 2027 select e.title);
+    try #expect(in_2027.len == 1 and in_2027[0] == "review");
+    const late = try fetch(a, &db, from e in events where e.day.add_days(-30).month == 1 select e.title);
+    try #expect(late.len == 1 and late[0] == "review");
+}
+
 @Table(.{ .name = "order_tags" })
 const OrderTag = struct { order_id: i64, label: []const u8 };
 

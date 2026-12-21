@@ -512,6 +512,33 @@ test "LINQ：?? / if / % / 字符串和数的方法翻成 SQL（COALESCE、CASE�
     try #expect(trimmed.len == 1 and trimmed[0] == 1);
 }
 
+@Table(.{ .name = "dates_t" })
+const DayRow = struct { @Pk id: i64, title: []const u8, day: time.Date };
+
+test "LINQ：日期的年月日、add_days、to_days 翻成 SQL" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    var r0 = try conn.query("drop table if exists dates_t");
+    r0.deinit();
+    var r1 = try conn.query("create table dates_t(id bigint primary key, title text, day date)");
+    r1.deinit();
+    var r2 = try conn.query("insert into dates_t values (1, 'launch', '2026-12-20'), (2, 'review', '2027-02-25')");
+    r2.deinit();
+    const days_t = query.Source(DayRow){};
+    const rows = try fetch(a, &conn, from e in days_t orderby e.day select .{ .y = e.day.year, .m = e.day.month, .d = e.day.day, .next = e.day.add_days(10), .n = e.day.to_days() });
+    try #expect(rows.len == 2 and rows[0].y == 2026 and rows[0].m == 12 and rows[0].d == 20);
+    try #expect(rows[0].next.year == 2026 and rows[0].next.day == 30 and rows[1].next.month == 3 and rows[1].next.day == 7);
+    const days = (time.Date{ .year = 2026, .month = 12, .day = 20 }).to_days();
+    try #expect(rows[0].n == days);
+    const in_2027 = try fetch(a, &conn, from e in days_t where e.day.year == 2027 select e.title);
+    try #expect(in_2027.len == 1 and in_2027[0] == "review");
+    const late = try fetch(a, &conn, from e in days_t where e.day.add_days(-30).month == 1 select e.title);
+    try #expect(late.len == 1 and late[0] == "review");
+}
+
 @Table(.{ .name = "people_enc" })
 const PersonEnc = struct {
     @Pk @Auto id: i64,

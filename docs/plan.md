@@ -52,4 +52,5 @@
   （`主键 IN (SELECT k FROM (SELECT 主键 AS k … LIMIT n) x)`，三家都认；以前 take 被悄悄忽略、会动到所有符合条件的行）。
 - 2026-12-21：查询里的 `??`（COALESCE）、`if (c) a else b`（CASE）、`%`、`s.trim()` / `trim_start` / `trim_end`、`s.len`（字节数）、`s.to_lower_ascii(a)` / `to_upper_ascii(a)`、
   `x.abs()`、`x.min(y)` / `x.max(y)`（LEAST / GREATEST）翻成 SQL（编译器 query_sql.bsl 出节点，Plan 加 CASE、`%`、函数白名单）；结果行里 `[]u8` 的字段也能读
-  （驱动的 `sql.decode_owned`）。顺手修了 MySQL 驱动读负的整数会停下（二进制协议的有符号整数用 as 转、查范围）。三个真库测过。还没做：`substr`、拼接、日期函数。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。
+  （驱动的 `sql.decode_owned`）。顺手修了 MySQL 驱动读负的整数会停下（二进制协议的有符号整数用 as 转、查范围）。三个真库测过。日期也做了：`d.year` / `month` / `day` / `hour` / `minute` / `second`、`d.add_days(n)`、`d.to_days()`（方言的 `func_sql` 模板）；负的整数字面量直接进 SQL。
+  还没做：`substr`（内存按字节、SQL 按字符，非 ASCII 对不齐，要先定）、拼接（插值字符串的类型是 fmt.Interp，结果行里放不了，要先定写法）。还没做：只在一张显式 join 的表上关（查询语法里没有地方写）、列加密上的 like（可分段的加密）。

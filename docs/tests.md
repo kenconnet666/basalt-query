@@ -327,7 +327,7 @@
 | ${name}: JSON edits / filters by the elements of a JSON array with jsonSome | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / runs string functions | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | trim、len、lower；substr、拼接还没做 |
 | ${name}: functions and CASE / runs math functions | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | %、abs、least / greatest |
-| ${name}: functions and CASE / adds days and months and diffs dates | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: functions and CASE / adds days and months and diffs dates | 已移植 | 三个包的“日期的年月日、add_days、to_days” | 加月份没做（std 的 Date 没有 add_months） |
 | ${name}: functions and CASE / casts and nullIfs | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / builds CASE WHEN with literal and expression branches | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | if (c) a else b |
 | ${name}: functions and CASE / uses CASE inside conditions and aggregates | 已移植 | 三个包 exec_test.bsl 的 ?? / if / % | where 里的 if；聚合里没测 |

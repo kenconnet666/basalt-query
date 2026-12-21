@@ -23,6 +23,7 @@ fn func_name(f: Func) ?[]const u8 {
         .min => "min",
         .max => "max",
         .avg => "avg",
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days => null, // 日期：func_sql 的模板
     };
 }
 
@@ -37,7 +38,22 @@ pub const mysql_dialect = Dialect{
     .max_params = 65535,
     .conflict = .on_duplicate_key,
     .begin = mysql_begin,
+    .func_sql = mysql_func_sql,
 };
+
+fn mysql_func_sql(f: Func) ?[]const u8 {
+    return switch (f) {
+        .year => "YEAR($1)",
+        .month => "MONTH($1)",
+        .day => "DAYOFMONTH($1)",
+        .hour => "HOUR($1)",
+        .minute => "MINUTE($1)",
+        .second => "SECOND($1)",
+        .add_days => "DATE_ADD($1, INTERVAL $2 DAY)",
+        .to_days => "DATEDIFF($1, '1970-01-01')",
+        else => null,
+    };
+}
 
 // 隔离级别用 SET TRANSACTION 设在下一个事务上（要在 START TRANSACTION 之前），只读写在 START TRANSACTION 上
 fn mysql_begin(o: TxOptions) [3][]const u8 {

@@ -50,7 +50,8 @@ pub const Hook = struct {
 
 /// 中性的函数名（每个方言自己映射成 SQL，没有的是错误）
 /// 两个值的 least / greatest（查询里的 x.min(y) / x.max(y)）和聚合的 min / max 是不同的函数；octet_length 是字节数（同内存里的 s.len）
-pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, count, sum, min, max, avg };
+/// 日期的：year … second 取一部分（Date / DateTime 的同名字段），add_days(d, n)、to_days(d)（1970-01-01 起的天数）同 std.core.time.Date 的方法
+pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, count, sum, min, max, avg };
 
 pub const Call = struct { func: Func, args: []const Expr };
 

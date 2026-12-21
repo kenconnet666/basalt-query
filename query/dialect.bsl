@@ -32,6 +32,8 @@ pub const Dialect = struct {
     /// 一条语句最多几个绑定参数（超过要拆：INSERT 按行拆，IN 列表太长是错误）
     max_params: u32 = 32766,
     conflict: ConflictStyle = .on_conflict,
+    /// 不是“名字(参数)”就能写的函数：模板，$1 / $2 是参数（日期函数各家写法差得多）；给 null 的再查 func_name
+    func_sql: *const fn (Func) ?[]const u8 = no_func_sql,
     /// 开事务的语句（按顺序跑，空的跳过）：隔离级别、只读各家写法不同
     begin: *const fn (TxOptions) [3][]const u8 = ansi_begin,
     /// Tx.lock 怎么锁一行：SELECT … FOR UPDATE，或者（SQLite 这类没有行锁的）把主键写回自己的 UPDATE 拿写锁
@@ -39,6 +41,26 @@ pub const Dialect = struct {
 };
 
 pub const RowLock = enum { for_update, write_back };
+
+pub fn no_func_sql(f: Func) ?[]const u8 {
+    _ = f;
+    return null;
+}
+
+/// ANSI / PostgreSQL 的日期函数（EXTRACT、date + 整数、date - date）
+pub fn ansi_func_sql(f: Func) ?[]const u8 {
+    return switch (f) {
+        .year => "CAST(EXTRACT(YEAR FROM $1) AS INTEGER)",
+        .month => "CAST(EXTRACT(MONTH FROM $1) AS INTEGER)",
+        .day => "CAST(EXTRACT(DAY FROM $1) AS INTEGER)",
+        .hour => "CAST(EXTRACT(HOUR FROM $1) AS INTEGER)",
+        .minute => "CAST(EXTRACT(MINUTE FROM $1) AS INTEGER)",
+        .second => "CAST(EXTRACT(SECOND FROM $1) AS INTEGER)",
+        .add_days => "($1 + CAST($2 AS INTEGER))",
+        .to_days => "($1 - DATE '1970-01-01')",
+        else => null,
+    };
+}
 
 /// BEGIN，再用 SET TRANSACTION 设隔离级别和只读（PostgreSQL 的写法，ANSI 也是这样）
 pub fn ansi_begin(o: TxOptions) [3][]const u8 {
@@ -73,6 +95,7 @@ fn ansi_func(f: Func) ?[]const u8 {
         .min => "min",
         .max => "max",
         .avg => "avg",
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days => null, // 日期：func_sql 的模板
     };
 }
 

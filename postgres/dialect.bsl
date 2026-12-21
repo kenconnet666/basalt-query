@@ -3,7 +3,7 @@ PostgreSQL 的方言：双引号、占位符 $1、length 用 char_length（按�
 一条语句最多 65535 个绑定参数（协议里是 u16）。
 *//
 
-import query.{Dialect, Func};
+import query.{Dialect, Func, ansi_func_sql};
 
 fn func_name(f: Func) ?[]const u8 {
     return switch (f) {
@@ -23,6 +23,7 @@ fn func_name(f: Func) ?[]const u8 {
         .min => "min",
         .max => "max",
         .avg => "avg",
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days => null, // 日期：func_sql 的模板
     };
 }
 
@@ -34,5 +35,6 @@ pub const postgres_dialect = Dialect{
     .caps = .{ .full_join = true, .right_join = true, .returning = true, .window = true },
     .func_name = func_name,
     .offset_needs_limit = false,
+    .func_sql = ansi_func_sql,
     .max_params = 65535,
 };
