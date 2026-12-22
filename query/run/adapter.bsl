@@ -633,6 +633,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         // posts.sum(|p| => …) 这些直接用在别的查询里：只为推类型，见 Src 的同名方法
+                        pub fn sum_distinct_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
+                            return self.src.sum_distinct_of(f);
+                        }
+
+                        pub fn avg_distinct_of(self: From(S), f: Fn(Entity) $R) ?f64 {
+                            return self.src.avg_distinct_of(f);
+                        }
+
                         pub fn sum_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
                             return self.src.sum_of(f);
                         }

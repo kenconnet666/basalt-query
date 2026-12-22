@@ -455,8 +455,10 @@ const Printer = struct {
                 self.put(" IS NOT NULL");
             },
             .call => |c| {
-                if (c.func == .count_distinct) { // 三家一样：COUNT(DISTINCT x)
-                    self.put("COUNT(DISTINCT ");
+                const once: []const u8 = switch (c.func) { .count_distinct => "COUNT", .sum_distinct => "SUM", .avg_distinct => "AVG", else => "" };
+                if (once.len != 0) { // 三家一样：COUNT(DISTINCT x)
+                    self.put(once);
+                    self.put("(DISTINCT ");
                     self.expr(c.args[0]);
                     self.put(")");
                     return;

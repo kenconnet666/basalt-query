@@ -7,8 +7,8 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 76 | 554 | 0 | 102 | 0 | 732 |
-| 需要转化 | 118 | 1241 | 0 | 133 | 0 | 1492 |
+| 可移植 | 95 | 535 | 0 | 102 | 0 | 732 |
+| 需要转化 | 149 | 1210 | 0 | 133 | 0 | 1492 |
 | 不合适 | 0 | 0 | 0 | 0 | 180 | 180 |
 
 ## 缺的写法（按卡住的用例数）
@@ -20,10 +20,10 @@
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 56 | 285 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
-| 分组与 having（`query.group`） | 83 | 10 | 73 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 69 | 272 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 分组与 having（`query.group`） | 83 | 18 | 65 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 3 | 19 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
-| 显式 join（含 merge 写法）（`query.join`） | 104 | 11 | 93 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
+| 显式 join（含 merge 写法）（`query.join`） | 104 | 16 | 88 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
 | union / union all（`query.union`） | 18 | 12 | 6 | 0 | union_all / union_distinct；exec_test |
 | CTE（`query.cte`） | 11 | 0 | 11 | 0 | q.cte(a, "名字")、query.recursive；exec_test、schema_test 参数的先后 |
 | 流式读取（`query.stream`） | 8 | 0 | 7 | 0 | stream()；exec_test 执行钩子 |
@@ -38,14 +38,14 @@
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 0 | 25 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
 | 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
 | 字符串聚合（joining）（`func.joining`） | 29 | 0 | 27 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
-| 日期函数（`func.date`） | 101 | 5 | 95 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
-| 字符串函数（`func.string`） | 135 | 35 | 84 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
+| 日期函数（`func.date`） | 101 | 13 | 87 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
+| 字符串函数（`func.string`） | 135 | 44 | 75 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
 | 数学函数（`func.math`） | 4 | 0 | 4 | 0 | #sqrt / #floor …；schema_test 数学函数 |
 | JSON 函数（`func.json`） | 18 | 0 | 18 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
-| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 4 | 48 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
+| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 6 | 46 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
 | 窗口函数与分区（`window`） | 45 | 0 | 45 | 0 | query.win；三个库的 窗口函数 |
-| CASE WHEN（`expr.case`） | 27 | 0 | 27 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
-| 原生 SQL（`sql.native`） | 56 | 3 | 53 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
+| CASE WHEN（`expr.case`） | 27 | 1 | 26 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
+| 原生 SQL（`sql.native`） | 56 | 7 | 49 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
 | 行锁（`lock`） | 28 | 0 | 28 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
 | 插入（`write.insert`） | 51 | 0 | 51 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
 | 更新（`write.update`） | 59 | 9 | 42 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
@@ -519,16 +519,16 @@
 | QueryTest19.java#aaa | 需要转化 | 待核对 |  |  |
 | QueryTest19.java#aaa1 | 可移植 | 待核对 |  | `` SELECT `id`,`name`,`age` FROM `a`.`dbo`.`my_user` `` |
 | QueryTest19.java#testConcat | 需要转化 | 待核对 |  |  |
-| QueryTest2.java#query1232 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t WHERE t.`crea… `` |
-| QueryTest2.java#groupTest9 | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#groupTest10 | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#groupTest10_1 | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#groupTest11 | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#groupTest12 | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#groupTest13 | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#query13x | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
-| QueryTest2.java#query14x | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
-| QueryTest2.java#query143x | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
+| QueryTest2.java#query1232 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t WHERE t.`crea… `` |
+| QueryTest2.java#groupTest9 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#groupTest10 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#groupTest10_1 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#groupTest11 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#groupTest12 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#groupTest13 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#query13x | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
+| QueryTest2.java#query14x | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
+| QueryTest2.java#query143x | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
 | QueryTest2.java#queryMultiFrom1 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t , `t_topic` t… `` |
 | QueryTest20.java#testFullSingleAllColumns | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest20.java#testFullSingleAllColumns1 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`create_time`,t.`update_time`,t.`create_by`,t.`update_by`,t.`del… `` |
@@ -588,14 +588,14 @@
 | QueryTest28.java#testNoValueConverter1 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`title2`,`topic_type`,`create_time` FROM `t_topic_ty… `` |
 | QueryTest28.java#test | 需要转化 | 待核对 |  |  |
 | QueryTest28.java#testInterceptor1 | 可移植 | 待核对 |  | `` SELECT `id`,`name` FROM `m8_interceptor` WHERE 1=1 `` |
-| QueryTest3.java#testLambda3 | 可移植 | 待核对 |  |  |
+| QueryTest3.java#testLambda3 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法 |  |
 | QueryTest3.java#testProperty3 | 可移植 | 待核对 |  |  |
-| QueryTest3.java#testSelfPredicate1 | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest3.java#testSelfPredicate1 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest3.java#testSample | 需要转化 | 待核对 |  |  |
 | QueryTest3.java#queryBasic1 | 可移植 | 待核对 |  | `` SELECT t.`id` FROM `t_topic` t WHERE t.`id` = ? `` |
 | QueryTest3.java#queryBasic2 | 可移植 | 待核对 |  | `` SELECT t.`stars` FROM `t_topic` t WHERE t.`id` = ? `` |
 | QueryTest3.java#queryToList1 | 可移植 | 待核对 |  |  |
-| QueryTest3.java#orTest | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`title` LIKE ? O… `` |
+| QueryTest3.java#orTest | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`title` LIKE ? O… `` |
 | QueryTest3.java#extendsUserTest | 不合适 | 不移植 | Java 版的内部对象（表达式上下文、服务容器、反射），不是 ORM 的行为 |  |
 | QueryTest3.java#testGenericKey | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` LIMIT 1 `` |
 | QueryTest3.java#testGenericKey1 | 可移植 | 待核对 |  |  |
@@ -747,14 +747,14 @@
 | QueryTest15.java#test4 | 可移植 | 待核对 |  | `` SELECT CEILING((timestampdiff(DAY, t.`birthday`, NOW()) / ?)) AS `value1`,CONCAT… `` |
 | QueryTest18.java#test1111 | 可移植 | 待核对 |  |  |
 | QueryTest19.java#testUnion1 | 需要转化 | 待核对 |  | `` SELECT '未开始'AS task_status\n `` |
-| QueryTest2.java#query122 | 可移植 | 待核对 |  | `` SELECT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = ? AND t.`… `` |
+| QueryTest2.java#query122 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 | `` SELECT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = ? AND t.`… `` |
 | QueryTest2.java#query123 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = … `` |
-| QueryTest2.java#groupTest | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `id`,COUNT(t.`id`) AS `id_count`,SUM(t.`score`) AS `score_sum`,… `` |
-| QueryTest2.java#groupTest1 | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `id`,SUM(t.`score`) AS `score`,MAX(t.`publish_time`) AS `publis… `` |
-| QueryTest2.java#groupTest2 | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `id`,SUM(DISTINCT t.`score`) AS `score_sum`,COUNT(DISTINCT t.`i… `` |
-| QueryTest2.java#groupTest3 | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `id`,SUM(DISTINCT t.`score`),COUNT(DISTINCT t.`order`),AVG(DIST… `` |
-| QueryTest2.java#groupTest4 | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `id`,SUM(DISTINCT t.`score`) AS `score`,COUNT(DISTINCT t.`order… `` |
-| QueryTest2.java#query122x | 可移植 | 待核对 |  | `` SELECT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = ? AND t.`… `` |
+| QueryTest2.java#groupTest | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 | `` SELECT t.`id` AS `id`,COUNT(t.`id`) AS `id_count`,SUM(t.`score`) AS `score_sum`,… `` |
+| QueryTest2.java#groupTest1 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 | `` SELECT t.`id` AS `id`,SUM(t.`score`) AS `score`,MAX(t.`publish_time`) AS `publis… `` |
+| QueryTest2.java#groupTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合；g.sum_distinct / g.avg_distinct | `` SELECT t.`id` AS `id`,SUM(DISTINCT t.`score`) AS `score_sum`,COUNT(DISTINCT t.`i… `` |
+| QueryTest2.java#groupTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 | `` SELECT t.`id` AS `id`,SUM(DISTINCT t.`score`),COUNT(DISTINCT t.`order`),AVG(DIST… `` |
+| QueryTest2.java#groupTest4 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 | `` SELECT t.`id` AS `id`,SUM(DISTINCT t.`score`) AS `score`,COUNT(DISTINCT t.`order… `` |
+| QueryTest2.java#query122x | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 | `` SELECT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = ? AND t.`… `` |
 | QueryTest2.java#query123x | 可移植 | 待核对 |  | `` SELECT DISTINCT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = … `` |
 | QueryTest20.java#testFullSingleTable | 需要转化 | 待核对 |  | `` SELECT t1.`value1` AS `value1`,t1.`value2` AS `value2`,t1.`value3` AS `value3` F… `` |
 | QueryTest20.java#testGroupJoin1 | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`,t3.`id_count` AS `value2` FROM `t_blog` t LEFT JOIN (S… `` |
@@ -778,7 +778,7 @@
 | QueryTest26.java#test | 可移植 | 待核对 |  |  |
 | QueryTest28.java#testQueryAggregate2 | 可移植 | 待核对 |  | `` SELECT COUNT(*) AS `value1`,AVG(t.`stars`) AS `value2` FROM `t_topic` t WHERE t.… `` |
 | QueryTest3.java#query122 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest3：多表 | `` SELECT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = ? AND t.`… `` |
-| QueryTest3.java#query123 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = … `` |
+| QueryTest3.java#query123 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：连接以后分组、右连接 | `` SELECT DISTINCT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = … `` |
 | QueryTest7.java#testQuery10 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
 | QueryTest7.java#testQuery11 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
 | QueryTest7.java#testQuery12 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
@@ -876,12 +876,12 @@
 | QueryTest18.java#test124 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`title`,t1.`id` AS `content`,t1.`top` AS `score` FROM `t_topic` … `` |
 | QueryTest18.java#test | 需要转化 | 待核对 |  |  |
 | QueryTest19.java#mapJoinFixed | 可移植 | 待核对 |  | `` SELECT t.`id1` AS `id1`,t.`name1` AS `name1`,t1.`id2` AS `id2`,t1.`name2` AS `na… `` |
-| QueryTest2.java#query124 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t LEFT JOIN `t_… `` |
-| QueryTest2.java#query124_1 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t LEFT JOIN `t_… `` |
-| QueryTest2.java#query125 | 可移植 | 待核对 |  | `` SELECT t.`id`,t1.`title`,t2.`star` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.… `` |
+| QueryTest2.java#query124 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t LEFT JOIN `t_… `` |
+| QueryTest2.java#query124_1 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t LEFT JOIN `t_… `` |
+| QueryTest2.java#query125 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 | `` SELECT t.`id`,t1.`title`,t2.`star` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.… `` |
 | QueryTest2.java#query126 | 可移植 | 待核对 |  |  |
-| QueryTest2.java#query113 | 需要转化 | 待核对 |  |  |
-| QueryTest2.java#query121 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t LEFT JOIN `t_… `` |
+| QueryTest2.java#query113 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
+| QueryTest2.java#query121 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t LEFT JOIN `t_… `` |
 | QueryTest20.java#testJoinMultiOn | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t LEFT JOIN `t_… `` |
 | QueryTest20.java#testGroupJoin3 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`create_time`,t.`update_time`,t.`create_by`,t.`update_by`,t.`del… `` |
 | QueryTest20.java#testMapIgnore | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`update_time`,t.`create_by`,t.`update_by`,t.`deleted`,t.`title`,… `` |
@@ -1622,7 +1622,7 @@
 | QueryTest18.java#Sum1 | 需要转化 | 待核对 |  |  |
 | QueryTest19.java#test2 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t LE… `` |
 | QueryTest19.java#testNow | 需要转化 | 待核对 |  |  |
-| QueryTest2.java#queryTest16 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#queryTest16 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest20.java#test1 | 可移植 | 待核对 |  |  |
 | QueryTest23.java#datetimeformat | 可移植 | 待核对 |  | `` SELECT t.`create_time` AS `value1`,DATE_FORMAT(t.`create_time`,'%Y年%m-01 %H:%i分%… `` |
 | QueryTest23.java#formatMySQL | 可移植 | 待核对 |  | `` SELECT t.`create_time` AS `value1`,DATE_FORMAT(t.`create_time`,'%Y年%m-01 %H:%i分%… `` |
@@ -1633,15 +1633,15 @@
 | QueryTest26.java#test5 | 可移植 | 待核对 |  |  |
 | QueryTest26.java#test6 | 需要转化 | 待核对 |  |  |
 | QueryTest26.java#test7 | 可移植 | 待核对 |  |  |
-| QueryTest3.java#testAndOr1 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `id` = ? AND (`ti… `` |
-| QueryTest3.java#dynamicWhere | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest3.java#query9 | 需要转化 | 待核对 |  |  |
+| QueryTest3.java#testAndOr1 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `id` = ? AND (`ti… `` |
+| QueryTest3.java#dynamicWhere | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法；没给值的条件写 key == null or …，运行时折掉 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest3.java#query9 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法；整个取回来逐行看；流式读在驱动那层 |  |
 | QueryTest3.java#query9_x | 需要转化 | 待核对 |  |  |
 | QueryTest3.java#query9_1 | 需要转化 | 待核对 |  |  |
-| QueryTest3.java#orTest1 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `create_time` = ? `` |
-| QueryTest3.java#orTest2 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `create_time` = ? `` |
-| QueryTest3.java#orTest3 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` `` |
-| QueryTest3.java#orTest4 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest3.java#orTest1 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法；没给值的条件写 key == null or …，运行时折掉 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `create_time` = ? `` |
+| QueryTest3.java#orTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `create_time` = ? `` |
+| QueryTest3.java#orTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` `` |
+| QueryTest3.java#orTest4 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest3.java#orTest5 | 需要转化 | 待核对 |  |  |
 | QueryTest3.java#testOrder1 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest4.java#testSQLFunc7 | 需要转化 | 待核对 |  | `` SELECT DATE_FORMAT(t.`create_time`,'%Y-%m-%d') AS `title` FROM `t_topic` t WHERE… `` |
@@ -1743,14 +1743,14 @@
 | QueryTest17.java#test3 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest17.java#textLikeFunc | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest18.java#testSubString | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#query112 | 需要转化 | 待核对 |  |  |
-| QueryTest2.java#query114 | 需要转化 | 待核对 |  |  |
-| QueryTest2.java#query115 | 需要转化 | 待核对 |  |  |
-| QueryTest2.java#query116 | 需要转化 | 待核对 |  |  |
-| QueryTest2.java#query117 | 需要转化 | 待核对 |  |  |
-| QueryTest2.java#query118 | 需要转化 | 待核对 |  |  |
-| QueryTest2.java#query119 | 需要转化 | 待核对 |  |  |
-| QueryTest2.java#query120 | 需要转化 | 待核对 |  |  |
+| QueryTest2.java#query112 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
+| QueryTest2.java#query114 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
+| QueryTest2.java#query115 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
+| QueryTest2.java#query116 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
+| QueryTest2.java#query117 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
+| QueryTest2.java#query118 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
+| QueryTest2.java#query119 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
+| QueryTest2.java#query120 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
 | QueryTest23.java#testConcat | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest23.java#testConcat2 | 需要转化 | 待核对 |  |  |
 | QueryTest23.java#testConcat3 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
@@ -1766,7 +1766,7 @@
 | QueryTest3.java#query115 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：多表；没有行是 null，要默认值写 ?? 0 |  |
 | QueryTest3.java#query116 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：多表 |  |
 | QueryTest3.java#query117 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：多表 |  |
-| QueryTest3.java#query118 | 需要转化 | 待核对 |  |  |
+| QueryTest3.java#query118 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：连接以后分组、右连接 |  |
 | QueryTest3.java#query119 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：多表 |  |
 | QueryTest3.java#query120 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：多表 |  |
 | RelationTest.java#testSub3 | 可移植 | 已核对 | tests/java_relation_test.bsl 选导航到的行；可空的导航列上调方法，没有关联的行是 null | `` SELECT LOWER(t1.`name`) FROM `school_student` t LEFT JOIN `school_class` t1 ON t… `` |
@@ -1863,8 +1863,8 @@
 | QueryTest18.java#test1xa | 需要转化 | 待核对 |  |  |
 | QueryTest18.java#rangeTest1 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest18.java#rangeTest2 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#groupTest5 | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `id`,IFNULL(SUM(DISTINCT t.`score`),?) AS `score`,IFNULL(COUNT(… `` |
-| QueryTest2.java#groupTest5_1 | 需要转化 | 待核对 |  |  |
+| QueryTest2.java#groupTest5 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 | `` SELECT t.`id` AS `id`,IFNULL(SUM(DISTINCT t.`score`),?) AS `score`,IFNULL(COUNT(… `` |
+| QueryTest2.java#groupTest5_1 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 |  |
 | QueryTest20.java#testFullSingleColumns3 | 需要转化 | 待核对 |  | `` SELECT IFNULL(t.`id`,?) FROM `t_blog` t WHERE t.`deleted` = ? AND t.`content` LI… `` |
 | QueryTest20.java#testFullSingleColumns4 | 可移植 | 待核对 |  | `` SELECT IFNULL(t.`id`,?) FROM `t_blog` t WHERE t.`deleted` = ? AND t.`content` LI… `` |
 | QueryTest20.java#testMap1 | 可移植 | 待核对 |  | `` SELECT t.`id` AS `v1`,(t1.`star` + ?) AS `v2`,IFNULL(t.`create_time`,?) AS `v3` … `` |
@@ -1975,7 +1975,7 @@
 | QueryTest23.java#fetcherOrder | 需要转化 | 待核对 |  |  |
 | QueryTest23.java#testOrderSQL1 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest25.java#testOrderCaseWhen | 需要转化 | 待核对 |  |  |
-| QueryTest3.java#testCaseWhen | 需要转化 | 待核对 |  | `` SELECT (CASE WHEN t.`title` = ? AND t.`stars` >= ? THEN ? WHEN t.`title` = ? THE… `` |
+| QueryTest3.java#testCaseWhen | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法 | `` SELECT (CASE WHEN t.`title` = ? AND t.`stars` >= ? THEN ? WHEN t.`title` = ? THE… `` |
 | QueryTest3.java#propertyCaseWhen | 需要转化 | 待核对 |  | `` SELECT (CASE WHEN t.`title` = ? THEN ? WHEN t.`title` = ? THEN ? ELSE ? END) AS … `` |
 | SubJoinTest.java#testSubJoinCaseWhen1_1 | 需要转化 | 待核对 |  | `` SELECT IFNULL((SELECT SUM(t3.`age`) FROM `sub_join_book` t2 LEFT JOIN `sub_join_… `` |
 | SubJoinTest.java#testSubJoinCaseWhen2 | 需要转化 | 待核对 |  | `` SELECT IFNULL((SELECT SUM(t3.`age`) FROM `sub_join_book` t2 LEFT JOIN `sub_join_… `` |
@@ -2019,8 +2019,8 @@
 | QueryTest17.java#testNativeSQL3 | 需要转化 | 待核对 |  | `` SELECT RAND() AS `value1`,IFNULL(t.`stars`,?) AS `value2` FROM `t_topic` t WHERE… `` |
 | QueryTest18.java#test9 | 需要转化 | 待核对 |  |  |
 | QueryTest18.java#testClient | 需要转化 | 待核对 |  |  |
-| QueryTest2.java#query1231 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t WHERE t.`crea… `` |
-| QueryTest2.java#query1231_1 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t WHERE t.`crea… `` |
+| QueryTest2.java#query1231 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t WHERE t.`crea… `` |
+| QueryTest2.java#query1231_1 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t WHERE t.`crea… `` |
 | QueryTest2.java#query24 | 需要转化 | 待核对 |  | `` SELECT RAND() AS `id`,COUNT(t.`id`) AS `id_count` FROM `t_blog` t WHERE t.`delet… `` |
 | QueryTest21.java#test | 需要转化 | 待核对 |  |  |
 | QueryTest22.java#testAggregateFx | 需要转化 | 待核对 |  | `` SELECT sum(if(timestampdiff(DAY, t.`create_time`, ?) < ?, 1, 0)) AS `count` FROM… `` |
@@ -2031,8 +2031,8 @@
 | QueryTest27.java#staticTestCustomFunction3 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest27.java#staticTestCustomFunction4 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
 | QueryTest27.java#updateTable | 需要转化 | 待核对 |  |  |
-| QueryTest3.java#testSelectAs1 | 需要转化 | 待核对 |  | `` SELECT 100 - t.`id` AS `stars` FROM `t_blog` t WHERE t.`deleted` = ? AND t.`id` … `` |
-| QueryTest3.java#nativePage5 | 需要转化 | 待核对 |  |  |
+| QueryTest3.java#testSelectAs1 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法 | `` SELECT 100 - t.`id` AS `stars` FROM `t_blog` t WHERE t.`deleted` = ? AND t.`id` … `` |
+| QueryTest3.java#nativePage5 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法 |  |
 | QueryTest3.java#nativePage6 | 需要转化 | 待核对 |  |  |
 | QueryTest4.java#testSQLFuncExtension2 | 需要转化 | 待核对 |  | `` SELECT t.`id` FROM `t_topic` t WHERE t.`id` = ? AND FIND_IN_SET(?,t.`id`) `` |
 | QueryTest5.java#test2 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t `` |

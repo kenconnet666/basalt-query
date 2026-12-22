@@ -570,6 +570,19 @@ pub fn GroupView(E: type, K: type) type {
             return null;
         }
 
+        /// 组里不同的值的和、平均（SUM(DISTINCT 值)）
+        pub fn sum_distinct(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn avg_distinct(self: GroupView(E, K), f: Fn(E) $R) ?f64 {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
         pub fn sum(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
             _ = self;
             _ = f;
@@ -649,6 +662,19 @@ pub fn GroupRows(K: type) type {
             _ = self;
             _ = f;
             return 0;
+        }
+
+        /// 组里不同的值的和、平均（SUM(DISTINCT 值)）
+        pub fn sum_distinct(self: GroupRows(K), f: $F) Opt(#return_type(F)) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn avg_distinct(self: GroupRows(K), f: $F) ?f64 {
+            _ = self;
+            _ = f;
+            return null;
         }
 
         pub fn sum(self: GroupRows(K), f: $F) Opt(#return_type(F)) {
@@ -1048,6 +1074,18 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
         /// select 里经过多对一关系的字段（u.company.name）的替身：编译器换成 源.rel("company").nav_of(|t| => t.name)，只为推类型；
         /// 是 ?R（LEFT JOIN：没有关联的行时是 null）
         pub fn nav_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn sum_distinct_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn avg_distinct_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) ?f64 {
             _ = self;
             _ = f;
             return null;

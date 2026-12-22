@@ -336,6 +336,67 @@ fn many_tables(db: *const $S) !void {
     try #expect(groups.len == 3 and groups[0].id == "5" and groups[0].big == 1 and groups[2].big == 0 and groups[0].stars.! == 110 and groups[1].titles == 1 and groups[2].avg.! == 2);
 }
 
+// QueryTest3 剩下的、QueryTest2：条件的各种写法、分组的聚合（去重的也算）、右连接、和子查询比
+fn conditions(db: *const $S, a: mem.Allocator) !void {
+    // orTest、testAndOr1、testLambda3：或、与套着写；orTest1～5、dynamicWhere、groupTest9～13：没给值的条件整个不写
+    const key: ?[]const u8 = null;
+    const title: ?[]const u8 = "title7";
+    try #expect(try db.from(Topic).where(|t| => t.id == "3" or t.title.contains("题9")).count() == 12);
+    try #expect(try db.from(Topic).where(|t| => t.id == "1" and (t.title.contains("你好") or t.title == "标题1" or t.create_time <= plus_days(0))).count() == 1);
+    const folded = db.from(Blog).where(|b| => (key == null or b.id.contains(key.!)) and (title == null or b.title.starts_with(title.!)));
+    try #expect(try folded.count() == 11 and !(try folded.to_sql()).sql.contains("id LIKE"));
+    try #expect(try db.from(Blog).where(|b| => (key == null or b.id == key) or (key == null or b.title == key)).count() == 100);
+    const low: ?DateTime = plus_days(10);
+    const high: ?DateTime = null;
+    const wanted = [_]i32{ 0, 1 };
+    try #expect(try db.from(Blog).where(|b| => (low == null or b.create_time >= low.!) and (high == null or b.create_time <= high.!) and b.status in wanted).count() == 90);
+    // groupTest10～13：不以它开头、不以它结尾、不包含
+    try #expect(try db.from(Blog).where(|b| => !b.title.starts_with("title1")).count() == 89 and try db.from(Blog).where(|b| => !b.title.ends_with("1")).count() == 90);
+    try #expect(try db.from(Blog).where(|b| => b.id != "1" and !b.title.contains("5")).count() == 80);
+    // testSelfPredicate1：同一行的两列比
+    try #expect(try db.from(Blog).where(|b| => b.score == b.order).count() == 1 and try db.from(Blog).where(|b| => b.score == 1.2 and b.score < b.order).count() == 98 and try db.from(Blog).where(|b| => b.score > b.order).count() == 1);
+    // testCaseWhen：一串 if … else if
+    const kinds = try db.from(Topic).where(|t| => t.stars < 104).order_by(|t| => t.create_time).then_by(|t| => t.id)
+        .select(|t| => if (t.title == "标题0" and t.stars >= 1) "first1" else if (t.title == "标题1") "first2" else if (t.title == "标题2") "first3" else "firstEnd").to_list();
+    try #expect(kinds.len == 4 and kinds[0] == "first1" and kinds[1] == "first2" and kinds[2] == "first3" and kinds[3] == "firstEnd");
+    // query1231、query1232：和子查询的结果比
+    try #expect((try db.from(Topic).where(|t| => t.create_time == db.from(Topic).max(|x| => x.create_time)).select(|t| => t.id).to_list())[0] == "99");
+    // testSelectAs1、nativePage5：列和值算出来的
+    try #expect((try db.from(Blog).where(|b| => b.id == "1").select(|b| => .{ .left = 100 - b.star, .text = fmt.alloc_print(a, $"MySQL5.7-{b.id}") }).to_list())[0].text == "MySQL5.7-1");
+    // query9：一行一行地读
+    var seen: i32 = 0;
+    for b in try db.from(Blog).order_by(|b| => b.create_time).to_list() {
+        try #expect(b.star == seen and b.create_time.to_unix() == plus_days(seen as usize).to_unix());
+        seen += 1;
+    }
+}
+
+fn group_totals(db: *const $S) !void {
+    // groupTest～5：按状态分两组（33 行、67 行，0 是 3 的倍数），每样聚合都要，去重的也要
+    const groups = try db.from(Blog).group_by(|b| => b.status).order_by(|g| => g.key).select(|g| => .{
+        .status = g.key,
+        .n = g.count(),
+        .stars = g.sum(|b| => b.star),
+        .score = g.sum(|b| => b.score),
+        .once = g.sum_distinct(|b| => b.score),
+        .mean = g.avg_distinct(|b| => b.star % 3),
+        .kinds = g.count_distinct(|b| => b.star % 3),
+        .last = g.max(|b| => b.create_time),
+        .publish = g.max(|b| => b.publish_time),
+        .least = g.min(|b| => b.order),
+    }).to_list();
+    try #expect(groups.len == 2 and groups[0].n == 34 and groups[1].n == 66 and groups[0].stars.! == 1683 and groups[1].stars.! == 3267);
+    try #expect(groups[1].score.! == 79.2 and groups[0].once.! == 1.2 and groups[1].once.! == 1.2 and groups[1].mean.! == 1.5 and groups[0].kinds == 1 and groups[1].kinds == 2);
+    try #expect(groups[0].last.!.to_unix() == plus_days(99).to_unix() and groups[0].publish == null and groups[0].least.! == 0 and groups[1].least.! == 1.2);
+    // query118、query123：右连接；分组以后只要键、去重
+    const right = db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => t.id == c.id).right_join(db.from(Blog), |t, b, c, d| => t.id == d.id);
+    try #expect(try right.count() == 100);
+    const three = [_][]const u8{ "3", "2", "5" };
+    const ids = try db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => t.id == c.id).right_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+        .where(|t, b, c, d| => d.id in three).group_by(|t, b, c, d| => d.id).order_by(|g| => g.key).select(|g| => .{ .id = g.key, .sum = g.sum_distinct(|t, b, c, d| => d.star) }).take(10).to_list();
+    try #expect(ids.len == 3 and ids[0].id == "2" and ids[2].id == "5" and ids[2].sum.! == 5);
+}
+
 // UpdateTest：按条件改、值是表达式、只改变了的、只写空的 / 不空的、改到的行数、批量。最后跑（会改数据）
 fn updates(db: *const $S, a: mem.Allocator) !void {
     // updateTest1、updateTest2
@@ -407,6 +468,8 @@ fn run_all(D: type) !void {
     try date_parts(&db, a);
     try general(&db);
     try many_tables(&db);
+    try conditions(&db, a);
+    try group_totals(&db);
     try updates(&db, a);
 }
 
