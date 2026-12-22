@@ -1,5 +1,5 @@
 //*
-查询里的文字函数。标准库的字符串方法照写，编译器按数据源的 Methods（下面的 StrMethods）翻成各方言的 SQL：
+查询里的文字函数。标准库的字符串方法照写，编译器按数据源的 Methods（下面的 ColMethods）翻成各方言的 SQL：
 
     db.from(Post).select(|p| => .{ .t = p.title.replace(a, "orm", "ORM"), .at = p.title.index_of("tips"), .no = p.code.pad_start(a, 6, '0') })
 
@@ -111,9 +111,9 @@ pub fn matches_nocase(s: []const u8, pattern: []const u8) bool {
     #panic("text.matches_nocase works in a query only");
 }
 
-/// 标准库的字符串方法（std.core.text.str）在各方言里怎么写：$1 是字符串本身，$2 起是方法的参数（分配器是 $2 时不用它）。
+/// 标准库的字符串、数的方法（std.core.text.str、std.core.math.num）在各方言里怎么写：$1 是字符串本身，$2 起是方法的参数（分配器是 $2 时不用它）。
 /// 签名和标准库的一样：条件里的调用照它查参数的个数和类型
-pub const StrMethods = struct {
+pub const ColMethods = struct {
     @SqlFn(.{ .sql = "REPLACE($1, $3, $4)" })
     pub fn replace(s: []const u8, a: mem.Allocator, old: []const u8, new: []const u8) []const u8 {
         return s.replace(a, old, new);
@@ -131,6 +131,11 @@ pub const StrMethods = struct {
     })
     pub fn index_of(s: []const u8, needle: []const u8) ?usize {
         return s.index_of(needle);
+    }
+
+    @SqlFn(.{ .sql = "SIGN($1)" })
+    pub fn sign(x: $T) T {
+        return x.sign();
     }
 
     @SqlFn(.{ .sql = "CASE WHEN $1 < $2 THEN -1 WHEN $1 > $2 THEN 1 WHEN $1 = $2 THEN 0 END" })

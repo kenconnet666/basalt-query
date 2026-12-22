@@ -22,7 +22,7 @@ import ..model.meta.{Meta, MetaOf, is_sharded, PkType, RelTarget, FieldType, rel
 import ..model.entity.{Field, tag_names};
 import .tree.{TreeNode, build_tree};
 import .table_request.{TableRequest, TableOptions, TablePage, columns_of, plan_table};
-import ..funcs.text.{StrMethods};
+import ..funcs.text.{ColMethods};
 import .write.{
     split_where, next_version, insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt,
     still_same, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved,
@@ -90,6 +90,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 max_rows: u64 = 0, // 护栏（SessionOptions 的说明）
                 limit: sql.Limit = .{}, // 每条语句最多跑多久、看着哪个取消的开关（with_timeout / with_canceler）
                 writes_off: bool = false, // read_only()：写报 read_only_session
+                dry: ?*List(Rendered) = null, // dry_run(&out)：写语句记进去、不发
                 hard_delete: HardDelete = .allow,
 
                 /// 开事务：返回的 Tx 用 defer 收尾（没提交就回滚），tx.session 是带着这个事务的会话（tx.bsl）
@@ -145,6 +146,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return s;
                 }
 
+                /// 只看不写的会话（对照 easy-query 的 toSQL）：insert / update / delete / save 照常写，语句记进 out、不发给数据库，
+                /// 都算改了 0 行（别配 expect_rows），拦截器收不到写完的通知；查询照常发。要读回新行的（return_id 这些）报 dry_run_returns_nothing
+                ///     var stmts = List(Rendered).init(a);
+                ///     _ = try db.dry_run(&stmts).update(Post).entity(p).execute();
+                pub fn dry_run(self: *const Session, out: *List(Rendered)) Session {
+                    var s = self.*;
+                    s.dry = out;
+                    return s;
+                }
+
                 /// 这个会话之后的每条语句最多跑 ms 毫秒（从发出去到读完；0 是不限）：到了叫数据库停下它、报 timed_out，连接照常能用。
                 /// 在事务里报了错，照常回滚（开始、提交、回滚这些不受限制）
                 pub fn with_timeout(self: *const Session, ms: u32) Session {
@@ -182,7 +193,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         .max_rows = self.max_rows,
                         .max_packet = self.max_packet,
                         .hard_delete = self.hard_delete,
-                        .writes_off = self.writes_off
+                        .writes_off = self.writes_off,
+                        .dry = self.dry
                     };
                 }
 
@@ -277,8 +289,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 原生 SQL 的写（没有结果行）：同 sql_query 的写法
                 pub fn sql_exec(self: *const Session, text: []const u8, args: $Args) !sql.Exec {
-                    if (self.writes_off) return error.read_only_session;
-                    return run_rendered(self.armed(), try render.raw(self.a, d, text, args));
+                    return self.run(try render.raw(self.a, d, text, args));
                 }
 
                 /// 渲染好的语句（Rendered）：有结果行的全部读成 Row（文本拷进会话的分配器）
@@ -289,6 +300,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 /// 渲染好的语句：没有结果行的（insert / update / delete / DDL），给影响的行数和新行的 id
                 pub fn run(self: *const Session, r: Rendered) !sql.Exec {
                     if (self.writes_off) return error.read_only_session;
+                    if (self.kept(r)) return .{};
                     return run_rendered(self.armed(), r);
                 }
 
@@ -349,8 +361,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 // 执行一条写的语句，报给拦截器的 on_execute（SQL、参数、改了几行、用了多久、出错了没有）
+                // dry_run 的会话：记下来就行，不发
+                fn kept(self: *const Session, r: Rendered) bool {
+                    const out = self.dry ?? return false;
+                    out.push(r);
+                    return true;
+                }
+
                 fn exec(self: *const Session, w: WriteCtx, r: Rendered) !sql.Exec {
                     if (self.writes_off) return error.read_only_session;
+                    if (self.kept(r)) return .{};
                     const t0 = time.Instant.now();
                     const res = run_rendered(self.armed(), r) catch |e| {
                         if (w.ic) |ic|
@@ -373,6 +393,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 fn event(self: *const Session, w: WriteCtx, ev: WriteEvent) !void {
+                    if (self.dry != null) return;
                     var x = ev;
                     x.values = w.seen.!.items;
                     x.hooks = self.hooks;
@@ -475,6 +496,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     for st in stmts {
                         const r = try self.exec(w, st);
                         if (given != 0) continue;
+                        if (self.dry != null) return error.dry_run_returns_nothing;
                         const id = r.last_insert_id ?? return error.no_insert_id;
                         const n = r.affected as i64;
                         const first = if (d.first_insert_id) id else id - n + 1;
@@ -487,6 +509,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 // 写并读回来（RETURNING）：和 exec 一样看只读、限时，报给拦截器的 on_execute
                 fn returned(self: *const Session, w: WriteCtx, r: Rendered, Row: type) ![]Row {
                     if (self.writes_off) return error.read_only_session;
+                    if (self.kept(r)) return error.dry_run_returns_nothing;
                     const t0 = time.Instant.now();
                     const rows = sql.all(self.a, self.armed(), r.sql, r.params, Row) catch |e| {
                         if (w.ic) |ic|
@@ -824,7 +847,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         src: S,
 
                         pub const Entity = S.Entity;
-                        pub const Methods = StrMethods;
+                        pub const Methods = ColMethods;
                         pub const Base = S.Base;
                         pub const Schema = S.Schema;
                         pub const skips = S.skips;
@@ -917,6 +940,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.src.join_text_of(f);
                         }
 
+                        pub fn join_text_distinct_of(self: From(S), f: Fn(Entity) $R) ?[]const u8 {
+                            return self.src.join_text_distinct_of(f);
+                        }
+
                         pub fn nest(self: From(S), f: Fn(Entity) $R) Nested(R, S.Base) {
                             return self.src.nest(f);
                         }
@@ -966,7 +993,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         src: G,
 
                         pub const Entity = G.Entity;
-                        pub const Methods = StrMethods;
+                        pub const Methods = ColMethods;
 
                         pub fn meta() *const Meta {
                             return G.meta();
@@ -1031,7 +1058,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         // ---- 存下来的查询接着写链（const q = db.from(Post).where(…); q.where(…)）：编译器看到 Entity 和 run_query，把它当派生表
 
                         pub const Entity = Q.Entity;
-                        pub const Methods = StrMethods;
+                        pub const Methods = ColMethods;
                         pub const Row = Q.Row;
                         pub const Schema = Q.Schema;
 
@@ -1073,6 +1100,20 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         ) Bound(Query(Q.Schema, R, Q.Row)) {
                             var q = self.q.run_query(tree, params, f, subs, frees);
                             q.sub = self.as_sub(); // 内层带着 UNION、自己的源也是查询的，在这里当场计划好
+                            return .{ .s = self.s, .q };
+                        }
+
+                        pub fn run_join(
+                            self: Bound(Q),
+                            comptime tree: Tree,
+                            params: []const Value,
+                            joins: $J,
+                            f: $F,
+                            subs: []const SubPlan = &.{},
+                            frees: []const TableAt = &.{}
+                        ) Bound(Query(Q.Schema, #return_type(F), Q.Row)) {
+                            var q = self.q.run_join(tree, params, joins, f, subs, frees);
+                            q.sub = self.as_sub();
                             return .{ .s = self.s, .q };
                         }
 

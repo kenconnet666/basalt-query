@@ -207,7 +207,7 @@ const Tr = struct {
     allow_enc: bool = false,
     enc_seen: ?EncCol = null,
     in_key: bool = false, // 正在翻分组键
-    in_having: bool = false,
+    key_inside: bool = false, // 分组键不是单独选出来 / 排序，而是在 HAVING 或者更大的算式里
     det_search: bool = false, // det_hit 的那一列带着片段的指纹（.searchable()）
     det_ok: bool = false, // 正在翻 == / != 的一边、而且就是一个字段：确定性加密的列可以出现（值的那一边加密）
     det_hit: ?EncCol = null,
@@ -249,6 +249,7 @@ const Tr = struct {
                         return .{ .json = .{ .col = j.col, .path = path } };
                     },
                 };
+                if (base.meta.whole(node.s)) |w| return .{ .entity = .{ .alias = base.alias, .meta = w } };
                 if (base.meta.embedded(node.s))
                     return .{ .embed = .{
                         .alias = base.alias,
@@ -292,7 +293,8 @@ const Tr = struct {
         }
         if (r.kind == .has_many or r.kind == .many_to_many) return error.unsupported_navigation;
         for s in self.seen.items {
-            if (s.base == base.alias and s.rel == r.name) return .{ .alias = s.alias, .meta = r.target() };
+            if (s.base == base.alias and s.of == base.meta and s.rel == r.name)
+                return .{ .alias = s.alias, .meta = r.target() };
         }
         const target = r.target();
         const alias = alias_name(self.a, self.next_alias);
@@ -350,14 +352,21 @@ const Tr = struct {
             .table = .{ .name = target.table, .of = target, .alias = alias },
             .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).!
         });
-        self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
+        self.seen.push(.{ .base = base.alias, .of = base.meta, .rel = r.name, .alias = alias });
         return .{ .alias = alias, .meta = target };
     }
 
-    // g.key 用在 HAVING 里：键不是一列、又不带小计（小计行的键是 NULL，不等于 MIN）时标出来，MySQL 要换个写法
+    // 选出来的、排序的一项
+    fn item(self: *Tr, n: u32) !Expr {
+        self.key_inside = self.tree.group != 0 and self.tree.nodes[n].kind != .group_key;
+        defer self.key_inside = false;
+        return self.expr(n);
+    }
+
+    // g.key 用在 HAVING 里、或者套在别的算式里（g.key / 2）：键不是一列、又不带小计（小计行的键是 NULL，不等于 MIN）时标出来，MySQL 要换个写法
     fn used_key(self: *Tr, n: u32) !Expr {
         const e = try self.key(n);
-        if (!self.in_having or e == .col or self.tree.group_mode != .plain) return e;
+        if (!self.key_inside or e == .col or self.tree.group_mode != .plain) return e;
         const p = mem.create(self.a, Expr);
         p.* = e;
         return .{ .having_key = p };
@@ -462,7 +471,7 @@ const Tr = struct {
         const r = base.meta.rel(rd.rel) ?? return error.unknown_member;
         // group_join()：顶层（不在别的子查询里）的一对多上的 count / 聚合改成分组的 LEFT JOIN
         if (rd.grouped
-                and (rd.kind == .count or (rd.kind == .agg and rd.func != .join_text))
+                and (rd.kind == .count or (rd.kind == .agg and !is_text_agg(rd.func)))
                 and r.kind == .has_many
                 and !r.on
                 and r.to.len > 0
@@ -578,8 +587,9 @@ const Tr = struct {
         const item: Expr = switch (rd.kind) {
             .exists => int_lit(1),
             .count => .count_star,
-            .agg => if (rd.func == .join_text) text_agg(
-                self.a, try self.expr(rd.value - 1), rd.sep, try self.orders(rd.rows.orders)
+            .agg => if (is_text_agg(rd.func)) text_agg(
+                self.a,
+                rd.func, try self.expr(rd.value - 1), rd.sep, try self.orders(rd.rows.orders)
             )
                 else call(self.a, rd.func, &.{try self.expr(rd.value - 1)}), // SELECT max(值) FROM 目标 WHERE 外键 = 父键
             .scalar => try self.expr(rd.value - 1),
@@ -950,7 +960,7 @@ const Tr = struct {
                 .{ .lit = .null_ }
             )})
                 else if (node.func == .count) .count_star
-                else if (node.func == .join_text) text_agg(a, try self.expr(node.a), node.s2, &.{})
+                else if (is_text_agg(node.func)) text_agg(a, node.func, try self.expr(node.a), node.s2, &.{})
                 else call(a, node.func, &.{try self.expr(node.a)}),
             .exists => try self.sub(n, false),
             .count, .rel_agg => try self.sub(n, true),
@@ -959,7 +969,11 @@ const Tr = struct {
     }
 };
 
-const Seen = struct { base: []const u8, rel: []const u8, alias: []const u8 };
+fn is_text_agg(f: Func) bool {
+    return f == .join_text or f == .join_text_distinct;
+}
+
+const Seen = struct { base: []const u8, of: *const Meta, rel: []const u8, alias: []const u8 };
 
 // group_join() 的一个分组的 LEFT JOIN：基的别名 + 关系名 → 派生表的别名、里面目标表的别名、派生表（聚合一个个加进它的选择项）
 const GroupJoin = struct {
@@ -1290,7 +1304,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
             t.enc_seen = null;
             t.json_seen = false;
             t.array_seen = false;
-            const e = try t.expr(n);
+            const e = try t.item(n);
             items.push(.{ .expr = e, .enc = t.enc_seen, .json = t.json_seen, .array = t.array_seen and e == .col });
             t.allow_enc = false;
         }
@@ -1325,8 +1339,8 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
         for k in tree.group_keys {
             group.push(try t.key(k));
         }
-        t.in_having = true;
-        defer t.in_having = false;
+        t.key_inside = true;
+        defer t.key_inside = false;
         for n in tree.having {
             const e = try t.expr(n);
             having = if (having) |h| bin(a, .and_, h, e) else e;
@@ -1335,7 +1349,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     var order = List(Order).init(a);
     if (tree.agg == .none) {
         for o in tree.orders {
-            order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });
+            order.push(.{ .expr = try t.item(o.node), .desc = o.desc });
         }
     }
     return .{
@@ -1708,6 +1722,7 @@ fn resolve(tree: *const Tree, bound: *[8]?*const Meta, jb: *const [8]bool, n: u3
             const f = m.embedded_field(base.embed, node.s) ?? return .{ .meta = null, .code = 1 };
             return .{ .meta = null, .code = 0, .json = f.json };
         }
+        if (m.whole(node.s)) |w| return .{ .meta = w, .code = 0 };
         if (m.embedded(node.s)) return .{ .meta = m, .code = 0, .embed = node.s, .tagged = m.field(node.s) != null };
         if (m.field(node.s)) |f| return .{ .meta = null, .code = 0, .json = f.json };
         if (m.rel(node.s)) |r| {

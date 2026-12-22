@@ -24,7 +24,7 @@ fn func_name(f: Func) ?[]const u8 {
         .max => "max",
         .avg => "avg",
         .count_distinct, .sum_distinct, .avg_distinct => null, // render 自己写 COUNT(DISTINCT x)
-        .join_text => null, // func_sql 的模板：GROUP_CONCAT / string_agg
+        .join_text, .join_text_distinct => null, // func_sql 的模板：GROUP_CONCAT / string_agg
         .cast_int, .cast_float, .cast_text, .cast_decimal => null, // func_sql 的模板：CAST(x AS 各家的类型名)
         .substr => "substr", // 从 1 数、按字符
         .sqrt => "sqrt",
@@ -52,6 +52,7 @@ fn func_name(f: Func) ?[]const u8 {
 }
 
 pub const mysql_dialect = Dialect{
+    .int_div = " DIV ",
     .name = "mysql",
     .comments = .on_column,
     .columns_sql = "select column_name, is_nullable, column_type, column_comment from information_schema.columns where table_schema = database() and table_name = ? order by ordinal_position",
@@ -91,6 +92,7 @@ fn mysql_func_sql(f: Func) ?[]const u8 {
     return switch (f) {
         .trunc_num => "truncate($1, 0)",
         .round => "(sign($1) * floor(abs($1) + 0.5))", // 远离 0（同 #round）：近似值的 ROUND 看 C 库（多半是五成双）
+        .join_text_distinct => "GROUP_CONCAT(DISTINCT $1 ORDER BY $1 SEPARATOR $2)",
         .join_text => "GROUP_CONCAT($1$o SEPARATOR $2)",
         .year => "YEAR($1)",
         .month => "MONTH($1)",

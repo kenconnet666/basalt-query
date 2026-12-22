@@ -24,6 +24,30 @@ import ..model.attrs.{SqlFn};
 
 pub const Rendered = struct { sql: []const u8, params: []const Value };
 
+// SQL 里各种写法的优先级（三家一样的那部分）：数字大的先算
+const compare_level: u8 = 3;
+const atom_level: u8 = 6;
+
+fn precedence(op: BinOp) u8 {
+    return switch (op) {
+        .or_ => 0,
+        .and_ => 1,
+        .eq, .ne, .lt, .le, .gt, .ge => compare_level,
+        .add, .sub => 4,
+        .mul, .div, .idiv, .mod => 5,
+    };
+}
+
+fn level_of(e: Expr) u8 {
+    return switch (e) {
+        .bin => |b| precedence(b.op),
+        .not => 2,
+        .is_null, .is_not_null, .in_list, .in_sub, .like, .sealed_like => compare_level,
+        .exists => |x| if (x.negate) 2 else atom_level,
+        else => atom_level,
+    };
+}
+
 const Printer = struct {
     a: mem.Allocator,
     d: *const Dialect,
@@ -348,7 +372,10 @@ const Printer = struct {
         while (i < tpl.len) {
             if (tpl[i] == '$' and i + 1 < tpl.len and tpl[i + 1] >= '1' and tpl[i + 1] <= '9') {
                 const k = (tpl[i + 1] - '1') as usize;
-                if (k < args.len) self.expr(args[k]) else self.fail("function template wants more arguments");
+                const alone = (i > 0 and tpl[i - 1] == '(' or i > 1 and tpl[i - 2 .. i] == ", ") // 整个是一个实参：不用括号
+                    and i + 2 < tpl.len and (tpl[i + 2] == ')' or tpl[i + 2] == ',');
+                if (k >= args.len) self.fail("function template wants more arguments")
+                else self.inside(args[k], if (alone) 0 else atom_level);
                 i += 2;
             } else if (tpl[i..].starts_with("$o")) {
                 self.order_by(order);
@@ -491,7 +518,7 @@ const Printer = struct {
                 if (wrap) self.put(")");
             },
             .bin => |b| {
-                // 同一种 AND / OR 连着的不加括号（照 easy-query-ts）；别的二元运算整体加括号
+                // 同一种 AND / OR 连着的不加括号（照 easy-query-ts）；比较和算式的两边按优先级加
                 if (b.op == .and_ or b.op == .or_) {
                     self.operand(b.lhs, b.op);
                     self.put(if (b.op == .and_) " AND " else " OR ");
@@ -499,7 +526,8 @@ const Printer = struct {
                 } else {
                     const was = mem.replace(&self.computing, true);
                     defer self.computing = was;
-                    self.expr(b.lhs);
+                    const p = precedence(b.op);
+                    self.inside(b.lhs, if (p == compare_level) p + 1 else p); // 比较不能连着写
                     self.put(switch (b.op) {
                         .eq => " = ",
                         .ne => " <> ",
@@ -511,10 +539,11 @@ const Printer = struct {
                         .sub => " - ",
                         .mul => " * ",
                         .div => " / ",
+                        .idiv => self.d.int_div,
                         .mod => " % ",
                         else => " ? ",
                     });
-                    self.expr(b.rhs);
+                    self.inside(b.rhs, p + 1); // a - (b - c)、a * (b / c)
                 }
             },
             .not => |x| {
@@ -523,11 +552,11 @@ const Printer = struct {
                 self.put(")");
             },
             .is_null => |x| {
-                self.expr(x.*);
+                self.inside(x.*, compare_level + 1);
                 self.put(" IS NULL");
             },
             .is_not_null => |x| {
-                self.expr(x.*);
+                self.inside(x.*, compare_level + 1);
                 self.put(" IS NOT NULL");
             },
             .call => |c| {
@@ -552,6 +581,8 @@ const Printer = struct {
                     self.put(")");
                     return;
                 }
+                if (c.func == .join_text_distinct and self.d.comma_only_distinct and c.args[1].lit.text != ",")
+                    return self.fail("this database joins distinct values with ',' only");
                 if (self.d.func_sql(c.func)) |tpl| return self.template(tpl, c.args, c.order);
                 const name = self.d.func_name(c.func) ?? {
                     self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no function {c.func}"));
@@ -569,7 +600,7 @@ const Printer = struct {
                 const was = mem.replace(&self.computing, true);
                 defer self.computing = was;
                 if (l.sel) |sub| {
-                    self.expr(l.expr);
+                    self.inside(l.expr, compare_level + 1);
                     self.put(if (l.negate) " NOT IN (" else " IN (");
                     self.select_body(sub.*, false);
                     self.put(")");
@@ -584,7 +615,7 @@ const Printer = struct {
                     self.put(if (l.negate) "1 = 1" else "1 = 0");
                     return;
                 }
-                self.expr(l.expr);
+                self.inside(l.expr, compare_level + 1);
                 self.put(if (l.negate) " NOT IN (" else " IN (");
                 var first = true;
                 for it in l.items {
@@ -603,7 +634,7 @@ const Printer = struct {
                 self.put(")");
             },
             .like => |l| {
-                self.expr(l.expr);
+                self.inside(l.expr, compare_level + 1);
                 self.put(if (l.negate) " NOT LIKE " else " LIKE ");
                 if (l.pat) |pe| { // 模式是表达式：前后用方言的拼接加 %
                     var pat = pe;
@@ -712,7 +743,7 @@ const Printer = struct {
                     return;
                 }
                 const sub = self.subs[s.idx];
-                self.expr(s.expr);
+                self.inside(s.expr, compare_level + 1);
                 self.put(if (s.negate) " NOT IN (" else " IN (");
                 self.own_select(sub);
                 self.put(")");
@@ -980,20 +1011,25 @@ const Printer = struct {
         self.expr(c);
     }
 
-    // AND / OR 的操作数：是另一种 AND / OR 就加括号
-    fn operand(self: *Printer, e: Expr, parent: BinOp) void {
-        switch (e) {
-            .bin => |b| {
-                if ((b.op == .and_ or b.op == .or_) and b.op != parent) {
-                    self.put("(");
-                    self.expr(e);
-                    self.put(")");
-                    return;
-                }
-            },
-            else => {},
-        }
+    // AND / OR 的操作数：是另一种 AND / OR 就加括号（占位先展开再看）
+    fn operand(self: *Printer, e0: Expr, parent: BinOp) void {
+        const e = self.shown(e0);
+        const mixed = e == .bin and (e.bin.op == .and_ or e.bin.op == .or_) and e.bin.op != parent;
+        self.inside(e, if (mixed) atom_level else 0);
+    }
+
+    // 写 e，外面要求的优先级是 level：e 自己的更低就加括号
+    fn inside(self: *Printer, e0: Expr, level: u8) void {
+        const e = self.shown(e0);
+        const wrap = level_of(e) < level;
+        if (wrap) self.put("(");
         self.expr(e);
+        if (wrap) self.put(")");
+    }
+
+    // 拦截器的占位换成这次展开出来的条件
+    fn shown(self: *Printer, e: Expr) Expr {
+        return if (e == .hook) self.expand(e.hook) ?? .{ .lit = .{ .boolean = true } } else e;
     }
 
     // EXISTS 里的子查询：select 的列是常量 1；标量子查询：列照常渲染（COUNT(*) 加上 AS "v"）

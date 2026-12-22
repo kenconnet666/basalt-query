@@ -30,7 +30,7 @@ pub const TableRef = struct {
 /// 列：table 是表的别名（没有别名的单表查询留空）
 pub const Col = struct { table: []const u8 = "", name: []const u8 };
 
-pub const BinOp = enum { eq, ne, lt, le, gt, ge, and_, or_, add, sub, mul, div, mod };
+pub const BinOp = enum { eq, ne, lt, le, gt, ge, and_, or_, add, sub, mul, div, idiv, mod }; // idiv：两边都是整数的除法，去掉小数（同内存里的）
 
 pub const Expr = union(enum) {
     col: Col,
@@ -57,7 +57,7 @@ pub const Expr = union(enum) {
     sealed_like: *const SealedLike, // 能搜索的加密列上的 contains / starts_with / ends_with
     window: *const Window, // 函数(值) OVER (PARTITION BY … ORDER BY …)：query.win 的窗口函数、嵌套投影的每个父行取前 n 条
     count_star, // COUNT(*)
-    having_key: *const Expr, // HAVING 里用到的、是表达式的分组键：MySQL 的 HAVING 只认分组的列和聚合，写成 MIN(键)
+    having_key: *const Expr, // HAVING 里用到的、是表达式的分组键：MySQL 的 HAVING 只认分组的列和聚合，写成 MIN(键)。套在更大的算式里选出来的也一样
     db_default, // INSERT 的值：用库里的默认值（DEFAULT；方言的 VALUES 里不认时这一行不写这一列，render.insert）
 };
 
@@ -194,7 +194,8 @@ pub const Func = enum {
     weekday, substr, concat, sqrt, floor, ceil, round, exp, ln, log2, log10, sin, cos, tan, asin, acos, atan, power,
     atan2, trunc_num, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter,
     ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, date_text, collate, count, sum, min, max, avg,
-    count_distinct, sum_distinct, avg_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal
+    count_distinct, sum_distinct, avg_distinct, join_text, join_text_distinct, cast_int, cast_float, cast_text,
+    cast_decimal
 }; // cast_*：查询里的 x as 类型
 
 /// native：@SqlFn 的函数，func 不用；order：join_text 拼的先后（写进聚合的括号里）
@@ -395,9 +396,9 @@ pub fn call(a: mem.Allocator, f: Func, args: []const Expr) Expr {
 }
 
 /// 拼文字的聚合：按 order 的先后
-pub fn text_agg(a: mem.Allocator, x: Expr, sep: []const u8, order: []const Order) Expr {
+pub fn text_agg(a: mem.Allocator, f: Func, x: Expr, sep: []const u8, order: []const Order) Expr {
     const n = mem.create(a, Call);
-    n.* = .{ .func = .join_text, .args = mem.dupe(a, Expr, &.{ x, .{ .lit = .{ .text = sep } } }), .order };
+    n.* = .{ .func = f, .args = mem.dupe(a, Expr, &.{ x, .{ .lit = .{ .text = sep } } }), .order };
     return .{ .call = n };
 }
 

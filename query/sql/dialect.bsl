@@ -45,6 +45,8 @@ pub const Dialect = struct {
     /// 十进制的参数是按文本绑的（SQLite）：和算出来的值（合计、乘法）比、算的时候要先 CAST 成数，不然是数和文字比，恒为假
     text_decimals: bool = false,
     /// LIMIT / OFFSET 要不要在没有 LIMIT 时补一个很大的数（SQLite、MySQL 的 OFFSET 前面必须有 LIMIT）
+    int_div: []const u8 = " / ", // 整除：MySQL 的 / 除整数得小数，要写 DIV
+    comma_only_distinct: bool = false, // 去重的拼接只能用逗号分（SQLite 的 DISTINCT 聚合只收一个参数）
     offset_needs_limit: bool,
     /// LIKE 的转义字符（反斜杠）在 SQL 里怎么写：MySQL 的字符串里反斜杠本身是转义（默认的 sql_mode），要写两个
     like_escape: []const u8 = "'\\'",
@@ -140,6 +142,7 @@ pub fn sqlite_type_name(t: ColType) []const u8 {
 
 pub fn ansi_func_sql(f: Func) ?[]const u8 {
     return switch (f) {
+        .join_text_distinct => "string_agg(DISTINCT ($1)::text, $2 ORDER BY ($1)::text)", // 去重的只能按自己排
         .join_text => "string_agg(($1)::text, $2$o)",
         .log2 => "(ln($1) / ln(2))", // PG 的 log(b, x) 只收 numeric
         .round => "(sign($1) * floor(abs($1) + 0.5))", // 远离 0（同 #round）：浮点的 round 是“四舍六入五成双”
@@ -212,7 +215,7 @@ fn ansi_func(f: Func) ?[]const u8 {
         .max => "max",
         .avg => "avg",
         .count_distinct, .sum_distinct, .avg_distinct => null, // render 自己写 COUNT(DISTINCT x)
-        .join_text => null, // func_sql 的模板：GROUP_CONCAT / string_agg
+        .join_text, .join_text_distinct => null, // func_sql 的模板：GROUP_CONCAT / string_agg
         .cast_int, .cast_float, .cast_text, .cast_decimal => null, // func_sql 的模板：CAST(x AS 各家的类型名)
         .substr => "substr", // 从 1 数、按字符
         .sqrt => "sqrt",

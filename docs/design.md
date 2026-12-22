@@ -351,6 +351,10 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     //   LEFT JOIN (SELECT 外键, 聚合… FROM 目标 GROUP BY 外键)（对照 easy-query 的 groupJoin；聚合多、父行多时快），只认顶层的一对多
     //   先排好、取一段再聚合（对照 easy-query 的 elements(a, b)）：u.posts.order_by(|p| => p.id).skip(1).take(2).any(…) / count() / join_text(…)，
     //   那一段在派生表里取（MySQL 要 8.0.14 起）；只写 order_by 的 join_text 把次序写进聚合（string_agg(x, ',' ORDER BY …)）；个数是字面量
+    //   查询的结果接着查：select(|b| => .{ .bank = b, .n = b.cards.count() }) 以后还能 where / join / 走 x.bank 的关系 / 再整个选出来（派生表）
+    //   去重再拼：join_text_distinct(|p| => p.tag, ",")（按自己排；SQLite 只能用逗号）
+    //   算式照内存里的规矩：括号照写的来；整数除整数去掉小数（MySQL 用 DIV）；分组的键能接着算（g.key / 2，MySQL 写成 MIN(键) / 2）
+    //   日期用 < <= > >= 直接比，两边一样（DateTime 比的是时刻，不看偏移）；x.sign() 是 SIGN(x)
     //   空值排最后（NULLS LAST）：.order_by(|p| => p.score == null).then_by_desc(|p| => p.score)，三个库一样
     const tree = try db.from(User).select(|u| => .{ .name = u.name, .titles = u.posts.where(|p| => p.published).select(|p| => p.title) }).to_list();   // 嵌套投影
     const u = try db.find(User, 1);                           // 按主键；find_or_error 没有报 no_rows

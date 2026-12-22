@@ -9,7 +9,7 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
-import ..funcs.text.{StrMethods};
+import ..funcs.text.{ColMethods};
 import std.core.collections.{List};
 import ..sql.plan.{
     Order, Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, InList, Expr, fold_params, keys_cond,
@@ -86,7 +86,7 @@ pub fn Query(G: type, R: type, E: type) type {
                 .limit = self.tree.limit,
                 .offset = self.tree.offset,
                 .agg = self.tree.agg,
-                .names = comptime field_names_any(R),
+                .names = comptime source_columns(G, R),
                 .late = self.late,
                 .meta = self.metas[0],
                 .has_unions = self.nunions != 0,
@@ -102,7 +102,7 @@ pub fn Query(G: type, R: type, E: type) type {
                 if (has_nested) #compile_error("a query with a nested projection can't be a CTE");
             }
             const def = mem.create(a, CteDef);
-            def.* = .{ .name = name, .sel = try self.plan(a), .names = comptime field_names_any(R) };
+            def.* = .{ .name = name, .sel = try self.plan(a), .names = comptime source_columns(G, R) };
             return .{ .def = def };
         }
 
@@ -363,7 +363,7 @@ pub fn Query(G: type, R: type, E: type) type {
         // ---- 查询值当数据源：posts.select(|p| => .{ … }).where(|t| => …).select(…)（编译器看到 Entity 和 run_query 就当 SQL 源）
 
         pub const Entity = R;
-        pub const Methods = StrMethods;
+        pub const Methods = ColMethods;
         pub const skips: []const []const u8 = &.{};
 
         /// 外层查询的范围变量是内层的结果行：字段就是列（派生表里按字段名起了别名）
@@ -419,6 +419,20 @@ pub fn Query(G: type, R: type, E: type) type {
                 subs,
                 frees
             );
+        }
+
+        /// (查询).join(另一个源, |x, o| => …)：这条查询是派生表，接着连
+        pub fn run_join(
+            self: Query(G, R, E),
+            comptime tree: Tree,
+            params: []const Value,
+            joins: $J,
+            f: $F,
+            subs: []const SubPlan = &.{},
+            frees: []const TableAt = &.{}
+        ) Query(G, #return_type(F), R) {
+            _ = f;
+            return joined_query(G, R, Query(G, R, E), self.as_sub(), tree, params, joins, subs, frees, #return_type(F));
         }
 
         pub fn plan(self: *const Query(G, R, E), a: mem.Allocator) !Select {
@@ -504,7 +518,7 @@ pub fn Cte(R: type) type {
         def: *const CteDef,
         pub const Row = R;
         pub const Entity = R;
-        pub const Methods = StrMethods;
+        pub const Methods = ColMethods;
         pub const skips: []const []const u8 = &.{};
 
         pub fn meta() *const Meta {
@@ -533,6 +547,20 @@ pub fn Cte(R: type) type {
         pub fn grouped_by(self: Cte(R), f: Fn(R) $K2) GroupSrc(NoSchema, R, K2) {
             _ = f;
             return .{ .sub = self.as_sub() };
+        }
+
+        /// (查询).join(另一个源, |x, o| => …)：这条查询是派生表，接着连
+        pub fn run_join(
+            self: Cte(R),
+            comptime tree: Tree,
+            params: []const Value,
+            joins: $J,
+            f: $F,
+            subs: []const SubPlan = &.{},
+            frees: []const TableAt = &.{}
+        ) Query(NoSchema, #return_type(F), R) {
+            _ = f;
+            return joined_query(NoSchema, R, Cte(R), self.as_sub(), tree, params, joins, subs, frees, #return_type(F));
         }
 
         pub fn run_query(
@@ -571,7 +599,7 @@ pub fn recursive(a: mem.Allocator, name: []const u8, anchor: $Q, step: Fn(Cte(Q.
         if (Q2.Row != Q.Row) #compile_error("recursive: the recursive part selects the same row type as the anchor");
     }
     const def = mem.create(a, CteDef);
-    def.* = .{ .name = name, .sel = try anchor.plan(a), .names = comptime field_names_any(Q.Row) };
+    def.* = .{ .name = name, .sel = try anchor.plan(a), .names = comptime source_columns(NoSchema, Q.Row) };
     const me = Cte(Q.Row){ .def = def };
     const rec = step(me);
     def.step = try rec.plan(a);
@@ -583,7 +611,7 @@ pub fn LeftQuery(Q: type) type {
     return struct {
         q: Q,
         pub const Entity = ?Q.Row;
-        pub const Methods = StrMethods;
+        pub const Methods = ColMethods;
         pub const skips: []const []const u8 = &.{};
 
         pub fn meta() *const Meta {
@@ -665,6 +693,13 @@ pub fn GroupView(E: type, K: type) type {
             return null;
         }
 
+        pub fn join_text_distinct(self: GroupView(E, K), f: Fn(E) $R, sep: []const u8) ?[]const u8 {
+            _ = self;
+            _ = f;
+            _ = sep;
+            return null;
+        }
+
         /// 组里不同的值的和、平均（SUM(DISTINCT 值)）
         pub fn sum_distinct(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
             _ = self;
@@ -711,7 +746,7 @@ pub fn GroupSrc(G: type, E: type, K: type) type {
         sub: ?SubPlan = null, // 分组的是一条查询 / CTE（big.group_by(…)）：plan 时当派生表
         at: TableAt = .{},
         pub const Entity = GroupView(E, K);
-        pub const Methods = StrMethods;
+        pub const Methods = ColMethods;
         pub const Base = E; // 分组前的实体（查询的根实体）
 
         pub fn meta() *const Meta {
@@ -812,6 +847,13 @@ pub fn GroupRows(K: type) type {
             _ = sep;
             return null;
         }
+
+        pub fn join_text_distinct(self: GroupRows(K), f: $F, sep: []const u8) ?[]const u8 {
+            _ = self;
+            _ = f;
+            _ = sep;
+            return null;
+        }
     };
 }
 
@@ -823,7 +865,7 @@ pub fn GroupSrcs(S: type, J: type, K: type) type {
         pub const Entity = GroupRows(K);
         pub const Schema = S.Schema;
         pub const Base = S.Base;
-        pub const Methods = StrMethods;
+        pub const Methods = ColMethods;
 
         pub fn meta() *const Meta {
             return S.meta();
@@ -856,6 +898,32 @@ pub fn GroupSrcs(S: type, J: type, K: type) type {
 
 /// 一条查询最多连几张表（from 的算一张）：编译器那边是 query_sql.bsl 的 max_joins
 const max_tables = 10;
+
+// 开头的源是一条查询（或 CTE）、后面还连着别的：两边的派生表 plan 时各自换上
+fn joined_query(
+    G: type, R: type, S: type, first: SubPlan, comptime tree: Tree, params: []const Value, joins: $J,
+    subs: []const SubPlan,
+    frees: []const TableAt, Out: type
+) Query(G, Out, R) {
+    comptime {
+        const code = tree_problem(tree, Tables(S, J).metas);
+        if (code != 0) #compile_error(problem_message(code));
+    }
+    return with_subs(
+        Query(G, Out, R),
+        .{
+            .tree = tree,
+            .base = comptime base_plan(tree, Tables(S, J).metas, Tables(S, J).skips),
+            .params = params,
+            .metas = Tables(S, J).metas,
+            .sub = first,
+            .join_subs = subs_of(joins),
+            .late = .{ .at = places(.{}, joins) }
+        },
+        subs,
+        frees
+    );
+}
 
 // 连进来的是另一条查询的那几个（join(stats, …)）：plan 时当派生表
 const JoinSubs = struct {
@@ -1089,6 +1157,17 @@ pub fn field_names_any(T: type) []const []const u8 {
     return &.{"v"};
 }
 
+// 这一行当数据源时派生表的列名：和外层按元数据找的列一一对上（选出来的整个实体、值对象展开成各列，改过名的列用列名）
+fn source_columns(G: type, T: type) []const []const u8 {
+    if (#type_kind(T) != .struct_) return &.{"v"};
+    const m = MetaIn(G, T).get();
+    var buf: [1]u8 = undefined;
+    var fb = mem.FixedBuffer.init(&buf);
+    const out = mem.alloc(fb.allocator(), []const u8, m.fields.len);
+    for f, i in m.fields, [0..) { out[i] = f.column; }
+    return out;
+}
+
 // 结构体的字段名（在编译期调：分配落在编译期的格子上，同 base_plan）
 pub fn field_names(T: type) []const []const u8 {
     var buf: [1]u8 = undefined;
@@ -1187,7 +1266,7 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
     return struct {
         pub const Schema = G; // 关系图（query.Schema(…)）：编译器和元数据按它找关系
         pub const Entity = if (opt) ?E else E;
-        pub const Methods = StrMethods;
+        pub const Methods = ColMethods;
         pub const Base = E; // 实体本身（Entity 在可空的源里是 ?E）
         at: TableAt = .{}, // 这一处引用的表换成哪一张
 
@@ -1292,6 +1371,12 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
 
         /// select 里关系上的 join_text 的替身（推类型）：?[]const u8
         pub fn join_text_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) ?[]const u8 {
+            _ = self;
+            _ = f;
+            return null;
+        }
+
+        pub fn join_text_distinct_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) ?[]const u8 {
             _ = self;
             _ = f;
             return null;

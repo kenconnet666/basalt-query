@@ -6,6 +6,7 @@ import std.core.testing;
 import std.core.mem;
 import std.core.fmt;
 import std.core.time.{DateTime};
+import std.core.collections.{List};
 import query;
 import query.{col};
 import query.{text, dates, win};
@@ -1684,6 +1685,312 @@ fn query_test18(db: *const $S, a: mem.Allocator) !void {
     _ = try db.from(Topic).where(|t| => t.id == "3").set(.{ .stars = 103 as i32 });
 }
 
+// pgsql/QueryTest 的 testPartitionBy1 … 16：整行和窗口函数的值一起选出来，再按两边一起筛
+fn windows(db: *const $S) !void {
+    const w = db.from(Blog).where(|b| => b.create_time > plus_days(0)).select(|b| => .{
+        .blog = b,
+        .rn = win.row_number(win.over().partition_by(b.title).order_by(b.create_time)),
+        .rank = win.rank(win.over().partition_by(b.status).order_by(b.star)),
+        .dense = win.dense_rank(win.over().partition_by(b.status).order_by(b.star)),
+        .sum = win.sum(b.star, win.over().partition_by(b.title).order_by(b.create_time)),
+        .avg = win.avg(b.star, win.over().partition_by(b.title).order_by(b.create_time)),
+        .max = win.max(b.star, win.over().partition_by(b.title).order_by(b.create_time)),
+        .min = win.min(b.star, win.over().partition_by(b.title).order_by(b.create_time)),
+        .count = win.count(win.over().partition_by(b.title).order_by(b.create_time))
+    });
+    const rows = try w.where(|p| => p.blog.star > 1 and p.rn < 2 and p.sum < 4 and p.max < 4)
+        .order_by(|p| => p.blog.star)
+        .to_list();
+    try #expect(rows.len == 2
+        and rows[0].blog.id == "2"
+        and rows[0].blog.title == "title2"
+        and rows[1].blog.score == 1.2);
+    try #expect(rows[0].sum == 2
+        and rows[0].max == 2
+        and rows[0].min == 2
+        and rows[0].count == 1
+        and rows[1].rank == 1
+        and rows[0].dense == 2);
+    const two = try w.where(|p| => p.rank <= 2 and p.avg > 1)
+        .order_by(|p| => p.blog.star)
+        .select(|p| => .{ .rank = p.rank, .id = p.blog.id })
+        .to_list();
+    try #expect(two.len == 3 and two[0].id == "2" and two[1].id == "3" and two[2].id == "6");
+}
+
+// MyTest1（和 MyTest2 一样，只是结果类型叫 Tuple）：日期差的正负、分组的键再算、选好再分组再排、子查询当一列
+fn my_test1(db: *const $S) !void {
+    // testDraft1 … testDraft9
+    const lengths = try db.from(Blog)
+        .where(|b| => text.char_count(b.title) == 6)
+        .group_by(|b| => b.status)
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .key = g.key, .longest = g.max(|b| => text.char_count(b.content ?? "")), .n = g.count() })
+        .to_list();
+    try #expect(lengths.len == 2 and lengths[0].n == 4 and lengths[1].n == 6 and lengths[0].longest.! == 8);
+    const at = DateTime{ .year = 2022, .month = 1, .day = 2, .hour = 3, .minute = 4, .second = 5 };
+    const upd = DateTime{ .year = 2022, .month = 2, .day = 3, .hour = 4, .minute = 5, .second = 6 };
+    _ = try db.insert(Topic).values(&.{.{ .id = "zz9", .stars = 1, .title = "z", .create_time = at }}).execute();
+    const d = (try db.from(Topic)
+        .where(|t| => t.id == "zz9" and t.create_time.add_years(1) <= upd.add_years(1))
+        .select(|t| => .{
+            .days = t.create_time.seconds_until(upd) / 86400, .secs = t.create_time.seconds_until(upd),
+            .mins = t.create_time.seconds_until(upd) / 60,
+            .hours = t.create_time.seconds_until(upd) / 3600,
+            .back = t.create_time.add_days(1).seconds_until(t.create_time),
+            .plus = t.create_time.add_seconds(3), .weekday = t.create_time.weekday()
+        }).first()).!;
+    try #expect(d.days == 32 and d.hours == 769 and d.mins == 46141 and d.secs == 2768461 and d.back == -86400);
+    try #expect(d.plus.second == 8 and d.weekday == at.weekday());
+    _ = try db.from(Topic).where(|t| => t.id == "zz9").delete();
+    // 整数除整数去掉小数，三个库和内存里一样；有一边是小数的照旧
+    const two = 2;
+    const q = (try db.from(Topic).where(|t| => t.id == "3" and t.stars / 2 == 51).select(|t| => .{
+        .half = t.stars / 2, .by = t.stars / two, .neg = -t.stars / 2, .chain = (t.stars + two) / 2 / 2,
+        .real = (t.stars as f64) / 2.0
+    }).first()).!;
+    try #expect(q.half == 51 and q.by == 51 and q.neg == -51 and q.chain == 26 and q.real == 51.5);
+    // 算式的括号照写的来
+    const m = (try db.from(Topic).where(|t| => t.id == "3" and (t.stars - two) * 2 == 202).select(|t| => .{
+        .mul = (t.stars + 1) * 2, .sub = t.stars - (t.stars - 5), .div = 1000 / (t.stars / 10),
+        .cmp = (t.stars > 5) == (t.stars > 6),
+        .days = t.create_time.add_days(t.stars - 100).day, .none = (t.title == null) == false
+    }).first()).!;
+    try #expect(m.mul == 208 and m.sub == 5 and m.div == 100 and m.cmp and m.none);
+    const g2 = try db.from(Topic).group_by(|t| => t.stars / 10).order_by(|g| => g.key)
+        .select(|g| => .{ .k = g.key, .twice = g.key / 2, .n = g.count() / 3, .top = g.max(|t| => t.stars) }).to_list();
+    try #expect(g2.len == 10 and g2[1].k == 11 and g2[1].twice == 5 and g2[1].n == 3 and g2[1].top.! == 119);
+    // testExists、testSelect10：另一张表的子查询当条件、当一列
+    const blogs = db.from(Blog);
+    const both = try db.from(Topic)
+        .where(|t| => t.title.!.contains("9")
+            and blogs.any(|b| => b.id == t.id)
+            and t.create_time.seconds_until(begin) / 86400 <= 0)
+        .order_by(|t| => t.stars).select(|t| => .{
+            .id = t.id,
+            .blog = blogs.where(|b| => b.id == t.id).select(|b| => b.title).first(),
+            .n = blogs.count(|b| => b.id == t.id)
+        }).to_list();
+    try #expect(both.len == 19 and both[0].blog.! == "title9" and both[0].n == 1);
+    // testSelect6 … testSelect9、testGroup11 … ：选好一层再分组、分好再排
+    const heads = db.from(Topic)
+        .where(|t| => t.create_time <= plus_days(60))
+        .select(|t| => .{ .title = t.title ?? "", .head = t.id[0..1] });
+    const per = try heads.group_by(|x| => x.head)
+        .select(|g| => .{ .head = g.key, .n = g.count(), .kinds = g.count_distinct(|x| => x.title) })
+        .order_by_desc(|x| => x.n).then_by(|x| => x.head).to_list();
+    try #expect(per.len == 10
+        and per[0].n == 11
+        and per[0].head == "1"
+        and per[6].head == "0"
+        and per[6].n == 1
+        and per[0].kinds == 11);
+    // testGroup15 …：分组以后几种聚合一起要，HAVING 按聚合筛
+    const rich = try db.from(Topic)
+        .group_by(|t| => t.id[0..1])
+        .where(|g| => g.count() > 1 and g.min(|t| => t.stars) >= 105)
+        .order_by(|g| => g.key)
+        .select(|g| => .{
+            .head = g.key,
+            .top = g.max(|t| => t.title),
+            .low = g.min(|t| => t.stars as d128),
+            .ids = g.join_text(|t| => t.id, ",")
+        })
+        .to_list();
+    try #expect(rich.len == 5
+        and rich[0].head == "5"
+        and rich[0].top.! == "标题59"
+        and rich[0].low.! == 105
+        and rich[0].ids.!.len == 1 + 10 * 3);
+    // testGroup19 … testGroup22：连接以后按两个键分组，键是算出来的
+    const pair = try db.from(Topic).left_join(blogs, |t, b| => t.id == b.id).where(|t, b| => b?.score != null)
+        .group_by(|t, b| => .{ .head = t.id[0..1], .even = (b?.star ?? 0) % 2 })
+        .where(|g| => g.count() >= 1)
+        .order_by(|g| => g.key.head)
+        .then_by(|g| => g.key.even)
+        .select(|g| => .{
+            .head = g.key.head,
+            .even = g.key.even,
+            .plus = g.key.even + 1,
+            .n = g.count(|t, b| => b?.title != null)
+        })
+        .to_list();
+    var total: i64 = 0;
+    for x in pair { total += x.n; }
+    try #expect(total == try db.from(Topic).where(|t| => blogs.any(|b| => b.id == t.id)).count());
+    try #expect(pair.len == 19 and pair[0].head == "0" and pair[0].n == 1 and pair[1].plus == pair[1].even + 1);
+}
+
+// QueryTest23：去重以后分页、两层子查询里用外层的列、拼起来比、找位置、照字面找 %、数学函数
+fn query_test23(db: *const $S, a: mem.Allocator) !void {
+    // fetcherOrder、testAddMulty：(score + star) / order，在库里算和在内存里算一样
+    const rows = try db.from(Blog)
+        .where(|b| => b.order != 0)
+        .select(|b| => .{
+            .score = b.score,
+            .star = b.star,
+            .order = b.order,
+            .v = (b.score + b.star as d128) / b.order
+        })
+        .to_list();
+    try #expect(rows.len == 99);
+    for r in rows {
+        const gap = r.v - (r.score + r.star as d128) / r.order;
+        try #expect(gap < 0.0001 and gap > -0.0001);
+    }
+    // testPageDistinct1–3：去重以后数、取一页
+    const kinds = db.from(Blog)
+        .where(|b| => b.id == "123" or b.id != "")
+        .select(|b| => .{ .status = b.status, .top = b.top })
+        .distinct_rows();
+    const page = try kinds.page(1, 3);
+    try #expect(page.total == 4 and page.rows.len == 3 and (try kinds.to_list()).len == 4);
+    // testAdd、testaaa：子查询里分组、用外层的列
+    const topics = db.from(Topic);
+    try #expect(try db.from(Blog)
+        .where(|b| => b.star < 5 and topics.any(|t| => b.id == t.id and t.stars > 102))
+        .count() == 2);
+    try #expect(try topics.where(|t| => t.id in db.from(Blog).where(|b| => b.star < 3).select(|b| => b.id))
+        .count() == 3);
+    // testConcat、testConcat3、testQueryConcat
+    try #expect(try db.from(Blog)
+        .where(|b| => $"你好:{b.title}我叫{b.star}你好吗?我今年{b.star}岁了" == "你好:title7我叫7你好吗?我今年7岁了")
+        .count() == 1);
+    try #expect(try db.from(Blog).where(|b| => b.title == $"{b.id}*{b.content}").count() == 0);
+    try #expect(try db.from(Blog).where(|b| => b.title == $"title{b.star}" and $"{b.star}" == b.id).count() == 100); // 两边都是列
+    // testLt、testIndexOf：% 是普通的字
+    _ = try db.from(Blog).where(|b| => b.id == "8").select(|b| => .{ .title = "涨了30%吗" }).update();
+    try #expect(try db.from(Blog).where(|b| => b.title.contains("30%")).count() == 1);
+    const at = try db.from(Blog)
+        .where(|b| => b.title.index_of("30%") != null)
+        .select(|b| => b.title.index_of("30%"))
+        .to_list();
+    try #expect(at.len == 1 and at[0].! == 2);
+    _ = try db.from(Blog).where(|b| => b.id == "8").select(|b| => .{ .title = "title8" }).update();
+    // testOrderSQL1：按条件排
+    const first = (try db.from(Blog)
+        .order_by(|b| => if (b.title == "title5") 1 else if (b.title == "title2") 2 else 3)
+        .then_by(|b| => b.star)
+        .take(3)
+        .to_list());
+    try #expect(first[0].star == 5 and first[1].star == 2 and first[2].star == 0);
+    // testMath、testMathx1、testMathx2
+    const math = try db.from(Topic).select(|t| => .{
+        .x = t.stars as f64 / 7.0 - 20, .sign = (t.stars - 150).sign(), .floor = #floor(t.stars as f64 / 7.0 - 20),
+        .ceil = #ceil(t.stars as f64 / 7.0 - 20),
+        .round = #round(t.stars as f64 / 7.0), .log = #log(t.stars as f64), .log10 = #log10(t.stars as f64),
+        .exp = #exp(t.stars as f64 / 100), .sin = #sin(t.stars as f64),
+        .stars = t.stars
+    }).to_list();
+    for m in math {
+        const n = m.stars as f64;
+        try #expect(m.sign == (m.stars - 150).sign()
+            and m.floor == #floor(m.x)
+            and m.ceil == #ceil(m.x)
+            and m.round == #round(n / 7));
+        try #expect(#abs(m.log - #log(n)) < 1e-9
+            and #abs(m.log10 - #log10(n)) < 1e-9
+            and #abs(m.exp - #exp(n / 100)) < 1e-9
+            and #abs(m.sin - #sin(n)) < 1e-9);
+    }
+    // testaaa1：HAVING 里去重数
+    try #expect((try db.from(Blog)
+        .group_by(|b| => b.status)
+        .where(|g| => g.count_distinct(|b| => b.star) > 40)
+        .select(|g| => g.key)
+        .to_list()).len == 1);
+    _ = a;
+}
+
+// QueryTest24：数字当文字找、范围缺一头、条件当布尔选出来、枚举取最大最小、先右连再左连
+fn query_test24(db: *const $S, a: mem.Allocator) !void {
+    const blogs = db.from(Blog);
+    // testContains … testContains4
+    const no_text: []const u8 = "";
+    const one: []const u8 = "1";
+    try #expect(try blogs.where(|b| => $"{b.star}".contains("9")
+        and $"{b.star}".starts_with("9")
+        and $"{b.star}".ends_with("9"))
+        .count() == 2); // 9、99
+    try #expect(try blogs.where(|b| => (no_text.len == 0 or $"{b.star}".contains(no_text))
+        and (one.len == 0 or $"{b.star}".starts_with(one)))
+        .count() == 11);
+    try #expect(try blogs.where(|b| => b.title.contains(b.id)
+        and b.title[1..6].contains("itle")
+        and (b.content ?? "1").contains("content"))
+        .count() == 99); // 1 号的 content 前面改成了 new
+    try #expect(try blogs.where(|b| => b.title.contains(b.content ?? "")).count() == 0);
+    // test11 … test25：两段范围取或，一头没给就不管那头
+    const from = begin;
+    const to = plus_days(50);
+    for q in ([_][2]?DateTime{ .{ from, to }, .{ null, to }, .{ from, null }, .{ null, null } }) {
+        const lo = q[0];
+        const hi = q[1];
+        const closed = try blogs.where(|b| => ((lo == null or b.create_time >= lo.!)
+            and (hi == null or b.create_time <= hi.!))
+            or b.star in [90..95])
+            .count();
+        const open = try blogs.where(|b| => b.star in [90..95)
+            or ((lo == null or b.create_time >= lo.!) and (hi == null or b.create_time < hi.!)))
+            .count();
+        try #expect(closed == (if (hi == null) 100 else 57) and open == (if (hi == null) 100 else 55));
+    }
+    // aaa：连接以后取最大
+    const newest = try db.from(Topic).left_join(blogs, |t, b| => t.id == b.id).select(|t, b| => b?.create_time).max();
+    try #expect(newest.!.to_unix() == plus_days(99).to_unix());
+    // test26 … test29：条件当布尔选出来
+    const flags = try blogs.where(|b| => b.create_time.add_days(1) > begin and (b.create_time < plus_days(60)) == true)
+        .order_by(|b| => b.star)
+        .select(|b| => .{
+            .month = dates.format(a, b.create_time, "yyyy-MM"),
+            .feb = dates.format(a, b.create_time, "yyyy-MM").starts_with("2020-02"),
+            .both = b.create_time < plus_days(3) and b.title == "title1"
+        })
+        .to_list();
+    try #expect(flags.len == 60 and flags[1].both and !flags[2].both);
+    for f in flags { try #expect(f.feb == f.month.starts_with("2020-02")); }
+    // test123：写的语句先看一眼，不发
+    var stmts = List(query.Rendered).init(a);
+    defer stmts.deinit();
+    const dry = db.dry_run(&stmts);
+    const topic = Topic{ .id = "123x", .stars = 1, .title = "title123", .create_time = begin };
+    try #expect(try dry.insert(Topic).values(&.{topic}).execute() == 0
+        and try dry.update(Topic).entity(topic).execute() == 0);
+    _ = try dry.from(Topic).where(|t| => t.stars > 1).select(|t| => .{ .stars = t.stars + 1 }).update();
+    _ = try dry.delete(Topic).entity(topic).execute();
+    try #expect(stmts.items.len == 4
+        and stmts.items[0].sql.starts_with("INSERT INTO")
+        and stmts.items[1].sql.starts_with("UPDATE")
+        and stmts.items[1].params.len == 4);
+    try #expect(stmts.items[2].sql.contains(" + ") and stmts.items[3].sql.starts_with("DELETE"));
+    try #expect((try db.find(Topic, "123x")) == null and try dry.from(Topic).count() == 100); // 查询照常
+    // testx13 … testx15、testEnum：枚举的最大、最小（库里存整数）
+    _ = try db.insert(KindTopic)
+        .values(&.{
+            .{ .id = "z1", .stars = 1, .title = null, .kind = .student },
+            .{ .id = "z2", .stars = 2, .title = null, .kind = .classer }
+        })
+        .execute();
+    const kinds = db.from(KindTopic).where(|k| => k.id in .{ "z1", "z2" });
+    try #expect((try kinds.select(|k| => k.kind).max()).! == .classer
+        and (try kinds.select(|k| => k.kind).min()).! == .student);
+    _ = try kinds.delete();
+    // testx17、testx18：not 括住几个条件
+    try #expect(try blogs.where(|b| => !(b.title.starts_with("title1") and b.create_time > plus_days(5)))
+        .count() == 90);
+    try #expect(try blogs.where(|b| => !(b.title.starts_with("title1") or b.create_time > plus_days(5))).count() == 5);
+    // testdraft1、testJoinParameterCount：先右连再左连
+    const tri = try db.from(Topic)
+        .right_join(blogs, |t, b| => t.id == b.id)
+        .left_join(db.from(Topic), |t, b, c| => t?.stars == c.stars)
+        .where(|t, b, c| => b.score != 0 and c?.stars != null)
+        .order_by(|t, b, c| => b.star)
+        .select(|t, b, c| => .{ .head = (t?.title ?? "")[0..2], .same = c?.id })
+        .take(1)
+        .to_list();
+    try #expect(tri[0].head == "标题" and tri[0].same.! == "0");
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -1715,6 +2022,10 @@ fn run_all(D: type) !void {
     try query_test7(&db);
     try query_test12(&db, a);
     try query_test18(&db, a);
+    try windows(&db);
+    try my_test1(&db);
+    try query_test23(&db, a);
+    try query_test24(&db, a);
     try updates(&db, a);
     try updates_matching(&db, a);
     try deletes(&db, a);

@@ -47,12 +47,16 @@ pub const RelMeta = struct {
     required: bool = false, // INNER JOIN
 };
 
+/// 结果行里选出来的整个实体（select 的 .bank = b）：这一行当数据源时，x.bank 就是 meta 说的那个实体（列名带前缀 bank__）
+pub const Whole = struct { name: []const u8, meta: *const fn () *const Meta };
+
 pub const Meta = struct {
     name: []const u8 = "", // 实体的类型名（关系上固定的条件按 实体名.关系名 找）
     table: []const u8,
     pk: []const []const u8,
     fields: []const FieldMeta,
     rels: []const RelMeta,
+    wholes: []const Whole = &.{},
     soft_delete: i32 = -1, // @SoftDelete 的字段（fields 里的下标）；没有是 -1
     version: i32 = -1, // @Version 的字段（fields 里的下标）；没有是 -1
     shard: ?Shard = null, // 分成几张表的规则（query.table(…).sharding(…)）
@@ -99,6 +103,11 @@ pub const Meta = struct {
         return false;
     }
 
+    pub fn whole(self: *const Meta, name: []const u8) ?*const Meta {
+        for w in self.wholes { if (w.name == name) return w.meta(); }
+        return null;
+    }
+
     pub fn rel(self: *const Meta, name: []const u8) ?*const RelMeta {
         for *r in self.rels {
             if (r.name == name) return r;
@@ -119,12 +128,14 @@ pub fn MetaIn(G: type, E: type) type {
         const fields_arr: [n]FieldMeta = comptime build_fields(E, n);
         const pk_info: PkInfo(#fields(E).len) = comptime build_pk(E);
         const rels_arr: [comptime rel_count(G, E)]RelMeta = comptime build_rels(G, E);
+        const wholes_arr: [comptime whole_count(E)]Whole = comptime build_wholes(G, E);
         pub const meta: Meta = .{
             .name = comptime #type_name(E),
             .table = comptime table_name(E),
             .pk = pk_info.names[0..pk_info.count],
             .fields = fields_arr[0..],
             .rels = rels_arr[0..],
+            .wholes = wholes_arr[0..],
             .soft_delete = comptime attr_field_index(E, SoftDelete),
             .version = comptime attr_field_index(E, Version),
             .shard = comptime shard_rule(E),
@@ -245,10 +256,75 @@ fn leaf_count(E: type) usize {
     comptime var n: usize = 0;
     comptime {
         for f in #fields(E) {
-            n += if (#attr(f, Embed) != null) embed_width(f.type) else 1;
+            if (#attr(f, Embed) != null) n += embed_width(f.type)
+            else if (comptime is_whole(f.type)) n += leaf_count(EmbedOf(f.type))
+            else n += 1;
         }
     }
     return n;
+}
+
+// 结果行 Row 的字段 name 是整个实体：派生表里它的列叫 name__列。关系、关系上固定的条件都是那个实体的；拦截器里层加过了
+fn WholeIn(G: type, Row: type, comptime name: []const u8) type {
+    return struct {
+        const E = EmbedOf(FieldType(Row, name));
+        const n = comptime leaf_count(E);
+        const fields_arr: [n]FieldMeta = comptime whole_fields(
+            E, n, name, #type_kind(FieldType(Row, name)) == .optional
+        );
+        const M = MetaIn(G, E);
+        pub const meta: Meta = .{
+            .name = comptime #type_name(E),
+            .table = comptime table_name(E),
+            .pk = M.meta.pk,
+            .fields = fields_arr[0..],
+            .rels = M.meta.rels,
+        };
+
+        pub fn get() *const Meta {
+            return &meta;
+        }
+    };
+}
+
+fn whole_fields(E: type, comptime n: usize, comptime name: []const u8, comptime nullable: bool) [n]FieldMeta {
+    comptime var fs = build_fields(E, n);
+    comptime {
+        for i in [0..n) {
+            fs[i].column = name ++ "__" ++ fs[i].column;
+            fs[i].nullable = fs[i].nullable or nullable;
+            fs[i].db_default = false;
+            fs[i].read = null; // 库里的转换里层做过了
+            fs[i].write = null;
+        }
+    }
+    return fs;
+}
+
+fn whole_count(E: type) usize {
+    comptime var n: usize = 0;
+    comptime { for f in #fields(E) { if (comptime is_whole(f.type)) n += 1; } }
+    return n;
+}
+
+fn build_wholes(G: type, E: type) [comptime whole_count(E)]Whole {
+    comptime var out: [comptime whole_count(E)]Whole = undefined;
+    comptime {
+        var i: usize = 0;
+        for f in #fields(E) {
+            if (comptime is_whole(f.type)) {
+                out[i] = .{ .name = f.name, .meta = WholeIn(G, E, f.name).get };
+                i += 1;
+            }
+        }
+    }
+    return out;
+}
+
+// 结果行里选出来的整个实体（select 的 .blog = b）：T 是实体或者 ?实体
+fn is_whole(T: type) bool {
+    if (#type_kind(EmbedOf(T)) != .struct_ or #is_anon(EmbedOf(T))) return false;
+    return #attr(EmbedOf(T), Table) != null;
 }
 
 // 一个值对象的各列（定长：值对象至多 64 个字段）
@@ -384,13 +460,23 @@ fn build_fields(E: type, comptime n: usize) [n]FieldMeta {
     comptime {
         var i: usize = 0;
         for f in #fields(E) {
-            if (#attr(f, Embed)) |em| { // 值对象：每个子字段一列，名字是 字段.子字段，列是前缀（默认 字段_）+ 子字段的列
-                _ = em;
+            if (comptime is_embed(E, f.name)) { // 值对象：每个子字段一列，名字是 字段.子字段，列是前缀（默认 字段_）+ 子字段的列
                 if (#type_kind(EmbedOf(f.type)) != .struct_ and #type_kind(EmbedOf(f.type)) != .union_)
                     #compile_error("embed() takes a struct (a value object) or a tagged union");
                 const leaves = embed_leaves(E, f.type, f.name);
                 for lf in leaves.fields[0..leaves.n] {
                     fs[i] = lf;
+                    i += 1;
+                }
+                continue;
+            }
+            if (comptime is_whole(f.type)) { // 这一行当别的查询的源：p.blog.title 是派生表的列 blog__title。库里的转换里层做过了
+                const own = whole_fields(
+                    EmbedOf(f.type), comptime leaf_count(EmbedOf(f.type)), f.name, #type_kind(f.type) == .optional
+                );
+                for lf in own {
+                    fs[i] = lf;
+                    fs[i].name = f.name ++ "." ++ lf.name;
                     i += 1;
                 }
                 continue;

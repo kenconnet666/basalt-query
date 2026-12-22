@@ -370,6 +370,52 @@ fn many_groups(db: *const $S) !void {
     try #expect(ids(either) == 1);
 }
 
+// MySQL8Test2：选出整行再连、再走关系；去重的拼接；外键空着；CASE 给空；按关系上的数比
+fn wide(db: *const $S) !void {
+    const parts = db.from(Bank)
+        .where(|b| => b.name.contains("银行"))
+        .select(|b| => .{ .bank_id = b.id, .n = b.cards.count() });
+    const cards_of = try db.from(Card)
+        .left_join(parts, |c, b| => c.bank_id == b.bank_id)
+        .where(|c, b| => b.n >= 3 and c.bank.cards.any())
+        .order_by(|c, b| => c.id).select(|c, b| => .{ .id = c.id, .n = b.n }).to_list();
+    try #expect(cards_of.len == 3 and cards_of[0].id == "c1" and cards_of[0].n.! == 3);
+    // 选出来的整个实体：接着连、接着走它的关系、再整个选出来
+    const again = try db.from(Bank)
+        .select(|b| => .{ .bank = b, .n = b.cards.count() })
+        .left_join(db.from(Card), |x, c| => x.bank.id == c.bank_id)
+        .where(|x, c| => x.n > 2 and x.bank.cards.any(|y| => y.kind == "信用卡")).order_by(|x, c| => c.id)
+        .select(|x, c| => .{ .bank = x.bank, .card = c.id, .n = x.n }).to_list();
+    try #expect(again.len == 3 and again[0].bank.name == "工商银行" and again[2].card.! == "c4" and again[1].n == 3);
+    const joined = try db.from(User).order_by(|u| => u.id).select(|u| => .{
+        .all = u.cards.order_by(|c| => c.kind).join_text(|c| => c.kind, ","),
+        .once = u.cards.join_text_distinct(|c| => c.kind, ",")
+    }).to_list();
+    try #expect(joined[0].all.!.len == "储蓄卡,储蓄卡,信用卡".len
+        and joined[0].once.!.len == "储蓄卡,信用卡".len
+        and joined[2].once == null);
+    const grouped_text = try db.from(Card).group_by(|c| => c.bank_id).order_by(|g| => g.key)
+        .select(|g| => .{ .bank = g.key, .kinds = g.join_text_distinct(|c| => c.kind, ",") }).to_list();
+    try #expect(grouped_text.len == 2
+        and grouped_text[0].kinds.!.len == "储蓄卡,信用卡".len
+        and grouped_text[1].kinds.! == "储蓄卡");
+    try #expect((try db.from(Card).where(|c| => c.bank.id == null).to_list()).len == 0);
+    const ratio = try db.from(Bank).where(|b| => (if (b.cards.count() == 0) 0 else 6 / b.cards.count()) == 3).to_list();
+    try #expect(ratio.len == 1 and ratio[0].id == "2");
+    const page = try db.from(Bank)
+        .where(|b| => b.cards.where(|c| => c.kind != "" and c.code != "").count() >= 2)
+        .order_by(|b| => b.id)
+        .select(|b| => .{ .id = b.id, .more = b.cards.where(|c| => c.kind == "储蓄卡").count() < b.cards.count() })
+        .page(1, 1);
+    try #expect(page.total == 2 and page.rows.len == 1 and page.rows[0].more);
+    const ordered = try db.from(User)
+        .order_by(|u| => u.cards.order_by(|c| => c.opened_at).select(|c| => c.code).first() == null)
+        .then_by_desc(|u| => u.cards.order_by(|c| => c.opened_at).select(|c| => c.code).first())
+        .select(|u| => u.id)
+        .to_list();
+    try #expect(ordered[0] == "u2" and ordered[2] == "u3");
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -387,6 +433,7 @@ fn run_all(D: type) !void {
     try grouped(&db);
     try through(&db);
     try many_groups(&db);
+    try wide(&db);
     try combined(&db);
 }
 
