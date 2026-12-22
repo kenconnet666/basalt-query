@@ -543,3 +543,39 @@ test "原生 SQL（对照 db.sql）：值是参数、切片展开、Ident 加引
     if (db.sql_query("select name from sc_roles where id in (?)", .{none}, Row)) |_| try #expect(false) else |e| try #expect(e == error.empty_list);
     if (db.sql_query("select name from sc_roles where id = ?", .{ 1 as i64, 2 as i64 }, Row)) |_| try #expect(false) else |e| try #expect(e == error.placeholder_count);
 }
+
+pub const Menu = query.Entity(query.table("sc_menus").fields(.{
+    .id = col.bigint().pk(),
+    .parent_id = col.bigint().nullable(),
+    .name = col.text(),
+}));
+
+test "挂成树（对照 toTree）：父节点不在结果里的是根、只查出一部分也行；有环报 tree_cycle" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try db.create_table(Menu);
+    _ = try db.insert(Menu).values(&.{
+        .{ .id = 1, .parent_id = null, .name = "root" },
+        .{ .id = 2, .parent_id = 1, .name = "a" },
+        .{ .id = 3, .parent_id = 2, .name = "a1" },
+        .{ .id = 4, .parent_id = 1, .name = "b" },
+        .{ .id = 5, .parent_id = null, .name = "other" },
+    }).execute();
+    const trees = try db.from(Menu).where(|m| => m.id < 10).order_by(|m| => m.id).to_tree(.id, .parent_id);
+    try #expect(trees.len == 2 and trees[0].node.name == "root" and trees[0].children.len == 2 and trees[0].children[0].children[0].node.name == "a1" and trees[1].children.len == 0);
+    const part = try db.from(Menu).where(|m| => m.id >= 2 and m.id <= 4).order_by(|m| => m.id).to_tree(.id, .parent_id);
+    try #expect(part.len == 2 and part[0].node.name == "a" and part[0].children.len == 1 and part[1].node.name == "b");
+    // 全部下级 / 上级（递归 CTE，含它自己），之后照常 select、to_tree
+    const below = try db.from(Menu).where(|m| => m.id > 0).order_by(|m| => m.id).select(|m| => m.name).descendants_of(.id, .parent_id, 1 as i64).to_list();
+    try #expect(below.len == 4 and below[0] == "root" and below[3] == "b");
+    const above = try db.from(Menu).where(|m| => m.id > 0).order_by(|m| => m.id).select(|m| => m.name).ancestors_of(.id, .parent_id, 3 as i64).to_list();
+    try #expect(above.len == 3 and above[0] == "root" and above[2] == "a1");
+    const sub = try db.from(Menu).where(|m| => m.id > 0).order_by(|m| => m.id).descendants_of(.id, .parent_id, 2 as i64).to_tree(.id, .parent_id);
+    try #expect(sub.len == 1 and sub[0].node.name == "a" and sub[0].children.len == 1);
+    _ = try db.insert(Menu).values(&.{ .{ .id = 6, .parent_id = 7, .name = "x" }, .{ .id = 7, .parent_id = 6, .name = "y" } }).execute();
+    if (db.from(Menu).where(|m| => m.id > 0).to_tree(.id, .parent_id)) |_| try #expect(false) else |e| try #expect(e == error.tree_cycle);
+}

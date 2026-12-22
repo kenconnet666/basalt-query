@@ -9,7 +9,7 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
-import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, fold_params, keys_cond, bin};
+import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, InList, Expr, fold_params, keys_cond, bin, col_of};
 import .write.{pk_columns};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, MetaIn, RelTarget, PkType, KeyOf, key_values};
@@ -43,6 +43,7 @@ pub fn Query(G: type, R: type, E: type) type {
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
         nmetas: usize,
         keys: ?[]const []const Value = null, // where_key / where_keys：按主键筛（各主键的各列的值），plan 时并进 WHERE
+        tree_of: ?TreeOf = null, // descendants_of / ancestors_of：plan 时并进一个递归 CTE 的条件
 
         /// UNION ALL：后面接上另一条查询的结果（两条查询选的行类型一样；成员里不能有 orderby / take / skip，要排序、分页在外面再套一层查询）
         pub fn union_all(self: Query(G, R, E), other: $Q2) Query(G, R, E) {
@@ -143,6 +144,20 @@ pub fn Query(G: type, R: type, E: type) type {
             const rows = mem.alloc(a, []const Value, keys.len);
             for k, i in keys, [0..) { rows[i] = key_values(E, a, k); }
             q.keys = rows;
+            return q;
+        }
+
+        /// 某个节点的全部下级（对照 easy-query 的 descendantsOf）：key / parent 是根实体的字段，self_too 时含它自己；之后照常 where、select、to_tree
+        pub fn descendants_of(self: Query(G, R, E), comptime key: []const u8, comptime parent: []const u8, at: $K, self_too: bool) Query(G, R, E) {
+            var q = self;
+            q.tree_of = .{ .key = key, .parent = parent, .at = value_of(at), .down = true, .self_too = self_too };
+            return q;
+        }
+
+        /// 某个节点的全部上级（ancestorsOf）
+        pub fn ancestors_of(self: Query(G, R, E), comptime key: []const u8, comptime parent: []const u8, at: $K, self_too: bool) Query(G, R, E) {
+            var q = self;
+            q.tree_of = .{ .key = key, .parent = parent, .at = value_of(at), .down = false, .self_too = self_too };
             return q;
         }
 
@@ -290,6 +305,7 @@ pub fn Query(G: type, R: type, E: type) type {
             var sel = self.base;
             sel.bound = self.params;
             if (sel.where) |w| sel.where = fold_params(a, w, self.params); // 空值过滤：只看参数的条件按这次的值折掉
+            if (self.tree_of) |tf| sel.where = and_cond(a, sel.where, try tree_cond(a, self.metas[0](), sel.from.alias, tf));
             if (self.keys) |rows| { // where_key / where_keys：根表的主键
                 const kc = keys_cond(a, sel.from.alias, try pk_columns(a, self.metas[0]()), rows);
                 sel.where = if (sel.where) |w| bin(a, .and_, w, kc) else kc;
@@ -683,6 +699,35 @@ fn field_names(T: type) []const []const u8 {
     const out = mem.alloc(fb.allocator(), []const u8, #fields(T).len);
     for f, i in #fields(T), [0..) { out[i] = f.name; }
     return out;
+}
+
+/// descendants_of / ancestors_of 的说法
+pub const TreeOf = struct { key: []const u8, parent: []const u8, at: Value, down: bool, self_too: bool };
+
+// 根表的 key IN (WITH RECURSIVE eq_tree(k, p) AS (从 at 那一行起，往下按 parent = k、往上按 key = p 一层层连) SELECT k FROM eq_tree)
+fn tree_cond(a: mem.Allocator, m: *const Meta, alias: []const u8, tf: TreeOf) !Expr {
+    const kc = (m.field(tf.key) ?? return error.no_such_field).column;
+    const pc = (m.field(tf.parent) ?? return error.no_such_field).column;
+    const def = mem.create(a, CteDef);
+    const self_ref = TableRef{ .name = "eq_tree", .alias = "eq_t2", .cte = def };
+    const link = if (tf.down) bin(a, .eq, col_of("eq_t1", pc), col_of("eq_t2", "k")) else bin(a, .eq, col_of("eq_t1", kc), col_of("eq_t2", "p"));
+    def.* = .{
+        .name = "eq_tree",
+        .names = &.{ "k", "p" },
+        .sel = .{ .items = mem.dupe(a, SelectItem, &.{ .{ .expr = col_of("eq_t0", kc) }, .{ .expr = col_of("eq_t0", pc) } }), .from = .{ .name = m.table, .alias = "eq_t0" }, .where = bin(a, .eq, col_of("eq_t0", kc), .{ .value = tf.at }) },
+        .step = .{ .items = mem.dupe(a, SelectItem, &.{ .{ .expr = col_of("eq_t1", kc) }, .{ .expr = col_of("eq_t1", pc) } }), .from = .{ .name = m.table, .alias = "eq_t1" }, .joins = mem.dupe(a, Join, &.{.{ .kind = .inner, .table = self_ref, .on = link }}) },
+    };
+    const sub = mem.create(a, Select);
+    sub.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of("eq_t3", "k") }}), .from = .{ .name = "eq_tree", .alias = "eq_t3", .cte = def } };
+    const l = mem.create(a, InList);
+    l.* = .{ .expr = col_of(alias, kc), .items = &.{}, .sel = sub };
+    const in: Expr = .{ .in_list = l };
+    if (tf.self_too) return in;
+    return bin(a, .and_, in, bin(a, .ne, col_of(alias, kc), .{ .value = tf.at }));
+}
+
+fn and_cond(a: mem.Allocator, w: ?Expr, x: Expr) Expr {
+    return if (w) |y| bin(a, .and_, y, x) else x;
 }
 
 pub fn Source(E: type) type {

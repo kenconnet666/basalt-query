@@ -34,3 +34,4 @@ pub import .model.entity.{Entity, table, NameRule, TableSpec, ColT, Field, tag_n
 pub import .model.col;
 pub import .model.schema.{Schema, Merge, NoSchema, Keys, keys, keys3, one, many, many_to_many, one_of_many, path, via, via3};
 pub import .nested.{fetch_nested, own_key};
+pub import .tree.{TreeNode, build_tree};

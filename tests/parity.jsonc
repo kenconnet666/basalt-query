@@ -135,5 +135,10 @@
   "packages/test/src/suite.ts::does arithmetic on decimal columns with numbers, decimal text and other columns": {"status": "ported", "ours": "三个库的 exec_test.bsl 十进制列（d64）"},
   "packages/test/src/suite.ts::begins a transaction manually and rolls back unless committed": {"status": "ported", "ours": "三个库的 exec_test.bsl 事务：var tx = try db.begin(.{}); defer tx.rollback();"},
   "packages/test/src/suite.ts::runs db.sql with bound values, expanded arrays and quoted identifiers": {"status": "ported", "ours": "sqlite/schema_test.bsl 原生 SQL", "note": "db.sql_query(text, args, Row) / sql_exec：值是参数、切片展开、query.Ident 加引号"},
-  "packages/test/src/suite.ts::rejects undefined values and empty arrays instead of sending a broken statement": {"status": "ported", "ours": "sqlite/schema_test.bsl 原生 SQL", "note": "空的列表报 empty_list、个数对不上报 placeholder_count；没有 undefined（类型检查）"}
+  "packages/test/src/suite.ts::rejects undefined values and empty arrays instead of sending a broken statement": {"status": "ported", "ours": "sqlite/schema_test.bsl 原生 SQL", "note": "空的列表报 empty_list、个数对不上报 placeholder_count；没有 undefined（类型检查）"},
+  "packages/test/test/tree.test.ts::toTree：按 id 与 parent 把行挂到父节点下；父节点不在结果里的是根；节点是 select 的形状": {"status": "ported", "ours": "sqlite/schema_test.bsl 挂成树；pg / mysql 的 exec_test.bsl", "note": ".to_tree(.id, .parent_id) 给 []query.TreeNode(Row)"},
+  "packages/test/test/tree.test.ts::只查出一部分时，父节点不在结果里的行当作根；children 的名字可以换": {"status": "ported", "ours": "sqlite/schema_test.bsl 挂成树", "note": "children 的名字是固定的（TreeNode 的字段）"},
+  "packages/test/test/tree.test.ts::行里有环时报错，列出环上的编号": {"status": "ported", "ours": "sqlite/schema_test.bsl 挂成树", "note": "报 tree_cycle（不列编号）"},
+  "packages/test/test/tree.test.ts::descendantsOf：某个节点的全部下级（默认含它自己），之后照常 where、select、toTree": {"status": "ported", "ours": "三个库", "note": ".descendants_of(.id, .parent_id, key)：递归 CTE 提到语句开头的 WITH"},
+  "packages/test/test/tree.test.ts::ancestorsOf：某个节点的全部上级（默认含它自己）": {"status": "ported", "ours": "三个库", "note": ".ancestors_of(.id, .parent_id, key)"}
 }

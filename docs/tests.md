@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 172 |
+| 待移植 | 167 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 127 |
+| 已移植 | 132 |
 
 ## 按区域
 
@@ -54,8 +54,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 39 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 59 |  |
+| 核心 | 已移植 | 44 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 54 |  |
 | 租户 | 待移植 | 6 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
@@ -867,11 +867,11 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: trees / toTree：按 id 与 parent 把行挂到父节点下；父节点不在结果里的是根；节点是 select 的形状 | 待移植 |  |  |
-| sqlite: trees / 只查出一部分时，父节点不在结果里的行当作根；children 的名字可以换 | 待移植 |  |  |
-| sqlite: trees / 行里有环时报错，列出环上的编号 | 待移植 |  |  |
-| sqlite: trees / descendantsOf：某个节点的全部下级（默认含它自己），之后照常 where、select、toTree | 待移植 |  |  |
-| sqlite: trees / ancestorsOf：某个节点的全部上级（默认含它自己） | 待移植 |  |  |
+| sqlite: trees / toTree：按 id 与 parent 把行挂到父节点下；父节点不在结果里的是根；节点是 select 的形状 | 已移植 | sqlite/schema_test.bsl 挂成树；pg / mysql 的 exec_test.bsl | .to_tree(.id, .parent_id) 给 []query.TreeNode(Row) |
+| sqlite: trees / 只查出一部分时，父节点不在结果里的行当作根；children 的名字可以换 | 已移植 | sqlite/schema_test.bsl 挂成树 | children 的名字是固定的（TreeNode 的字段） |
+| sqlite: trees / 行里有环时报错，列出环上的编号 | 已移植 | sqlite/schema_test.bsl 挂成树 | 报 tree_cycle（不列编号） |
+| sqlite: trees / descendantsOf：某个节点的全部下级（默认含它自己），之后照常 where、select、toTree | 已移植 | 三个库 | .descendants_of(.id, .parent_id, key)：递归 CTE 提到语句开头的 WITH |
+| sqlite: trees / ancestorsOf：某个节点的全部上级（默认含它自己） | 已移植 | 三个库 | .ancestors_of(.id, .parent_id, key) |
 
 ### `packages/test/test/types.check.ts`（类型检查）
 

@@ -779,6 +779,23 @@ fn collect_ctes(out: *List(*const CteDef), sel: Select, self_ref: ?*const CteDef
     for u in sel.unions {
         collect_ctes(out, u.sel.*, self_ref);
     }
+    if (sel.where) |w| collect_expr(out, w, self_ref); // 条件里的子查询（x IN (SELECT … FROM cte)）用到的也提到顶上的 WITH
+}
+
+fn collect_expr(out: *List(*const CteDef), e: Expr, self_ref: ?*const CteDef) void {
+    switch (e) {
+        .bin => |b| {
+            collect_expr(out, b.lhs, self_ref);
+            collect_expr(out, b.rhs, self_ref);
+        },
+        .not => |x| collect_expr(out, x.*, self_ref),
+        .in_list => |l| {
+            if (l.sel) |s| collect_ctes(out, s.*, self_ref);
+        },
+        .exists => |x| collect_ctes(out, x.sel, self_ref),
+        .subquery => |s| collect_ctes(out, s.*, self_ref),
+        else => {},
+    }
 }
 
 fn collect_table(out: *List(*const CteDef), t: TableRef, self_ref: ?*const CteDef) void {

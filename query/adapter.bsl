@@ -19,6 +19,7 @@ import .render.{Rendered, select, quote_ident};
 import .render;
 import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf, key_values};
 import .model.entity.{Field, tag_names};
+import .tree.{TreeNode, build_tree};
 import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond};
@@ -576,6 +577,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.with_q(self.q.where_keys(self.s.a, keys));
                         }
 
+                        /// 某个节点的全部下级（对照 easy-query 的 descendantsOf，递归 CTE）：含它自己；之后照常 where、select、to_tree
+                        pub fn descendants_of(self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), at: $K) Bound(Q) {
+                            return self.with_q(self.q.descendants_of(#tag_name(key), #tag_name(parent), at, true));
+                        }
+
+                        /// 某个节点的全部上级（ancestorsOf）：含它自己
+                        pub fn ancestors_of(self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), at: $K) Bound(Q) {
+                            return self.with_q(self.q.ancestors_of(#tag_name(key), #tag_name(parent), at, true));
+                        }
+
                         pub fn take(self: Bound(Q), n: u64) Bound(Q) {
                             return self.with_q(self.q.take(n));
                         }
@@ -647,6 +658,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                                 return rows;
                             }
                             return fetch_in(self.s.a, self.s.conn, self.q, self.s.reads(), self.s.keys);
+                        }
+
+                        /// 读出来按 key / parent 挂成树（对照 easy-query 的 toTree）：父节点不在结果里的是根；有环报 tree_cycle
+                        pub fn to_tree(self: Bound(Q), comptime key: Field(Q.Row), comptime parent: Field(Q.Row)) ![]TreeNode(Q.Row) {
+                            return build_tree(self.s.a, Q.Row, try self.to_list(), #tag_name(key), #tag_name(parent));
                         }
 
                         /// 一行一行读（驱动的游标是流式的：大结果集不用一次装进内存）。嵌套投影不行（要先读完父行的键）；用完 deinit（defer）

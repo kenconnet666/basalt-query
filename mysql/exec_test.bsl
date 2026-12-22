@@ -1831,6 +1831,31 @@ test "日期函数（对照 date functions）：加时分秒 / 月 / 年、差�
     try #expect(try orm.from(DtEv).where(|e| => e.at.add_hours(1) > e.at and e.day.add_months(1).day_of_year() > 31).count() == 1);
 }
 
+const TmMenu = query.Entity(query.table("tm_menus").fields(.{ .id = col.bigint().pk(), .parent_id = col.bigint().nullable(), .name = col.text() }));
+
+test "挂成树、全部下级 / 上级（递归 CTE）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const orm = session(App, a, &conn);
+    orm.drop_table(TmMenu) catch {};
+    try orm.create_table(TmMenu);
+    _ = try orm.insert(TmMenu).values(&.{
+        .{ .id = 1, .parent_id = null, .name = "root" },
+        .{ .id = 2, .parent_id = 1, .name = "a" },
+        .{ .id = 3, .parent_id = 2, .name = "a1" },
+        .{ .id = 4, .parent_id = 1, .name = "b" },
+    }).execute();
+    const trees = try orm.from(TmMenu).where(|m| => m.id > 0).order_by(|m| => m.id).to_tree(.id, .parent_id);
+    try #expect(trees.len == 1 and trees[0].children.len == 2 and trees[0].children[0].children[0].node.name == "a1");
+    const below = try orm.from(TmMenu).where(|m| => m.id > 0).order_by(|m| => m.id).select(|m| => m.name).descendants_of(.id, .parent_id, 2 as i64).to_list();
+    try #expect(below.len == 2 and below[0] == "a" and below[1] == "a1");
+    const above = try orm.from(TmMenu).where(|m| => m.id > 0).order_by(|m| => m.id).select(|m| => m.name).ancestors_of(.id, .parent_id, 3 as i64).to_list();
+    try #expect(above.len == 3 and above[0] == "root");
+}
+
 // 这个文件的实体之间的关系
 pub const App = query.Schema(.{ JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, GLineM, Kinds, Customer }, .{
     .JtUser = .{ .posts = query.many(JtPost, .{ .to = .user_id }) },
