@@ -88,7 +88,7 @@ pub const WindowTerm = struct {
 };
 
 /// 整个查询的聚合（collect count / sum / min / max / avg）：结果只有一行一列；none 是普通查询
-pub const Agg = enum { none, count, sum, min, max, avg, any }; // any：有没有行（any_rows，不走 apply_agg）
+pub const Agg = enum { none, count, sum, min, max, avg, any, count_distinct }; // any：有没有行（any_rows，不走 apply_agg）
 
 const RelatedKind = enum { exists, count, agg, scalar };
 
@@ -559,7 +559,7 @@ const Tr = struct {
             .in_many => in_list(a, try self.expr(node.a), mem.dupe(a, Expr, &.{try self.expr(node.b)}), node.n == 1),
             .substr => call(a, .substr, if (node.n == 0) &.{ try self.expr(node.a), try self.expr(node.b) } else &.{ try self.expr(node.a), try self.expr(node.b), try self.expr((node.n - 1) as u32) }),
             .cond => case_when(a, try self.expr(node.a), try self.expr(node.b), try self.expr(node.n as u32)),
-            .agg => if (node.func == .count) .count_star else if (node.func == .join_text) call(a, .join_text, &.{ try self.expr(node.a), .{ .lit = .{ .text = node.s2 } } }) else call(a, node.func, &.{try self.expr(node.a)}),
+            .agg => if (node.func == .count and node.n == 1) call(a, .count, &.{case_when(a, try self.expr(node.a), .{ .lit = .{ .int = 1 } }, .{ .lit = .null_ })}) else if (node.func == .count) .count_star else if (node.func == .join_text) call(a, .join_text, &.{ try self.expr(node.a), .{ .lit = .{ .text = node.s2 } } }) else call(a, node.func, &.{try self.expr(node.a)}),
             .exists => try self.sub(n, false),
             .count, .rel_agg => try self.sub(n, true),
             .scalar_sub => try self.scalar_sub(n),
@@ -635,17 +635,22 @@ fn agg_items(a: mem.Allocator, items: List(SelectItem), agg: Agg, no_select: boo
     var e: Expr = .count_star;
     if (agg != .count) {
         if (no_select) return error.aggregate_needs_a_value;
-        const f: Func = switch (agg) {
-            .sum => .sum,
-            .min => .min,
-            .max => .max,
-            else => .avg,
-        };
-        e = call(a, f, &.{items.items[0].expr});
+        e = call(a, agg_func(agg), &.{items.items[0].expr});
     }
     var out = List(SelectItem).init(a);
     out.push(.{ .expr = e });
     return out;
+}
+
+// 聚合对应的函数（count 是 COUNT(*)，不走这里）
+fn agg_func(agg: Agg) Func {
+    return switch (agg) {
+        .sum => .sum,
+        .min => .min,
+        .max => .max,
+        .count_distinct => .count_distinct,
+        else => .avg,
+    };
 }
 
 /// 在翻好的 Plan（没聚合）上加聚合：Query.sum() / count() 这些在运行时调，Plan 是编译期翻好的，聚合在这里套上去
@@ -663,11 +668,11 @@ pub fn apply_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool, nest
     return s;
 }
 
-/// distinct_rows() 以后再聚合：去重的查询当派生表，外面聚合——SELECT COUNT(*) / SUM(x.c0) … FROM (SELECT DISTINCT … AS c0, …) x
-pub fn distinct_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool) !Select {
+/// distinct_rows() 以后、分组以后再聚合：那条查询当派生表，外面聚合——SELECT COUNT(*) / SUM(x.c0) … FROM (SELECT [DISTINCT] … AS c0, …) x
+/// （分组的：group_by(…).count() 是有几组，不是每组一行）
+pub fn derived_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool) !Select {
     if (no_select and agg != .count) return error.aggregate_needs_a_value;
     var inner = base;
-    inner.distinct_rows = true;
     inner.order = &.{};
     inner.lock = .none;
     const items = mem.alloc(a, SelectItem, base.items.len);
@@ -679,13 +684,7 @@ pub fn distinct_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool) !
     p.* = inner;
     var e: Expr = .count_star;
     if (agg != .count) {
-        const f: Func = switch (agg) {
-            .sum => .sum,
-            .min => .min,
-            .max => .max,
-            else => .avg,
-        };
-        e = call(a, f, &.{col_of("x", "c0")});
+        e = call(a, agg_func(agg), &.{col_of("x", "c0")});
     }
     return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = e }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs };
 }

@@ -14,7 +14,7 @@ import .write.{pk_columns};
 import sql.{value_of};
 import .meta.{Meta, MetaOf, MetaIn, RelTarget, PkType, KeyOf, key_values};
 import .model.schema.{NoSchema};
-import .translate.{translate_sym, apply_agg, distinct_agg, plan_nested, check_tree, Tree, Var, Agg, count_rows, any_rows, alias_name};
+import .translate.{translate_sym, apply_agg, derived_agg, plan_nested, check_tree, Tree, Var, Agg, count_rows, any_rows, alias_name};
 
 const MetaFn = *const fn () *const Meta;
 
@@ -243,6 +243,11 @@ pub fn Query(G: type, R: type, E: type) type {
             return self.aggregate(?f64, .avg);
         }
 
+        /// 不同的值有几个（COUNT(DISTINCT 值)，NULL 不算）：没有行时是 0
+        pub fn count_distinct(self: Query(G, R, E)) Query(G, i64, E) {
+            return self.aggregate(i64, .count_distinct);
+        }
+
         /// 有没有行（用 scalar 取）：SELECT COUNT(*) > 0 FROM (… LIMIT 1) x，碰到第一行就停
         pub fn any(self: Query(G, R, E)) Query(G, bool, E) {
             return self.aggregate(bool, .any);
@@ -365,7 +370,7 @@ pub fn Query(G: type, R: type, E: type) type {
             if (self.tree.agg != .none) {
                 // take / skip 再聚合：SQL 里 LIMIT 在聚合之后，结果和想的不一样（count 还是全部）——不悄悄丢掉，要的话先当源：from x in q.take(n) select … 再聚合
                 if (self.tree.limit != null or self.tree.offset != null) return error.aggregate_with_limit;
-                if (self.dedupe) return distinct_agg(a, sel, self.tree.agg, self.tree.select.len == 0); // 去重以后再聚合：派生表
+                if (self.dedupe or sel.group.len > 0) return derived_agg(a, sel, self.tree.agg, self.tree.select.len == 0); // 去重、分组以后再聚合：派生表
                 return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
             }
             sel.limit = self.tree.limit;
@@ -518,8 +523,17 @@ pub fn GroupView(E: type, K: type) type {
     return struct {
         key: K,
 
-        pub fn count(self: GroupView(E, K)) i64 {
+        /// 组里几行；给了条件是满足条件的几行（COUNT(CASE WHEN 条件 THEN 1 END)）
+        pub fn count(self: GroupView(E, K), f: ?Fn(E) bool = null) i64 {
             _ = self;
+            _ = f;
+            return 0;
+        }
+
+        /// 组里不同的值有几个（COUNT(DISTINCT 值)，NULL 不算）
+        pub fn count_distinct(self: GroupView(E, K), f: Fn(E) $R) i64 {
+            _ = self;
+            _ = f;
             return 0;
         }
 
@@ -591,8 +605,17 @@ pub fn GroupView2(A: type, B: type, K: type) type {
     return struct {
         key: K,
 
-        pub fn count(self: GroupView2(A, B, K)) i64 {
+        /// 组里几行；给了条件是满足条件的几行（COUNT(CASE WHEN 条件 THEN 1 END)）
+        pub fn count(self: GroupView2(A, B, K), f: ?Fn(A, B) bool = null) i64 {
             _ = self;
+            _ = f;
+            return 0;
+        }
+
+        /// 组里不同的值有几个（COUNT(DISTINCT 值)，NULL 不算）
+        pub fn count_distinct(self: GroupView2(A, B, K), f: Fn(A, B) $R) i64 {
+            _ = self;
+            _ = f;
             return 0;
         }
 

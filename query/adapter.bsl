@@ -763,6 +763,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.s.query(self.q.avg()).single();
                         }
 
+                        pub fn count_distinct(self: Bound(Q)) !i64 {
+                            return self.s.query(self.q.count_distinct()).single();
+                        }
+
                         /// 分页：第 index 页（从 1 数）、每页 size 行，带上不分页时一共几行（总数另发一条 COUNT(*)；查询自己的 take / skip 不算数）
                         pub fn page(self: Bound(Q), index: u64, size: u64) !Page(Q.Row) {
                             return page_in(self.s.a, self.s.conn, self.q, index, size, self.s.reads(), self.s.keys);

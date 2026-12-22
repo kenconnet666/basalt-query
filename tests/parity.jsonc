@@ -156,5 +156,9 @@
   "packages/test/test/relation-options.test.ts::关系上的拦截器开关：已删除的机构也能显示": {"status": "ported", "ours": "三个库的 exec_test.bsl 软删除的读侧", "note": "关系的 .skip = &.{\"softDelete\"}（旧写法 skip_interceptors）"},
   "packages/test/test/fill.test.ts::按键拼成数组或一行，嵌套的 toList 照常；一批键只查一次": {"status": "ported", "ours": "sqlite/schema_test.bsl 按键填充", "note": "db.from(Post).select(…).fill_many(.user_id, users, .id) 给 [][]Row（和父行对齐）、fill_one 给 []?Row；分开写：先读父行再填，不嵌在 select 里"},
   "packages/test/test/fill.test.ts::查询来自另一个库；include 里也能用；不能带 limit": {"status": "ported", "ours": "sqlite/schema_test.bsl 按键填充", "note": "查询是哪个会话的都行（不要求声明关系）；带 take 报 fill_with_take"},
-  "packages/test/test/relation-options.test.ts::关联键是空串、全空白的行不去查子项": {"status": "ported", "ours": "sqlite/schema_test.bsl 关系选项：按非主键的列关联的嵌套投影", "note": "关系的 from 不是主键时子查询连回父表按主键分组，ON 里滤掉 TRIM 以后是空串的编号（空串的子行不会挂到空串的父行上）；参数是父行的主键，不是编号"}
+  "packages/test/test/relation-options.test.ts::关联键是空串、全空白的行不去查子项": {"status": "ported", "ours": "sqlite/schema_test.bsl 关系选项：按非主键的列关联的嵌套投影", "note": "关系的 from 不是主键时子查询连回父表按主键分组，ON 里滤掉 TRIM 以后是空串的编号（空串的子行不会挂到空串的父行上）；参数是父行的主键，不是编号"},
+  "packages/test/src/suite.ts::returns null for aggregates over no rows": {"status": "ported", "ours": "sqlite/schema_test.bsl 根上的聚合", "note": "sum / max 是 ?T；count_distinct（新加的根上的聚合）是 0"},
+  "packages/test/src/suite.ts::refuses aggregates combined with limit": {"status": "ported", "ours": "sqlite/schema_test.bsl 根上的聚合", "note": "error.aggregate_with_limit"},
+  "packages/test/src/suite.ts::groups with conditional aggregates and having": {"status": "ported", "ours": "sqlite/schema_test.bsl 分组的条件聚合", "note": "g.count(|p| => 条件) 是 COUNT(CASE WHEN … THEN 1 END)；group_by(…).count() 数有几组（分组的查询当派生表）"},
+  "packages/test/src/suite.ts::uses CASE inside conditions and aggregates": {"status": "ported", "ours": "sqlite/schema_test.bsl 分组的条件聚合", "note": "查询里的 if (c) a else b 就是 CASE"}
 }

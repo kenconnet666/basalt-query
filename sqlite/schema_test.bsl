@@ -687,3 +687,34 @@ test "关系选项：按非主键的列关联的嵌套投影；关联键是空�
     const blank = try db.from(KStaff).where(|s| => s.id == 2 or s.id == 3).select(|s| => .{ .name = s.name, .badges = s.badges.select(|b| => b.label) }).to_list();
     try #expect(blank.len == 2 and blank[0].badges.items.len == 0 and blank[1].badges.items.len == 0 and spy.count == 2);
 }
+
+test "根上的聚合（对照 root aggregates）：没有行时 sum / max 是 null、count_distinct 是 0；带 take 的聚合报错" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    try #expect(try db.from(Post).where(|p| => p.user_id == 999).select(|p| => p.id).sum() == null);
+    try #expect(try db.from(Post).where(|p| => p.user_id == 999).select(|p| => p.id).max() == null);
+    try #expect(try db.from(Post).where(|p| => p.user_id == 999).select(|p| => p.user_id).count_distinct() == 0);
+    try #expect(try db.from(Post).select(|p| => p.user_id).count_distinct() == 2);
+    if (db.from(Post).take(2).select(|p| => p.id).sum()) |_| try #expect(false) else |e| try #expect(e == error.aggregate_with_limit);
+}
+
+test "分组的条件聚合、分组数；if 表达式（CASE）当条件、当聚合的参数" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    const rows = try db.from(Post).group_by(|p| => p.user_id).where(|g| => g.count() >= 1).order_by(|g| => g.key).select(|g| => .{ .user = g.key, .n = g.count(), .shown = g.count(|p| => p.published), .a_titles = g.count(|p| => p.title.starts_with("a")) }).to_list();
+    try #expect(rows.len == 2 and rows[0].n == 2 and rows[0].shown == 1 and rows[0].a_titles == 2 and rows[1].shown == 1 and rows[1].a_titles == 0);
+    try #expect(try db.from(Post).group_by(|p| => p.user_id).count() == 2);
+    const named = try db.from(User).where(|u| => (if (u.company_id != null) "staff" else "guest") == "staff").select(|u| => u.name).to_list();
+    try #expect(named.len == 1 and named[0] == "ada");
+    try #expect((try db.from(Post).select(|p| => if (p.published) (1 as i64) else 0).sum()).! == 2);
+}
