@@ -307,6 +307,35 @@ fn general(db: *const $S) !void {
     try #expect((try db.find_or_error(Topic, "30")).stars == old.stars and try db.from(Topic).count() == 100);
 }
 
+// QueryTest3：四张、五张表连在一起——条件、排序、分页、聚合、分组都能用任何一张
+fn many_tables(db: *const $S) !void {
+    const some = [_][]const u8{ "3x", "3" };
+    const three = [_][]const u8{ "3", "2", "5" };
+    const one = try db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).left_join(db.from(Blog), |t, b, c| => t.id == c.id).left_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+        .where(|t, b, c, d| => t.id == "3").select(|t, b, c, d| => .{ .id = t.id, .two = b.title, .star = c.star, .score = d.score }).to_list();
+    try #expect(one.len == 1 and one[0].id == "3" and one[0].two.! == "title3" and one[0].star.! == 3 and one[0].score.! == 1.2);
+    // query125：左连接和内连接混着；连接的条件里带常量（query126）
+    const mixed = try db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => t.id == c.id).join(db.from(Blog), |t, b, c, d| => c.id == d.id)
+        .where(|t, b, c, d| => t.id == "3" or d.star == 5).order_by_desc(|t, b, c, d| => c.star).select(|t, b, c, d| => .{ .id = t.id, .title = b.title, .star = c.star }).to_list();
+    try #expect(mixed.len == 2 and mixed[0].id == "5" and mixed[0].star == 5 and mixed[1].title.! == "title3");
+    // query112～120：连接以后聚合，没有行是 null
+    const hit = db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => t.id == c.id).left_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+        .where(|t, b, c, d| => t.id in some).select(|t, b, c, d| => .{ .star = c.star, .last = d.star });
+    try #expect((try hit.select(|x| => x.star).sum()).! == 3 and (try hit.select(|x| => x.last).max()).! == 3 and try hit.count() == 1);
+    const none = db.from(Topic).join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => t.id == c.id).join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+        .where(|t, b, c, d| => t.id == "3x").select(|t, b, c, d| => d.star);
+    try #expect(try none.sum() == null and try none.min() == null and !try none.any());
+    // query121：按连进来的表排序、分页；五张表
+    const page = try db.from(Topic).join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => b.id == c.id).join(db.from(Blog), |t, b, c, d| => c.id == d.id).join(db.from(Topic), |t, b, c, d, e| => d.id == e.id)
+        .where(|t, b, c, d, e| => e.stars >= 100).order_by_desc(|t, b, c, d, e| => d.star).select(|t, b, c, d, e| => .{ .id = t.id, .stars = e.stars, .star = d.star }).skip(1).take(2).to_list();
+    try #expect(page.len == 2 and page[0].star == 98 and page[1].star == 97 and page[0].stars == 198);
+    // query122、123：连接以后分组，聚合里用得到每一张表
+    const groups = try db.from(Topic).join(db.from(Blog), |t, b| => t.id == b.id).left_join(db.from(Blog), |t, b, c| => t.id == c.id).left_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+        .where(|t, b, c, d| => t.id in three).group_by(|t, b, c, d| => t.id).where(|g| => g.count() == 1).order_by_desc(|g| => g.max(|t, b, c, d| => b.star))
+        .select(|g| => .{ .id = g.key, .n = g.count(), .big = g.count(|t, b, c, d| => b.star > 2), .stars = g.sum(|t, b, c, d| => t.stars + b.star), .titles = g.count_distinct(|t, b, c, d| => b.title), .avg = g.avg(|t, b, c, d| => b.star) }).to_list();
+    try #expect(groups.len == 3 and groups[0].id == "5" and groups[0].big == 1 and groups[2].big == 0 and groups[0].stars.! == 110 and groups[1].titles == 1 and groups[2].avg.! == 2);
+}
+
 // UpdateTest：按条件改、值是表达式、只改变了的、只写空的 / 不空的、改到的行数、批量。最后跑（会改数据）
 fn updates(db: *const $S, a: mem.Allocator) !void {
     // updateTest1、updateTest2
@@ -377,6 +406,7 @@ fn run_all(D: type) !void {
     try functions(&db, a);
     try date_parts(&db, a);
     try general(&db);
+    try many_tables(&db);
     try updates(&db, a);
 }
 

@@ -28,7 +28,7 @@ import .nested.{fetch_nested};
 import ..sql.plan.{read_col, SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
 import ..sql.translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
-import .source.{Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, GroupSrc2, LeftQuery, SubPlan, appended};
+import .source.{Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, GroupSrcs, LeftQuery, SubPlan, appended};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
@@ -662,8 +662,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         // join 以后的 group_by
-                        pub fn group_join(self: From(S), o1: $O1, f: Fn(Entity, O1.Entity) $K) Grouped(GroupSrc2(S, O1, K)) {
-                            return .{ .s = self.s, .src = self.src.group_join(o1, f) };
+                        pub fn group_join(self: From(S), joins: $J, f: $F) Grouped(GroupSrcs(S, J, #return_type(F))) {
+                            return .{ .s = self.s, .src = self.src.group_join(joins, f) };
                         }
 
                         pub fn param(self: From(S), v: $T) Value {
@@ -674,12 +674,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return .{ .s = self.s, .q = self.src.run_query(tree, params, f, subs, frees) };
                         }
 
-                        pub fn run_join(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}, frees: []const TableAt = &.{}) Bound(Query(S.Schema, R, S.Base)) {
-                            return .{ .s = self.s, .q = self.src.run_join(tree, params, o1, f, subs, frees) };
-                        }
-
-                        pub fn run_join3(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R, subs: []const SubPlan = &.{}, frees: []const TableAt = &.{}) Bound(Query(S.Schema, R, S.Base)) {
-                            return .{ .s = self.s, .q = self.src.run_join3(tree, params, o1, o2, f, subs, frees) };
+                        pub fn run_join(self: From(S), comptime tree: Tree, params: []const Value, joins: $J, f: $F, subs: []const SubPlan = &.{}, frees: []const TableAt = &.{}) Bound(Query(S.Schema, #return_type(F), S.Base)) {
+                            return .{ .s = self.s, .q = self.src.run_join(tree, params, joins, f, subs, frees) };
                         }
                     };
                 }
