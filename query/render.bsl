@@ -69,6 +69,21 @@ const Printer = struct {
         if (self.failed == null) self.failed = what;
     }
 
+    // 模板：$1 / $2 换成参数
+    fn template(self: *Printer, tpl: []const u8, args: []const Expr) void {
+        var i: usize = 0;
+        while (i < tpl.len) {
+            if (tpl[i] == '$' and i + 1 < tpl.len and tpl[i + 1] >= '1' and tpl[i + 1] <= '9') {
+                const k = (tpl[i + 1] - '1') as usize;
+                if (k < args.len) self.expr(args[k]) else self.fail("function template wants more arguments");
+                i += 2;
+            } else {
+                self.out.push(tpl[i]);
+                i += 1;
+            }
+        }
+    }
+
     fn table(self: *Printer, t: TableRef) void {
         if (t.json_array) |j| { // JSON 数组的元素当表：每个元素一行，列叫 value
             for seg in j.path {
@@ -215,20 +230,16 @@ const Printer = struct {
                     self.put(")");
                     return;
                 }
-                if (self.d.func_sql(c.func)) |tpl| { // 模板：$1 / $2 换成参数
-                    var i: usize = 0;
-                    while (i < tpl.len) {
-                        if (tpl[i] == '$' and i + 1 < tpl.len and tpl[i + 1] >= '1' and tpl[i + 1] <= '9') {
-                            const k = (tpl[i + 1] - '1') as usize;
-                            if (k < c.args.len) self.expr(c.args[k]) else self.fail("function template wants more arguments");
-                            i += 2;
-                        } else {
-                            self.out.push(tpl[i]);
-                            i += 1;
-                        }
-                    }
+                if (c.native) |n| { // @SqlFn 的函数；外面加括号：模板里可以是算式
+                    const own = if (self.d.name == "sqlite") n.sqlite else if (self.d.name == "postgres") n.postgres else if (self.d.name == "mysql") n.mysql else "";
+                    const tpl = if (own.len != 0) own else n.sql;
+                    if (tpl.len == 0) return self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no SQL for this function (@SqlFn)"));
+                    self.put("(");
+                    self.template(tpl, c.args);
+                    self.put(")");
                     return;
                 }
+                if (self.d.func_sql(c.func)) |tpl| return self.template(tpl, c.args);
                 const name = self.d.func_name(c.func) ?? {
                     self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no function {c.func}"));
                     return;

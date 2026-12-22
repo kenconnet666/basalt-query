@@ -5,6 +5,7 @@ import std.core.mem;
 import std.core.time;
 import sqlite;
 import query;
+import query.text;
 import query.{col};
 
 pub const Company = query.Entity(query.table("sc_companies").fields(.{
@@ -1275,4 +1276,48 @@ test "存下来的会话查询接着写链：条件、投影、导航、修饰�
     const rows = try nested.to_list();
     try #expect(rows.len == 2 and rows[0].titles.items.len == 2 and rows[1].titles.items.len == 1);
     try #expect((try nested.take(1).to_list()).len == 1 and (try nested.where_key(2).to_list())[0].name == "bob");
+}
+
+const TfUser = query.Entity(query.table("tf_users").fields(.{ .id = col.bigint().pk().auto(), .name = col.text().length(40) }));
+
+/// 自己写的方言函数：只有 PostgreSQL 有写法
+@query.SqlFn(.{ .postgres = "MD5($1)" })
+fn md5(s: []const u8) []const u8 {
+    _ = s;
+    #panic("only in a query");
+}
+
+test "文字函数：标准库的字符串方法和 query.text（对照 runs string functions、likes ignoring case、uses dialect functions）；正则和自写的方言函数没有写法的方言报错" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    db.drop_table(TfUser) catch {};
+    try db.create_table(TfUser);
+    _ = try db.insert(TfUser).values(&.{ .{ .id = 0, .name = "alice" }, .{ .id = 0, .name = "bob" }, .{ .id = 0, .name = "carol" } }).execute();
+    const w = "CA";
+    const row = (try db.from(TfUser).where(|u| => u.name == "alice").select(|u| => .{
+        .left = u.name.pad_start(a, 7, '*'),
+        .right = u.name.pad_end(a, 7, '-'),
+        .long = u.name.pad_start(a, 3, '*'),
+        .swapped = u.name.replace(a, "ali", "ALI"),
+        .twice = u.name.repeat(a, 2),
+        .at = u.name.index_of("ice"),
+        .missing = u.name.index_of("zzz"),
+        .before = u.name.compare("bob"),
+        .same = u.name.compare("alice"),
+        .head = text.left(u.name, 2),
+        .tail = text.right(u.name, 3),
+        .all = text.right(u.name, 100),
+    }).first()).!;
+    try #expect(row.left == "**alice" and row.right == "alice--" and row.long == "alice" and row.swapped == "ALIce" and row.twice == "alicealice");
+    try #expect(row.at.! == 2 and row.missing == null and row.before == -1 and row.same == 0 and row.head == "al" and row.tail == "ice" and row.all == "alice");
+    const loose = try db.from(TfUser).where(|u| => text.contains_nocase(u.name, w) or text.starts_with_nocase(u.name, "BO")).order_by(|u| => u.name).select(|u| => u.name).to_list();
+    try #expect(loose.len == 2 and loose[0] == "bob" and loose[1] == "carol");
+    try #expect((try db.from(TfUser).where(|u| => text.ends_with_nocase(u.name, "ICE") and !text.contains_nocase(u.name, "%")).to_list()).len == 1);
+    try #expect_error(error.unsupported, db.from(TfUser).where(|u| => text.matches(u.name, "^a")).to_list());
+    try #expect_error(error.unsupported, db.from(TfUser).where(|u| => md5(u.name) == "x").to_list());
+    try db.drop_table(TfUser);
 }

@@ -9,6 +9,8 @@ import std.io;
 import std.thread;
 import postgres;
 import query;
+import query.text;
+import .pg;
 import query.{col};
 import query.win;
 import query.dates;
@@ -629,8 +631,8 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" {
     const cubed = try orm.query(posts.group_by(|p| => grouping.cube(.{ .u = p.user_id, .big = p.amount > 100.0 })).select(|g| => .{ .u = g.key.u, .big = g.key.big, .n = g.count() })).to_list();
     try #expect(cubed.len == 8);
     // 分页带总行数：第 2 页每页 3 行只剩 1 行；超出最后一页是空的；分组的总数数的是组（包成派生表）；去重的也是
-    const pg = try orm.query(posts.where(|p| => p.id > 0).order_by(|p| => p.id).select(|p| => p.id)).page(2, 3);
-    try #expect(pg.total == 4 and pg.rows.len == 1 and pg.rows[0] == 4);
+    const second = try orm.query(posts.where(|p| => p.id > 0).order_by(|p| => p.id).select(|p| => p.id)).page(2, 3);
+    try #expect(second.total == 4 and second.rows.len == 1 and second.rows[0] == 4);
     const past = try orm.query(posts.order_by(|p| => p.id).select(|p| => p.id)).page(3, 3);
     try #expect(past.total == 4 and past.rows.len == 0);
     const groups = try orm.query(posts.group_by(|p| => p.user_id).order_by(|g| => g.key).select(|g| => .{ .user = g.key, .n = g.count() })).page(1, 1);
@@ -2016,8 +2018,90 @@ test "插入时库里的默认值生效（对照 inserts rows grouped by the col
     try db.drop_table(DvRow);
 }
 
+const TfUser = query.Entity(query.table("tf_users").fields(.{ .id = col.bigint().pk().auto(), .name = col.text().length(40) }));
+
+/// 自己写的方言函数：只有 PostgreSQL 有写法
+@query.SqlFn(.{ .postgres = "MD5($1)" })
+fn md5(s: []const u8) []const u8 {
+    _ = s;
+    #panic("only in a query");
+}
+
+test "文字函数：标准库的字符串方法和 query.text（对照 runs string functions、likes ignoring case、uses dialect functions）；正则和自写的方言函数没有写法的方言报错" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = session(App, a, &conn);
+    db.drop_table(TfUser) catch {};
+    try db.create_table(TfUser);
+    _ = try db.insert(TfUser).values(&.{ .{ .id = 0, .name = "alice" }, .{ .id = 0, .name = "bob" }, .{ .id = 0, .name = "carol" } }).execute();
+    const w = "CA";
+    const row = (try db.from(TfUser).where(|u| => u.name == "alice").select(|u| => .{
+        .left = u.name.pad_start(a, 7, '*'),
+        .right = u.name.pad_end(a, 7, '-'),
+        .long = u.name.pad_start(a, 3, '*'),
+        .swapped = u.name.replace(a, "ali", "ALI"),
+        .twice = u.name.repeat(a, 2),
+        .at = u.name.index_of("ice"),
+        .missing = u.name.index_of("zzz"),
+        .before = u.name.compare("bob"),
+        .same = u.name.compare("alice"),
+        .head = text.left(u.name, 2),
+        .tail = text.right(u.name, 3),
+        .all = text.right(u.name, 100),
+    }).first()).!;
+    try #expect(row.left == "**alice" and row.right == "alice--" and row.long == "alice" and row.swapped == "ALIce" and row.twice == "alicealice");
+    try #expect(row.at.! == 2 and row.missing == null and row.before == -1 and row.same == 0 and row.head == "al" and row.tail == "ice" and row.all == "alice");
+    const loose = try db.from(TfUser).where(|u| => text.contains_nocase(u.name, w) or text.starts_with_nocase(u.name, "BO")).order_by(|u| => u.name).select(|u| => u.name).to_list();
+    try #expect(loose.len == 2 and loose[0] == "bob" and loose[1] == "carol");
+    try #expect((try db.from(TfUser).where(|u| => text.ends_with_nocase(u.name, "ICE") and !text.contains_nocase(u.name, "%")).to_list()).len == 1);
+    const ab = try db.from(TfUser).where(|u| => text.matches(u.name, "^(a|b)")).order_by(|u| => u.name).select(|u| => u.name).to_list();
+    try #expect(ab.len == 2 and ab[0] == "alice" and ab[1] == "bob");
+    try #expect(try db.from(TfUser).where(|u| => text.matches(u.name, "^A")).count() == 0 and try db.from(TfUser).where(|u| => text.matches_nocase(u.name, "^A")).count() == 1);
+    try #expect((try db.from(TfUser).where(|u| => u.name == "bob").select(|u| => md5(u.name)).first()).! == "9f9d51bc70ef21ca5c14f307980a29d8");
+    const word: []const u8 = "bob"; // 参数里没有列：也是库里算，不跑占位的体
+    try #expect(try db.from(TfUser).where(|u| => md5(u.name) == md5(word)).count() == 1 and try db.from(TfUser).where(|u| => u.name == md5(word)).count() == 0);
+    try #expect((try db.from(TfUser).order_by(|u| => u.id).select(|u| => .{ .h = md5(word) }).first()).!.h == "9f9d51bc70ef21ca5c14f307980a29d8");
+    try db.drop_table(TfUser);
+}
+
+const PgDoc = query.Entity(query.table("pf_docs").fields(.{ .id = col.bigint().pk(), .body = col.text().length(200), .attrs = col.json(Settings) }));
+
+test "PostgreSQL 专属函数：jsonb 的包含、键、JSONPath，全文检索和相关度（对照 Pg.jsonb、Pg.fulltext）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = session(App, a, &conn);
+    var r0 = try conn.query("drop table if exists pf_docs");
+    r0.deinit();
+    try db.create_table(PgDoc);
+    const tags = [_][]const u8{ "vip", "new" };
+    _ = try db.insert(PgDoc).values(&.{
+        .{ .id = 1, .body = "easy query builder", .attrs = .{ .theme = "dark", .level = 3, .tags = tags[0..] } },
+        .{ .id = 2, .body = "plain jdbc and easy sql", .attrs = .{ .theme = "light", .level = 1, .tags = &.{} } },
+        .{ .id = 3, .body = "nothing here", .attrs = .{ .theme = "dark", .level = 1, .tags = &.{} } },
+    }).execute();
+    const words: []const u8 = "easy";
+    try #expect(try db.from(PgDoc).where(|x| => pg.json_contains(x.attrs, "{\"tags\":[\"vip\"]}")).count() == 1);
+    try #expect(try db.from(PgDoc).where(|x| => pg.json_contained_by(x.attrs, "{\"theme\":\"dark\",\"level\":1,\"tags\":[],\"more\":1}")).count() == 1);
+    try #expect(try db.from(PgDoc).where(|x| => pg.has_key(x.attrs, "tags")).count() == 3);
+    try #expect(try db.from(PgDoc).where(|x| => pg.has_key(x.attrs, "nope") or pg.has_key(x.attrs, "theme")).count() == 3);
+    try #expect(try db.from(PgDoc).where(|x| => pg.has_key(x.attrs, "nope") and pg.has_key(x.attrs, "theme")).count() == 0);
+    try #expect(try db.from(PgDoc).where(|x| => pg.path_exists(x.attrs, "$.tags[*] ? (@ == \"new\")")).count() == 1);
+    try #expect(try db.from(PgDoc).where(|x| => pg.path_match(x.attrs, "$.level > 2")).count() == 1);
+    try #expect(try db.from(PgDoc).where(|x| => pg.search(x.body, "easy -jdbc")).count() == 1);
+    try #expect(try db.from(PgDoc).where(|x| => pg.search(x.body, words)).count() == 2);
+    const ranked = try db.from(PgDoc).order_by_desc(|x| => pg.search_rank(x.body, "easy or query")).then_by(|x| => x.id).select(|x| => .{ .id = x.id, .rank = pg.search_rank(x.body, "easy or query") }).to_list();
+    try #expect(ranked.len == 3 and ranked[0].id == 1 and ranked[0].rank > ranked[1].rank and ranked[2].rank == 0);
+    try db.drop_table(PgDoc);
+}
+
 // 这个文件的实体之间的关系
-pub const App = query.Schema(.{ DdNote, MfNum, TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, Kinds, Customer }, .{
+pub const App = query.Schema(.{ PgDoc, DdNote, MfNum, TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, Kinds, Customer }, .{
     .TpDept = .{ .subs = query.many_on(TpDept, tp_under), .parent = query.one_on(TpDept, tp_parent) },
     .JtUser = .{ .posts = query.many(JtPost, .{ .to = .user_id }) },
     .AuthorN = .{ .posts = query.many(PostN, .{ .to = .author_id }) },

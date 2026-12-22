@@ -70,5 +70,18 @@ pub const RenamedFrom = struct { from: []const u8 };
 /// 列的注释（建表时：MySQL 写在列上，PostgreSQL 另一条 COMMENT ON，SQLite 没有）
 pub const Comment = struct { text: []const u8 };
 
+/// 写在函数上：查询里调它时翻成这段 SQL（$1 … $9 是参数，可以用几次、可以不用——内存里才要的分配器）。
+/// 函数的体是内存里的同一件事，查询不看它；没有内存里的写法就 #panic。值要写成字面量（编译器直接读）
+///
+///     @query.SqlFn(.{ .postgres = "similarity($1, $2)" })
+///     pub fn similarity(a: []const u8, b: []const u8) f64 { #panic("only in a query"); }
+///     db.from(Post).order_by_desc(|p| => similarity(p.title, word))
+pub const SqlFn = struct {
+    sqlite: []const u8 = "", // 空的是没有：渲染时报 unsupported
+    postgres: []const u8 = "",
+    mysql: []const u8 = "",
+    sql: []const u8 = "", // 上面没写的方言都用它
+};
+
 /// 更新时没给值就调这个函数
 pub const OnUpdate = struct { by: *const fn () i64 };

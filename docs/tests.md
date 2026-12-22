@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 92 |
+| 待移植 | 67 |
 | 重写 | 32 |
 | 暂缓 | 82 |
-| 不适合 | 20 |
-| 已移植 | 204 |
+| 不适合 | 21 |
+| 已移植 | 228 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 94 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 111 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 29 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 12 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -38,19 +38,21 @@
 | 方言：HANA | 暂缓 | 9 | 以后做 HANA 方言时移植 |
 | 方言：MariaDB | 暂缓 | 2 | MariaDB 走 query.mysql 的变体，做到时移植 |
 | 方言：MySQL | 待移植 | 1 | MySQL 的 GROUP BY 序号写法 |
-| 方言：MySQL（SQL 文本） | 已移植 | 3 | 写法不同、效果一样：各家都用 主键 IN (SELECT k FROM (… ORDER BY … LIMIT n) x)（MySQL 不许 IN 子查询里有 LIMIT、不许直接读正在改的表，套一层派生表） |
-| 方言：MySQL（SQL 文本） | 待移植 | 16 | SQL 文本的期望值逐条对照（不连库） |
-| 方言：MySQL（真库） | 待移植 | 4 | 真 MySQL；连不上就跳过 |
+| 方言：MySQL（SQL 文本） | 已移植 | 5 | 真库上核对结果 |
+| 方言：MySQL（SQL 文本） | 待移植 | 14 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：MySQL（真库） | 已移植 | 1 | query.mysql.my |
+| 方言：MySQL（真库） | 待移植 | 3 | 真 MySQL；连不上就跳过 |
 | 方言：Oracle | 暂缓 | 6 | 以后做 Oracle 方言时移植 |
 | 方言：PG 兼容库 | 暂缓 | 4 | 人大金仓、openGauss 这类走 PG 方言的变体，以后再说 |
-| 方言：PostgreSQL | 待移植 | 4 | PG 专属函数 |
+| 方言：PostgreSQL | 不适合 | 1 | 没有收一组键的写法，不会有空的 |
+| 方言：PostgreSQL | 已移植 | 3 | pg.has_key(x, "a") or pg.has_key(x, "c") |
 | 方言：PostgreSQL（SQL 文本） | 已移植 | 3 | 主键 IN 派生表 |
 | 方言：PostgreSQL（SQL 文本） | 待移植 | 7 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：PostgreSQL（真库） | 待移植 | 4 | 真 PostgreSQL；连不上就跳过 |
 | 方言：SQL Server | 暂缓 | 9 | 以后做 SQL Server 方言时移植 |
 | 方言：SQLite（SQL 文本） | 不适合 | 3 | code-first 建表（我们不做，迁移手写 SQL） |
-| 方言：SQLite（SQL 文本） | 已移植 | 11 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
-| 方言：SQLite（SQL 文本） | 待移植 | 5 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：SQLite（SQL 文本） | 已移植 | 12 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
+| 方言：SQLite（SQL 文本） | 待移植 | 4 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：SQLite（真库） | 待移植 | 1 |  |
 | 方言：TDengine | 暂缓 | 5 | 时序库，以后再说 |
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
@@ -172,7 +174,7 @@
 | mysql (live) / skipped: set EQTS_MYSQL_URLS to run | 待移植 |  | 真 MySQL；连不上就跳过 |
 | mysql ${new URL(url).port}: detect / reads the server version and max_allowed_packet | 待移植 |  | 真 MySQL；连不上就跳过 |
 | mysql ${new URL(url).port}: server-side cancellation / kills the statement on the server when the timeout fires or the signal aborts, also inside a transaction | 待移植 |  | 真 MySQL；连不上就跳过 |
-| mysql ${new URL(url).port}: MySQL.* functions / json predicates and full-text match | 待移植 |  | 真 MySQL；连不上就跳过 |
+| mysql ${new URL(url).port}: MySQL.* functions / json predicates and full-text match | 已移植 | mysql/exec_test.bsl MySQL 专属函数 | query.mysql.my |
 
 ### `packages/mysql/test/mariadb.test.ts`（方言：MariaDB）
 
@@ -189,8 +191,8 @@
 | mysql: SQL text / adds a LIMIT when only an offset is given | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: SQL text / locks rows for update | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: SQL text / renders deletes with a table alias (MySQL 8.0.16+) | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: SQL text / renders MySQL.* functions | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: SQL text / rejects MySQL.* functions on other dialects when rendering | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| mysql: SQL text / renders MySQL.* functions | 已移植 | mysql/exec_test.bsl MySQL 专属函数 | 真库上核对结果 |
+| mysql: SQL text / rejects MySQL.* functions on other dialects when rendering | 已移植 | sqlite 的 文字函数 | 同一条路：没有这个方言的写法报 unsupported |
 | mysql: JSON edits and jsonSome / renders JSON_SET with a JSON parameter and counts JSON_TABLE rows instead of EXISTS | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: query forms / renders REGEXP_LIKE, COLLATE, FOR SHARE and optimizer hints; rejects DISTINCT ON and FOR NO KEY UPDATE | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: generated columns and index kinds / renders generated columns and multi-valued (expression) indexes; rejects GIN and partial indexes | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
@@ -239,10 +241,10 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| Pg.jsonb 的键 / hasAnyKey：至少有一个 | 待移植 |  | PG 专属函数 |
-| Pg.jsonb 的键 / hasAllKeys：全都有 | 待移植 |  | PG 专属函数 |
-| Pg.jsonb 的键 / 不给键时报错，不生成 ARRAY[] | 待移植 |  | PG 专属函数 |
-| 自写的方言函数 / 登记过的方言能用，别的方言渲染时报不支持 | 待移植 |  | PG 专属函数 |
+| Pg.jsonb 的键 / hasAnyKey：至少有一个 | 已移植 | postgres/exec_test.bsl PostgreSQL 专属函数 | pg.has_key(x, "a") or pg.has_key(x, "c") |
+| Pg.jsonb 的键 / hasAllKeys：全都有 | 已移植 | postgres/exec_test.bsl PostgreSQL 专属函数 | pg.has_key(x, "a") and pg.has_key(x, "b") |
+| Pg.jsonb 的键 / 不给键时报错，不生成 ARRAY[] | 不适合 |  | 没有收一组键的写法，不会有空的 |
+| 自写的方言函数 / 登记过的方言能用，别的方言渲染时报不支持 | 已移植 | postgres / sqlite 的 文字函数 | 自己的函数挂 @SqlFn，不用登记；没有写法的方言报 unsupported |
 
 ### `packages/pg/test/live.test.ts`（方言：PostgreSQL（真库））
 
@@ -312,10 +314,10 @@
 | ${name}: queries / pages with a total count | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 分页和空值（page） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / reuses builders without leaking state | 已移植 | sqlite/schema_test.bsl 复用查询 | 没绑会话的查询值（query.Source(E) 上的链）能存、接着写，db.query(…) 再跑；绑了会话的 db.from(…) 链能反复跑出口，接着写链还不行 |
 | ${name}: queries / explains a query where the dialect can | 已移植 | 三个库的 exec_test.bsl explain | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / likes ignoring case and matches regular expressions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / likes ignoring case and matches regular expressions | 已移植 | sqlite / postgres / mysql 的 文字函数 | text.starts_with_nocase / contains_nocase / matches / matches_nocase；SQLite 没有正则，执行时报 unsupported |
 | ${name}: queries / combines and / or / not helpers | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 条件的组合（and / or / !） | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / uses dialect functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / rejects outer navigations inside toList filters | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / uses dialect functions | 已移植 | sqlite / postgres / mysql 的 文字函数、日期函数、LINQ：?? / if / % | upper、len、.year、$"…"、?? 都翻成 SQL |
+| ${name}: queries / rejects outer navigations inside toList filters | 已移植 | basalt 的 tests/cases/sema/query_sql_source.bsl | 编译错误：a nested projection runs as its own query and can't read the outer row |
 | ${name}: queries / runs subqueries through deep navigation | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 导航套导航的子查询（any 里再 any） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates with expressions and conditions | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 按条件写（update / set） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / updates and deletes through many-navigation subqueries | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl update_only；按条件改、删的条件里有导航 | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -323,8 +325,8 @@
 | ${name}: writes / updates and deletes in batches with orderBy().limit(n) | 已移植 | sqlite/schema_test.bsl 按条件写：排序 + take（主键 IN 派生表；take 也算有界，不用 all()） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / deletes everything only with all() | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 按条件删：没写 where 又没 all() 报 no_where_condition | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / commits and rolls back transactions | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 事务 | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / serializes concurrent transactions that lock the same row | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: writes / lock() serializes read-modify-write on the same row and reports whether it exists | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: writes / serializes concurrent transactions that lock the same row | 已移植 | postgres / mysql/exec_test.bsl lock | SQLite 整库一把写锁，没有行锁 |
+| ${name}: writes / lock() serializes read-modify-write on the same row and reports whether it exists | 已移植 | postgres / mysql/exec_test.bsl lock | 没有这一行返回 false |
 | ${name}: writes / afterCommit runs after commit only; afterRollback after rollback only | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 事务 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: writes / expectRows throws its error and rolls back when the update hits another number of rows | 已移植 | sqlite/schema_test.bsl 按条件写：expect_rows 报 unexpected_rows，事务 defer 回滚 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / merges only when the condition on the current and incoming rows holds | 已移植 | 三个库的 exec_test.bsl upsert 的选项：only_if_newer | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -333,9 +335,9 @@
 | ${name}: upsert and interceptors / fills values before insert and update | 已移植 | 三个库的 exec_test.bsl 行为属性：@Default / @OnUpdate；拦截器的 before_insert / before_update | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: windows and per-parent limits / computes row numbers, running totals, lag and global counts | 已移植 | 三个库的 exec_test.bsl 窗口函数 | win.row_number / sum / lag / count(win.over()…)；rows(…) 帧 |
 | ${name}: windows and per-parent limits / takes the first row and the top n per parent | 已移植 | sqlite/exec_test.bsl 嵌套投影的 take(1)、.first() | 每个父行前 n 条（ROW_NUMBER 分区）、关系上的标量子查询 first |
-| ${name}: JSON edits / sets, removes, merges and appends inside a JSON column in one UPDATE | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: JSON edits / filters by the elements of a JSON array with jsonSome | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: functions and CASE / runs string functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: JSON edits / sets, removes, merges and appends inside a JSON column in one UPDATE | 已移植 | sqlite / postgres / mysql 的 JSON 列 | update_json(.列, 几个 JsonEdit) |
+| ${name}: JSON edits / filters by the elements of a JSON array with jsonSome | 已移植 | sqlite / postgres / mysql 的 按 JSON 数组的元素过滤 | o.body.items.any(|i| => …) |
+| ${name}: functions and CASE / runs string functions | 已移植 | sqlite / postgres / mysql 的 文字函数 | substring 是 s[i..j]；没找到是 null（SQL 的 NULL），不是 -1 |
 | ${name}: functions and CASE / runs math functions | 已移植 | 三个库的 exec_test.bsl abs、least / greatest、% | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / adds days and months and diffs dates | 已移植 | 三个库的 exec_test.bsl 日期函数 | DateTime / Date 的 add_days / add_months / days_until，接着取 .month 这些 |
 | ${name}: functions and CASE / casts and nullIfs | 已移植 | 三个库的 exec_test.bsl x as 类型（cast_int / cast_float / cast_text / cast_decimal） | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -348,7 +350,7 @@
 | ${name}: many-to-many and composite relations / relations on any condition: manyOn / oneOn (official navigate/dotcolumn, many2many2) | 已移植 | 三个库：many_on / one_on |  |
 | ${name}: many-to-many and composite relations / path relations: a de-duplicated bridge over several navigations | 已移植 | sqlite/schema_test.bsl 直达关系 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / filters and counts through the junction table | 已移植 | 三个库的 exec_test.bsl 多对多：经过中间表的 any / 没有 / count | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: many-to-many and composite relations / builds object trees through the junction table, with per-parent limits | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: many-to-many and composite relations / builds object trees through the junction table, with per-parent limits | 已移植 | sqlite / postgres / mysql 的 多对多 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / works from the other side too | 已移植 | 三个库的 exec_test.bsl 多对多：反过来也行 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / matches composite foreign keys on every column | 已移植 | 三个库的 exec_test.bsl 多对多：复合外键每一列都对上 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / saves a new parent together with its children | 已移植 | 三个库的 exec_test.bsl save | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -357,7 +359,7 @@
 | ${name}: save, returnEntity, batch updates and write hooks / matches children by a business key and keeps the rest | 已移植 | 三个库的 exec_test.bsl save（.key = "title"、removed = .keep） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / saves a many-to-one target first and nested children after the parent | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / unlinks removed children whose foreign key is nullable | 已移植 | 三个库的 exec_test.bsl save（removed = .unlink） | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / rolls the whole save back when a child fails | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / rolls the whole save back when a child fails | 已移植 | sqlite / postgres / mysql 的 save | 出错整个回滚 |
 | ${name}: save, returnEntity, batch updates and write hooks / removes a row with the children it owns | 已移植 | 三个库的 exec_test.bsl remove(E, key, &.{.comments}) | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / returns the whole inserted row | 已移植 | 三个库的 exec_test.bsl insert_returning、insert(E).return_entity() | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / updates a batch of entities by primary key | 已移植 | 三个库的 exec_test.bsl update(E).entities(rows) | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -379,10 +381,10 @@
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / rolls up subtotals and a grand total | 已移植 | 三个库的 exec_test.bsl 窗口函数那条里的 grouping.rollup（SQLite 没有：报错） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / cubes every combination of the keys | 已移植 | postgres 的 exec_test.bsl grouping.cube（MySQL、SQLite 没有：报错） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: streaming, cancellation and transactions / streams rows in batches without loading everything first | 已移植 | 三个库的 exec_test.bsl 执行钩子：stream | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: streaming, cancellation and transactions / streams inside a transaction and reports the streamed rows to onExecute | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: streaming, cancellation and transactions / streams inside a transaction and reports the streamed rows to onExecute | 已移植 | sqlite / postgres / mysql 的 执行钩子 | tx.session 上 stream，读完时报读了几行 |
 | ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 已移植 | 三个库的 exec_test.bsl 事务：var tx = try db.begin(.{}); defer tx.rollback(); | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: streaming, cancellation and transactions / stops waiting when the signal is aborted | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: views / reuses and nests projections | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: views / reuses and nests projections | 已移植 | sqlite / postgres / mysql 的 @View | 视图是体为一句 return 的函数 |
 | ${name}: column rules / turns delete into an update and hides soft-deleted rows | 已移植 | 三个库的 exec_test.bsl 行为属性：软删除；软删除的读侧 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / fills client defaults on insert and update-time values on update | 已移植 | 三个库的 exec_test.bsl 行为属性：@Default / @OnUpdate（col.….default(f) / on_update(f)） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / validates enum values on write and read | 已移植 | 三个库的 exec_test.bsl 枚举列：库里是不认识的值读时报 bad_value | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -395,13 +397,13 @@
 | ${name}: subqueries, derived tables, unions and CTEs / implicit subqueries: all, at(i), countDistinct (official sub-query/README) | 已移植 | sqlite/schema_test.bsl 隐式子查询 | u.posts.all(|p| => …)、u.posts.order_by(…).select(…).first() / .at(i)、count_distinct |
 | ${name}: subqueries, derived tables, unions and CTEs / oneOfMany: a to-many navigation picks one row and reads like a to-one | 已移植 | 三个库的 exec_test.bsl one_of_many；sqlite/schema_test.bsl | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / uses a subquery in in(...) and as a scalar | 已移植 | sqlite/schema_test.bsl 复用查询；exec_test 的标量子查询 | x in db.from(Post).select(…)、!(x in …)、子查询里带条件 |
-| ${name}: subqueries, derived tables, unions and CTEs / rejects subqueries that do not select exactly one column | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / rejects subqueries that do not select exactly one column | 已移植 |  | 编译错误：the subquery after 'in' selects exactly one value |
 | ${name}: subqueries, derived tables, unions and CTEs / filters on window results through a derived table (QUALIFY) | 已移植 | 三个库的 exec_test.bsl 窗口函数（派生表上再筛） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / unions and unionAlls queries, aligning columns by name | 已移植 | 三个库的 exec_test.bsl union_all / union_distinct | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: subqueries, derived tables, unions and CTEs / rejects unions whose members differ in columns or carry ordering | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: subqueries, derived tables, unions and CTEs / registers CTEs and joins them with real entities, chaining one on another | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / rejects unions whose members differ in columns or carry ordering | 已移植 | sqlite/exec_test.bsl union | 行类型不一样是编译错误；成员带排序报 union_member_ordered |
+| ${name}: subqueries, derived tables, unions and CTEs / registers CTEs and joins them with real entities, chaining one on another | 已移植 | sqlite / postgres / mysql 的 cte | query.cte(a, "名字")，后一个可以建在前一个上 |
 | ${name}: subqueries, derived tables, unions and CTEs / runs recursive CTEs | 已移植 | 三个库的 exec_test.bsl recursive(…) | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: function library (official func/*) / string functions: pad, trim, compare, notStartsWith, text template | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: function library (official func/*) / string functions: pad, trim, compare, notStartsWith, text template | 已移植 | sqlite / postgres / mysql 的 文字函数 | pad_start 不截断（同标准库）；trim 见 exec_test 的 LINQ：?? / if / %；notStartsWith 是 !x.starts_with(…)；模板是 $"…" |
 | ${name}: function library (official func/*) / math functions | 已移植 | 三个库：数学函数（sqlite/schema_test、pg / mysql 的 exec_test） | 查询里的 #sqrt / #floor / #ceil / #round / #trunc / #pow / #log / #log2 / #log10 / #exp / #atan2 / 三角函数是同名的 SQL 函数；#round 远离 0（PG / MySQL 用 sign·floor(abs + 0.5) 模拟）；SQLite 驱动开了 SQLITE_ENABLE_MATH_FUNCTIONS；sign 没有（basalt 没有这个内建） |
 | ${name}: function library (official func/*) / date functions: parts, format, add, diff, now | 已移植 | 三个库的 exec_test.bsl 日期函数 | std.core.time 的方法照写：add_seconds / minutes / hours / days / months / years、seconds_until、days_until、weekday、day_of_year。还没做：按格式成文字（format）、now() |
 | ${name}: function library (official func/*) / greatest / least ignore NULL | 重写 |  | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
@@ -418,7 +420,7 @@
 | ${name}: explicit joins / uses navigations of a joined table | 已移植 | sqlite/schema_test.bsl 显式 join | p.author.name 在 where / select 里 |
 | ${name}: explicit joins / groups and aggregates across joined tables | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl join 以后 group | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / joins the same entity twice only when columns are named by select | 已移植 | sqlite/schema_test.bsl 显式 join | 自连接；join 的条件是一个相等，别的条件写 where；没写 select 时选第一个范围变量（不会两份同名的列） |
-| ${name}: explicit joins / rejects joins after select and joins without a condition | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / rejects joins after select and joins without a condition | 已移植 |  | 没写条件是编译错误（不要条件写 cross_join）；select 以后再 join 是派生表，允许 |
 | ${name}: native SQL and execution hooks / runs db.sql with bound values, expanded arrays and quoted identifiers | 已移植 | sqlite/schema_test.bsl 原生 SQL | db.sql_query(text, args, Row) / sql_exec：值是参数、切片展开、query.Ident 加引号 |
 | ${name}: native SQL and execution hooks / rejects undefined values and empty arrays instead of sending a broken statement | 已移植 | sqlite/schema_test.bsl 原生 SQL | 空的列表报 empty_list、个数对不上报 placeholder_count；没有 undefined（类型检查） |
 | ${name}: native SQL and execution hooks / reports every statement to onExecute, with rows, duration and errors | 已移植 | 三个库的 exec_test.bsl 执行钩子：on_execute | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -811,7 +813,7 @@
 | sqlite: SQL text / encodes parameters with the column codec | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / renders raw fragments with bound parameters | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / treats empty in-lists as constant conditions | 已移植 | query/render_test.bsl 空的 IN 是常量条件 | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: SQL text / rejects comparing with null | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / rejects comparing with null | 已移植 |  | 不拒绝：u.age == null 就是 IS NULL（语言里 null 是值），和可空的变量比用 nulls.same |
 | sqlite: SQL text / inserts rows grouped by the columns they set | 已移植 | query/render_test.bsl INSERT 多行 | 没给的列（有库里的默认值、值是 null）：PG / MySQL 写 DEFAULT 一条，SQLite 按写了哪些列拆（schema_test.bsl 插入时库里的默认值生效） |
 | sqlite: SQL text / renders updates with expressions | 已移植 | query/render_test.bsl UPDATE 带表达式 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / refuses unconditional writes unless all() is called | 已移植 | sqlite/exec_test.bsl 按条件改、删 | SQL 文本的期望值逐条对照（不连库） |

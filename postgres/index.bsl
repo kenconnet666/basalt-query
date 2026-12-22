@@ -6,3 +6,4 @@ pub import .dialect.{postgres_dialect};
 pub import .exec.{A, session};
 pub import .migrator.{Migrator};
 pub import .verify.{verify};
+pub import .pg;

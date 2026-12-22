@@ -6,3 +6,4 @@ pub import .dialect.{mysql_dialect};
 pub import .exec.{A, session};
 pub import .migrator.{Migrator};
 pub import .verify.{verify};
+pub import .my;

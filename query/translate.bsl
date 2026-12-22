@@ -9,7 +9,8 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, like_param, like_expr, exists, subquery, in_list};
+import .model.attrs.{SqlFn};
+import .plan.{Call, GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, like_param, like_expr, exists, subquery, in_list};
 import .meta.{Meta, RelMeta, FieldMeta};
 
 pub const NodeKind = enum {
@@ -35,6 +36,7 @@ pub const NodeKind = enum {
     window, // query.win 的窗口函数：n = Tree.windows 里的下标
     in_sub, // x in 子查询：a = 值，n = 子查询的下标（运行时交给 run_query 的），b = 1 是 not in
     in_many, // x in ids（运行时的切片）：a = 值，b = 一串值的参数，n = 1 是 not in
+    native, // 带 @SqlFn 的函数：sql 是各方言的模板，args 是参数的节点号 + 1（没用到的是 0）
     substr, // s[i..j]：a = 字符串，b = 开始（从 1 数），n = 长度的节点号 + 1（0 是到结尾）
     cond, // if (c) x else y：a = 条件，b = 成立时的值，n = 不成立时的值（节点号）
     scalar_sub, // 标量子查询：n = Tree.scalars 里的下标
@@ -53,6 +55,8 @@ pub const Node = struct {
     g: u8 = 0, // 1：关系上的聚合写了 group_join()（同一个关系上的几个聚合共用一个分组的 LEFT JOIN）
     op: BinOp = .eq,
     func: Func = .lower,
+    sql: SqlFn = .{},
+    args: []const u32 = &.{},
 };
 
 /// 关系上固定的条件（query.many(Post, .{ .to = .user_id, .where = big_post })）：owner 实体的 rel 关系用到时，var_ 绑到目标表，cond 并进条件
@@ -632,6 +636,13 @@ const Tr = struct {
             .window => try self.window(node.n as usize),
             .in_sub => blk_in_sub(a, try self.expr(node.a), node.n as u32, node.b == 1),
             .in_many => in_list(a, try self.expr(node.a), mem.dupe(a, Expr, &.{try self.expr(node.b)}), node.n == 1),
+            .native => {
+                const args = mem.alloc(a, Expr, node.args.len);
+                for *x, i in args, [0..) { x.* = if (node.args[i] == 0) .{ .lit = .null_ } else try self.expr(node.args[i] - 1); }
+                const c = mem.create(a, Call);
+                c.* = .{ .func = .lower, .args, .native = node.sql };
+                return .{ .call = c };
+            },
             .substr => call(a, .substr, if (node.n == 0) &.{ try self.expr(node.a), try self.expr(node.b) } else &.{ try self.expr(node.a), try self.expr(node.b), try self.expr((node.n - 1) as u32) }),
             .cond => case_when(a, try self.expr(node.a), try self.expr(node.b), try self.expr(node.n as u32)),
             .agg => if (node.func == .count and node.n == 1) call(a, .count, &.{case_when(a, try self.expr(node.a), .{ .lit = .{ .int = 1 } }, .{ .lit = .null_ })}) else if (node.func == .count) .count_star else if (node.func == .join_text) call(a, .join_text, &.{ try self.expr(node.a), .{ .lit = .{ .text = node.s2 } } }) else call(a, node.func, &.{try self.expr(node.a)}),

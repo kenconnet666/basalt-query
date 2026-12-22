@@ -21,6 +21,7 @@ import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf
 import .model.entity.{Field, tag_names};
 import .tree.{TreeNode, build_tree};
 import .table_request.{TableRequest, TableOptions, TablePage, Columns, plan_table};
+import .text.{StrMethods};
 import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond};
@@ -508,6 +509,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         src: S,
 
                         pub const Entity = S.Entity;
+                        pub const Methods = StrMethods;
                         pub const Base = S.Base;
                         pub const Schema = S.Schema;
                         pub const skips = S.skips;
@@ -571,6 +573,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         src: G,
 
                         pub const Entity = G.Entity;
+                        pub const Methods = StrMethods;
 
                         pub fn meta() *const Meta {
                             return G.meta();
@@ -618,6 +621,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         // ---- 存下来的查询接着写链（const q = db.from(Post).where(…); q.where(…)）：编译器看到 Entity 和 run_query，把它当派生表
 
                         pub const Entity = Q.Entity;
+                        pub const Methods = StrMethods;
                         pub const Row = Q.Row;
                         pub const Schema = Q.Schema;
 

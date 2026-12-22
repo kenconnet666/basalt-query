@@ -9,6 +9,7 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
+import .text.{StrMethods};
 import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, InList, Expr, fold_params, keys_cond, bin, col_of};
 import .write.{pk_columns};
 import sql.{value_of};
@@ -284,6 +285,7 @@ pub fn Query(G: type, R: type, E: type) type {
         // ---- 查询值当数据源：from t in (from p in posts select .{ … }) where … select …（编译器看到 Entity 和 run_query 就当 SQL 源）
 
         pub const Entity = R;
+        pub const Methods = StrMethods;
         pub const skips: []const []const u8 = &.{};
 
         /// 外层查询的范围变量是内层的结果行：字段就是列（派生表里按字段名起了别名）
@@ -416,6 +418,7 @@ pub fn Cte(R: type) type {
         def: *const CteDef,
         pub const Row = R;
         pub const Entity = R;
+        pub const Methods = StrMethods;
         pub const skips: []const []const u8 = &.{};
 
         pub fn meta() *const Meta {
@@ -470,6 +473,7 @@ pub fn LeftQuery(Q: type) type {
     return struct {
         q: Q,
         pub const Entity = ?Q.Row;
+        pub const Methods = StrMethods;
         pub const skips: []const []const u8 = &.{};
 
         pub fn meta() *const Meta {
@@ -583,6 +587,7 @@ pub fn GroupSrc(G: type, E: type, K: type) type {
         pub const Schema = G;
         sub: ?SubPlan = null, // 分组的是一条查询 / CTE（from b in big group …）：plan 时当派生表
         pub const Entity = GroupView(E, K);
+        pub const Methods = StrMethods;
         pub const Base = E; // 分组前的实体（查询的根实体）
 
         pub fn meta() *const Meta {
@@ -655,6 +660,7 @@ pub fn GroupView2(A: type, B: type, K: type) type {
 fn GroupSrc2(S0: type, S1: type, K: type) type {
     return struct {
         pub const Entity = GroupView2(S0.Entity, S1.Entity, K);
+        pub const Methods = StrMethods;
 
         pub fn param(self: GroupSrc2(S0, S1, K), v: $T) Value {
             _ = self;
@@ -787,6 +793,7 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
     return struct {
         pub const Schema = G; // 关系图（query.Schema(…)）：编译器和元数据按它找关系
         pub const Entity = if (opt) ?E else E;
+        pub const Methods = StrMethods;
         pub const Base = E; // 实体本身（Entity 在可空的源里是 ?E）
 
         /// 实体的元数据
