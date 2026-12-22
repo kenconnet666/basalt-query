@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 103 |
+| 待移植 | 101 |
 | 重写 | 32 |
-| 暂缓 | 81 |
+| 暂缓 | 82 |
 | 不适合 | 20 |
-| 已移植 | 194 |
+| 已移植 | 195 |
 
 ## 按区域
 
@@ -28,9 +28,9 @@
 | 建表 | 不适合 | 2 | code-first 建表（我们不做） |
 | 快照 | 重写 | 2 | 实体快照 / 差异；写法按 basalt 重写 |
 | 性能 | 重写 | 2 | 性能测试：改成 bench 块，不放进单元测试 |
-| 拦截器 | 暂缓 | 1 | 拦截器按名字（字符串）开关：会话上登记的是运行时的值；要编译期查得把拦截器也做成类型参数，以后再说 |
-| 拦截器 | 已移植 | 6 | session(…, .{ .hard_delete = .forbid })：db.delete(E).entity(x).hard()、按条件的 .hard_delete()；报 hard_delete_forbidden |
-| 拦截器 | 待移植 | 3 |  |
+| 拦截器 | 暂缓 | 2 | 列加密的匹配策略（可分段加密）跟列加密那组一起做 |
+| 拦截器 | 已移植 | 7 | 拦截器的 delete_as(set) 在逻辑删除时补列（deleted_by） |
+| 拦截器 | 待移植 | 1 |  |
 | 方言：ClickHouse | 暂缓 | 1 | 以后做 ClickHouse 方言时移植 |
 | 方言：DB2 | 暂缓 | 4 | 以后做 DB2 方言时移植 |
 | 方言：Doris | 暂缓 | 1 | 以后做 Doris 时移植 |
@@ -570,9 +570,9 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: column guards / $onDelete：逻辑删除时一并写入删除人 | 待移植 |  |  |
+| sqlite: column guards / $onDelete：逻辑删除时一并写入删除人 | 已移植 | sqlite/exec_test.bsl 拦截器（Audit.delete_as） | 拦截器的 delete_as(set) 在逻辑删除时补列（deleted_by） |
 | sqlite: column guards / 插入值与 $default 可以是库里生成的 sql 片段 | 待移植 |  |  |
-| sqlite: column guards / 加密列上的 like：可分段的策略加密后匹配，不可分段的报错 | 待移植 |  |  |
+| sqlite: column guards / 加密列上的 like：可分段的策略加密后匹配，不可分段的报错 | 暂缓 |  | 列加密的匹配策略（可分段加密）跟列加密那组一起做 |
 | sqlite: column guards / hardDelete: 'forbid'：没有逻辑删除的实体要显式 hard() | 已移植 | sqlite/schema_test.bsl 护栏 | session(…, .{ .hard_delete = .forbid })：db.delete(E).entity(x).hard()、按条件的 .hard_delete()；报 hard_delete_forbidden |
 | sqlite: column guards / maxRows：没写 limit 的 toList 超了就报错；limit、toPage 不受限 | 已移植 | sqlite/schema_test.bsl 护栏 | session(…, .{ .max_rows = n })：报 too_many_rows |
 

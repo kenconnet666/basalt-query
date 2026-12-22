@@ -205,5 +205,7 @@
   "packages/test/test/filter-by.test.ts::动态排序只认登记的名字": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求的白名单", "note": "没有单独的 sortBy：排序的名字是结果列（select 里起名字就是登记），再用 .sortable 收窄；不在里面的报错"},
   "packages/mysql/test/sql.test.ts::writes orderBy().limit(n) on a delete as ORDER BY … LIMIT": {"status": "ported", "ours": "mysql / sqlite / postgres 的 exec_test.bsl 按条件删带 order_by / take", "note": "写法不同、效果一样：各家都用 主键 IN (SELECT k FROM (… ORDER BY … LIMIT n) x)（MySQL 不许 IN 子查询里有 LIMIT、不许直接读正在改的表，套一层派生表）"},
   "packages/pg/test/sql.test.ts::rewrites orderBy().limit(n) on a delete into a primary-key IN subquery": {"status": "ported", "ours": "postgres 的 exec_test.bsl 按条件删带 order_by / take", "note": "主键 IN 派生表"},
-  "packages/test/test/embed.test.ts::主键不能放进值对象；整行带值对象时不能当派生表": {"status": "ported", "ours": "query/meta.bsl（编译错误）；SubPlan.derived", "note": "值对象里有 @Pk / pk() 是编译错误；整行带值对象（展开成几列）当派生表报 derived_columns_mismatch，table() 报 table_columns_mismatch"}
+  "packages/test/test/embed.test.ts::主键不能放进值对象；整行带值对象时不能当派生表": {"status": "ported", "ours": "query/meta.bsl（编译错误）；SubPlan.derived", "note": "值对象里有 @Pk / pk() 是编译错误；整行带值对象（展开成几列）当派生表报 derived_columns_mismatch，table() 报 table_columns_mismatch"},
+  "packages/test/test/guards.test.ts::$onDelete：逻辑删除时一并写入删除人": {"status": "ported", "ours": "sqlite/exec_test.bsl 拦截器（Audit.delete_as）", "note": "拦截器的 delete_as(set) 在逻辑删除时补列（deleted_by）"},
+  "packages/test/test/guards.test.ts::加密列上的 like：可分段的策略加密后匹配，不可分段的报错": {"status": "defer", "ours": "", "note": "列加密的匹配策略（可分段加密）跟列加密那组一起做"}
 }
