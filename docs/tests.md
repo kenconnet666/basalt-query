@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 167 |
+| 待移植 | 159 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 132 |
+| 已移植 | 140 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 74 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 75 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 49 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 48 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -38,12 +38,14 @@
 | 方言：HANA | 暂缓 | 9 | 以后做 HANA 方言时移植 |
 | 方言：MariaDB | 暂缓 | 2 | MariaDB 走 query.mysql 的变体，做到时移植 |
 | 方言：MySQL | 待移植 | 1 | MySQL 的 GROUP BY 序号写法 |
-| 方言：MySQL（SQL 文本） | 待移植 | 19 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：MySQL（SQL 文本） | 已移植 | 1 |  |
+| 方言：MySQL（SQL 文本） | 待移植 | 18 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：MySQL（真库） | 待移植 | 4 | 真 MySQL；连不上就跳过 |
 | 方言：Oracle | 暂缓 | 6 | 以后做 Oracle 方言时移植 |
 | 方言：PG 兼容库 | 暂缓 | 4 | 人大金仓、openGauss 这类走 PG 方言的变体，以后再说 |
 | 方言：PostgreSQL | 待移植 | 4 | PG 专属函数 |
-| 方言：PostgreSQL（SQL 文本） | 待移植 | 10 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：PostgreSQL（SQL 文本） | 已移植 | 1 |  |
+| 方言：PostgreSQL（SQL 文本） | 待移植 | 9 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：PostgreSQL（真库） | 待移植 | 4 | 真 PostgreSQL；连不上就跳过 |
 | 方言：SQL Server | 暂缓 | 9 | 以后做 SQL Server 方言时移植 |
 | 方言：SQLite（SQL 文本） | 不适合 | 3 | code-first 建表（我们不做，迁移手写 SQL） |
@@ -54,9 +56,10 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 44 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 54 |  |
-| 租户 | 待移植 | 6 |  |
+| 核心 | 已移植 | 46 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 52 |  |
+| 租户 | 已移植 | 3 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
+| 租户 | 待移植 | 3 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 待移植 | 4 |  |
 | 缓存 | 暂缓 | 17 | 缓存层还没规划；做的时候移植 |
@@ -192,7 +195,7 @@
 | mysql: generated columns and index kinds / renders generated columns and multi-valued (expression) indexes; rejects GIN and partial indexes | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: batched writes / splits a bulk insert by the server max_allowed_packet | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: batched writes / writes orderBy().limit(n) on a delete as ORDER BY … LIMIT | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: code-first DDL / renders CREATE TABLE with MySQL types and AUTO_INCREMENT | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| mysql: code-first DDL / renders CREATE TABLE with MySQL types and AUTO_INCREMENT | 已移植 | mysql 的 exec_test.bsl 按实体建表；query/ddl.bsl |  |
 | mysql: code-first DDL / stores uuids as BINARY(16) and binds them as 16 bytes; unsigned columns get UNSIGNED; native enums are ENUM(…) | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: code-first DDL / asks for an explicit dbType when the kind has no database type | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: create statements with comments, indexes and foreign keys / renders every statement in order | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
@@ -280,7 +283,7 @@
 | postgres: batched writes / rewrites orderBy().limit(n) on a delete into a primary-key IN subquery | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | postgres: code-first DDL / renders array columns as element type plus [] and array conditions with ANY, @> and && | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | postgres: code-first DDL / stores uuids in the UUID type, ignores unsigned and creates native enum types first | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| postgres: code-first DDL / renders CREATE TABLE with PG types and an identity column | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| postgres: code-first DDL / renders CREATE TABLE with PG types and an identity column | 已移植 | postgres 的 exec_test.bsl 按实体建表；query/ddl.bsl |  |
 | postgres: create statements with comments, indexes and foreign keys / renders every statement in order | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | postgres: create statements with comments, indexes and foreign keys / renames and adds columns in standard syntax | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 
@@ -362,7 +365,7 @@
 | ${name}: save, returnEntity, batch updates and write hooks / updates and deletes through many-to-one navigations | 已移植 | 三个库的 exec_test.bsl 按条件改、删的条件里有导航（主键 IN 子查询） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / hands the rows before an update to interceptors that ask for them | 已移植 | 三个库的 exec_test.bsl 拦截器：after_write 拿到改之前的整行 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / notifies afterWrite interceptors after every write | 已移植 | 三个库的 exec_test.bsl 拦截器：after_write | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: code-first DDL / creates a table from the entity definition and round-trips every column type | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: code-first DDL / creates a table from the entity definition and round-trips every column type | 已移植 | 三个库的 exec_test.bsl 按实体建表（code-first）：各种类型的列往返 |  |
 | ${name}: generated columns and index kinds / computes generated columns in the database, refuses to write them, and builds expression / partial indexes where supported | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: generated columns and index kinds / stores uuids and enums in the native types, finds and filters by them, and syncs to an empty plan | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: code-first sync / creates tables with comments, indexes and foreign keys, then finds nothing left to do | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -826,12 +829,12 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: tenant() / filters the root, joins and subqueries with the current tenant | 待移植 |  |  |
+| sqlite: tenant() / filters the root, joins and subqueries with the current tenant | 已移植 | 三个库的 exec_test.bsl 拦截器：租户（受保护） | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | sqlite: tenant() / puts the tenant condition of an explicitly joined table into its ON clause | 待移植 |  |  |
 | sqlite: tenant() / moves the tenant conditions of earlier tables into the ON of a right join | 待移植 |  |  |
 | sqlite: tenant() / inSchema puts every table (or the listed ones) under another schema | 待移植 |  |  |
-| sqlite: tenant() / evaluates the tenant per statement and fills it on insert | 待移植 |  |  |
-| sqlite: tenant() / still refuses writes whose only condition is the tenant | 待移植 |  |  |
+| sqlite: tenant() / evaluates the tenant per statement and fills it on insert | 已移植 | 三个库的 exec_test.bsl 拦截器：租户 | Tenant 的 before_insert 填租户 |
+| sqlite: tenant() / still refuses writes whose only condition is the tenant | 已移植 | 三个库的 exec_test.bsl 按条件写：没写 where 报 no_where_condition | 拦截器加的条件不算 where |
 
 ### `packages/test/test/stress.check.ts`（类型检查）
 
@@ -909,8 +912,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: write events / 审计拦截器按 kind 拿到各自的字段 | 待移植 |  |  |
-| sqlite: write events / 声明 before 的拦截器拿到改之前的整行 | 待移植 |  |  |
+| sqlite: write events / 审计拦截器按 kind 拿到各自的字段 | 已移植 | 三个库的 exec_test.bsl 拦截器：after_write 拿到写了什么 |  |
+| sqlite: write events / 声明 before 的拦截器拿到改之前的整行 | 已移植 | 三个库的 exec_test.bsl 拦截器：after_write 拿到改之前的整行 |  |
 
 ### `packages/test/test/write-regressions.test.ts`（核心）
 

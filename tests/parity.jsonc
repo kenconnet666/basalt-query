@@ -140,5 +140,13 @@
   "packages/test/test/tree.test.ts::只查出一部分时，父节点不在结果里的行当作根；children 的名字可以换": {"status": "ported", "ours": "sqlite/schema_test.bsl 挂成树", "note": "children 的名字是固定的（TreeNode 的字段）"},
   "packages/test/test/tree.test.ts::行里有环时报错，列出环上的编号": {"status": "ported", "ours": "sqlite/schema_test.bsl 挂成树", "note": "报 tree_cycle（不列编号）"},
   "packages/test/test/tree.test.ts::descendantsOf：某个节点的全部下级（默认含它自己），之后照常 where、select、toTree": {"status": "ported", "ours": "三个库", "note": ".descendants_of(.id, .parent_id, key)：递归 CTE 提到语句开头的 WITH"},
-  "packages/test/test/tree.test.ts::ancestorsOf：某个节点的全部上级（默认含它自己）": {"status": "ported", "ours": "三个库", "note": ".ancestors_of(.id, .parent_id, key)"}
+  "packages/test/test/tree.test.ts::ancestorsOf：某个节点的全部上级（默认含它自己）": {"status": "ported", "ours": "三个库", "note": ".ancestors_of(.id, .parent_id, key)"},
+  "packages/test/test/write-events.test.ts::审计拦截器按 kind 拿到各自的字段": {"status": "ported", "ours": "三个库的 exec_test.bsl 拦截器：after_write 拿到写了什么", "note": ""},
+  "packages/test/test/write-events.test.ts::声明 before 的拦截器拿到改之前的整行": {"status": "ported", "ours": "三个库的 exec_test.bsl 拦截器：after_write 拿到改之前的整行", "note": ""},
+  "packages/test/src/suite.ts::creates a table from the entity definition and round-trips every column type": {"status": "ported", "ours": "三个库的 exec_test.bsl 按实体建表（code-first）：各种类型的列往返", "note": ""},
+  "packages/pg/test/sql.test.ts::renders CREATE TABLE with PG types and an identity column": {"status": "ported", "ours": "postgres 的 exec_test.bsl 按实体建表；query/ddl.bsl", "note": ""},
+  "packages/mysql/test/sql.test.ts::renders CREATE TABLE with MySQL types and AUTO_INCREMENT": {"status": "ported", "ours": "mysql 的 exec_test.bsl 按实体建表；query/ddl.bsl", "note": ""},
+  "packages/test/test/sqlite.tenant.test.ts::filters the root, joins and subqueries with the current tenant": {"status": "ported", "ours": "三个库的 exec_test.bsl 拦截器：租户（受保护）", "note": "query.Tenant：根表、join、子查询、导航的表都加租户条件"},
+  "packages/test/test/sqlite.tenant.test.ts::evaluates the tenant per statement and fills it on insert": {"status": "ported", "ours": "三个库的 exec_test.bsl 拦截器：租户", "note": "Tenant 的 before_insert 填租户"},
+  "packages/test/test/sqlite.tenant.test.ts::still refuses writes whose only condition is the tenant": {"status": "ported", "ours": "三个库的 exec_test.bsl 按条件写：没写 where 报 no_where_condition", "note": "拦截器加的条件不算 where"}
 }
