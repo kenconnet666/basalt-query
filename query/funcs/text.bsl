@@ -13,7 +13,15 @@ SQL 按字符数，标准库的 index_of 按字节数：有非 ASCII 的文字�
 
 import std.heap;
 import std.core.{mem, regex};
-import ..model.attrs.{SqlFn};
+import ..model.attrs.{SqlFn, SqlCall};
+
+/// 按库里的排序规则比较、排序（COLLATE）：`text.collate(p.title, "C") == "x"`、`.order_by(|p| => text.collate(p.title, "utf8mb4_bin"))`。
+/// 规则的名字各家不同（PostgreSQL 的 "C"、MySQL 的 "utf8mb4_bin"、SQLite 的 "NOCASE"），是字符串字面量；内存里原样给回来（按字节比）
+@SqlCall(.{ .func = "collate" })
+pub fn collate(s: []const u8, comptime rule: []const u8) []const u8 {
+    _ = rule;
+    return s;
+}
 
 /// 前 n 个字符（不够长的原样）
 @SqlFn(.{ .sql = "SUBSTR($1, 1, $2)" })

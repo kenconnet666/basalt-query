@@ -45,7 +45,7 @@ fn func_name(f: Func) ?[]const u8 {
         .log2 => "log2",
         .trunc_num => null, // func_sql：TRUNCATE(x, 0)
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
-        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text => null, // 日期截断：func_sql 的模板
+        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text, .collate => null, // 日期截断：func_sql 的模板
     };
 }
 
@@ -78,6 +78,10 @@ pub const mysql_dialect = Dialect{
     .json_style = .mysql,
     .date_text = .date_format,
     .backslash_escapes = true,
+    .group_params_inline = true,
+    .having_expressions = false,
+    .index_using = .after_columns,
+    .max_packet = 4 << 20, // 服务器默认 64 MB（8.0），常被调小；会话的 max_packet 能改
 };
 
 fn mysql_func_sql(f: Func) ?[]const u8 {

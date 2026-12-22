@@ -180,6 +180,8 @@ const Tr = struct {
     // @Encrypted 的列只能直接选出来（读后解密）：翻选择项的时候置上 allow_enc，碰到的加密列记在 enc_seen；别处碰到报错
     allow_enc: bool = false,
     enc_seen: ?EncCol = null,
+    in_key: bool = false, // 正在翻分组键
+    in_having: bool = false,
     det_ok: bool = false, // 正在翻 == / != 的一边、而且就是一个字段：确定性加密的列可以出现（值的那一边加密）
     det_hit: ?EncCol = null,
     groups: [8]GroupJoin = undefined, // group_join() 的分组 LEFT JOIN（同一行的同一个关系一个）
@@ -296,6 +298,23 @@ const Tr = struct {
         self.joins.push(.{ .kind = if (r.required) .inner else .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).! });
         self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
         return .{ .alias = alias, .meta = target };
+    }
+
+    // g.key 用在 HAVING 里：键不是一列、又不带小计（小计行的键是 NULL，不等于 MIN）时标出来，MySQL 要换个写法
+    fn used_key(self: *Tr, n: u32) !Expr {
+        const e = try self.key(n);
+        if (!self.in_having or e == .col or self.tree.group_mode != .plain) return e;
+        const p = mem.create(self.a, Expr);
+        p.* = e;
+        return .{ .having_key = p };
+    }
+
+    // 分组键：里面的文字常量写成字面量（占位符每出现一次一个，PG / MySQL 认不出 SELECT 里的和 GROUP BY 里的是同一个式子）
+    fn key(self: *Tr, n: u32) !Expr {
+        const saved = self.in_key;
+        self.in_key = true;
+        defer self.in_key = saved;
+        return self.expr(n);
     }
 
     // 二元运算；== / != 的一边是确定性加密的列时，另一边的值加密了再比
@@ -665,7 +684,7 @@ const Tr = struct {
             },
             .int => .{ .lit = .{ .int = node.n } },
             .float_lit => .{ .lit = .{ .float = node.f } },
-            .text => .{ .value = .{ .text = node.s } },
+            .text => if (self.in_key) .{ .lit = .{ .text = node.s } } else .{ .value = .{ .text = node.s } },
             .boolean => .{ .lit = .{ .boolean = node.n != 0 } },
             .null_ => .{ .value = .null_ },
             .param => if (self.symbolic) .{ .param = node.n as u32 } else .{ .value = if (self.params.len == 0) .null_ else self.params[node.n as usize] }, // 编译期校验时没有参数的值（params 是空的）：当 null
@@ -675,7 +694,7 @@ const Tr = struct {
             .is_not_null => is_not_null(a, try self.expr(node.a)),
             .call => call(a, node.func, if (node.a == node.b) &.{try self.expr(node.a)} else &.{ try self.expr(node.a), try self.expr(node.b) }),
             .contains, .starts_with, .ends_with => try like_of(self, node),
-            .group_key => try self.expr(if (node.n == 0) self.tree.group - 1 else self.tree.group_keys[(node.n - 1) as usize]),
+            .group_key => try self.used_key(if (node.n == 0) self.tree.group - 1 else self.tree.group_keys[(node.n - 1) as usize]),
             .window => try self.window(node.n as usize),
             .in_sub => blk_in_sub(a, try self.expr(node.a), node.n as u32, node.b == 1),
             .in_many => in_list(a, try self.expr(node.a), mem.dupe(a, Expr, &.{try self.expr(node.b)}), node.n == 1),
@@ -846,7 +865,7 @@ pub fn count_rows(a: mem.Allocator, base: Select) Select {
     inner.limit = null;
     inner.offset = null;
     inner.lock = .none;
-    if (base.group.len == 0 and !base.distinct_rows and base.unions.len == 0) {
+    if (base.group.len == 0 and !base.distinct_rows and base.distinct_on.len == 0 and base.unions.len == 0) {
         inner.items = mem.dupe(a, SelectItem, &.{.{ .expr = .count_star }});
         return inner;
     }
@@ -867,7 +886,7 @@ pub fn any_rows(a: mem.Allocator, base: Select) Select {
     inner.order = &.{};
     inner.lock = .none;
     if (base.unions.len == 0) inner.limit = if ((base.limit ?? 1) == 0) 0 else 1; // take(0) 的还是没有行；offset 照原来的
-    if (base.group.len == 0 and !base.distinct_rows and base.unions.len == 0) {
+    if (base.group.len == 0 and !base.distinct_rows and base.distinct_on.len == 0 and base.unions.len == 0) {
         inner.items = mem.dupe(a, SelectItem, &.{.{ .expr = int_lit(1) }});
     } else {
         const items = mem.alloc(a, SelectItem, base.items.len);
@@ -965,10 +984,12 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     var group = List(Expr).init(a);
     var having: ?Expr = null;
     if (tree.group != 0) {
-        if (tree.group_keys.len == 0) group.push(try t.expr(tree.group - 1));
+        if (tree.group_keys.len == 0) group.push(try t.key(tree.group - 1));
         for k in tree.group_keys {
-            group.push(try t.expr(k));
+            group.push(try t.key(k));
         }
+        t.in_having = true;
+        defer t.in_having = false;
         for n in tree.having {
             const e = try t.expr(n);
             having = if (having) |h| bin(a, .and_, h, e) else e;

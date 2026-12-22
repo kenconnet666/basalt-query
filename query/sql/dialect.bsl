@@ -15,6 +15,8 @@ pub const Caps = struct {
     window: bool = false,
     cte: bool = true,
     row_locks: bool = false, // SELECT … FOR UPDATE [NOWAIT | SKIP LOCKED]
+    key_locks: bool = false, // FOR NO KEY UPDATE、FOR KEY SHARE
+    distinct_on: bool = false, // SELECT DISTINCT ON (…)
 };
 
 /// upsert 的语法：SQLite / PostgreSQL 是 `ON CONFLICT (主键) DO UPDATE SET c = excluded.c`；MySQL 是 `AS new ON DUPLICATE KEY UPDATE c = new.c`
@@ -83,11 +85,23 @@ pub const Dialect = struct {
     date_text: DateTextStyle = .to_char,
     /// 字符串字面量里反斜杠是不是转义（MySQL 默认的 sql_mode）
     backslash_escapes: bool = false,
+    /// 占位符没有编号、又要 SELECT 里的式子和 GROUP BY 的一样（MySQL 的 only_full_group_by）：分组键里的参数写成字面量
+    group_params_inline: bool = false,
+    /// HAVING 里认不认分组用的表达式（MySQL 不认：只认分组的列、选出来的列和聚合）
+    having_expressions: bool = true,
+    /// 索引的种类（Index.using）写在哪：PostgreSQL 在列前面（USING gin (…)，什么都收），MySQL 在列后面（只有 btree、hash），SQLite 没有
+    index_using: IndexUsing = .none,
+    /// 排序规则的名字要不要加引号（PostgreSQL 的 "C"）
+    quote_collation: bool = false,
+    /// 一条语句大约最多几个字节（0 不限）：MySQL 的服务器拒收超过 max_allowed_packet 的；多行插入按它拆
+    max_packet: usize = 0,
     /// Tx.lock 怎么锁一行：SELECT … FOR UPDATE，或者（SQLite 这类没有行锁的）把主键写回自己的 UPDATE 拿写锁
     row_lock: RowLock = .for_update,
 };
 
 pub const RowLock = enum { for_update, write_back };
+
+pub const IndexUsing = enum { none, before_columns, after_columns };
 
 pub const DateTextStyle = enum { to_char, strftime, date_format };
 
@@ -207,7 +221,7 @@ fn ansi_func(f: Func) ?[]const u8 {
         .log2 => "log2", // PG 走 func_sql 的模板
         .trunc_num => "trunc",
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
-        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text => null, // 日期截断：func_sql 的模板
+        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text, .collate => null, // 日期截断：func_sql 的模板
     };
 }
 

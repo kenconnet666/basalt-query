@@ -54,7 +54,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
         /// 会话：拦截器（intercept.bsl：tenant、touch、自己写的）和数据密钥（@Encrypted）都挂在上面，读写都经它
         pub fn session(Sch: type, a: mem.Allocator, conn: *C, opts: SessionOptions = .{}) SessionOf(Sch) {
-            return .{ .a, .conn, .interceptors = opts.interceptors, .keys = opts.keys, .max_rows = opts.max_rows, .hard_delete = opts.hard_delete };
+            return .{ .a, .conn, .interceptors = opts.interceptors, .keys = opts.keys, .max_rows = opts.max_rows, .max_packet = opts.max_packet, .hard_delete = opts.hard_delete };
         }
 
         /// 会话的类型：Sch 是关系图（query.Schema(…)：db.from(User) 的导航、save / remove 的关系按它找；query.NoSchema 时读实体上的 relations）
@@ -69,6 +69,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 toggle: Toggle = .{},
                 tables: []const TableMap = &.{}, // 换的表名、schema（with_table / in_schema / table_link）
                 hooks: ?*TxHooks = null, // 在事务里：WriteEvent.after_commit 登记到这里
+                max_packet: usize = 0,
                 max_rows: u64 = 0, // 护栏（SessionOptions 的说明）
                 writes_off: bool = false, // read_only()：写报 read_only_session
                 hard_delete: HardDelete = .allow,
@@ -129,7 +130,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 /// 换一张关系图（对照 easy-query 的 mount）：同一个连接、事务、拦截器和密钥，关系按 G2 找——
                 /// 在事务里 `tx.session.with_schema(query.Merge(Accounts, Content))` 写的也在这个事务里
                 pub fn with_schema(self: *const Session, G2: type) SessionOf(G2) {
-                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .tables = self.tables, .hooks = self.hooks, .max_rows = self.max_rows, .hard_delete = self.hard_delete, .writes_off = self.writes_off };
+                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .tables = self.tables, .hooks = self.hooks, .max_rows = self.max_rows, .max_packet = self.max_packet, .hard_delete = self.hard_delete, .writes_off = self.writes_off };
                 }
 
                 /// 链式查询的起点（同 easy-query-ts 的 db.queryable(E)）：`db.from(User).where(|u| => …).order_by(|u| => …).select(|u| => …).to_list()`；
@@ -233,7 +234,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 fn wctx(self: *const Session, a: mem.Allocator, t: Toggle) !WriteCtx {
                     const seen = mem.create(a, List(Values));
                     seen.* = List(Values).init(a);
-                    return .{ .ic = try self.active(a, t), .keys = self.keys, .seen = seen };
+                    return .{ .ic = try self.active(a, t), .keys = self.keys, .seen = seen, .max_packet = self.max_packet };
                 }
 
                 // 有拦截器要改之前的整行：按主键读出来（读不到是空的）
@@ -869,6 +870,23 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.with_q(self.q.for_share());
                         }
 
+                        pub fn for_no_key_update(self: Bound(Q)) Bound(Q) {
+                            return self.with_q(self.q.for_no_key_update());
+                        }
+
+                        pub fn for_key_share(self: Bound(Q)) Bound(Q) {
+                            return self.with_q(self.q.for_key_share());
+                        }
+
+                        /// 这几个字段一样的只要第一行（PostgreSQL 的 DISTINCT ON）：`.order_by_desc(|p| => p.id).distinct_on(&.{.user_id})` 是每个人最新的一篇
+                        pub fn distinct_on(self: Bound(Q), comptime keys: []const Field(Q.Target)) Bound(Q) {
+                            return self.with_q(self.q.distinct_on(comptime tag_names(keys)));
+                        }
+
+                        pub fn optimizer_hint(self: Bound(Q), comptime hint: []const u8) Bound(Q) {
+                            return self.with_q(self.q.optimizer_hint(hint));
+                        }
+
                         pub fn for_update_nowait(self: Bound(Q)) Bound(Q) {
                             return self.with_q(self.q.for_update_nowait());
                         }
@@ -1448,9 +1466,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         const Reads = struct { interceptors: []const Interceptor, toggle: Toggle, keys: []const DataKey, tables: []const TableMap };
 
         /// 会话的选项
+        /// max_packet：一条插入语句大约最多几个字节，多出来的行拆成后面的语句（0 照方言的：MySQL 4 MB，别的不限；服务器的 max_allowed_packet 更小时要给）
         /// 会话的选项。护栏（对照 easy-query 的 maxRows / hardDelete）：max_rows 不是 0 时没写 take 的 to_list 超了报 too_many_rows
         /// （take、page、first 不受限）；hard_delete = .forbid 时没有逻辑删除的实体要显式 .hard() / .hard_delete() 才删，不然报 hard_delete_forbidden
-        pub const SessionOptions = struct { interceptors: []const Interceptor = &.{}, keys: []const DataKey = &.{}, max_rows: u64 = 0, hard_delete: HardDelete = .allow };
+        pub const SessionOptions = struct { interceptors: []const Interceptor = &.{}, keys: []const DataKey = &.{}, max_rows: u64 = 0, max_packet: usize = 0, hard_delete: HardDelete = .allow };
 
         pub const HardDelete = enum { allow, forbid };
 

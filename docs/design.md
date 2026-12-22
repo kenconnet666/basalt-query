@@ -401,6 +401,16 @@ Java 的每条语句、每个导航各写一遍）：
 （`const posts = db.from(Post);`，换过表名、关掉拦截器的也行；一条查询里最多 4 个；分组的查询里还不行）。
 日期写成文字：`dates.format(a, u.created_at, "yyyy年MM月dd日")`，条件、分组键、排序、select 里都行，内存里算出来一样。
 
+只有某个库有的写法（别的库执行时报 `error.unsupported`，不悄悄忽略；优化器提示除外：不认的库当注释）：
+- PostgreSQL 的 `DISTINCT ON`：`.order_by_desc(|p| => p.id).select(…).distinct_on(&.{.user_id})` 是每个人最新的一条，键自动排在 ORDER BY 最前面；`.for_no_key_update()` / `.for_key_share()`。
+- 排序规则 `text.collate(p.title, "C")`（名字各家不同，字符串字面量）；提示 `.optimizer_hint("MAX_EXECUTION_TIME(1000)")`。
+- 索引的种类 `.{ .name = "ix", .columns = &.{"attrs"}, .using = "gin" }`；列的类型照写 `col.text().db_type("CITEXT")`。
+
+分组键里能用运行时的参数和文字常量，再在 select / HAVING / ORDER BY 里用同一个键（自己定的，不照 easy-query-ts 写序号：序号只管键原样选出来的）：
+PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，分组键里的参数写成字面量（转义过），HAVING 里的表达式键写成 `MIN(键)`。
+
+多行插入除了按参数个数拆，也按一条语句的字节数拆：会话的 `max_packet`（MySQL 默认按 4 MB；服务器的 `max_allowed_packet` 更小时要给）。
+
 接上别的查询：`.union_all(q2)` / `.union_distinct(q2)`（接了以后写的 take / skip / page / count 管整条）、`.cte("名字")`（起了名字的查询当数据源、join 进来）。
 
 其他：`db.save(P, parent, .rel, children, .{})` / `db.save_children(P, key, .rel, children, .{})`（只给父行的主键、不动父行；关联列不是主键时从库里那行取）/ `db.remove(E, key, &.{.rel})`（聚合；字段名、关系名都是枚举：`query.Field(E)`、`query.RelName(App, E)`，写错是编译错误）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、

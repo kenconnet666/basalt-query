@@ -25,6 +25,7 @@ pub const Column = struct {
     store: Store = .default,
     length: u32 = 0, // 建表时文本列写成 VARCHAR(length)（0 是各家默认的文本类型）
     unique: bool = false, // 建表时加 UNIQUE
+    db_type: []const u8 = "", // 建表时的类型照写（POINT、VARCHAR(20) CHARACTER SET ascii）；空的按字段的类型定
 };
 
 pub const Store = enum { default, text, int, json, bytes };
@@ -52,6 +53,7 @@ pub const Index = struct {
     expressions: []const []const u8 = &.{},
     unique: bool = false,
     where: ?[]const u8 = null,
+    using: []const u8 = "", // 索引的种类：gin、gist、brin、hash……（PostgreSQL）、hash（MySQL）；空的是默认的 B 树
 };
 
 /// 乐观锁的版本列：update / delete 带版本条件，没更新到行报错。next 是下一个版本（UUID、随机串这类）；没有时是整数加一

@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 55 |
+| 待移植 | 25 |
 | 重写 | 32 |
-| 暂缓 | 82 |
-| 不适合 | 21 |
-| 已移植 | 240 |
+| 暂缓 | 86 |
+| 不适合 | 23 |
+| 已移植 | 264 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 114 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 119 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 9 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 4 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -37,22 +37,23 @@
 | 方言：DuckDB | 暂缓 | 1 | 以后做 DuckDB 方言时移植 |
 | 方言：HANA | 暂缓 | 9 | 以后做 HANA 方言时移植 |
 | 方言：MariaDB | 暂缓 | 2 | MariaDB 走 query.mysql 的变体，做到时移植 |
-| 方言：MySQL | 待移植 | 1 | MySQL 的 GROUP BY 序号写法 |
-| 方言：MySQL（SQL 文本） | 已移植 | 5 | 真库上核对结果 |
-| 方言：MySQL（SQL 文本） | 待移植 | 14 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：MySQL | 已移植 | 1 | 不写序号：PG 同一个参数用同一个编号，MySQL 把分组键里的参数写成字面量——键在 HAVING、ORDER BY、别的式子里也行 |
+| 方言：MySQL（SQL 文本） | 暂缓 | 4 | 只支持 MySQL 8.0.19 起；老版本的变体以后和 MariaDB 一起做 |
+| 方言：MySQL（SQL 文本） | 不适合 | 1 | 自己定的：MySQL 的 UUID 存 CHAR(36)、枚举存成员名（三个库一样、看得懂），无符号按值域挑整数类型；要别的写 db_type(…) |
+| 方言：MySQL（SQL 文本） | 已移植 | 14 | LIKE 总写 ESCAPE |
 | 方言：MySQL（真库） | 已移植 | 1 | query.mysql.my |
 | 方言：MySQL（真库） | 待移植 | 3 | 真 MySQL；连不上就跳过 |
 | 方言：Oracle | 暂缓 | 6 | 以后做 Oracle 方言时移植 |
 | 方言：PG 兼容库 | 暂缓 | 4 | 人大金仓、openGauss 这类走 PG 方言的变体，以后再说 |
 | 方言：PostgreSQL | 不适合 | 1 | 没有收一组键的写法，不会有空的 |
 | 方言：PostgreSQL | 已移植 | 3 | pg.has_key(x, "a") or pg.has_key(x, "c") |
-| 方言：PostgreSQL（SQL 文本） | 已移植 | 3 | 主键 IN 派生表 |
-| 方言：PostgreSQL（SQL 文本） | 待移植 | 7 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：PostgreSQL（SQL 文本） | 不适合 | 1 | UUID 用原生类型（建表的用例）；枚举存成员名，不建库里的枚举类型：加成员要 ALTER TYPE |
+| 方言：PostgreSQL（SQL 文本） | 已移植 | 8 |  |
+| 方言：PostgreSQL（SQL 文本） | 待移植 | 1 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：PostgreSQL（真库） | 待移植 | 4 | 真 PostgreSQL；连不上就跳过 |
 | 方言：SQL Server | 暂缓 | 9 | 以后做 SQL Server 方言时移植 |
 | 方言：SQLite（SQL 文本） | 不适合 | 3 | code-first 建表（我们不做，迁移手写 SQL） |
-| 方言：SQLite（SQL 文本） | 已移植 | 12 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
-| 方言：SQLite（SQL 文本） | 待移植 | 4 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：SQLite（SQL 文本） | 已移植 | 16 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
 | 方言：SQLite（真库） | 待移植 | 1 |  |
 | 方言：TDengine | 暂缓 | 5 | 时序库，以后再说 |
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
@@ -164,7 +165,7 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| mysql: 带参数的分组键 / GROUP BY、ORDER BY 写成序号，SELECT 只绑一份参数 | 待移植 |  | MySQL 的 GROUP BY 序号写法 |
+| mysql: 带参数的分组键 / GROUP BY、ORDER BY 写成序号，SELECT 只绑一份参数 | 已移植 | tests/sql_test.bsl 分组键带参数 | 不写序号：PG 同一个参数用同一个编号，MySQL 把分组键里的参数写成字面量——键在 HAVING、ORDER BY、别的式子里也行 |
 
 ### `packages/mysql/test/live.test.ts`（方言：MySQL（真库））
 
@@ -186,25 +187,25 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| mysql: SQL text / quotes with backticks and relies on the default LIKE escape | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: SQL text / adds a LIMIT when only an offset is given | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: SQL text / locks rows for update | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: SQL text / renders deletes with a table alias (MySQL 8.0.16+) | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| mysql: SQL text / quotes with backticks and relies on the default LIKE escape | 已移植 | tests/sql_test.bsl MySQL 的文本 | LIKE 总写 ESCAPE |
+| mysql: SQL text / adds a LIMIT when only an offset is given | 已移植 | tests/sql_test.bsl MySQL 的文本 |  |
+| mysql: SQL text / locks rows for update | 已移植 | tests/sql_test.bsl MySQL 的文本 |  |
+| mysql: SQL text / renders deletes with a table alias (MySQL 8.0.16+) | 已移植 | mysql/exec_test.bsl、tests/ 里的按条件删 | 真库上跑 |
 | mysql: SQL text / renders MySQL.* functions | 已移植 | mysql/exec_test.bsl MySQL 专属函数 | 真库上核对结果 |
 | mysql: SQL text / rejects MySQL.* functions on other dialects when rendering | 已移植 | sqlite 的 文字函数 | 同一条路：没有这个方言的写法报 unsupported |
-| mysql: JSON edits and jsonSome / renders JSON_SET with a JSON parameter and counts JSON_TABLE rows instead of EXISTS | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: query forms / renders REGEXP_LIKE, COLLATE, FOR SHARE and optimizer hints; rejects DISTINCT ON and FOR NO KEY UPDATE | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: generated columns and index kinds / renders generated columns and multi-valued (expression) indexes; rejects GIN and partial indexes | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: batched writes / splits a bulk insert by the server max_allowed_packet | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| mysql: JSON edits and jsonSome / renders JSON_SET with a JSON parameter and counts JSON_TABLE rows instead of EXISTS | 已移植 | tests/exec_test.bsl JSON 列、按 JSON 数组的元素过滤 | 真库上跑；写 EXISTS |
+| mysql: query forms / renders REGEXP_LIKE, COLLATE, FOR SHARE and optimizer hints; rejects DISTINCT ON and FOR NO KEY UPDATE | 已移植 | tests/sql_test.bsl MySQL 的文本 | 提示里有 */ 是编译错误 |
+| mysql: generated columns and index kinds / renders generated columns and multi-valued (expression) indexes; rejects GIN and partial indexes | 已移植 | tests/sql_test.bsl 建表的文本；tests/exec_test.bsl 生成列 |  |
+| mysql: batched writes / splits a bulk insert by the server max_allowed_packet | 已移植 | tests/sql_test.bsl 多行插入按一条语句的字节数拆 | 会话的 max_packet；默认 4 MB |
 | mysql: batched writes / writes orderBy().limit(n) on a delete as ORDER BY … LIMIT | 已移植 | mysql / sqlite / postgres 的 exec_test.bsl 按条件删带 order_by / take | 写法不同、效果一样：各家都用 主键 IN (SELECT k FROM (… ORDER BY … LIMIT n) x)（MySQL 不许 IN 子查询里有 LIMIT、不许直接读正在改的表，套一层派生表） |
 | mysql: code-first DDL / renders CREATE TABLE with MySQL types and AUTO_INCREMENT | 已移植 | mysql 的 exec_test.bsl 按实体建表；query/ddl/ddl.bsl |  |
-| mysql: code-first DDL / stores uuids as BINARY(16) and binds them as 16 bytes; unsigned columns get UNSIGNED; native enums are ENUM(…) | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: code-first DDL / asks for an explicit dbType when the kind has no database type | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| mysql: code-first DDL / stores uuids as BINARY(16) and binds them as 16 bytes; unsigned columns get UNSIGNED; native enums are ENUM(…) | 不适合 |  | 自己定的：MySQL 的 UUID 存 CHAR(36)、枚举存成员名（三个库一样、看得懂），无符号按值域挑整数类型；要别的写 db_type(…) |
+| mysql: code-first DDL / asks for an explicit dbType when the kind has no database type | 已移植 | tests/sql_test.bsl 建表的文本 | db_type("…") 照写；没有对应类型的字段是编译错误 |
 | mysql: create statements with comments, indexes and foreign keys / renders every statement in order | 已移植 | mysql 的 exec_test.bsl 建表的默认值和注释、外键 | 注释写在列上和表后（COMMENT '…' / COMMENT = '…'）、DEFAULT (…)、create_tables 的 FOREIGN KEY；索引另一条 CREATE INDEX |
-| mysql: rendering by server version / upsert：8.0.19 起用行别名，8.0.18（PolarDB）用 VALUES() | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: rendering by server version / 用到更高版本的特性时报出最低版本 | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mariadb: SQL text / 没有 MEMBER OF：hasMember 渲染时报不支持，JSON_CONTAINS 照常 | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mariadb: SQL text / deletes without a table alias, binds uuids as text, and uses REGEXP and LOCK IN SHARE MODE | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| mysql: rendering by server version / upsert：8.0.19 起用行别名，8.0.18（PolarDB）用 VALUES() | 暂缓 |  | 只支持 MySQL 8.0.19 起；老版本的变体以后和 MariaDB 一起做 |
+| mysql: rendering by server version / 用到更高版本的特性时报出最低版本 | 暂缓 |  | 同上：现在由服务器报 |
+| mariadb: SQL text / 没有 MEMBER OF：hasMember 渲染时报不支持，JSON_CONTAINS 照常 | 暂缓 |  | MariaDB 的变体 |
+| mariadb: SQL text / deletes without a table alias, binds uuids as text, and uses REGEXP and LOCK IN SHARE MODE | 暂缓 |  | MariaDB 的变体 |
 
 ### `packages/oracle/test/live.test.ts`（方言：Oracle）
 
@@ -278,16 +279,16 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| postgres: SQL text / numbers placeholders and keeps booleans | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| postgres: JSON edits and jsonSome / renders jsonb_set with a JSONB parameter and jsonb_to_recordset for array elements | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| postgres: query forms / renders DISTINCT ON with its keys leading the ORDER BY, ILIKE, ~*, COLLATE and the lock strengths | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| postgres: generated columns and index kinds / renders GENERATED ALWAYS AS … STORED, USING gin, partial and expression indexes | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| postgres: SQL text / numbers placeholders and keeps booleans | 已移植 | tests/sql_test.bsl PostgreSQL 的文本 |  |
+| postgres: JSON edits and jsonSome / renders jsonb_set with a JSONB parameter and jsonb_to_recordset for array elements | 已移植 | tests/exec_test.bsl JSON 列、按 JSON 数组的元素过滤 | 真库上跑；用 jsonb_array_elements |
+| postgres: query forms / renders DISTINCT ON with its keys leading the ORDER BY, ILIKE, ~*, COLLATE and the lock strengths | 已移植 | tests/sql_test.bsl PostgreSQL 的文本、真库上 | ILIKE 用 text.starts_with_nocase |
+| postgres: generated columns and index kinds / renders GENERATED ALWAYS AS … STORED, USING gin, partial and expression indexes | 已移植 | tests/sql_test.bsl 建表的文本 |  |
 | postgres: batched writes / rewrites orderBy().limit(n) on a delete into a primary-key IN subquery | 已移植 | postgres 的 exec_test.bsl 按条件删带 order_by / take | 主键 IN 派生表 |
 | postgres: code-first DDL / renders array columns as element type plus [] and array conditions with ANY, @> and && | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| postgres: code-first DDL / stores uuids in the UUID type, ignores unsigned and creates native enum types first | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| postgres: code-first DDL / stores uuids in the UUID type, ignores unsigned and creates native enum types first | 不适合 |  | UUID 用原生类型（建表的用例）；枚举存成员名，不建库里的枚举类型：加成员要 ALTER TYPE |
 | postgres: code-first DDL / renders CREATE TABLE with PG types and an identity column | 已移植 | postgres 的 exec_test.bsl 按实体建表；query/ddl/ddl.bsl |  |
 | postgres: create statements with comments, indexes and foreign keys / renders every statement in order | 已移植 | postgres 的 exec_test.bsl 建表的默认值和注释、外键 | CREATE TABLE 以后另外的 COMMENT ON TABLE / COLUMN；外键在表定义里 |
-| postgres: create statements with comments, indexes and foreign keys / renames and adds columns in standard syntax | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| postgres: create statements with comments, indexes and foreign keys / renames and adds columns in standard syntax | 已移植 | tests/exec_test.bsl code-first 同步 | renamed_from、ADD COLUMN；改表名写手写迁移 |
 
 ### `packages/tdengine/test/live.test.ts`（方言：TDengine）
 
@@ -342,10 +343,10 @@
 | ${name}: functions and CASE / casts and nullIfs | 已移植 | 三个库的 exec_test.bsl x as 类型（cast_int / cast_float / cast_text / cast_decimal） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / builds CASE WHEN with literal and expression branches | 已移植 | 三个库的 exec_test.bsl 查询里的 if (c) a else b 翻成 CASE | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / uses CASE inside conditions and aggregates | 已移植 | sqlite/schema_test.bsl 分组的条件聚合 | 查询里的 if (c) a else b 就是 CASE |
-| ${name}: extension column types / round-trips decimal.js, 64-bit integers and every @internationalized/date type | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: extension column types / compares and filters with the extension types | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: extension column types / does exact arithmetic and aggregates on Decimal and bigint | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: extension column types / adds days and diffs dates on @internationalized/date columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: extension column types / round-trips decimal.js, 64-bit integers and every @internationalized/date type | 已移植 | tests/exec_test.bsl 十进制列、各种类型 |  |
+| ${name}: extension column types / compares and filters with the extension types | 已移植 | tests/exec_test.bsl 十进制列、日期 |  |
+| ${name}: extension column types / does exact arithmetic and aggregates on Decimal and bigint | 已移植 | tests/exec_test.bsl 十进制列 |  |
+| ${name}: extension column types / adds days and diffs dates on @internationalized/date columns | 已移植 | tests/exec_test.bsl 日期的年月日、add_days |  |
 | ${name}: many-to-many and composite relations / relations on any condition: manyOn / oneOn (official navigate/dotcolumn, many2many2) | 已移植 | 三个库：many_on / one_on |  |
 | ${name}: many-to-many and composite relations / path relations: a de-duplicated bridge over several navigations | 已移植 | sqlite/schema_test.bsl 直达关系 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / filters and counts through the junction table | 已移植 | 三个库的 exec_test.bsl 多对多：经过中间表的 any / 没有 / count | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -368,7 +369,7 @@
 | ${name}: save, returnEntity, batch updates and write hooks / hands the rows before an update to interceptors that ask for them | 已移植 | 三个库的 exec_test.bsl 拦截器：after_write 拿到改之前的整行 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / notifies afterWrite interceptors after every write | 已移植 | 三个库的 exec_test.bsl 拦截器：after_write | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: code-first DDL / creates a table from the entity definition and round-trips every column type | 已移植 | 三个库的 exec_test.bsl 按实体建表（code-first）：各种类型的列往返 |  |
-| ${name}: generated columns and index kinds / computes generated columns in the database, refuses to write them, and builds expression / partial indexes where supported | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: generated columns and index kinds / computes generated columns in the database, refuses to write them, and builds expression / partial indexes where supported | 已移植 | tests/exec_test.bsl 生成列 |  |
 | ${name}: generated columns and index kinds / stores uuids and enums in the native types, finds and filters by them, and syncs to an empty plan | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: code-first sync / creates tables with comments, indexes and foreign keys, then finds nothing left to do | 已移植 | 三个库的 code-first 同步（sqlite/schema_test、pg / mysql 的 exec_test） | db.sync_tables(.{ .foreign_keys = true }) 建表（带索引、注释、外键），再 plan_sync 是空的；索引、外键、注释还不比（只在建表时写）；反向生成（pull）不做 |
 | ${name}: code-first sync / renames, adds and indexes columns of an existing table and lists what it will not change | 已移植 | 三个库的 code-first 同步（sqlite/schema_test、pg / mysql 的 exec_test） | .renamed_from("旧名") 是 RENAME COLUMN、可空或有 db_default 的新列 ADD COLUMN；类型（按大类比）、可空、库里多的列列进 differences；给已有的表补索引还没做 |
@@ -809,8 +810,8 @@
 |---|---|---|---|
 | sqlite: SQL text / renders conditions, skipping falsy entries | 已移植 | query/sql/render_test.bsl 条件、排序、分页 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
 | sqlite: SQL text / joins a many-to-one navigation once and renders many-navigations as correlated subqueries | 已移植 | query/sql/render_test.bsl 导航：LEFT JOIN 和相关子查询 | Plan 层；导航展开（u.company.name → JOIN）在翻译层 |
-| sqlite: SQL text / encodes parameters with the column codec | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: SQL text / renders raw fragments with bound parameters | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / encodes parameters with the column codec | 已移植 | tests/sql_test.bsl SQLite 的文本 | 参数是 Value，驱动按类型写 |
+| sqlite: SQL text / renders raw fragments with bound parameters | 已移植 | sqlite/schema_test.bsl 原生 SQL；@SqlFn | 一段 SQL 用 @SqlFn 声明成函数 |
 | sqlite: SQL text / treats empty in-lists as constant conditions | 已移植 | query/sql/render_test.bsl 空的 IN 是常量条件 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / rejects comparing with null | 已移植 |  | 不拒绝：u.age == null 就是 IS NULL（语言里 null 是值），和可空的变量比用 nulls.same |
 | sqlite: SQL text / inserts rows grouped by the columns they set | 已移植 | query/sql/render_test.bsl INSERT 多行 | 没给的列（有库里的默认值、值是 null）：PG / MySQL 写 DEFAULT 一条，SQLite 按写了哪些列拆（schema_test.bsl 插入时库里的默认值生效） |
@@ -821,8 +822,8 @@
 | sqlite: SQL text / splits big inserts into statements that stay below the bind-parameter limit | 已移植 | query/sql/render_test.bsl 大 INSERT 按参数上限拆 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / reports an over-long in-list before it reaches the database | 已移植 | query/sql/render_test.bsl 太长的 IN 在发出去之前报错 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / drops ordering when aggregating the whole query | 已移植 | sqlite/schema_test.bsl 聚合整条查询时不带排序 | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: native SQL / binds values, expands arrays and quotes identifiers | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: native SQL / encodes dates and booleans like the builders do | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: native SQL / binds values, expands arrays and quotes identifiers | 已移植 | tests/sql_test.bsl SQLite 的文本 | query.raw / db.sql_query |
+| sqlite: native SQL / encodes dates and booleans like the builders do | 已移植 | tests/sql_test.bsl SQLite 的文本 | 同一个 Value |
 | sqlite: code-first DDL / renders CREATE TABLE from the entity definition | 不适合 |  | code-first 建表（我们不做，迁移手写 SQL） |
 | sqlite: code-first DDL / refuses to create derived tables | 不适合 |  | code-first 建表 |
 | sqlite: create statements with comments, indexes and foreign keys / renders every statement in order | 不适合 |  | code-first 建表 |

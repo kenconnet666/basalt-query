@@ -31,7 +31,14 @@ const Printer = struct {
     subs: []const Select = &.{}, // x in 子查询 的子查询（Select.subs）
     slots: []const TableAt = &.{}, // 子查询直接读的源换成的表（Select.slots）
     keys: []const DataKey = &.{}, // 会话上的数据密钥（Expr.seal 用）
+    numbered: List(Numbered), // 已经编了号的参数：同一个参数再出现时用同一个号（分组键在 SELECT、HAVING、ORDER BY 里再写一遍，数据库才认出是同一个式子）
+    inlined: List(ParamRef), // 分组键里用到的参数：占位符没有编号的方言写成字面量（Dialect.group_params_inline）
+    recording: bool = false, // 正在找分组键里用到哪些参数：写出来的不要
     failed: ?[]const u8 = null,
+
+    // 哪一份参数里的第几个（派生表、子查询各有自己的一份）
+    const ParamRef = struct { of: [*]const Value, i: u32 };
+    const Numbered = struct { ref: ParamRef, n: usize };
 
     fn put(self: *Printer, s: []const u8) void {
         self.out.append_slice(s);
@@ -90,6 +97,53 @@ const Printer = struct {
         };
     }
 
+    // 运行时的参数
+    fn bound_param(self: *Printer, i: u32, v: Value) void {
+        if (v == .null_) return self.put("NULL");
+        const ref = ParamRef{ .of = self.bound.ptr, .i };
+        if (self.recording) self.inlined.push(ref);
+        for x in self.inlined.items {
+            if (x.of == ref.of and x.i == i) return self.literal(v);
+        }
+        if (self.d.placeholder == .question) return self.param(v);
+        for x in self.numbered.items {
+            if (x.ref.of != ref.of or x.ref.i != i) continue;
+            self.put(if (self.d.placeholder == .dollar_n) "$" else "?");
+            return self.put(fmt.alloc_print(self.a, $"{x.n}"));
+        }
+        self.param(v);
+        self.numbered.push(.{ .ref, .n = self.params.items.len });
+    }
+
+    // 值写成 SQL 的字面量（写不了的照旧当参数）
+    fn literal(self: *Printer, v: Value) void {
+        switch (v) {
+            .int => |x| self.put(fmt.alloc_print(self.a, $"{x}")),
+            .float => |x| { // 最短的写法；没有小数点、指数的补 .0（不当成整数）
+                const t = fmt.alloc_print(self.a, $"{x}");
+                self.put(t);
+                if (!t.contains(".") and !t.contains("e") and !t.contains("E") and !t.contains("n") and !t.contains("i")) self.put(".0");
+            },
+            .boolean => |x| self.put(if (x) "TRUE" else "FALSE"),
+            .text => |t| self.text(t),
+            .date => |x| self.text(fmt.alloc_print(self.a, $"{x}")),
+            .datetime => |x| self.text(x.to_text(self.a, "yyyy-MM-dd HH:mm:ss") catch unreachable),
+            else => self.param(v),
+        }
+    }
+
+    // 分组键里用到的参数记进 inlined（先把键写一遍，写出来的不要）；要在写 SELECT 的列以前调
+    fn note_group_params(self: *Printer, sel: Select) void {
+        if (!self.d.group_params_inline or sel.group.len == 0) return;
+        const out = self.out.items.len;
+        const params = self.params.items.len;
+        self.recording = true;
+        for g in sel.group { self.expr(g); }
+        self.recording = false;
+        self.out.items = self.out.items[0..out];
+        self.params.items = self.params.items[0..params];
+    }
+
     // 字符串字面量：单引号翻倍；反斜杠是转义的方言里反斜杠也翻倍
     fn text(self: *Printer, t: []const u8) void {
         self.out.push('\'');
@@ -100,13 +154,28 @@ const Printer = struct {
         self.out.push('\'');
     }
 
+    // (x COLLATE 规则)
+    fn collate(self: *Printer, x: Expr, name: Expr) void {
+        const rule = const_text(name);
+        for ch in rule {
+            if (!((ch >= 'a' and ch <= 'z') or (ch >= 'A' and ch <= 'Z') or (ch >= '0' and ch <= '9') or ch == '_' or ch == '-' or ch == '.')) return self.fail("a collation name may only have letters, digits, '_', '-' and '.'");
+        }
+        if (rule.len == 0) return self.fail("a collation name is a string literal");
+        self.put("(");
+        self.expr(x);
+        self.put(" COLLATE ");
+        if (self.d.quote_collation) self.ident(rule) else self.put(rule);
+        self.put(")");
+    }
+
     // 日期按格式写成文字（dates.format）：格式一段段换成方言的写法——to_char(x, 'YYYY"年"MM')、strftime('%Y年%m', x)、DATE_FORMAT(x, '%Y年%m')
     fn date_text(self: *Printer, x: Expr, pattern: Expr) void {
         const style = self.d.date_text;
-        if (pattern != .value or pattern.value != .text) return self.fail("a date format is a string literal");
+        const fmt_text = const_text(pattern);
+        if (fmt_text.len == 0) return self.fail("a date format is a string literal");
         var out = List(u8).init(self.a);
         defer out.deinit();
-        var it = DatePattern{ .rest = pattern.value.text };
+        var it = DatePattern{ .rest = fmt_text };
         while (it.next() catch return self.fail("not a date format")) |p| {
             const pg = style == .to_char;
             switch (p) {
@@ -271,27 +340,22 @@ const Printer = struct {
             .value => |v| {
                 if (v == .null_) self.put("NULL") else self.param(v);
             },
-            .lit => |v| switch (v) { // 字面量写进文本
-                .int => |x| self.put(fmt.alloc_print(self.a, $"{x}")),
-                .float => |x| { // 最短的写法；没有小数点、指数的补 .0（不当成整数）
-                    const t = fmt.alloc_print(self.a, $"{x}");
-                    self.put(t);
-                    if (!t.contains(".") and !t.contains("e") and !t.contains("E") and !t.contains("n") and !t.contains("i")) self.put(".0");
-                },
-                .boolean => |x| self.put(if (x) "TRUE" else "FALSE"),
-                .text => |t| self.text(t), // 编译期定的文字（join_text 的分隔符：MySQL 的 SEPARATOR 不收占位符）
-                else => self.param(v),
-            },
+            .lit => |v| self.literal(v), // 编译期定的（join_text 的分隔符：MySQL 的 SEPARATOR 不收占位符）
             .param => |i| {
                 if (i as usize >= self.bound.len) {
                     self.fail("a query parameter has no value (Select.bound is too short)");
                     return;
                 }
-                const v = self.bound[i as usize];
-                if (v == .null_) self.put("NULL") else self.param(v);
+                self.bound_param(i, self.bound[i as usize]);
             },
             .hook => |h| { // 单独出现（不在 AND 链里）：展开，没有条件写成恒真
                 if (self.expand(h)) |c| self.expr(c) else self.put("1 = 1");
+            },
+            .having_key => |x| {
+                const wrap = !self.d.having_expressions;
+                if (wrap) self.put("MIN("); // 一组里都一样：最小的就是它
+                self.expr(x.*);
+                if (wrap) self.put(")");
             },
             .bin => |b| {
                 // 同一种 AND / OR 连着的不加括号（照 easy-query-ts）；别的二元运算整体加括号
@@ -338,6 +402,7 @@ const Printer = struct {
                     self.put(")");
                     return;
                 }
+                if (c.func == .collate and c.native == null) return self.collate(c.args[0], c.args[1]);
                 if (c.func == .date_text and c.native == null) return self.date_text(c.args[0], c.args[1]);
                 if (c.native) |n| { // @SqlFn 的函数；外面加括号：模板里可以是算式
                     self.put("(");
@@ -794,8 +859,31 @@ const Printer = struct {
         self.put(" ");
     }
 
+    // SELECT [/*+ 提示 */] [DISTINCT [ON (…)]]
+    fn select_head(self: *Printer, sel: Select, exists_form: bool) void {
+        self.put("SELECT ");
+        if (sel.hint.len != 0) {
+            self.put("/*+ ");
+            self.put(sel.hint);
+            self.put(" */ ");
+        }
+        if (exists_form) return;
+        if (sel.distinct_on.len != 0) {
+            if (!self.d.caps.distinct_on) return self.fail("this dialect has no DISTINCT ON");
+            self.put("DISTINCT ON (");
+            for k, i in sel.distinct_on, [0..) {
+                if (i != 0) self.put(", ");
+                self.expr(k);
+            }
+            self.put(") ");
+        } else if (sel.distinct_rows) {
+            self.put("DISTINCT ");
+        }
+    }
+
     fn select_body(self: *Printer, sel: Select, exists_form: bool) void {
-        self.put(if (sel.distinct_rows and !exists_form) "SELECT DISTINCT " else "SELECT ");
+        self.note_group_params(sel);
+        self.select_head(sel, exists_form);
         if (exists_form) {
             self.put("1");
         } else {
@@ -912,10 +1000,19 @@ fn collect_table(out: *List(*const CteDef), t: TableRef, self_ref: ?*const CteDe
     out.push(c);
 }
 
+// 编译期定的文字参数（日期的格式、排序规则的名字）；不是的给空串
+fn const_text(e: Expr) []const u8 {
+    return switch (e) {
+        .value, .lit => |v| if (v == .text) v.text else "",
+        else => "",
+    };
+}
+
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle, .subs = sel.subs, .slots = sel.slots, .keys = sel.keys, .stmt_kind = sel.as_kind };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .numbered = .init(a), .inlined = .init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle, .subs = sel.subs, .slots = sel.slots, .keys = sel.keys, .stmt_kind = sel.as_kind };
     p.with_clause(sel);
-    p.put(if (sel.distinct_rows) "SELECT DISTINCT " else "SELECT ");
+    p.note_group_params(sel);
+    p.select_head(sel, false);
     for it, i in sel.items, [0..) {
         if (i != 0) p.put(", ");
         p.expr(it.expr);
@@ -931,11 +1028,14 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
     p.unions(sel.unions);
     if (sel.lock != .none) {
         if (!d.caps.row_locks) p.fail(fmt.alloc_print(a, $"{d.name} has no row locks (FOR UPDATE)"));
+        if ((sel.lock == .no_key_update or sel.lock == .key_share) and !d.caps.key_locks) p.fail(fmt.alloc_print(a, $"{d.name} has no FOR NO KEY UPDATE / FOR KEY SHARE"));
         p.put(switch (sel.lock) {
             .update => " FOR UPDATE",
             .update_nowait => " FOR UPDATE NOWAIT",
             .update_skip_locked => " FOR UPDATE SKIP LOCKED",
             .share => " FOR SHARE",
+            .no_key_update => " FOR NO KEY UPDATE",
+            .key_share => " FOR KEY SHARE",
             .none => "",
         });
     }
@@ -968,7 +1068,7 @@ pub fn raw(a: mem.Allocator, d: Dialect, text: []const u8, args: $A) !Rendered {
             vals[i] = .{ .value = value_of(#field(args, f.name)) };
         }
     }
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .numbered = .init(a), .inlined = .init(a) };
     var k: usize = 0;
     var in_quote = false;
     for ch in text {
@@ -1005,7 +1105,7 @@ pub fn quote_ident(a: mem.Allocator, d: Dialect, name: []const u8) []const u8 {
 
 /// UPDATE "t" AS t0 SET "a" = <表达式>, … [FROM …] [WHERE …]
 pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = u.bound, .subs = u.subs, .slots = u.slots, .ic = u.ic, .stmt_kind = .update };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .numbered = .init(a), .inlined = .init(a), .bound = u.bound, .subs = u.subs, .slots = u.slots, .ic = u.ic, .stmt_kind = .update };
     p.put("UPDATE ");
     p.target_table(u.table);
     p.put(" SET ");
@@ -1026,7 +1126,7 @@ pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
 
 /// DELETE FROM "t" AS t0 [WHERE …]
 pub fn delete(a: mem.Allocator, d: Dialect, x: Delete) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = x.bound, .subs = x.subs, .slots = x.slots, .ic = x.ic, .stmt_kind = .delete };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .numbered = .init(a), .inlined = .init(a), .bound = x.bound, .subs = x.subs, .slots = x.slots, .ic = x.ic, .stmt_kind = .delete };
     p.put("DELETE FROM ");
     p.target_table(x.table);
     p.where_clause(x.where);
@@ -1041,10 +1141,21 @@ pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
     if (per_row == 0 or ins.rows.len == 0) return out.to_owned_slice();
     var rows_per: usize = d.max_params as usize / per_row;
     if (rows_per == 0) rows_per = 1;
+    const packet = if (ins.max_packet != 0) ins.max_packet else d.max_packet;
     var at: usize = 0;
     while (at < ins.rows.len) {
-        const end = #min(at + rows_per, ins.rows.len);
-        var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .ic = ins.ic };
+        var end = #min(at + rows_per, ins.rows.len);
+        if (packet != 0) { // 估着留四分之一：语句的文本、协议的开销；一行就超了也得发，由服务器报
+            var bytes: usize = 0;
+            for r, k in ins.rows[at..end], [0..) {
+                bytes += row_bytes(r);
+                if (k != 0 and bytes > packet / 4 * 3) {
+                    end = at + k;
+                    break;
+                }
+            }
+        }
+        var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .numbered = .init(a), .inlined = .init(a), .ic = ins.ic };
         p.put("INSERT INTO ");
         _ = p.entity_table(.{ .name = ins.table });
         p.put(" (");
@@ -1066,6 +1177,20 @@ pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
         at = end;
     }
     return out.to_owned_slice();
+}
+
+// 一行的参数大约几个字节
+fn row_bytes(row: []const Expr) usize {
+    var n: usize = 0;
+    for e in row {
+        n += 16;
+        if (e != .value) continue;
+        n += switch (e.value) {
+            .text, .bytes => |t| t.len,
+            else => 16,
+        };
+    }
+    return n;
 }
 
 fn has_default(rows: []const []const Expr) bool {
@@ -1101,7 +1226,7 @@ fn insert_runs(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
                 }
                 r.* = vals.to_owned_slice();
             }
-            out.append_slice(try insert(a, d, .{ .table = ins.table, .columns = columns.to_owned_slice(), .rows, .ic = ins.ic }));
+            out.append_slice(try insert(a, d, .{ .table = ins.table, .columns = columns.to_owned_slice(), .rows, .ic = ins.ic, .max_packet = ins.max_packet }));
         }
         at = end;
     }

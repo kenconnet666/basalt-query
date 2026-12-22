@@ -16,6 +16,7 @@
 
 import std.core.mem;
 import std.core.fmt;
+import std.core.text.ascii;
 import std.core.time.{Date, DateTime};
 import std.core.bytes.{Uuid};
 import std.core.collections.{List};
@@ -56,7 +57,7 @@ pub fn create_table_with(E: type, a: mem.Allocator, d: Dialect, fks: []const For
             const col_attr: Column = if (#attr(f, Column)) |c| c else .{};
             if (#attr(f, Generated)) |g| { // 生成列：类型 + GENERATED ALWAYS AS (…) STORED（三家都认 STORED）
                 const ct = comptime col_type(f.type, if (#attr(f, Column)) |c| c else Column{}, false);
-                out.append_slice(d.type_name(ct));
+                out.append_slice(if (col_attr.db_type.len != 0) col_attr.db_type else d.type_name(ct));
                 out.append_slice(" GENERATED ALWAYS AS (");
                 out.append_slice(g.sql);
                 out.append_slice(") STORED");
@@ -276,6 +277,15 @@ pub fn create_index_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, ix: In
     out.append_slice(table_sql(a, d, .{ .name = index_name(a, meta, ix, tables), .schema = if (d.attached_schemas) at.schema else "" }));
     out.append_slice(" ON ");
     out.append_slice(table_sql(a, d, if (d.attached_schemas) .{ .name = at.name } else at));
+    if (ix.using.len != 0) {
+        for ch in ix.using { if (!((ch >= 'a' and ch <= 'z') or (ch >= 'A' and ch <= 'Z') or ch == '_')) return error.index_kind_unsupported; }
+        const both = ascii.eql_ignore_case(ix.using, "btree") or ascii.eql_ignore_case(ix.using, "hash");
+        if (d.index_using == .none or (d.index_using == .after_columns and !both)) return error.index_kind_unsupported;
+        if (d.index_using == .before_columns) {
+            out.append_slice(" USING ");
+            out.append_slice(ix.using);
+        }
+    }
     out.append_slice(" (");
     for c, i in ix.columns, [0..) {
         if (i != 0) out.append_slice(", ");
@@ -289,6 +299,10 @@ pub fn create_index_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, ix: In
         out.append_slice("))");
     }
     out.push(')');
+    if (ix.using.len != 0 and d.index_using == .after_columns) {
+        out.append_slice(" USING ");
+        out.append_slice(ix.using);
+    }
     if (ix.where) |w| {
         out.append_slice(" WHERE ");
         out.append_slice(w);
@@ -315,7 +329,9 @@ fn embed_columns(out: *List(u8), a: mem.Allocator, d: Dialect, meta: *const Meta
 
 // 一列的类型名：文本列写了 length 是 VARCHAR(n)，当键 / 唯一的文本用方言的 text_key（MySQL 的 TEXT 不能当键），别的照方言的类型名
 fn type_of_column(out: *List(u8), a: mem.Allocator, d: Dialect, ct: ColType, c: Column, is_key: bool) void {
-    if (ct == .text and c.length != 0) {
+    if (c.db_type.len != 0) {
+        out.append_slice(c.db_type);
+    } else if (ct == .text and c.length != 0) {
         out.append_slice(fmt.alloc_print(a, $"VARCHAR({c.length})"));
     } else if (ct == .text and (is_key or c.unique)) {
         out.append_slice(d.text_key);
@@ -356,7 +372,10 @@ pub fn column_def(E: type, comptime name: []const u8, a: mem.Allocator, d: Diale
 /// 实体一列在这个方言里的类型名（code-first 同步比类型用）
 pub fn column_type_name(E: type, comptime name: []const u8, d: Dialect) []const u8 {
     for f in #fields(E) {
-        if (f.name == name) return d.type_name(comptime col_type(f.type, if (#attr(f, Column)) |c| c else Column{}, #attr(f, Encrypted) != null));
+        if (f.name == name) {
+            const c: Column = if (#attr(f, Column)) |x| x else .{};
+            return if (c.db_type.len != 0) c.db_type else d.type_name(comptime col_type(f.type, if (#attr(f, Column)) |x| x else Column{}, #attr(f, Encrypted) != null));
+        }
     }
     return "";
 }

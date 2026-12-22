@@ -55,6 +55,7 @@ pub const Expr = union(enum) {
     seal: *const Seal, // 确定性加密的列和值比：值按那一列的密钥加密成密文再比（渲染时才有密钥）
     window: *const Window, // 函数(值) OVER (PARTITION BY … ORDER BY …)：query.win 的窗口函数、嵌套投影的每个父行取前 n 条
     count_star, // COUNT(*)
+    having_key: *const Expr, // HAVING 里用到的、是表达式的分组键：MySQL 的 HAVING 只认分组的列和聚合，写成 MIN(键)
     db_default, // INSERT 的值：用库里的默认值（DEFAULT；方言的 VALUES 里不认时这一行不写这一列，render.insert）
 };
 
@@ -171,10 +172,11 @@ pub const Hook = struct {
 
 /// 中性的函数名（每个方言自己映射成 SQL，没有的是错误）
 /// 两个值的 least / greatest（查询里的 x.min(y) / x.max(y)）和聚合的 min / max 是不同的函数；octet_length 是字节数（同内存里的 s.len）
+/// collate（query.text.collate）：第二个参数是排序规则的名字（编译期的文字）
 /// date_text（query.dates.format）：第二个参数是格式（编译期的文字），渲染时换成方言的写法
 /// 日期截断（query.dates）：trunc_* 是 Date → Date，ts_trunc_* 是 DateTime → DateTime
 /// 日期的：year … second 取一部分（Date / DateTime 的同名字段），add_days(d, n)、to_days(d)（1970-01-01 起的天数）同 std.core.time.Date 的方法
-pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, day_of_year, weekday, substr, concat, sqrt, floor, ceil, round, exp, ln, log2, log10, sin, cos, tan, asin, acos, atan, power, atan2, trunc_num, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter, ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, date_text, count, sum, min, max, avg, count_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal }; // cast_*：查询里的 x as 类型
+pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, day_of_year, weekday, substr, concat, sqrt, floor, ceil, round, exp, ln, log2, log10, sin, cos, tan, asin, acos, atan, power, atan2, trunc_num, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter, ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, date_text, collate, count, sum, min, max, avg, count_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal }; // cast_*：查询里的 x as 类型
 
 pub const Call = struct { func: Func, args: []const Expr, native: ?SqlFn = null }; // native：@SqlFn 的函数，func 不用
 
@@ -212,6 +214,8 @@ pub const Select = struct {
     auto_alias: bool = false, // 没写别名的列按 c0、c1 … 加
     lock: LockMode = .none, // FOR UPDATE（顶层的 SELECT 才有）
     distinct_rows: bool = false, // SELECT DISTINCT
+    distinct_on: []const Expr = &.{}, // SELECT DISTINCT ON (…)（PostgreSQL）：每组只要排在最前面的一行
+    hint: []const u8 = "", // SELECT 后面的 /*+ … */（MySQL 的优化器提示、PostgreSQL 的 pg_hint_plan）
     unions: []const SetOp = &.{}, // 后面接的 UNION / UNION ALL（成员各带自己的参数）
     keys: []const DataKey = &.{}, // 会话上的数据密钥（确定性加密的列当条件时，值要加密）
     subs: []const Select = &.{}, // x in 子查询 用到的子查询（Expr.in_sub 按下标指过来；各带自己的参数）
@@ -240,11 +244,11 @@ pub const InSub = struct { expr: Expr, idx: u32, negate: bool = false };
 pub const SetOp = struct { all: bool, sel: *const Select };
 
 /// 读的时候锁行（事务里用）：FOR UPDATE、碰到锁着的立即报错（NOWAIT）、跳过锁着的（SKIP LOCKED）
-pub const LockMode = enum { none, update, update_nowait, update_skip_locked, share };
+pub const LockMode = enum { none, update, update_nowait, update_skip_locked, share, no_key_update, key_share }; // 最后两种只有 PostgreSQL：不挡只引用这一行主键的外键检查
 
 /// 写入：INSERT 一条语句多行（行里每个值是 Expr：参数、函数、默认值……）
 /// rows 里的值可以是 Expr.db_default（用库里的默认值）
-pub const Insert = struct { table: []const u8, columns: []const []const u8, rows: []const []const Expr, ic: ?*const Active = null }; // ic：会话上换的表名
+pub const Insert = struct { table: []const u8, columns: []const []const u8, rows: []const []const Expr, ic: ?*const Active = null, max_packet: usize = 0 }; // ic：会话上换的表名；max_packet：一条语句大约最多几个字节（0 是照方言的）
 
 pub const Assign = struct { column: []const u8, value: Expr };
 

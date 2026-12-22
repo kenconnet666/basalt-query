@@ -158,6 +158,7 @@ pub const WriteCtx = struct {
     keys: []const DataKey = &.{},
     seen: ?*List(Values) = null, // 给了就记下写了什么（拦截器处理完、加密之前的明文；WriteEvent.values）
     ignore_version: bool = false, // 不管 @Version（按主键改的不带版本条件，都不动版本列；对照 easy-query 的 ignoreVersion）
+    max_packet: usize = 0, // 一条插入语句大约最多几个字节（0 照方言的）
     version_to: ?Value = null, // 按条件改的 with_version(v)：版本列写成它（下一个版本）
 };
 
@@ -248,7 +249,7 @@ pub fn insert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
     defer vs.deinit();
     for row in rows { vs.push(try insert_values(E, a, meta, row, w, false)); }
     const ir = try insert_rows(a, meta, vs.items);
-    return insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows, .ic = w.ic });
+    return insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows, .ic = w.ic, .max_packet = w.max_packet });
 }
 
 /// INSERT INTO E (列…) SELECT …（对照 easy-query 的 queryable.select(…).into）：names 是查询选的字段（实体里的同名字段）。
@@ -351,7 +352,7 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
         }
         if (has) updates.push(newer);
     }
-    const stmts = try insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows, .ic = w.ic });
+    const stmts = try insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows, .ic = w.ic, .max_packet = w.max_packet });
     const update_cols = updates.to_owned_slice();
     const act = active_of(w);
     const table = quote_ident(a, d, act.table(meta.table).name); // 冲突子句里指现有的行：光写表名，各家都认

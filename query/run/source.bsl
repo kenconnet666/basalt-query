@@ -10,7 +10,8 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 
 import std.core.mem;
 import ..funcs.text.{StrMethods};
-import ..sql.plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, InList, Expr, fold_params, keys_cond, bin, col_of};
+import std.core.collections.{List};
+import ..sql.plan.{Order, Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, InList, Expr, fold_params, keys_cond, bin, col_of};
 import .write.{pk_columns};
 import sql.{value_of};
 import ..model.meta.{Meta, MetaOf, MetaIn, RelTarget, PkType, KeyOf, key_values};
@@ -98,6 +99,37 @@ pub fn Query(G: type, R: type, E: type) type {
         pub fn for_share(self: Query(G, R, E)) Query(G, R, E) {
             var q = self;
             q.lock = .share;
+            return q;
+        }
+
+        /// 改这些行、但不动主键（PostgreSQL 的 FOR NO KEY UPDATE）：别的事务还能插入引用这一行的子行；别的库报 unsupported
+        pub fn for_no_key_update(self: Query(G, R, E)) Query(G, R, E) {
+            var q = self;
+            q.lock = .no_key_update;
+            return q;
+        }
+
+        /// 只保证这些行的主键不变（PostgreSQL 的 FOR KEY SHARE）；别的库报 unsupported
+        pub fn for_key_share(self: Query(G, R, E)) Query(G, R, E) {
+            var q = self;
+            q.lock = .key_share;
+            return q;
+        }
+
+        /// 根实体的这几个字段一样的只要第一行（PostgreSQL 的 DISTINCT ON）：哪一行在前按 order_by（这几个字段自动排在最前面）；别的库报 unsupported
+        pub fn distinct_on(self: Query(G, R, E), comptime fields: []const []const u8) Query(G, R, E) {
+            var q = self;
+            q.late.distinct_on = fields;
+            return q;
+        }
+
+        /// 优化器提示：SELECT 后面的 /*+ … */（MySQL；PostgreSQL 要装 pg_hint_plan）。原样写进语句，所以只收编译期的字符串
+        pub fn optimizer_hint(self: Query(G, R, E), comptime hint: []const u8) Query(G, R, E) {
+            comptime {
+                if (hint.contains("*/")) #compile_error("optimizer_hint: the hint can't contain '*/'");
+            }
+            var q = self;
+            q.late.hint = hint;
             return q;
         }
 
@@ -360,7 +392,7 @@ pub fn Query(G: type, R: type, E: type) type {
             if (self.tree.agg != .none) {
                 // take / skip 再聚合：SQL 里 LIMIT 在聚合之后，结果和想的不一样（count 还是全部）——不悄悄丢掉，要的话先当源：q.take(n).select(…) 再聚合
                 if (self.tree.limit != null or self.tree.offset != null) return error.aggregate_with_limit;
-                if (self.late.dedupe or self.nunions != 0 or sel.group.len > 0) return derived_agg(a, sel, self.tree.agg, self.tree.select.len == 0); // 去重、UNION、分组以后再聚合：派生表
+                if (self.late.dedupe or self.late.distinct_on.len != 0 or self.nunions != 0 or sel.group.len > 0) return derived_agg(a, sel, self.tree.agg, self.tree.select.len == 0); // 去重、UNION、分组以后再聚合：派生表
                 return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
             }
             sel.limit = self.tree.limit;
@@ -672,6 +704,8 @@ const Late = struct {
     key_field: []const u8 = "", // 空：keys 是主键的值；不空：keys 是根实体这个字段的一组值（fill_many 的 IN）
     tree_of: ?TreeOf = null, // descendants_of / ancestors_of：一个递归 CTE 的条件
     dedupe: bool = false, // distinct_rows()：SELECT DISTINCT
+    distinct_on: []const []const u8 = &.{}, // 根实体的字段
+    hint: []const u8 = "",
     slots: [max_slots]TableAt = undefined, // 子查询直接读的源换成的表（最多 4 个）
     nslots: u8 = 0,
     at: [3]TableAt = .{ .{}, .{}, .{} }, // 各范围变量那张表换成哪一张（源上的 as_table 这些）
@@ -681,6 +715,25 @@ const Late = struct {
         sel.bound = params;
         sel.toggle = toggle;
         sel.distinct_rows = self.dedupe;
+        sel.hint = self.hint;
+        if (self.distinct_on.len != 0) { // 键要排在 ORDER BY 最前面；已经在里面的不重复写
+            const keys = mem.alloc(a, Expr, self.distinct_on.len);
+            var order = List(Order).init(a);
+            for n, i in self.distinct_on, [0..) {
+                const c = (meta().field(n) ?? return error.unknown_field).column;
+                keys[i] = col_of(sel.from.alias, c);
+                var one = Order{ .expr = keys[i] };
+                for o in sel.order { if (o.expr == .col and o.expr.col.name == c and o.expr.col.table == sel.from.alias) one = o; }
+                order.push(one);
+            }
+            for o in sel.order {
+                var is_key = false;
+                for k in keys { if (o.expr == .col and o.expr.col.name == k.col.name and o.expr.col.table == k.col.table) is_key = true; }
+                if (!is_key) order.push(o);
+            }
+            sel.distinct_on = keys;
+            sel.order = order.to_owned_slice();
+        }
         if (self.nslots > max_slots) return error.too_many_subqueries;
         sel.slots = mem.dupe(a, TableAt, self.slots[0..self.nslots]);
         if (sel.where) |w| sel.where = fold_params(a, w, params); // 空值过滤：只看参数的条件按这次的值折掉
