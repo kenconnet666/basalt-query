@@ -1125,3 +1125,20 @@ test "不在 Schema 里的实体（对照 ad-hoc entities）也能建表、查�
     try #expect(try db.from(AdHocLog).where(|l| => l.id == 1).set(.{ .level = 5 as i32 }) == 1);
     try #expect((try db.find(AdHocLog, 1)).!.level == 5);
 }
+
+test "参数的先后（对照 subqueries 的 SQL 文本）：CTE、in 子查询、外层的条件里都有外面的变量，按 SQL 文本的先后绑上" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db); // 帖子：1 a1（用户 1）、2 a2（用户 1）、3 b1（用户 2）
+    const posts = query.Source(Post){};
+    const min_id: i64 = 1;
+    const wanted: []const u8 = "b1";
+    const uid: i64 = 2;
+    const later = try (posts.where(|p| => p.id > min_id).select(|p| => .{ .user_id = p.user_id, .id = p.id })).cte(a, "later_posts");
+    const ids = try db.query(later.where(|x| => x.user_id in db.from(Post).where(|p| => p.title == wanted).select(|p| => p.user_id) and x.user_id == uid).select(|x| => x.id)).to_list();
+    try #expect(ids.len == 1 and ids[0] == 3);
+}

@@ -212,5 +212,6 @@
   "packages/pg/test/sql.test.ts::renders every statement in order": {"status": "ported", "ours": "postgres 的 exec_test.bsl 建表的默认值和注释、外键", "note": "CREATE TABLE 以后另外的 COMMENT ON TABLE / COLUMN；外键在表定义里"},
   "packages/test/src/suite.ts::creates tables with comments, indexes and foreign keys, then finds nothing left to do": {"status": "ported", "ours": "三个库的 code-first 同步（sqlite/schema_test、pg / mysql 的 exec_test）", "note": "db.sync_tables(.{ .foreign_keys = true }) 建表（带索引、注释、外键），再 plan_sync 是空的；索引、外键、注释还不比（只在建表时写）；反向生成（pull）不做"},
   "packages/test/src/suite.ts::renames, adds and indexes columns of an existing table and lists what it will not change": {"status": "ported", "ours": "三个库的 code-first 同步（sqlite/schema_test、pg / mysql 的 exec_test）", "note": ".renamed_from(\"旧名\") 是 RENAME COLUMN、可空或有 db_default 的新列 ADD COLUMN；类型（按大类比）、可空、库里多的列列进 differences；给已有的表补索引还没做"},
-  "packages/test/test/adhoc.test.ts::不在 schema 里的实体也能查、能写，类型由列推出": {"status": "ported", "ours": "sqlite/schema_test.bsl 不在 Schema 里的实体", "note": "会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航"}
+  "packages/test/test/adhoc.test.ts::不在 schema 里的实体也能查、能写，类型由列推出": {"status": "ported", "ours": "sqlite/schema_test.bsl 不在 Schema 里的实体", "note": "会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航"},
+  "packages/test/test/relations.test.ts::renders in(subquery), unions and CTEs in text order so bound parameters line up": {"status": "ported", "ours": "sqlite/schema_test.bsl 参数的先后", "note": "CTE、in 子查询、外层条件里都有外面的变量（参数），按 SQL 文本的先后绑上（结果对就是对上了）"}
 }

@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 96 |
+| 待移植 | 95 |
 | 重写 | 32 |
 | 暂缓 | 82 |
 | 不适合 | 20 |
-| 已移植 | 200 |
+| 已移植 | 201 |
 
 ## 按区域
 
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 5 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 77 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
-| 核心 | 待移植 | 20 |  |
+| 核心 | 已移植 | 78 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
+| 核心 | 待移植 | 19 |  |
 | 租户 | 已移植 | 5 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 1 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -729,7 +729,7 @@
 | relations: definition checks / rejects unknown columns in any position of a composite key | 已移植 |  | from / to / through_from / through_to 每一列都对着实体的字段查（编译期） |
 | relations: definition checks / needs a primary key when many-to-many leaves from / to out | 已移植 | query/meta.bsl 的关系定义检查（编译错误） | 没写 from 的一对多 / 多对多要实体有主键，没写 to 的多对一 / 多对多要目标有主键（标了 pk 或者叫 id 的字段）；是编译错误，没有运行时的用例 |
 | relations: definition checks / makes the target nullable when any column of a composite key is nullable | 已移植 | sqlite/schema_test.bsl 导航 | 导航点出来的列本来就是 ?T（只有一路 required 的才不可空），复合键里有可空的列时照样是 ?T |
-| subqueries: SQL text / renders in(subquery), unions and CTEs in text order so bound parameters line up | 待移植 |  |  |
+| subqueries: SQL text / renders in(subquery), unions and CTEs in text order so bound parameters line up | 已移植 | sqlite/schema_test.bsl 参数的先后 | CTE、in 子查询、外层条件里都有外面的变量（参数），按 SQL 文本的先后绑上（结果对就是对上了） |
 
 ### `packages/test/test/replicas.test.ts`（读写分离）
 
