@@ -584,7 +584,10 @@ fn col_type(T: type, c: Column, encrypted: bool) ColType {
         #compile_error("query: an integer wider than 256 bits doesn't map to a column (give the type a DbType hook)");
     }
     if (#type_kind(T) == .float) return if (#bits(T) > 64) .wide_float else .float;
-    if (#type_kind(T) == .enum_) return .text; // 成员名
+    if (#type_kind(T) == .enum_) { // 成员名；写了 DbType 的是成员的数值
+        if (#has_decl(T, "DbType")) return col_type(T.DbType, c, false);
+        return .text;
+    }
     if (T == []const u8 or T == []u8) return .text;
     if (#has_decl(T, "DbType")) return col_type(T.DbType, c, false);
     if (#type_kind(T) == .struct_ or #type_kind(T) == .slice) return .json; // 结构体、别的切片：JSON 列

@@ -58,7 +58,7 @@ pub const User = query.Entity(query.table("t_user").columns(.as_is).fields(.{
     .name = col.text().length(50).unique(),       // VARCHAR(50) UNIQUE
     .born = col.int().nullable().named("birth_year"), // 可空（字段的类型变成 ?i32）、列名单给
     .prefs = col.json(Prefs),                     // 存成 JSON
-    .status = col.stored(Status, .int),           // 枚举默认存成员名（文本），这样存整数
+    .status = col.of(Status),                     // 枚举默认存成员名（文本）；枚举里写 pub const DbType = i32; 就存成员的数值
     .home = col.embed(Address).prefix("h_"),      // 值对象：展开成 h_city、h_street……（默认前缀 字段名_）
     .balance = col.of(Money),                     // 别的类型：distinct、枚举、带 DbType 的、宽的整数 / 浮点……
     .deleted = col.boolean().soft_delete(),       // 逻辑删除：delete 改写成 update，读 / 改 / 导航都只看没删的
@@ -430,10 +430,13 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
 接上别的查询：`.union_all(q2)` / `.union_distinct(q2)`（接了以后写的 take / skip / page / count 管整条）、`.cte("名字")`（起了名字的查询当数据源、join 进来）。
 
 其他：`db.save(P, parent, .rel, children, .{})` / `db.save_children(P, key, .rel, children, .{})`（只给父行的主键、不动父行；关联列不是主键时从库里那行取）/ `db.remove(E, key, &.{.rel})`（聚合；字段名、关系名都是枚举：`query.Field(E)`、`query.RelName(App, E)`，写错是编译错误）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
+`db.from(E).of_sql(text, args)`（一段原生 SQL 当表：接着 where、连接、分页、当子查询；软删除这些照样加在外面；不能写）、
 `db.create_table(E)` / `db.drop_table(E)`、`db.begin(.{})`（事务：`tx.session` 是带着事务的会话）。
 
 类型钩子（用户自己的类型当列用）：类型里写 `pub const DbType = i64;`（库里存什么）、`pub fn to_db(self) DbType`、`pub fn from_db(x: DbType) Self`（或 `!Self`）。
 读、写、条件里的参数都走它；可选的 `?Self` 的 NULL 是 null，不进钩子。
+枚举只写 `pub const DbType = i32;` 就够了：存、读、比较都按成员的数值，库里是不认识的数报 `bad_value`。以前写 `col.stored(枚举, .int)` 只有建表是整数、
+读写还是成员名，改成了编译错误（2026-12-22）。
 
 语句缓存：带参数的查询按 SQL 文本缓存预备语句（SQLite 每连接 32 条、PostgreSQL 和 MySQL 的 `Options.statement_cache` 默认 64 条，0 是关掉；淘汰最久没用的，
 出错的语句会被忘掉重新准备）。

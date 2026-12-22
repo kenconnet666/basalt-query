@@ -3,6 +3,7 @@
     db.with_table(Blog, .{ .name = "t_blog_2024" })      // 这个会话上 Blog 都是这张表：查询、导航、子查询、写入、建表
     db.in_schema("archive")                              // 每张表都在另一个 schema（MySQL 的库、SQLite ATTACH 进来的库）
     db.from(Blog).as_table("t_blog_2023")                // 只这一处引用（同一个实体的两张分表连在一起时用）
+    db.from(Blog).of_sql("select … where star > ?", .{5}) // 这一处读的是一段原生 SQL
 写 SQL 时才换：会话上的对照表按先后一条条盖上去，最后是那一处引用自己的。拦截器、事件里的表名还是实体的。
 名字里的点分开 schema 和表：query.table("audit.t_log") 是 "audit"."t_log"。
 *//
@@ -16,10 +17,15 @@ pub const TableAt = struct {
     name: []const u8 = "",
     schema: []const u8 = "",
     link: []const u8 = "", // 表名后面的 @链接（Oracle 的 db link）
+    raw: ?*const RawSource = null, // 不是表，是一段查询：(…) 别名
     hint: []const u8 = "", // 跟在别名后面的一段 SQL（USE INDEX (…)、INDEXED BY …）：原样写进去
 
     pub fn empty(self: *const TableAt) bool {
-        return self.name.len == 0 and self.schema.len == 0 and self.link.len == 0 and self.hint.len == 0;
+        return self.name.len == 0
+            and self.schema.len == 0
+            and self.link.len == 0
+            and self.hint.len == 0
+            and self.raw == null;
     }
 
     /// t 写了的盖住这一份的；名字带着 schema（"audit.t_log"）时拆开
@@ -37,9 +43,13 @@ pub const TableAt = struct {
         if (t.schema.len != 0) out.schema = t.schema;
         if (t.link.len != 0) out.link = t.link;
         if (t.hint.len != 0) out.hint = t.hint;
+        if (t.raw != null) out.raw = t.raw;
         return out;
     }
 };
+
+/// 当表用的一段原生 SQL：? 依次是 args（写法见 render.bsl 的 raw）
+pub const RawSource = struct { text: []const u8, args: []const RawArg };
 
 /// 会话上的一条：实体的表 table（空的是每一张）换到 at
 pub const TableMap = struct { table: []const u8 = "", at: TableAt };

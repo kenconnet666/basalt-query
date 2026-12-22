@@ -19,7 +19,8 @@ import .write.{pk_columns};
 import sql.{value_of};
 import ..model.meta.{Meta, MetaOf, MetaIn, RelTarget, PkType, KeyOf, key_values};
 import ..model.schema.{NoSchema};
-import ..sql.tables.{TableAt};
+import ..sql.render.{raw_args};
+import ..sql.tables.{TableAt, RawSource};
 import ..sql.translate.{
     translate_sym, apply_agg, derived_agg, limited_union, plan_nested, check_tree, Tree, Var, Agg, count_rows, any_rows,
     alias_name
@@ -1161,6 +1162,14 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
         /// 只这一处引用读另一张结构一样的表（对照 easy-query 的 asTable）：分表、按月的日志；整个会话都换用 db.with_table
         pub fn as_table(self: Src(G, E, opt, skip), name: []const u8) Src(G, E, opt, skip) {
             return .{ .at = self.at.over(.{ .name }) };
+        }
+
+        /// 这一处读的不是表，是一段原生 SQL（对照 easy-query 的 queryable(sql, E, args)）：结果里要有实体的那几列。
+        /// 之后照常 where、连接、分页、当子查询；会话上的软删除这些照样加在外面。? 的写法同 db.sql_query，对不上的执行时报
+        pub fn of_sql(self: Src(G, E, opt, skip), a: mem.Allocator, text: []const u8, args: $A) Src(G, E, opt, skip) {
+            const r = mem.create(a, RawSource);
+            r.* = .{ .text, .args = raw_args(a, args) };
+            return .{ .at = self.at.over(.{ .raw = r }) };
         }
 
         /// 这张表在另一个 schema（asSchema）

@@ -848,6 +848,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return .{ .s = self.s, .src = self.src.as_table(name) };
                         }
 
+                        /// 读一段原生 SQL 的结果：`db.from(Blog).of_sql("select * from t_blog where star > ?", .{5}).where(…)`
+                        pub fn of_sql(self: From(S), text: []const u8, args: $Args) From(S) {
+                            return .{ .s = self.s, .src = self.src.of_sql(self.s.a, text, args) };
+                        }
+
                         pub fn in_schema(self: From(S), schema: []const u8) From(S) {
                             return .{ .s = self.s, .src = self.src.in_schema(schema) };
                         }

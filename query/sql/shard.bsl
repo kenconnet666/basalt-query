@@ -138,6 +138,7 @@ fn day_name(a: mem.Allocator, base: []const u8, d: Date) []const u8 {
 /// 实体要不要分：写了分片、会话和引用处都没点名一张表时给规则。at 是这时的表名
 pub fn shard_of(m: *const Meta, at: TableAt) ?Shard {
     const s = m.shard ?? return null;
+    if (at.raw != null) return null;
     return if (at.name == (TableAt{}).over(.{ .name = m.table }).name) s else null;
 }
 

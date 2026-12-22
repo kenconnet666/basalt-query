@@ -67,12 +67,14 @@ pub fn of(T: type) ColT(T) {
     return .{};
 }
 
-/// 按存法给（.text / .int / .json / .bytes）
 /// 数组列（只有 PostgreSQL；别的库建表报 array_columns_unsupported）：字段是 []const T，条件用 query.postgres.pg 的 has / has_all / has_any / array_len
 pub fn array(T: type) ColT([]const T) {
     return .{ .store = .array };
 }
 
-pub fn stored(T: type, s: Store) ColT(T) {
+/// 按存法给（.text / .int / .json / .bytes）。枚举要存整数的写在枚举里：`pub const DbType = i32;`，列用 col.of
+pub fn stored(T: type, comptime s: Store) ColT(T) {
+    if (comptime (s == .int and #type_kind(T) == .enum_))
+        #compile_error("an enum stored as its number: put 'pub const DbType = i32;' in the enum and use col.of");
     return .{ .store = s };
 }

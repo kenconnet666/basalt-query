@@ -24,7 +24,7 @@ pub const NodeKind = enum {
     field, // a = 基（var_ 或 field），s = 名字：列，或者关系（接着再 field）
     int, // n
     float_lit, // f
-    text, // s
+    text, // s；b = 1 是存数值的枚举的成员，n 是它的数值（和普通的列比时用 n，JSON 里的字段还是名字）
     boolean, // n（0 / 1）
     null_,
     param, // n = 参数号（运行时的值）
@@ -186,6 +186,7 @@ const Tr = struct {
     seen: List(Seen),
     bound: List(InnerVar), // 子查询里绑定的内层范围变量
     next_alias: usize,
+    as_number: bool = false, // 正在和普通的列比：存数值的枚举的成员写数值
     symbolic: bool = false, // 参数不取值、留 Expr.param(i) 的占位（编译期翻：运行时的值还没有）
     // @Encrypted 的列只能直接选出来（读后解密）：翻选择项的时候置上 allow_enc，碰到的加密列记在 enc_seen；别处碰到报错
     allow_enc: bool = false,
@@ -355,10 +356,17 @@ const Tr = struct {
         return self.expr(n);
     }
 
+    fn in_json(self: *Tr, n: u32) bool {
+        return self.tree.nodes[n].kind == .field and (self.place(n) catch return false) == .json;
+    }
+
     // 二元运算；== / != 的一边是确定性加密的列时，另一边的值加密了再比
     fn bin_node(self: *Tr, node: Node) !Expr {
         if (node.op != .eq and node.op != .ne)
             return bin(self.a, node.op, try self.expr(node.a), try self.expr(node.b));
+        const number = self.as_number;
+        self.as_number = !self.in_json(node.a) and !self.in_json(node.b);
+        defer self.as_number = number;
         self.det_ok = self.tree.nodes[node.a].kind == .field;
         self.det_hit = null;
         self.bytes_hit = false;
@@ -850,7 +858,9 @@ const Tr = struct {
             },
             .int => .{ .lit = .{ .int = node.n } },
             .float_lit => .{ .lit = .{ .float = node.f } },
-            .text => if (self.in_key) .{ .lit = .{ .text = node.s } } else .{ .value = .{ .text = node.s } },
+            .text => if (node.b == 1 and self.as_number) .{ .value = .{ .int = node.n } }
+                else if (self.in_key) .{ .lit = .{ .text = node.s } }
+                else .{ .value = .{ .text = node.s } },
             .boolean => .{ .lit = .{ .boolean = node.n != 0 } },
             .null_ => .{ .value = .null_ },
             .param => if (self.symbolic) .{ .param = node.n as u32 }

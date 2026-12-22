@@ -66,6 +66,16 @@ const Printer = struct {
 
     fn entity_table(self: *Printer, r: TableRef) TableAt {
         const t = self.place_of(r);
+        if (t.raw) |x| {
+            self.put("(");
+            self.raw_text(x.text, x.args) catch |e| {
+                self.why = e;
+                self.fail("a raw source doesn't fit its arguments");
+            };
+            self.put(")");
+            if (r.alias.len == 0) self.put(" eq_raw"); // 派生表要有名字；没有别名的单表查询，列也没有前缀
+            return t;
+        }
         if (!valid_link(t.link)) self.fail("a table link may only have letters, digits, '_', '$', '#' and '.'");
         push_table(&self.out, self.d, t);
         return t;
@@ -114,6 +124,7 @@ const Printer = struct {
 
     // UPDATE / DELETE 的那张表："t" AS t0 提示。分了表的由会话一张张写（写进了 ic 的对照表）
     fn target_table(self: *Printer, t: TableRef) void {
+        if (self.place_of(t).raw != null) self.fail("rows of a raw source can't be written");
         if (t.of) |m| {
             if (shard_of(m, self.place_of(t)) != null) self.fail("a sharded table is written one table at a time");
         }
@@ -123,6 +134,35 @@ const Printer = struct {
             self.put(t.alias);
         }
         self.hint(at);
+    }
+
+    // 一段原生 SQL，? 依次换成 vals
+    fn raw_text(self: *Printer, text: []const u8, vals: []const RawArg) !void {
+        var k: usize = 0;
+        var in_quote = false;
+        for ch in text {
+            if (ch == '\'') in_quote = !in_quote;
+            if (ch != '?' or in_quote) {
+                self.out.push(ch);
+                continue;
+            }
+            if (k >= vals.len) return error.placeholder_count;
+            switch (vals[k]) {
+                .ident => |name| self.ident(name),
+                .value => |v| switch (v) {
+                    .many => |m| {
+                        if (m.len == 0) return error.empty_list;
+                        for j in [0..m.len) {
+                            if (j != 0) self.put(", ");
+                            self.param(m.get(j));
+                        }
+                    },
+                    else => self.param(v),
+                },
+            }
+            k += 1;
+        }
+        if (k != vals.len) return error.placeholder_count;
     }
 
     fn hint(self: *Printer, t: TableAt) void {
@@ -1184,19 +1224,12 @@ fn finish(p: *Printer) !Rendered {
 /// 原生 SQL 里的标识符（表名、列名）：按方言加引号写进去，不当参数
 pub const Ident = struct { name: []const u8 };
 
-const RawArg = union(enum) { value: Value, ident: []const u8 };
+pub const RawArg = union(enum) { value: Value, ident: []const u8 };
 
 /// 原生 SQL（对照 easy-query-ts 的 db.sql）：text 里的 ? 依次换成 args 的元素——值换成方言的占位符（参数），切片展开成 ?, ?, …（空的报 empty_list：
 /// 不发 IN () 这种坏语句），Ident 写成加了引号的标识符。单引号的字符串里的 ? 不算；? 和 args 的个数对不上报 placeholder_count
 pub fn raw(a: mem.Allocator, d: Dialect, text: []const u8, args: $A) !Rendered {
-    const vals = mem.alloc(a, RawArg, #fields(A).len);
-    for f, i in #fields(A), [0..) {
-        if (f.type == Ident) {
-            vals[i] = .{ .ident = #field(args, f.name).name };
-        } else {
-            vals[i] = .{ .value = value_of(#field(args, f.name)) };
-        }
-    }
+    const vals = raw_args(a, args);
     var p = Printer{
         .a = a,
         .d = &d,
@@ -1205,32 +1238,21 @@ pub fn raw(a: mem.Allocator, d: Dialect, text: []const u8, args: $A) !Rendered {
         .numbered = .init(a),
         .inlined = .init(a)
     };
-    var k: usize = 0;
-    var in_quote = false;
-    for ch in text {
-        if (ch == '\'') in_quote = !in_quote;
-        if (ch != '?' or in_quote) {
-            p.out.push(ch);
-            continue;
-        }
-        if (k >= vals.len) return error.placeholder_count;
-        switch (vals[k]) {
-            .ident => |name| p.put(quote_ident(a, d, name)),
-            .value => |v| switch (v) {
-                .many => |m| {
-                    if (m.len == 0) return error.empty_list;
-                    for j in [0..m.len) {
-                        if (j != 0) p.put(", ");
-                        p.param(m.get(j));
-                    }
-                },
-                else => p.param(v),
-            },
-        }
-        k += 1;
-    }
-    if (k != vals.len) return error.placeholder_count;
+    try p.raw_text(text, vals);
     return finish(&p);
+}
+
+/// 一组值（元组）变成原生 SQL 的参数
+pub fn raw_args(a: mem.Allocator, args: $A) []RawArg {
+    const vals = mem.alloc(a, RawArg, #fields(A).len);
+    for f, i in #fields(A), [0..) {
+        if (f.type == Ident) {
+            vals[i] = .{ .ident = #field(args, f.name).name };
+        } else {
+            vals[i] = .{ .value = value_of(#field(args, f.name)) };
+        }
+    }
+    return vals;
 }
 
 pub fn quote_ident(a: mem.Allocator, d: Dialect, name: []const u8) []const u8 {
