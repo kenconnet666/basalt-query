@@ -171,5 +171,7 @@
   "packages/test/src/suite.ts::adds days and months and diffs dates": {"status": "ported", "ours": "三个库的 exec_test.bsl 日期函数", "note": "DateTime / Date 的 add_days / add_months / days_until，接着取 .month 这些"},
   "packages/test/src/suite.ts::returns whole rows grouped by entity name when nothing is selected": {"status": "ported", "ours": "sqlite/schema_test.bsl 显式 join", "note": "不按实体名分组：select(|u, p| => .{ .user = u, .post = p })，left join 那边是 ?Post（没匹配上是 null）"},
   "packages/test/src/suite.ts::uses navigations of a joined table": {"status": "ported", "ours": "sqlite/schema_test.bsl 显式 join", "note": "p.author.name 在 where / select 里"},
-  "packages/test/src/suite.ts::joins the same entity twice only when columns are named by select": {"status": "ported", "ours": "sqlite/schema_test.bsl 显式 join", "note": "自连接；join 的条件是一个相等，别的条件写 where；没写 select 时选第一个范围变量（不会两份同名的列）"}
+  "packages/test/src/suite.ts::joins the same entity twice only when columns are named by select": {"status": "ported", "ours": "sqlite/schema_test.bsl 显式 join", "note": "自连接；join 的条件是一个相等，别的条件写 where；没写 select 时选第一个范围变量（不会两份同名的列）"},
+  "packages/test/test/relations.test.ts::needs a primary key when many-to-many leaves from / to out": {"status": "ported", "ours": "query/meta.bsl 的关系定义检查（编译错误）", "note": "没写 from 的一对多 / 多对多要实体有主键，没写 to 的多对一 / 多对多要目标有主键（标了 pk 或者叫 id 的字段）；是编译错误，没有运行时的用例"},
+  "packages/test/test/relations.test.ts::makes the target nullable when any column of a composite key is nullable": {"status": "ported", "ours": "sqlite/schema_test.bsl 导航", "note": "导航点出来的列本来就是 ?T（只有一路 required 的才不可空），复合键里有可空的列时照样是 ?T"}
 }

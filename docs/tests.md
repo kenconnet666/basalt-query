@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 137 |
+| 待移植 | 135 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 162 |
+| 已移植 | 164 |
 
 ## 按区域
 
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 52 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 46 |  |
+| 核心 | 已移植 | 54 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 44 |  |
 | 租户 | 已移植 | 3 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 3 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -726,8 +726,8 @@
 | relations: SQL text / renders a many-to-many any() as a subquery that joins the junction table | 已移植 | query/translate_test.bsl many_to_many 的 any |  |
 | relations: definition checks / rejects composite foreign keys whose column counts differ | 已移植 |  | 建元数据时编译期报：a composite key needs as many from columns as to columns |
 | relations: definition checks / rejects unknown columns in any position of a composite key | 已移植 |  | from / to / through_from / through_to 每一列都对着实体的字段查（编译期） |
-| relations: definition checks / needs a primary key when many-to-many leaves from / to out | 待移植 |  |  |
-| relations: definition checks / makes the target nullable when any column of a composite key is nullable | 待移植 |  |  |
+| relations: definition checks / needs a primary key when many-to-many leaves from / to out | 已移植 | query/meta.bsl 的关系定义检查（编译错误） | 没写 from 的一对多 / 多对多要实体有主键，没写 to 的多对一 / 多对多要目标有主键（标了 pk 或者叫 id 的字段）；是编译错误，没有运行时的用例 |
+| relations: definition checks / makes the target nullable when any column of a composite key is nullable | 已移植 | sqlite/schema_test.bsl 导航 | 导航点出来的列本来就是 ?T（只有一路 required 的才不可空），复合键里有可空的列时照样是 ?T |
 | subqueries: SQL text / renders in(subquery), unions and CTEs in text order so bound parameters line up | 待移植 |  |  |
 
 ### `packages/test/test/replicas.test.ts`（读写分离）

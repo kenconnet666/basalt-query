@@ -353,6 +353,12 @@ fn build_rels(G: type, E: type) [comptime rel_count(G, E)]RelMeta {
             }
             if (has_field_named(E, f.name)) #compile_error("relation '" ++ f.name ++ "' has the same name as a field");
             if (r.from.len != 0 and r.to.len != 0 and r.from.len != r.to.len) #compile_error("relation '" ++ f.name ++ "': a composite key needs as many 'from' columns as 'to' columns");
+            // 没写 from / to 的那一边按主键连：没有主键就连不上（对照 easy-query 的定义检查）
+            // 一对一 / 一对多 / 多对多 / one_of_many：我这边默认是主键；多对一、多对多：对方默认是主键
+            if (!r.on and r.kind != .path) {
+                if (r.from.len == 0 and r.kind != .belongs_to and build_pk(E).count == 0) #compile_error("relation '" ++ f.name ++ "' needs 'from' or a primary key on the entity");
+                if (r.to.len == 0 and (r.kind == .belongs_to or r.kind == .many_to_many) and build_pk(RelTarget(G, E, f.name)).count == 0) #compile_error("relation '" ++ f.name ++ "' needs 'to' or a primary key on its target");
+            }
             if (comptime rel_of(G, E, f.name).kind == .many_to_many) { // 检查时就定：别的关系不展开中间表
                 const Mid = RelThrough(G, E, f.name);
                 for c in r.through_from {
