@@ -1107,3 +1107,21 @@ test "code-first 同步（对照 planSync / syncTables）：没有的表建出�
     try #expect(p3.statements.len == 0 and p3.differences.len == 2);
     try #expect(p3.differences[0].contains("sc_sync_a.title: type is") and p3.differences[1].contains("note: in the database but not in the entity"));
 }
+
+// 不在 Schema 里的实体（对照 ad-hoc entities）：照样能建表、查、写，只是没有关系
+const AdHocLog = query.Entity(query.table("sc_adhoc_logs").fields(.{ .id = col.bigint().pk(), .msg = col.text(), .level = col.int() }));
+
+test "不在 Schema 里的实体（对照 ad-hoc entities）也能建表、查、写，类型由列推出" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try db.create_table(AdHocLog);
+    _ = try db.insert(AdHocLog).values(&.{ .{ .id = 1, .msg = "a", .level = 1 }, .{ .id = 2, .msg = "b", .level = 3 } }).execute();
+    const msgs = try db.from(AdHocLog).where(|l| => l.level > 1).select(|l| => l.msg).to_list();
+    try #expect(msgs.len == 1 and msgs[0] == "b");
+    try #expect(try db.from(AdHocLog).where(|l| => l.id == 1).set(.{ .level = 5 as i32 }) == 1);
+    try #expect((try db.find(AdHocLog, 1)).!.level == 5);
+}

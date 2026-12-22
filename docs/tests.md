@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 97 |
+| 待移植 | 96 |
 | 重写 | 32 |
 | 暂缓 | 82 |
 | 不适合 | 20 |
-| 已移植 | 199 |
+| 已移植 | 200 |
 
 ## 按区域
 
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 5 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 76 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 21 |  |
+| 核心 | 已移植 | 77 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
+| 核心 | 待移植 | 20 |  |
 | 租户 | 已移植 | 5 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 1 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -431,7 +431,7 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: ad-hoc entities, table hints, table links / 不在 schema 里的实体也能查、能写，类型由列推出 | 待移植 |  |  |
+| sqlite: ad-hoc entities, table hints, table links / 不在 schema 里的实体也能查、能写，类型由列推出 | 已移植 | sqlite/schema_test.bsl 不在 Schema 里的实体 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
 | sqlite: ad-hoc entities, table hints, table links / tableHint 跟在最近加入的表的别名后面 | 待移植 |  |  |
 | sqlite: ad-hoc entities, table hints, table links / withTableLink 给表名加上 @链接 | 待移植 |  |  |
 
