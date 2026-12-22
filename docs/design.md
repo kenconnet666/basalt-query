@@ -369,6 +369,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
 
     _ = try db.insert(User).values(&.{ ada, bob }).execute();                 // 几行一次写（超过方言的参数上限自动拆成几条），返回行数
     const id = try db.insert(User).value(ada).return_id();                   // 新主键（SQLite last_insert_rowid、MySQL LAST_INSERT_ID、PG RETURNING）
+    const ids = try db.insert(User).values(&.{ ada, bob }).return_ids();     // 几行的新主键，照给的次序（MySQL 的自增步长要是 1）
     const row = try db.insert(User).value(ada).return_entity();              // 读回整行（库里的默认值、@Default）
     _ = try db.insert(User).values(&.{ada}).on_conflict(.{}).execute();     // upsert：主键已经有就改成这一行的值
     _ = try db.update(User).entity(ada).execute();                           // 按主键；.only(&.{ .name })、.ignore_version()、.entities(&rows)（批量）

@@ -1322,6 +1322,14 @@ fn case_19(D: type) !void {
     try #expect(picked.len == 2 and picked[0] == "alice" and picked[1] == "carol");
     const rest = try orm.query(users.where(|u| => u.id not in want[0..]).select(|u| => u.name)).to_list();
     try #expect(rest.len == 1 and rest[0] == "bob");
+    // 直接列出几个值：同普通代码的 x == a or x == b；一个都没列是假的
+    const bob = "bob";
+    const listed = try orm.query(users.where(|u| => u.name in .{ bob, "carol", "nobody" })
+        .order_by(|u| => u.id)
+        .select(|u| => u.name))
+        .to_list();
+    try #expect(listed.len == 2 and listed[1] == "carol");
+    try #expect((try orm.query(users.where(|u| => u.id not in .{ 1, 3 }).select(|u| => u.id)).to_list()).len == 1);
     const empty: []const i64 = &.{};
     try #expect((try orm.query(users.where(|u| => u.id in empty).select(|u| => u.id)).to_list()).len == 0);
     try #expect((try orm.query(users.where(|u| => u.id in [2..3]).order_by(|u| => u.id).select(|u| => u.id))

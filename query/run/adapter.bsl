@@ -425,16 +425,94 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 fn insert_id(self: *const Session, E: type, row: E, t: Toggle) !PkType(E) {
                     const a = self.a;
                     const w = try self.wctx(a, t);
-                    const id = try insert_one_in(a, self.armed(), E, row, w);
+                    const ids = try self.insert_ids_in(E, &.{row}, w);
+                    if (ids.len == 0) return error.no_row_returned;
                     try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
-                    return id;
+                    return ids[0];
+                }
+
+                fn insert_ids(self: *const Session, E: type, rows: []const E, t: Toggle) ![]PkType(E) {
+                    const w = try self.wctx(self.a, t);
+                    const ids = try self.insert_ids_in(E, rows, w);
+                    try self.event(w, .{
+                        .kind = .insert, .table = MetaOf(E).get().table, .affected = ids.len, .rows = rows.len
+                    });
+                    return ids;
+                }
+
+                // 插几行，照行的次序给主键：有 RETURNING 的方言让库还回来；没有的从自增列的新值推——一条语句里插的几行是挨着分的
+                fn insert_ids_in(self: *const Session, E: type, rows: []const E, w: WriteCtx) ![]PkType(E) {
+                    const a = self.a;
+                    const meta = MetaOf(E).get();
+                    var out = List(PkType(E)).init(a);
+                    if (meta.shard != null and rows.len > 1) { // 分了表的按表分开插，次序会乱：一行一条
+                        for r in rows { out.append_slice(try self.insert_ids_in(E, &.{r}, w)); }
+                        return out.to_owned_slice();
+                    }
+                    const stmts = try insert_stmts(E, a, d, rows, w);
+                    if (C.returning) {
+                        if (meta.pk.len != 1) return error.no_single_primary_key;
+                        const col = quote_ident(
+                            a, d, (meta.field(meta.pk[0]) ?? return error.no_single_primary_key).column
+                        );
+                        for st in stmts {
+                            const text = fmt.alloc_print(a, $"{st.sql} RETURNING {col}");
+                            out.append_slice(try self.returned(w, .{ .sql = text, .params = st.params }, PkType(E)));
+                        }
+                        return out.to_owned_slice();
+                    }
+                    const pkf = comptime pk_field(E);
+                    if (comptime !pk_is_auto(E)) { // 主键是写进去的（不是 @Auto）：就是它
+                        for st in stmts { _ = try self.exec(w, st); }
+                        for r in rows { out.push(#field(r, pkf)); }
+                        return out.to_owned_slice();
+                    }
+                    var given: usize = 0; // @Auto 但写了值的
+                    if (#type_kind(PkType(E)) == .int) { for r in rows { if (#field(r, pkf) != 0) given += 1; } }
+                    if (given != 0 and given != rows.len) return error.some_rows_have_ids; // 分不清哪些是库给的
+                    for st in stmts {
+                        const r = try self.exec(w, st);
+                        if (given != 0) continue;
+                        const id = r.last_insert_id ?? return error.no_insert_id;
+                        const n = r.affected as i64;
+                        const first = if (d.first_insert_id) id else id - n + 1;
+                        for k in [0..n) { out.push((first + k) as PkType(E)); }
+                    }
+                    if (given != 0) { for r in rows { out.push(#field(r, pkf)); } }
+                    return out.to_owned_slice();
+                }
+
+                // 写并读回来（RETURNING）：和 exec 一样看只读、限时，报给拦截器的 on_execute
+                fn returned(self: *const Session, w: WriteCtx, r: Rendered, Row: type) ![]Row {
+                    if (self.writes_off) return error.read_only_session;
+                    const t0 = time.Instant.now();
+                    const rows = sql.all(self.a, self.armed(), r.sql, r.params, Row) catch |e| {
+                        if (w.ic) |ic|
+                            ic.on_execute(&.{
+                                .sql = r.sql,
+                                .params = r.params,
+                                .elapsed_ns = time.Instant.now().since(t0).ns,
+                                .failed = e
+                            });
+                        return e;
+                    };
+                    if (w.ic) |ic|
+                        ic.on_execute(&.{
+                            .sql = r.sql,
+                            .params = r.params,
+                            .elapsed_ns = time.Instant.now().since(t0).ns,
+                            .rows = rows.len
+                        });
+                    return rows;
                 }
 
                 // 插一行、读回整行（库里的默认值、@Default 的值、自增的主键；加密的列解密）
                 fn insert_entity(self: *const Session, E: type, row: E, t: Toggle) !E {
                     const a = self.a;
                     const w = try self.wctx(a, t);
-                    const id = try insert_one_in(a, self.armed(), E, row, w);
+                    const ids = try self.insert_ids_in(E, &.{row}, w);
+                    if (ids.len == 0) return error.no_row_returned;
+                    const id = ids[0];
                     try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
                     return reload(a, self.armed(), E, id, w);
                 }
@@ -1514,6 +1592,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.s.insert_id(E, self.rows[0], self.toggle);
                         }
 
+                        /// 写几行，照行的次序返回每行的主键（对照 Java 的 executeRows(true)）；太多拆成几条语句也一样
+                        pub fn return_ids(self: Insert(E)) ![]PkType(E) {
+                            if (self.conflict != null) return error.returning_needs_plain_rows;
+                            return self.s.insert_ids(E, self.rows, self.toggle);
+                        }
+
                         /// 写一行，读回整行（库里的默认值、@Default 的值、自增的主键；加密的列解密）
                         pub fn return_entity(self: Insert(E)) !E {
                             if (self.rows.len != 1 or self.conflict != null) return error.returning_needs_one_plain_row;
@@ -1891,24 +1975,6 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             const rows = try all_decrypted(a, conn, try select(a, d, sel), E, sel.items, w.keys);
             if (rows.len == 0) return error.no_row_returned;
             return rows[0];
-        }
-
-        fn insert_one_in(a: mem.Allocator, conn: *C, E: type, row: E, w: WriteCtx) !PkType(E) {
-            const stmts = try insert_stmts(E, a, d, &.{row}, w);
-            if (C.returning) {
-                const meta = MetaOf(E).get();
-                if (meta.pk.len != 1) return error.no_single_primary_key;
-                const pk_col = (meta.field(meta.pk[0]) ?? return error.no_single_primary_key).column;
-                const text = fmt.alloc_print(a, $"{stmts[0].sql} RETURNING {quote_ident(a, d, pk_col)}");
-                return (try sql.one(a, conn, text, stmts[0].params, PkType(E))) ?? return error.no_row_returned;
-            }
-            const r = try run_rendered(conn, stmts[0]);
-            const pkf = comptime pk_field(E);
-            if (comptime !pk_is_auto(E)) return #field(row, pkf); // 主键是写进去的（不是 @Auto）：就是它
-            if (#type_kind(PkType(E)) == .int) {
-                if (#field(row, pkf) != 0) return #field(row, pkf); // @Auto 但写了值
-            }
-            return (r.last_insert_id ?? return error.no_insert_id) as PkType(E);
         }
 
         /// 嵌套投影要的（fetch_nested）：方言，和“每行解码成 Row 再读后面的键列”

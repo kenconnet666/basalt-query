@@ -431,7 +431,7 @@ pub fn insert_select_stmt(
 pub const UpsertOptions = struct {
     /// 冲突时改哪些字段（字段名）；空是主键、@Auto 以外的全部
     merge: []const []const u8 = &.{},
-    /// 冲突就什么也不做（不改）
+    /// 冲突就什么也不做（不改）。返回的行数：SQLite、PG 不算撞上的；MySQL 撞上的也算 1 行（按找到的行数，不用 INSERT IGNORE：它连截断、外键的错误也吞掉）
     ignore: bool = false,
     /// 按哪些字段判断冲突（要有唯一约束）；空是主键。MySQL 的 ON DUPLICATE KEY 按所有唯一键，这一项不用
     conflict: []const []const u8 = &.{},

@@ -59,6 +59,7 @@ pub const mysql_dialect = Dialect{
     .indexes_sql = "select distinct index_name from information_schema.statistics where table_schema = database() and table_name = ?",
     .foreign_keys_sql = "select constraint_name, column_name, referenced_table_name from information_schema.key_column_usage where table_schema = database() and table_name = ? and referenced_table_name is not null order by constraint_name, ordinal_position",
     .add_foreign_key = true,
+    .first_insert_id = true,
     .placeholder = .question,
     .quote_open = '`',
     .quote_close = '`',

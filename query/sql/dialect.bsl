@@ -68,6 +68,8 @@ pub const Dialect = struct {
     foreign_keys_sql: []const u8 = "select cast(id as text), \"from\", \"table\" from pragma_foreign_key_list(?) order by id, seq",
     /// INSERT 的 VALUES 里能不能写 DEFAULT：SQLite 不认，要按“写了哪些列”拆成几条
     default_in_values: bool = true,
+    /// 一条 INSERT 插几行时，自增列的新值给的是第一行的（MySQL 的 LAST_INSERT_ID）还是最后一行的（SQLite 的 rowid）
+    first_insert_id: bool = false,
     /// 已有的表能不能加外键（ALTER TABLE … ADD FOREIGN KEY）：SQLite 只能建表时写
     add_foreign_key: bool = false,
     /// schema 是 ATTACH 进来的库（SQLite）：建索引时写在索引名前、不写在表前，外键只能指同一个库里的表（不写 schema）

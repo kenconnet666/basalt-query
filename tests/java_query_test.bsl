@@ -34,7 +34,15 @@ const Topic = query.Entity(query.table("jt_topic").fields(.{
     .create_time = col.datetime(),
 }));
 
-const JtApp = query.Schema(.{ Blog, Topic }, .{});
+// 自增主键的（Java 的 TopicAuto）
+const Auto = query.Entity(query.table("jt_topic_auto").fields(.{
+    .id = col.int().pk().auto(),
+    .stars = col.int(),
+    .title = col.text().length(50).nullable(),
+    .create_time = col.datetime(),
+}));
+
+const JtApp = query.Schema(.{ Blog, Topic, Auto }, .{});
 
 const begin = DateTime{ .year = 2020, .month = 1, .day = 1, .hour = 1, .minute = 1, .second = 1 };
 
@@ -47,6 +55,27 @@ fn tenths(i: usize) d128 {
     return (i as i32) as d128 * 1.2;
 }
 
+// 第 i 篇（Java 里建数据的那个循环）
+fn make_blog(a: mem.Allocator, i: usize) Blog {
+    const id = fmt.alloc_print(a, $"{i}");
+    return .{
+        .id,
+        .create_time = plus_days(i),
+        .create_by = id,
+        .deleted = false,
+        .title = fmt.alloc_print(a, $"title{i}"),
+        .content = fmt.alloc_print(a, $"content{i}"),
+        .url = fmt.alloc_print(a, $"http://blog.easy-query.com/{i}"),
+        .star = i as i32,
+        .publish_time = null,
+        .score = 1.2,
+        .status = if (i % 3 == 0) 0 else 1,
+        .order = tenths(i),
+        .is_top = i % 2 == 0,
+        .top = i % 2 == 0
+    };
+}
+
 fn seed(db: *const $S, a: mem.Allocator) !void {
     try db.drop_tables();
     try db.create_tables(.{});
@@ -54,22 +83,7 @@ fn seed(db: *const $S, a: mem.Allocator) !void {
     var topics: [100]Topic = undefined;
     for i in [0..100) {
         const id = fmt.alloc_print(a, $"{i}");
-        blogs[i] = .{
-            .id,
-            .create_time = plus_days(i),
-            .create_by = id,
-            .deleted = false,
-            .title = fmt.alloc_print(a, $"title{i}"),
-            .content = fmt.alloc_print(a, $"content{i}"),
-            .url = fmt.alloc_print(a, $"http://blog.easy-query.com/{i}"),
-            .star = i as i32,
-            .publish_time = null,
-            .score = 1.2,
-            .status = if (i % 3 == 0) 0 else 1,
-            .order = tenths(i),
-            .is_top = i % 2 == 0,
-            .top = i % 2 == 0
-        };
+        blogs[i] = make_blog(a, i);
         topics[i] = .{
             .id,
             .stars = i as i32 + 100,
@@ -856,6 +870,114 @@ fn updates_matching(db: *const $S, a: mem.Allocator) !void {
         and (try db.find_or_error(Topic, "2")).stars == two.stars);
 }
 
+// DeleteTest、UpdateTest1：按主键、按条件、按实体、一批地删；逻辑删除和真删；表名在运行时换；改成取反、按条件选的值
+fn deletes(db: *const $S, a: mem.Allocator) !void {
+    // deleteTest1 … 4：各删一行，再删就没有了
+    var fresh: [5]Topic = undefined;
+    for *t, i in &fresh, [0..) {
+        t.* = .{
+            .id = fmt.alloc_print(a, $"99{i}"),
+            .stars = 990,
+            .title = fmt.alloc_print(a, $"title99{i}"),
+            .create_time = begin
+        };
+    }
+    try #expect(try db.insert(Topic).values(&fresh).execute() == 5);
+    try #expect(try db.from(Topic).where_key("990").delete() == 1
+        and try db.from(Topic).where(|t| => t.title == "title991").delete() == 1
+        and try db.delete(Topic).entity(fresh[2]).execute() == 1
+        and try db.delete(Topic).entity(fresh[2]).execute() == 0);
+    // deleteTest3_1、testBatchDelete：一批；不在的不算。deleteTest14：一行也没给
+    try #expect(try db.delete(Topic).entities(&fresh).execute() == 2
+        and try db.delete(Topic).entities(&.{}).execute() == 0
+        and try db.from(Topic).where(|t| => t.stars == 990).count() == 0);
+    // deleteTest6：没写条件的删不了，要写明 all()
+    if (db.from(Topic).delete()) |_| try #expect(false) else |e| try #expect(e == error.no_where_condition);
+    // deleteTest5、19、deletex1：有逻辑删除列的是标记，再删就是 0 行，行还在；真删以后才没有
+    const day = plus_days(41);
+    try #expect(try db.from(Blog).where(|b| => b.id == "40" and b.create_time <= day).delete() == 1
+        and try db.from(Blog).where(|b| => b.id == "40").delete() == 0
+        and (try db.find(Blog, "40")) == null);
+    const marked = try db.from(Blog).with_deleted().where(|b| => b.id == "40").to_list();
+    try #expect(marked.len == 1 and marked[0].deleted and marked[0].title == "title40");
+    const gone = try db.find_or_error(Blog, "41");
+    try #expect(try db.delete(Blog).entity(gone).execute() == 1 and try db.delete(Blog).entity(gone).execute() == 0);
+    // deletex：真删，标记删过的也删得掉
+    try #expect(try db.from(Blog).with_deleted().where(|b| => b.id == "40").hard_delete() == 1
+        and try db.delete(Blog).entity(try db.find_or_error(Blog, "42")).hard().execute() == 1
+        and try db.from(Blog).with_deleted().where(|b| => b.id in .{ "40", "41", "42" }).count() == 1);
+    // deleteTest20 … 22、testUpdate1 … 3：表名在运行时换，用的真是换了的那张（没有就报错）
+    if (db.from(Blog).as_table("no_such_blog").where(|b| => b.id == "1").delete()) |_| try #expect(false) else |_| {}
+    if (db.from(Topic).as_table("no_such_topic").where_key("1").set(.{ .title = "x" })) |_| try #expect(false)
+    else |_| {}
+    // testUpdate4：取反；testUpdate5：按条件选
+    const top = (try db.find_or_error(Blog, "44")).is_top;
+    _ = try db.from(Blog)
+        .where_key("44")
+        .select(|b| => .{ .is_top = !b.is_top, .title = if (b.title == "title44") "1" else "2" })
+        .update();
+    const flipped = try db.find_or_error(Blog, "44");
+    try #expect(flipped.is_top != top and flipped.title == "1");
+    // updateNoSet、updateTest51：没有要改的就不发语句
+    const one = try db.find_or_error(Topic, "1");
+    try #expect(try (try db.update(Topic).changes(one, one)).execute() == 0);
+}
+
+// InsertTest：自增的主键一行、一批都拿得回来；冲突时什么也不做、只改几列、全改
+fn inserts(db: *const $S, a: mem.Allocator) !void {
+    try db.drop_table(Auto);
+    try db.create_table(Auto);
+    const row = Auto{ .id = 0, .stars = 999, .title = "title999", .create_time = plus_days(99) };
+    // insertTest、insertTest2：从 1 起挨着给
+    for i in [1..11) { try #expect(try db.insert(Auto).value(row).return_id() == i as i32); }
+    // testIncrement：一批一批地插，次序和给的一样；最后那批参数多得要拆成几条语句
+    const many = mem.alloc(a, Auto, 12000);
+    for *x, i in many, [0..) { x.* = .{ .id = 0, .stars = i as i32, .title = null, .create_time = begin }; }
+    var next: i32 = 11;
+    for n in ([_]usize{ 100, 1, 1191, 12000 }) {
+        const ids = try db.insert(Auto).values(many[0..n]).return_ids();
+        try #expect(ids.len == n);
+        for id, i in ids, [0..) { if (id != next + i as i32) return error.wrong_id; }
+        next += n as i32;
+    }
+    const last = try db.find_or_error(Auto, next - 1);
+    try #expect(last.stars == 11999 and try db.from(Auto).count() == (next - 1) as i64);
+    // insertTest9、insertEmpty：一行也没给
+    try #expect(try db.insert(Auto).values(&.{}).execute() == 0
+        and (try db.insert(Auto).values(&.{}).return_ids()).len == 0);
+    // 主键是写进去的：就是它们
+    const own = [_]Topic{
+        .{ .id = "i1", .stars = 1, .title = null, .create_time = begin },
+        .{ .id = "i2", .stars = 2, .title = null, .create_time = begin }
+    };
+    const keys = try db.insert(Topic).values(&own).return_ids();
+    try #expect(keys.len == 2 and keys[0] == "i1" and keys[1] == "i2");
+    // insertTestx：冲突就算了；只改两列；全改
+    var blog = make_blog(a, 0);
+    blog.id = "200";
+    blog.content = "content200";
+    try #expect(try db.insert(Blog).value(blog).on_conflict(.{ .ignore = true }).execute() == 1);
+    blog.content = "xxx";
+    blog.title = "other";
+    _ = try db.insert(Blog).value(blog).on_conflict(.{ .ignore = true }).execute(); // MySQL 撞上的也算 1 行，不比行数
+    try #expect((try db.find_or_error(Blog, "200")).content == "content200");
+    _ = try db.insert(Blog).value(blog).on_conflict(.{ .merge = &.{ "star", "content" } }).execute();
+    const two = try db.find_or_error(Blog, "200");
+    try #expect(two.content == "xxx" and two.title == "title0"); // 标题不在要改的里面
+    blog.content = "abc";
+    _ = try db.insert(Blog).value(blog).on_conflict(.{}).execute();
+    const all = try db.find_or_error(Blog, "200");
+    try #expect(all.content == "abc" and all.title == "other");
+    // insertBatch：一批，再真删掉
+    var three: [3]Blog = undefined;
+    for *b, i in &three, [0..) {
+        b.* = make_blog(a, i);
+        b.id = fmt.alloc_print(a, $"{i + 3}00");
+    }
+    try #expect(try db.insert(Blog).values(&three).execute() == 3
+        and try db.from(Blog).where(|b| => b.id in .{ "200", "300", "400", "500" }).hard_delete() == 4);
+}
+
 // 请求对象（Java 的 BlogQueryRequest）：没填的不限。条件写在一处，哪里要都能用
 const BlogForm = struct {
     title: ?[]const u8 = null,
@@ -1114,6 +1236,8 @@ fn run_all(D: type) !void {
     try query_test3(&db, a);
     try updates(&db, a);
     try updates_matching(&db, a);
+    try deletes(&db, a);
+    try inserts(&db, a);
 }
 
 test "Java QueryTest：按主键和范围、每一列都读得对、原生 SQL；连接、连派生表、连接后分组、分页、EXISTS；聚合没有行时是 null" for d in dbs {
