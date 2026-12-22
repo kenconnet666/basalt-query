@@ -50,7 +50,10 @@ pub const Sqlite = struct {
     }
 
     pub fn setup(conn: *Conn, ddl: []const u8) !void {
-        return run_all(conn, ddl, &.{ .{ "bigserial primary key", "integer primary key autoincrement" }, .{ "jsonb", "text" } });
+        return run_all(conn, ddl, &.{
+            .{ "bigserial primary key", "integer primary key autoincrement" },
+            .{ "jsonb", "text" }
+        });
     }
 };
 
@@ -61,7 +64,11 @@ pub const Postgres = struct {
     pub const dialect = query_postgres.postgres_dialect;
 
     pub fn open(a: mem.Allocator) ?Conn {
-        return postgres.Conn.connect(a, io.blocking(), io.Address.localhost(55432), .{ .user = "basalt", .password = "basalt", .database = "basalt" }) catch null;
+        return postgres.Conn.connect(a, io.blocking(), io.Address.localhost(55432), .{
+            .user = "basalt",
+            .password = "basalt",
+            .database = "basalt"
+        }) catch null;
     }
 
     pub fn session(Sch: type, a: mem.Allocator, conn: *Conn, opts: A.SessionOptions) A.SessionOf(Sch) {
@@ -84,7 +91,11 @@ pub const Mysql = struct {
     pub const dialect = query_mysql.mysql_dialect;
 
     pub fn open(a: mem.Allocator) ?Conn {
-        return mysql.Conn.connect(a, io.blocking(), io.Address.localhost(53306), .{ .user = "basalt", .password = "basalt", .database = "basalt" }) catch null;
+        return mysql.Conn.connect(a, io.blocking(), io.Address.localhost(53306), .{
+            .user = "basalt",
+            .password = "basalt",
+            .database = "basalt"
+        }) catch null;
     }
 
     pub fn session(Sch: type, a: mem.Allocator, conn: *Conn, opts: A.SessionOptions) A.SessionOf(Sch) {
@@ -97,7 +108,9 @@ pub const Mysql = struct {
 
     pub fn setup(conn: *Conn, ddl: []const u8) !void {
         return run_all(conn, ddl, &.{
-            .{ "bigserial primary key", "bigint primary key auto_increment" }, .{ "double precision", "double" }, .{ "jsonb", "json" },
+            .{ "bigserial primary key", "bigint primary key auto_increment" },
+            .{ "double precision", "double" },
+            .{ "jsonb", "json" },
             .{ "uuid primary key", "char(36) primary key" }, .{ "timestamptz", "datetime null" },
         });
     }

@@ -54,15 +54,37 @@ fn seed(db: *const $S, a: mem.Allocator) !void {
     var topics: [100]Topic = undefined;
     for i in [0..100) {
         const id = fmt.alloc_print(a, $"{i}");
-        blogs[i] = .{ .id, .create_time = plus_days(i), .create_by = id, .deleted = false, .title = fmt.alloc_print(a, $"title{i}"), .content = fmt.alloc_print(a, $"content{i}"), .url = fmt.alloc_print(a, $"http://blog.easy-query.com/{i}"), .star = i as i32, .publish_time = null, .score = 1.2, .status = if (i % 3 == 0) 0 else 1, .order = tenths(i), .is_top = i % 2 == 0, .top = i % 2 == 0 };
-        topics[i] = .{ .id, .stars = i as i32 + 100, .title = fmt.alloc_print(a, $"标题{i}"), .create_time = plus_days(i) };
+        blogs[i] = .{
+            .id,
+            .create_time = plus_days(i),
+            .create_by = id,
+            .deleted = false,
+            .title = fmt.alloc_print(a, $"title{i}"),
+            .content = fmt.alloc_print(a, $"content{i}"),
+            .url = fmt.alloc_print(a, $"http://blog.easy-query.com/{i}"),
+            .star = i as i32,
+            .publish_time = null,
+            .score = 1.2,
+            .status = if (i % 3 == 0) 0 else 1,
+            .order = tenths(i),
+            .is_top = i % 2 == 0,
+            .top = i % 2 == 0
+        };
+        topics[i] = .{
+            .id,
+            .stars = i as i32 + 100,
+            .title = fmt.alloc_print(a, $"标题{i}"),
+            .create_time = plus_days(i)
+        };
     }
-    try #expect(try db.insert(Blog).values(&blogs).execute() == 100 and try db.insert(Topic).values(&topics).execute() == 100);
+    try #expect(try db.insert(Blog).values(&blogs).execute() == 100
+        and try db.insert(Topic).values(&topics).execute() == 100);
 }
 
 // query0 … query9、query22：按主键、IN、NOT IN、范围、取几行
 fn basic(db: *const $S, a: mem.Allocator) !void {
-    try #expect((try db.from(Blog).where(|b| => b.id == "123").first()) == null and (try db.find(Topic, "123xxx")) == null);
+    try #expect((try db.from(Blog).where(|b| => b.id == "123").first()) == null
+        and (try db.find(Topic, "123xxx")) == null);
     try #expect((try db.from(Blog).where(|b| => b.id == "97").first_or_error()).id == "97");
     try #expect((try db.from(Blog).where(|b| => b.id == "97").select(|b| => 1 as i32).first()).! == 1); // query3、query4：选一个常量
     const ids = [_][]const u8{ "97", "98" };
@@ -73,18 +95,35 @@ fn basic(db: *const $S, a: mem.Allocator) !void {
     try #expect(all.len == 100);
     for b, i in all, [0..) { // query7：每一列都读得对
         const id = fmt.alloc_print(a, $"{i}");
-        try #expect(b.id == id and b.create_by == id and b.create_time.to_unix() == plus_days(i).to_unix() and b.title == fmt.alloc_print(a, $"title{i}"));
-        try #expect(b.url.! == fmt.alloc_print(a, $"http://blog.easy-query.com/{i}") and b.star == i as i32 and b.score == 1.2 and b.status == (if (i % 3 == 0) 0 else 1));
-        try #expect(b.order == tenths(i) and b.is_top == (i % 2 == 0) and b.top == (i % 2 == 0) and !b.deleted and b.publish_time == null);
+        try #expect(b.id == id
+            and b.create_by == id
+            and b.create_time.to_unix() == plus_days(i).to_unix()
+            and b.title == fmt.alloc_print(a, $"title{i}"));
+        try #expect(b.url.! == fmt.alloc_print(a, $"http://blog.easy-query.com/{i}")
+            and b.star == i as i32
+            and b.score == 1.2
+            and b.status == (if (i % 3 == 0) 0 else 1));
+        try #expect(b.order == tenths(i)
+            and b.is_top == (i % 2 == 0)
+            and b.top == (i % 2 == 0)
+            and !b.deleted
+            and b.publish_time == null);
     }
-    try #expect((try db.from(Topic).take(1).to_list()).len == 1 and (try db.from(Topic).where(|t| => t.id == "3").to_list()).len == 1);
+    try #expect((try db.from(Topic).take(1).to_list()).len == 1
+        and (try db.from(Topic).where(|t| => t.id == "3").to_list()).len == 1);
     // query7_1、query32 … query36：原生 SQL 查成实体的一部分
     const Head = struct { id: []const u8, title: []const u8 };
-    const raw = try db.sql_query("select id, title from jt_blog where deleted = ? and star <= ? order by create_time", .{ false, 100 as i32 }, Head);
+    const raw = try db.sql_query(
+        "select id, title from jt_blog where deleted = ? and star <= ? order by create_time",
+        .{ false, 100 as i32 },
+        Head
+    );
     try #expect(raw.len == 100 and raw[42].id == "42" and raw[42].title == "title42");
-    try #expect((try db.sql_query("select id, title from jt_blog where id = ?", .{"1"}, Head)).len == 1 and (try db.sql_query("select id, title from jt_blog where id = ?", .{"1xx"}, Head)).len == 0);
+    try #expect((try db.sql_query("select id, title from jt_blog where id = ?", .{"1"}, Head)).len == 1
+        and (try db.sql_query("select id, title from jt_blog where id = ?", .{"1xx"}, Head)).len == 0);
     // query37、query38：原生 SQL 的写
-    try #expect((try db.sql_exec("update jt_blog set content = ? where id = ?", .{ "new", "1" })).affected == 1 and (try db.find_or_error(Blog, "1")).content.! == "new");
+    try #expect((try db.sql_exec("update jt_blog set content = ? where id = ?", .{ "new", "1" })).affected == 1
+        and (try db.find_or_error(Blog, "1")).content.! == "new");
     // query42：两列相比；query24、query25：换表名
     try #expect((try db.from(Blog).where(|b| => b.id == "123").where(|b| => b.title == b.url).first()) == null);
     try #expect((try db.from(Blog).as_table("aa_bb_cc").where(|b| => b.id == "123").to_sql()).sql.contains("aa_bb_cc"));
@@ -92,35 +131,72 @@ fn basic(db: *const $S, a: mem.Allocator) !void {
 
 // query10 … query21、query40 … query46：连接、派生表、分组、分页、EXISTS
 fn joined(db: *const $S) !void {
-    const left = try db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).where(|t, b| => t.id == "3").select(|t, b| => t).first_or_error();
+    const left = try db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .where(|t, b| => t.id == "3")
+        .select(|t, b| => t)
+        .first_or_error();
     try #expect(left.id == "3" and left.stars == 103);
-    const inner = try db.from(Topic).join(db.from(Blog), |t, b| => t.id == b.id).where(|t, b| => t.id == "3").select(|t, b| => b).to_list();
+    const inner = try db.from(Topic)
+        .join(db.from(Blog), |t, b| => t.id == b.id)
+        .where(|t, b| => t.id == "3")
+        .select(|t, b| => b)
+        .to_list();
     try #expect(inner.len == 1 and inner[0].id == "3" and inner[0].title == "title3");
     // query11：连一个带条件的派生表
     const three = db.from(Topic).where(|t| => t.id == "3").select(|t| => .{ .id = t.id, .stars = t.stars });
-    const sub = try db.from(Blog).left_join(three, |b, t| => b.id == t.id).where(|b, t| => b.id == "3" and t.id == "3" and (b.title.contains("1") or b.title.contains("2") or b.title.contains("3"))).select(|b, t| => b).to_list();
+    const sub = try db.from(Blog)
+        .left_join(three, |b, t| => b.id == t.id)
+        .where(|b, t| => b.id == "3"
+            and t.id == "3"
+            and (b.title.contains("1") or b.title.contains("2") or b.title.contains("3")))
+        .select(|b, t| => b)
+        .to_list();
     try #expect(sub.len == 1 and sub[0].id == "3");
     // query12、query13：分页
     const page = try db.from(Topic).order_by(|t| => t.id).page(2, 20);
     try #expect(page.total == 100 and page.rows.len == 20);
-    const one = try db.from(Topic).join(db.from(Blog), |t, b| => t.id == b.id).where(|t, b| => t.title != null and b.id == "3").select(|t, b| => .{ .title = b.title }).page(1, 20);
+    const one = try db.from(Topic)
+        .join(db.from(Blog), |t, b| => t.id == b.id)
+        .where(|t, b| => t.title != null and b.id == "3")
+        .select(|t, b| => .{ .title = b.title })
+        .page(1, 20);
     try #expect(one.total == 1 and one.rows.len == 1 and one.rows[0].title == "title3");
     // query14、query16：分组以后再分页、再数
-    const grouped = db.from(Topic).join(db.from(Blog), |t, b| => t.id == b.id).group_by(|t, b| => b.id).order_by(|g| => g.key).select(|g| => .{ .id = g.key, .score = g.sum(|_t, b| => b.score) });
+    const grouped = db.from(Topic)
+        .join(db.from(Blog), |t, b| => t.id == b.id)
+        .group_by(|t, b| => b.id)
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .id = g.key, .score = g.sum(|_t, b| => b.score) });
     const gp = try grouped.page(1, 20);
     try #expect(gp.total == 100 and gp.rows.len == 20 and gp.rows[0].id == "0" and gp.rows[0].score.! == 1.2);
     try #expect(try grouped.count() == 100 and (try grouped.skip(2).take(2).to_list()).len == 2);
     // query19、query20、query21：分组的结果当表连、直接读
-    const counts = db.from(Topic).where(|t| => t.id == "3").group_by(|t| => t.id).select(|g| => .{ .id = g.key, .n = g.count() });
+    const counts = db.from(Topic)
+        .where(|t| => t.id == "3")
+        .group_by(|t| => t.id)
+        .select(|g| => .{ .id = g.key, .n = g.count() });
     const c = try counts.to_list();
     try #expect(c.len == 1 and c[0].id == "3" and c[0].n == 1);
-    try #expect((try db.from(Blog).left_join(counts, |b, x| => b.id == x.id).where(|b, x| => b.id == "3").select(|b, x| => b.id).to_list()).len == 1);
+    try #expect((try db.from(Blog)
+        .left_join(counts, |b, x| => b.id == x.id)
+        .where(|b, x| => b.id == "3")
+        .select(|b, x| => b.id)
+        .to_list()).len == 1);
     // query43、query44：没有的分组
-    try #expect((try db.from(Blog).where(|b| => b.id == "123").group_by(|b| => b.id).order_by(|g| => g.key).select(|g| => .{ .id = g.key, .n = g.count() }).first()) == null);
+    try #expect((try db.from(Blog)
+        .where(|b| => b.id == "123")
+        .group_by(|b| => b.id)
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .id = g.key, .n = g.count() })
+        .first()) == null);
     // query45、query46：EXISTS / NOT EXISTS
     const some = try db.from(Topic).where(|t| => db.from(Blog).any(|b| => b.id == "1" and b.id == t.id)).to_list();
     try #expect(some.len == 1 and some[0].id == "1");
-    const rest = try db.from(Topic).where(|t| => !db.from(Blog).any(|b| => b.id == "1" and b.id == t.id)).order_by(|t| => t.id).to_list();
+    const rest = try db.from(Topic)
+        .where(|t| => !db.from(Blog).any(|b| => b.id == "1" and b.id == t.id))
+        .order_by(|t| => t.id)
+        .to_list();
     try #expect(rest.len == 99 and rest[0].id == "0" and rest[1].id == "10");
 }
 
@@ -131,17 +207,24 @@ fn aggregate(db: *const $S) !void {
     const mixed = [_][]const u8{ "1x", "9" };
     const hit = db.from(Blog).where(|b| => b.id in ids[0..]);
     const miss = db.from(Blog).where(|b| => b.id in none[0..]);
-    try #expect((try hit.select(|b| => b.score).sum()).! == 2.4 and (try miss.select(|b| => b.score).sum()) == null and ((try miss.select(|b| => b.score).sum()) ?? 0) == 0);
-    try #expect((try hit.select(|b| => b.star).max()).! == 2 and (try miss.select(|b| => b.star).max()) == null and ((try miss.select(|b| => b.star).max()) ?? -1) == -1);
+    try #expect((try hit.select(|b| => b.score).sum()).! == 2.4
+        and (try miss.select(|b| => b.score).sum()) == null
+        and ((try miss.select(|b| => b.score).sum()) ?? 0) == 0);
+    try #expect((try hit.select(|b| => b.star).max()).! == 2
+        and (try miss.select(|b| => b.star).max()) == null
+        and ((try miss.select(|b| => b.star).max()) ?? -1) == -1);
     try #expect((try db.from(Blog).where(|b| => b.id in mixed[0..]).select(|b| => b.star).max()).! == 9);
-    try #expect((try hit.select(|b| => b.star).avg()).! == 1.5 and (try miss.select(|b| => b.star).avg()) == null and ((try miss.select(|b| => b.star).avg()) ?? -1.0) == -1.0);
+    try #expect((try hit.select(|b| => b.star).avg()).! == 1.5
+        and (try miss.select(|b| => b.star).avg()) == null
+        and ((try miss.select(|b| => b.star).avg()) ?? -1.0) == -1.0);
     const mean = (try hit.select(|b| => b.score).avg()).!;
     try #expect(mean > 1.1999999 and mean < 1.2000001);
 }
 
 // query47 … query51、query82 … query88：分页对照 LIMIT、去重、排序
 fn paged(db: *const $S) !void {
-    try #expect((try db.from(Blog).where(|b| => b.id == "nope").select(|b| => b.star).min()) == null and ((try db.from(Blog).where(|b| => b.id == "nope").select(|b| => b.star).max()) ?? 12345) == 12345);
+    try #expect((try db.from(Blog).where(|b| => b.id == "nope").select(|b| => b.star).min()) == null
+        and ((try db.from(Blog).where(|b| => b.id == "nope").select(|b| => b.star).max()) ?? 12345) == 12345);
     const newest = db.from(Topic).where(|t| => t.stars > 0).order_by_desc(|t| => t.create_time);
     try #expect((try newest.page(3, 10)).rows.len == 10);
     const sizes = [_][2]u64{ .{ 8, 10 }, .{ 6, 11 } };
@@ -152,7 +235,12 @@ fn paged(db: *const $S) !void {
         for r, i in page.rows, [0..) { try #expect(r.id == same[i].id); }
     }
     try #expect((try db.from(Topic).select(|t| => t.id).distinct_rows().to_list()).len == 100);
-    const sorted = try db.from(Blog).where(|b| => b.star < 6).order_by_desc(|b| => b.status).then_by(|b| => b.star).select(|b| => b.star).to_list();
+    const sorted = try db.from(Blog)
+        .where(|b| => b.star < 6)
+        .order_by_desc(|b| => b.status)
+        .then_by(|b| => b.star)
+        .select(|b| => b.star)
+        .to_list();
     const want = [_]i32{ 1, 2, 4, 5, 0, 3 };
     try #expect(sorted.len == 6);
     for x, i in sorted, [0..) { try #expect(x == want[i]); }
@@ -163,17 +251,31 @@ fn unions(db: *const $S) !void {
     const q1 = db.from(Topic).where(|t| => t.stars < 103);
     const q2 = db.from(Topic).where(|t| => t.id == "2");
     const q3 = db.from(Topic).where(|t| => t.id == "50");
-    try #expect((try q1.union_distinct(q2).union_distinct(q3).to_list()).len == 4 and (try q1.union_all(q2).union_all(q3).to_list()).len == 5);
+    try #expect((try q1.union_distinct(q2).union_distinct(q3).to_list()).len == 4
+        and (try q1.union_all(q2).union_all(q3).to_list()).len == 5);
     try #expect(try q1.union_all(q2).count() == 4);
     try #expect((try q1.union_distinct(q2).where(|t| => t.id == "123321").to_list()).len == 0);
-    const two = try q1.union_all(q2).where(|t| => t.id == "2").select(|t| => .{ .at = t.create_time, .stars = t.stars }).to_list();
+    const two = try q1.union_all(q2)
+        .where(|t| => t.id == "2")
+        .select(|t| => .{ .at = t.create_time, .stars = t.stars })
+        .to_list();
     try #expect(two.len == 2 and two[0].stars == 102);
     // 合起来以后再分组、再连、再放进 IN；合起来的再筛一次再合
     const both = q1.union_all(q2);
-    const groups = try both.group_by(|t| => t.id).order_by(|g| => g.key).select(|g| => .{ .id = g.key, .n = g.count() }).to_list();
+    const groups = try both.group_by(|t| => t.id)
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .id = g.key, .n = g.count() })
+        .to_list();
     try #expect(groups.len == 3 and groups[2].id == "2" and groups[2].n == 2);
-    try #expect(try db.from(Blog).left_join(both, |b, t| => b.id == t.id).where(|b, t| => t.id != null).select(|b, t| => b.id).count() == 4);
-    const wanted = db.from(Topic).where(|t| => t.stars == 101).select(|t| => t.id).union_all(db.from(Topic).where(|t| => t.stars == 105).select(|t| => t.id));
+    try #expect(try db.from(Blog)
+        .left_join(both, |b, t| => b.id == t.id)
+        .where(|b, t| => t.id != null)
+        .select(|b, t| => b.id)
+        .count() == 4);
+    const wanted = db.from(Topic)
+        .where(|t| => t.stars == 101)
+        .select(|t| => t.id)
+        .union_all(db.from(Topic).where(|t| => t.stars == 105).select(|t| => t.id));
     try #expect(try db.from(Blog).where(|b| => b.id in wanted).count() == 2);
     try #expect((try both.where(|t| => t.stars > 100).union_all(q3).to_list()).len == 4);
     // 两个实体选成一样的形状再合
@@ -185,7 +287,8 @@ fn unions(db: *const $S) !void {
 // query58 … query64：IN 子查询、相关子查询当一列
 fn subqueries(db: *const $S) !void {
     const ids = db.from(Blog).where(|b| => b.id == "1").select(|b| => b.id);
-    try #expect((try db.from(Topic).where(|t| => t.id in ids).to_list()).len == 1 and (try db.from(Topic).where(|t| => !(t.id in ids)).to_list()).len == 99);
+    try #expect((try db.from(Topic).where(|t| => t.id in ids).to_list()).len == 1
+        and (try db.from(Topic).where(|t| => !(t.id in ids)).to_list()).len == 99);
     const rows = try db.from(Topic).where(|t| => t.title != null).select(|t| => .{
         .topic = t,
         .n = db.from(Blog).count(|b| => b.id == t.id),
@@ -202,14 +305,34 @@ fn joined_totals(db: *const $S) !void {
     try #expect((try db.from(Blog).where(|b| => b.id in some[0..]).select(|b| => b.star).sum()).! == 33);
     const ids = [_][]const u8{ "3x", "3" };
     const none = [_][]const u8{ "3x", "2x" };
-    const hit = db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).where(|t, b| => t.id in ids[0..]).select(|t, b| => b.score);
-    const miss = db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).where(|t, b| => t.id in none[0..]).select(|t, b| => b.score);
+    const hit = db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .where(|t, b| => t.id in ids[0..])
+        .select(|t, b| => b.score);
+    const miss = db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .where(|t, b| => t.id in none[0..])
+        .select(|t, b| => b.score);
     try #expect((try hit.sum()).! == 1.2 and (try hit.max()).! == 1.2 and (try hit.min()).! == 1.2);
-    try #expect((try miss.sum()) == null and (try miss.max()) == null and (try miss.min()) == null and (try miss.avg()) == null and ((try miss.sum()) ?? 0) == 0);
+    try #expect((try miss.sum()) == null
+        and (try miss.max()) == null
+        and (try miss.min()) == null
+        and (try miss.avg()) == null
+        and ((try miss.sum()) ?? 0) == 0);
     const three = [_][]const u8{ "3", "2", "5" };
-    const sorted = try db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).where(|t, b| => t.id in three[0..]).order_by(|t, b| => b.order).select(|t, b| => t.id).to_list();
+    const sorted = try db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .where(|t, b| => t.id in three[0..])
+        .order_by(|t, b| => b.order)
+        .select(|t, b| => t.id)
+        .to_list();
     try #expect(sorted.len == 3 and sorted[0] == "2" and sorted[1] == "3" and sorted[2] == "5");
-    try #expect((try db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).where(|t, b| => t.id == "3").skip(1).take(2).to_list()).len == 0);
+    try #expect((try db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .where(|t, b| => t.id == "3")
+        .skip(1)
+        .take(2)
+        .to_list()).len == 0);
 }
 
 // StringFunctionsTest、NumberFunctionsTest：同一个函数在三个库里结果一样
@@ -217,7 +340,11 @@ fn functions(db: *const $S, a: mem.Allocator) !void {
     const nine = db.from(Topic).where(|t| => t.id == "9");
     const sep: []const u8 = "|";
     // concat：接字面量、接别的列、模板
-    const joined_text = try nine.select(|t| => .{ .x = fmt.alloc_print(a, $"{t.id}nextCode"), .y = fmt.alloc_print(a, $"编号:{t.id},星:{t.stars}{sep}") }).to_list();
+    const joined_text = try nine.select(|t| => .{
+        .x = fmt.alloc_print(a, $"{t.id}nextCode"),
+        .y = fmt.alloc_print(a, $"编号:{t.id},星:{t.stars}{sep}")
+    })
+        .to_list();
     try #expect(joined_text[0].x == "9nextCode" and joined_text[0].y == "编号:9,星:109|");
     try #expect(try db.from(Topic).where(|t| => fmt.alloc_print(a, $"{t.id}-{t.stars}") == "9-109").count() == 1);
     // 大小写、截取（按字符数，不是字节）、去空白、替换、补位、长度、比较
@@ -236,18 +363,70 @@ fn functions(db: *const $S, a: mem.Allocator) !void {
         .same = b.id.compare(b.create_by),
         .less = b.id.compare("2"),
     }).to_list())[0];
-    try #expect(row.up == "TITLE10" and row.low == "title10" and row.head == "ti" and row.trimmed == "10" and row.start == "10 " and row.end == "  10");
-    try #expect(row.new == "新le10" and row.left == "0010" and row.right == "10**" and row.n == 7 and row.more == 1 and row.same == 0 and row.less == -1);
-    const cut = try nine.select(|t| => .{ .one = (t.title ?? "")[0..1], .n = text.char_count(t.title ?? "") }).to_list();
+    try #expect(row.up == "TITLE10"
+        and row.low == "title10"
+        and row.head == "ti"
+        and row.trimmed == "10"
+        and row.start == "10 "
+        and row.end == "  10");
+    try #expect(row.new == "新le10"
+        and row.left == "0010"
+        and row.right == "10**"
+        and row.n == 7
+        and row.more == 1
+        and row.same == 0
+        and row.less == -1);
+    const cut = try nine.select(|t| => .{ .one = (t.title ?? "")[0..1], .n = text.char_count(t.title ?? "") })
+        .to_list();
     try #expect(cut[0].one == "标" and cut[0].n == 3); // 中文按字数
-    try #expect(try db.from(Blog).where(|b| => b.id.replace(a, "1", "2") == "20" and text.char_count(b.title) == 7).count() == 2); // 10、20
+    try #expect(try db.from(Blog)
+        .where(|b| => b.id.replace(a, "1", "2") == "20" and text.char_count(b.title) == 7)
+        .count() == 2); // 10、20
     // 加减乘除
-    const num = (try db.from(Blog).where(|b| => b.id == "10").select(|b| => .{ .plus = b.score + 1, .minus = b.score - b.score, .twice = b.score * 2, .half = b.score / 2, .own = b.order / b.score, .mixed = b.star + 5 }).to_list())[0];
-    try #expect(num.plus == 2.2 and num.minus == 0 and num.twice == 2.4 and num.half == 0.6 and num.own == 10 and num.mixed == 15);
+    const num = (try db.from(Blog)
+        .where(|b| => b.id == "10")
+        .select(|b| => .{
+            .plus = b.score + 1,
+            .minus = b.score - b.score,
+            .twice = b.score * 2,
+            .half = b.score / 2,
+            .own = b.order / b.score,
+            .mixed = b.star + 5
+        })
+        .to_list())[0];
+    try #expect(num.plus == 2.2
+        and num.minus == 0
+        and num.twice == 2.4
+        and num.half == 0.6
+        and num.own == 10
+        and num.mixed == 15);
     // 整张表的几个聚合一行出来；带条件的、去重的；拼文字
-    const all = (try db.from(Blog).group_by(|b| => b.deleted).select(|g| => .{ .avg = g.avg(|b| => b.score), .sum = g.sum(|b| => b.score), .some = g.sum(|b| => if (b.star < 2) b.score else null), .kinds = g.count_distinct(|b| => b.score), .n = g.count(|b| => b.status == 0) }).to_list())[0];
-    try #expect(all.sum.! == 120 and all.some.! == 2.4 and all.kinds == 1 and all.n == 34 and all.avg.! > 1.19 and all.avg.! < 1.21);
-    const texts = try db.from(Blog).where(|b| => b.star < 4).group_by(|b| => b.status).order_by(|g| => g.key).select(|g| => .{ .status = g.key, .ids = g.join_text(|b| => b.id, ","), .even = g.join_text(|b| => if (b.top) b.id else null, ",") }).to_list();
+    const all = (try db.from(Blog)
+        .group_by(|b| => b.deleted)
+        .select(|g| => .{
+            .avg = g.avg(|b| => b.score),
+            .sum = g.sum(|b| => b.score),
+            .some = g.sum(|b| => if (b.star < 2) b.score else null),
+            .kinds = g.count_distinct(|b| => b.score),
+            .n = g.count(|b| => b.status == 0)
+        })
+        .to_list())[0];
+    try #expect(all.sum.! == 120
+        and all.some.! == 2.4
+        and all.kinds == 1
+        and all.n == 34
+        and all.avg.! > 1.19
+        and all.avg.! < 1.21);
+    const texts = try db.from(Blog)
+        .where(|b| => b.star < 4)
+        .group_by(|b| => b.status)
+        .order_by(|g| => g.key)
+        .select(|g| => .{
+            .status = g.key,
+            .ids = g.join_text(|b| => b.id, ","),
+            .even = g.join_text(|b| => if (b.top) b.id else null, ",")
+        })
+        .to_list();
     try #expect(texts.len == 2 and texts[0].ids.!.len == 3 and texts[0].ids.!.contains("3") and texts[1].even.! == "2");
 }
 
@@ -273,14 +452,34 @@ fn date_parts(db: *const $S, a: mem.Allocator) !void {
         .here = !b.deleted,
     }).to_list();
     // 没有那一天时取月底，往前往后、按日期和按时刻都一样
-    const edge = (try db.from(Blog).where(|b| => b.id == "30").select(|b| => .{ .at = b.create_time, .fwd = b.create_time.add_months(1), .back = b.create_time.add_months(-2), .year = b.create_time.add_years(1) }).to_list())[0];
-    try #expect(edge.fwd.to_unix() == edge.at.add_months(1).to_unix() and edge.back.to_unix() == edge.at.add_months(-2).to_unix() and edge.year.to_unix() == edge.at.add_years(1).to_unix());
+    const edge = (try db.from(Blog)
+        .where(|b| => b.id == "30")
+        .select(|b| => .{
+            .at = b.create_time,
+            .fwd = b.create_time.add_months(1),
+            .back = b.create_time.add_months(-2),
+            .year = b.create_time.add_years(1)
+        })
+        .to_list())[0];
+    try #expect(edge.fwd.to_unix() == edge.at.add_months(1).to_unix()
+        and edge.back.to_unix() == edge.at.add_months(-2).to_unix()
+        and edge.year.to_unix() == edge.at.add_years(1).to_unix());
     try #expect(rows.len == 100);
     for r in rows {
         const t = r.at;
-        try #expect(r.one == try t.to_text(a, "yyyy年MM-01 HH:mm分ss秒") and r.two == try t.to_text(a, "yyyy-MM-dd HH:mm:ss") and r.three == try t.to_text(a, "yyyy/MM-/01 HH时mm分ss秒"));
-        try #expect(r.nth == t.day_of_year() and r.week == t.weekday() and r.secs == t.seconds_until(later) and r.next.to_unix() == t.add_months(1).add_days(3).to_unix());
-        try #expect(r.year == t.year and r.month == t.month and r.day == t.day and r.hour == t.hour and r.minute == t.minute and r.second == t.second);
+        try #expect(r.one == try t.to_text(a, "yyyy年MM-01 HH:mm分ss秒")
+            and r.two == try t.to_text(a, "yyyy-MM-dd HH:mm:ss")
+            and r.three == try t.to_text(a, "yyyy/MM-/01 HH时mm分ss秒"));
+        try #expect(r.nth == t.day_of_year()
+            and r.week == t.weekday()
+            and r.secs == t.seconds_until(later)
+            and r.next.to_unix() == t.add_months(1).add_days(3).to_unix());
+        try #expect(r.year == t.year
+            and r.month == t.month
+            and r.day == t.day
+            and r.hour == t.hour
+            and r.minute == t.minute
+            and r.second == t.second);
         try #expect(!r.gone and r.here);
     }
 }
@@ -288,18 +487,30 @@ fn date_parts(db: *const $S, a: mem.Allocator) !void {
 // GeneralFunctionsTest：空值的默认、相等当一个值、带条件的个数 / 最大、去重、插入时有了就算了
 fn general(db: *const $S) !void {
     try #expect(try db.from(Blog).where(|b| => (b.content ?? "none") == "content7").count() == 1);
-    const seven = (try db.from(Blog).where(|b| => b.id == "7").select(|b| => .{ .is = b.id == "7", .not = b.id == "8", .publish = b.publish_time == null }).to_list())[0];
+    const seven = (try db.from(Blog)
+        .where(|b| => b.id == "7")
+        .select(|b| => .{ .is = b.id == "7", .not = b.id == "8", .publish = b.publish_time == null })
+        .to_list())[0];
     try #expect(seven.is and !seven.not and seven.publish);
-    const all = (try db.from(Blog).where(|b| => b.url.contains("easy-query")).group_by(|b| => b.deleted).select(|g| => .{
-        .n = g.count(),
-        .titles = g.count_distinct(|b| => b.title),
-        .scores = g.count_distinct(|b| => b.score),
-        .others = g.count(|b| => b.title != "title3"),
-        .max = g.max(|b| => b.id),
-        .min = g.min(|b| => b.id),
-        .best = g.max(|b| => if (b.title != "title99") b.star else null),
-    }).to_list())[0];
-    try #expect(all.n == 100 and all.titles == 100 and all.scores == 1 and all.others == 99 and all.max.! == "99" and all.min.! == "0" and all.best.! == 98);
+    const all = (try db.from(Blog)
+        .where(|b| => b.url.contains("easy-query"))
+        .group_by(|b| => b.deleted)
+        .select(|g| => .{
+            .n = g.count(),
+            .titles = g.count_distinct(|b| => b.title),
+            .scores = g.count_distinct(|b| => b.score),
+            .others = g.count(|b| => b.title != "title3"),
+            .max = g.max(|b| => b.id),
+            .min = g.min(|b| => b.id),
+            .best = g.max(|b| => if (b.title != "title99") b.star else null),
+        }).to_list())[0];
+    try #expect(all.n == 100
+        and all.titles == 100
+        and all.scores == 1
+        and all.others == 99
+        and all.max.! == "99"
+        and all.min.! == "0"
+        and all.best.! == 98);
     const old = try db.find_or_error(Topic, "30");
     var clash = old;
     clash.stars = 1;
@@ -311,29 +522,81 @@ fn general(db: *const $S) !void {
 fn many_tables(db: *const $S) !void {
     const some = [_][]const u8{ "3x", "3" };
     const three = [_][]const u8{ "3", "2", "5" };
-    const one = try db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).left_join(db.from(Blog), |t, b, c| => t.id == c.id).left_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
-        .where(|t, b, c, d| => t.id == "3").select(|t, b, c, d| => .{ .id = t.id, .two = b.title, .star = c.star, .score = d.score }).to_list();
-    try #expect(one.len == 1 and one[0].id == "3" and one[0].two.! == "title3" and one[0].star.! == 3 and one[0].score.! == 1.2);
+    const one = try db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .left_join(db.from(Blog), |t, b, c| => t.id == c.id)
+        .left_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+        .where(|t, b, c, d| => t.id == "3")
+        .select(|t, b, c, d| => .{ .id = t.id, .two = b.title, .star = c.star, .score = d.score })
+        .to_list();
+    try #expect(one.len == 1
+        and one[0].id == "3"
+        and one[0].two.! == "title3"
+        and one[0].star.! == 3
+        and one[0].score.! == 1.2);
     // query125：左连接和内连接混着；连接的条件里带常量（query126）
-    const mixed = try db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => t.id == c.id).join(db.from(Blog), |t, b, c, d| => c.id == d.id)
-        .where(|t, b, c, d| => t.id == "3" or d.star == 5).order_by_desc(|t, b, c, d| => c.star).select(|t, b, c, d| => .{ .id = t.id, .title = b.title, .star = c.star }).to_list();
+    const mixed = try db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .join(db.from(Blog), |t, b, c| => t.id == c.id)
+        .join(db.from(Blog), |t, b, c, d| => c.id == d.id)
+        .where(|t, b, c, d| => t.id == "3" or d.star == 5)
+        .order_by_desc(|t, b, c, d| => c.star)
+        .select(|t, b, c, d| => .{ .id = t.id, .title = b.title, .star = c.star })
+        .to_list();
     try #expect(mixed.len == 2 and mixed[0].id == "5" and mixed[0].star == 5 and mixed[1].title.! == "title3");
     // query112～120：连接以后聚合，没有行是 null
-    const hit = db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => t.id == c.id).left_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+    const hit = db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .join(db.from(Blog), |t, b, c| => t.id == c.id)
+        .left_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
         .where(|t, b, c, d| => t.id in some).select(|t, b, c, d| => .{ .star = c.star, .last = d.star });
-    try #expect((try hit.select(|x| => x.star).sum()).! == 3 and (try hit.select(|x| => x.last).max()).! == 3 and try hit.count() == 1);
-    const none = db.from(Topic).join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => t.id == c.id).join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+    try #expect((try hit.select(|x| => x.star).sum()).! == 3
+        and (try hit.select(|x| => x.last).max()).! == 3
+        and try hit.count() == 1);
+    const none = db.from(Topic)
+        .join(db.from(Blog), |t, b| => t.id == b.id)
+        .join(db.from(Blog), |t, b, c| => t.id == c.id)
+        .join(db.from(Blog), |t, b, c, d| => t.id == d.id)
         .where(|t, b, c, d| => t.id == "3x").select(|t, b, c, d| => d.star);
     try #expect(try none.sum() == null and try none.min() == null and !try none.any());
     // query121：按连进来的表排序、分页；五张表
-    const page = try db.from(Topic).join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => b.id == c.id).join(db.from(Blog), |t, b, c, d| => c.id == d.id).join(db.from(Topic), |t, b, c, d, e| => d.id == e.id)
-        .where(|t, b, c, d, e| => e.stars >= 100).order_by_desc(|t, b, c, d, e| => d.star).select(|t, b, c, d, e| => .{ .id = t.id, .stars = e.stars, .star = d.star }).skip(1).take(2).to_list();
+    const page = try db.from(Topic)
+        .join(db.from(Blog), |t, b| => t.id == b.id)
+        .join(db.from(Blog), |t, b, c| => b.id == c.id)
+        .join(db.from(Blog), |t, b, c, d| => c.id == d.id)
+        .join(db.from(Topic), |t, b, c, d, e| => d.id == e.id)
+        .where(|t, b, c, d, e| => e.stars >= 100)
+        .order_by_desc(|t, b, c, d, e| => d.star)
+        .select(|t, b, c, d, e| => .{ .id = t.id, .stars = e.stars, .star = d.star })
+        .skip(1)
+        .take(2)
+        .to_list();
     try #expect(page.len == 2 and page[0].star == 98 and page[1].star == 97 and page[0].stars == 198);
     // query122、123：连接以后分组，聚合里用得到每一张表
-    const groups = try db.from(Topic).join(db.from(Blog), |t, b| => t.id == b.id).left_join(db.from(Blog), |t, b, c| => t.id == c.id).left_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
-        .where(|t, b, c, d| => t.id in three).group_by(|t, b, c, d| => t.id).where(|g| => g.count() == 1).order_by_desc(|g| => g.max(|t, b, c, d| => b.star))
-        .select(|g| => .{ .id = g.key, .n = g.count(), .big = g.count(|t, b, c, d| => b.star > 2), .stars = g.sum(|t, b, c, d| => t.stars + b.star), .titles = g.count_distinct(|t, b, c, d| => b.title), .avg = g.avg(|t, b, c, d| => b.star) }).to_list();
-    try #expect(groups.len == 3 and groups[0].id == "5" and groups[0].big == 1 and groups[2].big == 0 and groups[0].stars.! == 110 and groups[1].titles == 1 and groups[2].avg.! == 2);
+    const groups = try db.from(Topic)
+        .join(db.from(Blog), |t, b| => t.id == b.id)
+        .left_join(db.from(Blog), |t, b, c| => t.id == c.id)
+        .left_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+        .where(|t, b, c, d| => t.id in three)
+        .group_by(|t, b, c, d| => t.id)
+        .where(|g| => g.count() == 1)
+        .order_by_desc(|g| => g.max(|t, b, c, d| => b.star))
+        .select(|g| => .{
+            .id = g.key,
+            .n = g.count(),
+            .big = g.count(|t, b, c, d| => b.star > 2),
+            .stars = g.sum(|t, b, c, d| => t.stars + b.star),
+            .titles = g.count_distinct(|t, b, c, d| => b.title),
+            .avg = g.avg(|t, b, c, d| => b.star)
+        })
+        .to_list();
+    try #expect(groups.len == 3
+        and groups[0].id == "5"
+        and groups[0].big == 1
+        and groups[2].big == 0
+        and groups[0].stars.! == 110
+        and groups[1].titles == 1
+        and groups[2].avg.! == 2);
 }
 
 // QueryTest3 剩下的、QueryTest2：条件的各种写法、分组的聚合（去重的也算）、右连接、和子查询比
@@ -342,27 +605,53 @@ fn conditions(db: *const $S, a: mem.Allocator) !void {
     const key: ?[]const u8 = null;
     const title: ?[]const u8 = "title7";
     try #expect(try db.from(Topic).where(|t| => t.id == "3" or t.title.contains("题9")).count() == 12);
-    try #expect(try db.from(Topic).where(|t| => t.id == "1" and (t.title.contains("你好") or t.title == "标题1" or t.create_time <= plus_days(0))).count() == 1);
-    const folded = db.from(Blog).where(|b| => (key == null or b.id.contains(key.!)) and (title == null or b.title.starts_with(title.!)));
+    try #expect(try db.from(Topic)
+        .where(|t| => t.id == "1" and (t.title.contains("你好") or t.title == "标题1" or t.create_time <= plus_days(0)))
+        .count() == 1);
+    const folded = db.from(Blog)
+        .where(|b| => (key == null or b.id.contains(key.!)) and (title == null or b.title.starts_with(title.!)));
     try #expect(try folded.count() == 11 and !(try folded.to_sql()).sql.contains("id LIKE"));
-    try #expect(try db.from(Blog).where(|b| => (key == null or b.id == key) or (key == null or b.title == key)).count() == 100);
+    try #expect(try db.from(Blog)
+        .where(|b| => (key == null or b.id == key) or (key == null or b.title == key))
+        .count() == 100);
     const low: ?DateTime = plus_days(10);
     const high: ?DateTime = null;
     const wanted = [_]i32{ 0, 1 };
-    try #expect(try db.from(Blog).where(|b| => (low == null or b.create_time >= low.!) and (high == null or b.create_time <= high.!) and b.status in wanted).count() == 90);
+    try #expect(try db.from(Blog)
+        .where(|b| => (low == null or b.create_time >= low.!)
+            and (high == null or b.create_time <= high.!)
+            and b.status in wanted)
+        .count() == 90);
     // groupTest10～13：不以它开头、不以它结尾、不包含
-    try #expect(try db.from(Blog).where(|b| => !b.title.starts_with("title1")).count() == 89 and try db.from(Blog).where(|b| => !b.title.ends_with("1")).count() == 90);
+    try #expect(try db.from(Blog).where(|b| => !b.title.starts_with("title1")).count() == 89
+        and try db.from(Blog).where(|b| => !b.title.ends_with("1")).count() == 90);
     try #expect(try db.from(Blog).where(|b| => b.id != "1" and !b.title.contains("5")).count() == 80);
     // testSelfPredicate1：同一行的两列比
-    try #expect(try db.from(Blog).where(|b| => b.score == b.order).count() == 1 and try db.from(Blog).where(|b| => b.score == 1.2 and b.score < b.order).count() == 98 and try db.from(Blog).where(|b| => b.score > b.order).count() == 1);
+    try #expect(try db.from(Blog).where(|b| => b.score == b.order).count() == 1
+        and try db.from(Blog).where(|b| => b.score == 1.2 and b.score < b.order).count() == 98
+        and try db.from(Blog).where(|b| => b.score > b.order).count() == 1);
     // testCaseWhen：一串 if … else if
     const kinds = try db.from(Topic).where(|t| => t.stars < 104).order_by(|t| => t.create_time).then_by(|t| => t.id)
-        .select(|t| => if (t.title == "标题0" and t.stars >= 1) "first1" else if (t.title == "标题1") "first2" else if (t.title == "标题2") "first3" else "firstEnd").to_list();
-    try #expect(kinds.len == 4 and kinds[0] == "first1" and kinds[1] == "first2" and kinds[2] == "first3" and kinds[3] == "firstEnd");
+        .select(|t| => if (t.title == "标题0" and t.stars >= 1) "first1"
+            else if (t.title == "标题1") "first2"
+            else if (t.title == "标题2") "first3"
+            else "firstEnd")
+        .to_list();
+    try #expect(kinds.len == 4
+        and kinds[0] == "first1"
+        and kinds[1] == "first2"
+        and kinds[2] == "first3"
+        and kinds[3] == "firstEnd");
     // query1231、query1232：和子查询的结果比
-    try #expect((try db.from(Topic).where(|t| => t.create_time == db.from(Topic).max(|x| => x.create_time)).select(|t| => t.id).to_list())[0] == "99");
+    try #expect((try db.from(Topic)
+        .where(|t| => t.create_time == db.from(Topic).max(|x| => x.create_time))
+        .select(|t| => t.id)
+        .to_list())[0] == "99");
     // testSelectAs1、nativePage5：列和值算出来的
-    try #expect((try db.from(Blog).where(|b| => b.id == "1").select(|b| => .{ .left = 100 - b.star, .text = fmt.alloc_print(a, $"MySQL5.7-{b.id}") }).to_list())[0].text == "MySQL5.7-1");
+    try #expect((try db.from(Blog)
+        .where(|b| => b.id == "1")
+        .select(|b| => .{ .left = 100 - b.star, .text = fmt.alloc_print(a, $"MySQL5.7-{b.id}") })
+        .to_list())[0].text == "MySQL5.7-1");
     // query9：一行一行地读
     var seen: i32 = 0;
     for b in try db.from(Blog).order_by(|b| => b.create_time).to_list() {
@@ -385,25 +674,53 @@ fn group_totals(db: *const $S) !void {
         .publish = g.max(|b| => b.publish_time),
         .least = g.min(|b| => b.order),
     }).to_list();
-    try #expect(groups.len == 2 and groups[0].n == 34 and groups[1].n == 66 and groups[0].stars.! == 1683 and groups[1].stars.! == 3267);
-    try #expect(groups[1].score.! == 79.2 and groups[0].once.! == 1.2 and groups[1].once.! == 1.2 and groups[1].mean.! == 1.5 and groups[0].kinds == 1 and groups[1].kinds == 2);
-    try #expect(groups[0].last.!.to_unix() == plus_days(99).to_unix() and groups[0].publish == null and groups[0].least.! == 0 and groups[1].least.! == 1.2);
+    try #expect(groups.len == 2
+        and groups[0].n == 34
+        and groups[1].n == 66
+        and groups[0].stars.! == 1683
+        and groups[1].stars.! == 3267);
+    try #expect(groups[1].score.! == 79.2
+        and groups[0].once.! == 1.2
+        and groups[1].once.! == 1.2
+        and groups[1].mean.! == 1.5
+        and groups[0].kinds == 1
+        and groups[1].kinds == 2);
+    try #expect(groups[0].last.!.to_unix() == plus_days(99).to_unix()
+        and groups[0].publish == null
+        and groups[0].least.! == 0
+        and groups[1].least.! == 1.2);
     // query118、query123：右连接；分组以后只要键、去重
-    const right = db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => t.id == c.id).right_join(db.from(Blog), |t, b, c, d| => t.id == d.id);
+    const right = db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .join(db.from(Blog), |t, b, c| => t.id == c.id)
+        .right_join(db.from(Blog), |t, b, c, d| => t.id == d.id);
     try #expect(try right.count() == 100);
     const three = [_][]const u8{ "3", "2", "5" };
-    const ids = try db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).join(db.from(Blog), |t, b, c| => t.id == c.id).right_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
-        .where(|t, b, c, d| => d.id in three).group_by(|t, b, c, d| => d.id).order_by(|g| => g.key).select(|g| => .{ .id = g.key, .sum = g.sum_distinct(|t, b, c, d| => d.star) }).take(10).to_list();
+    const ids = try db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .join(db.from(Blog), |t, b, c| => t.id == c.id)
+        .right_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+        .where(|t, b, c, d| => d.id in three)
+        .group_by(|t, b, c, d| => d.id)
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .id = g.key, .sum = g.sum_distinct(|t, b, c, d| => d.star) })
+        .take(10)
+        .to_list();
     try #expect(ids.len == 3 and ids[0].id == "2" and ids[2].id == "5" and ids[2].sum.! == 5);
 }
 
 // UpdateTest：按条件改、值是表达式、只改变了的、只写空的 / 不空的、改到的行数、批量。最后跑（会改数据）
 fn updates(db: *const $S, a: mem.Allocator) !void {
     // updateTest1、updateTest2
-    try #expect(try db.from(Topic).where(|t| => t.id == "2").set(.{ .stars = 12 as i32 }) == 1 and (try db.find_or_error(Topic, "2")).stars == 12);
-    try #expect(try db.from(Topic).where(|t| => t.id == "2" and t.title == "2c").set(.{ .stars = 13 as i32 }) == 0 and try db.from(Topic).where(|t| => t.id == "2x").set(.{ .stars = 12 as i32 }) == 0);
+    try #expect(try db.from(Topic).where(|t| => t.id == "2").set(.{ .stars = 12 as i32 }) == 1
+        and (try db.find_or_error(Topic, "2")).stars == 12);
+    try #expect(try db.from(Topic).where(|t| => t.id == "2" and t.title == "2c").set(.{ .stars = 13 as i32 }) == 0
+        and try db.from(Topic).where(|t| => t.id == "2x").set(.{ .stars = 12 as i32 }) == 0);
     // updateTest3：列改成另一列的文字；updateTest4：在原来的值上加减
-    try #expect(try db.from(Topic).where(|t| => t.id == "3").select(|t| => .{ .title = fmt.alloc_print(a, $"{t.stars}") }).update() == 1);
+    try #expect(try db.from(Topic)
+        .where(|t| => t.id == "3")
+        .select(|t| => .{ .title = fmt.alloc_print(a, $"{t.stars}") })
+        .update() == 1);
     try #expect((try db.find_or_error(Topic, "3")).title.! == "103");
     _ = try db.from(Topic).where(|t| => t.id == "5").set(.{ .stars = 2 as i32 });
     _ = try db.from(Topic).where(|t| => t.id == "5").select(|t| => .{ .stars = t.stars + 1 }).update();
@@ -414,7 +731,8 @@ fn updates(db: *const $S, a: mem.Allocator) !void {
     const before = try db.find_or_error(Topic, "7");
     var after = before;
     after.title = "test123";
-    try #expect(try (try db.update(Topic).changes(before, after)).execute() == 1 and (try db.find_or_error(Topic, "7")).title.! == "test123");
+    try #expect(try (try db.update(Topic).changes(before, after)).execute() == 1
+        and (try db.find_or_error(Topic, "7")).title.! == "test123");
     try #expect(try (try db.update(Topic).changes(after, after)).execute() == 0);
     // updateTest8、updateTest9：只写空的、只写不空的
     const no_title: ?[]const u8 = null;
@@ -431,17 +749,26 @@ fn updates(db: *const $S, a: mem.Allocator) !void {
     const cleared = try db.find_or_error(Topic, "9");
     try #expect(cleared.title == null and cleared.stars == 77);
     // updateTest10：改到的行数不对就报错
-    if (db.from(Topic).where(|t| => t.id == "nope").expect_rows(1).set(.{ .stars = 12 as i32 })) |_| try #expect(false) else |e| try #expect(e == error.unexpected_rows);
+    if (db.from(Topic).where(|t| => t.id == "nope").expect_rows(1).set(.{ .stars = 12 as i32 })) |_| try #expect(false)
+    else |e| try #expect(e == error.unexpected_rows);
     // updateTest12：只写一列，再带上别的条件
     const old = try db.find_or_error(Topic, "15");
-    try #expect(try db.from(Topic).where(|t| => t.id == old.id and t.stars == old.stars).set(.{ .create_time = begin }) == 1);
+    try #expect(try db.from(Topic)
+        .where(|t| => t.id == old.id and t.stars == old.stars)
+        .set(.{ .create_time = begin }) == 1);
     try #expect(try db.from(Topic).where(|t| => t.id == old.id and t.stars == 0).set(.{ .create_time = begin }) == 0);
     // updateTestBatch：一批都不在的行，一行也没改；updateTestBatch1：只写一列
     var many: [100]Topic = undefined;
-    for *t, i in &many, [0..) { t.* = .{ .id = fmt.alloc_print(a, $"1234567890x{i}"), .stars = 1, .title = "x", .create_time = begin }; }
-    try #expect(try db.update(Topic).entities(&many).execute() == 0 and try db.update(Topic).entities(&many).only(&.{ .stars }).execute() == 0);
+    for *t, i in &many, [0..) {
+        t.* = .{ .id = fmt.alloc_print(a, $"1234567890x{i}"), .stars = 1, .title = "x", .create_time = begin };
+    }
+    try #expect(try db.update(Topic).entities(&many).execute() == 0
+        and try db.update(Topic).entities(&many).only(&.{ .stars }).execute() == 0);
     // updateSetFuncTest1 … 3：值里套函数
-    _ = try db.from(Blog).where(|b| => b.id == "20").select(|b| => .{ .title = fmt.alloc_print(a, $"{b.title[1..4]}{b.id.to_upper_ascii(a)}-x") }).update();
+    _ = try db.from(Blog)
+        .where(|b| => b.id == "20")
+        .select(|b| => .{ .title = fmt.alloc_print(a, $"{b.title[1..4]}{b.id.to_upper_ascii(a)}-x") })
+        .update();
     try #expect((try db.find_or_error(Blog, "20")).title == "itl20-x");
     // updateEntityWhere：逻辑删除了的不改
     _ = try db.from(Blog).where(|b| => b.id == "21").delete();

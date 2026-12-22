@@ -69,7 +69,8 @@ pub fn keys_cond(a: mem.Allocator, table: []const u8, cols: []const []const u8, 
     if (cols.len == 1) {
         const items = mem.alloc(a, Expr, rows.len);
         for r, i in rows, [0..) { items[i] = .{ .value = r[0] }; }
-        return if (rows.len == 1) bin(a, .eq, col_at(table, cols[0]), items[0]) else in_list(a, col_at(table, cols[0]), items, false);
+        return if (rows.len == 1) bin(a, .eq, col_at(table, cols[0]), items[0])
+            else in_list(a, col_at(table, cols[0]), items, false);
     }
     var any: ?Expr = null;
     for r in rows {
@@ -165,7 +166,13 @@ pub const FrameBound = struct { kind: BoundKind = .current_row, n: u32 = 0 };
 pub const Frame = struct { kind: FrameKind = .none, from: FrameBound = .{}, to: FrameBound = .{} };
 
 /// 窗口函数：函数的模板（@SqlFn）和它的参数、分区、排序、框
-pub const Window = struct { sql: SqlFn, args: []const Expr = &.{}, partition: []const Expr = &.{}, order: []const Order = &.{}, frame: Frame = .{} };
+pub const Window = struct {
+    sql: SqlFn,
+    args: []const Expr = &.{},
+    partition: []const Expr = &.{},
+    order: []const Order = &.{},
+    frame: Frame = .{}
+};
 
 /// 拦截器的占位：这张表（别名）是哪个实体、哪种语句
 pub const Hook = struct {
@@ -181,7 +188,14 @@ pub const Hook = struct {
 /// date_text（query.dates.format）：第二个参数是格式（编译期的文字），渲染时换成方言的写法
 /// 日期截断（query.dates）：trunc_* 是 Date → Date，ts_trunc_* 是 DateTime → DateTime
 /// 日期的：year … second 取一部分（Date / DateTime 的同名字段），add_days(d, n)、to_days(d)（1970-01-01 起的天数）同 std.core.time.Date 的方法
-pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, day_of_year, weekday, substr, concat, sqrt, floor, ceil, round, exp, ln, log2, log10, sin, cos, tan, asin, acos, atan, power, atan2, trunc_num, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter, ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, date_text, collate, count, sum, min, max, avg, count_distinct, sum_distinct, avg_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal }; // cast_*：查询里的 x as 类型
+pub const Func = enum {
+    lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour,
+    minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, day_of_year,
+    weekday, substr, concat, sqrt, floor, ceil, round, exp, ln, log2, log10, sin, cos, tan, asin, acos, atan, power,
+    atan2, trunc_num, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter,
+    ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, date_text, collate, count, sum, min, max, avg,
+    count_distinct, sum_distinct, avg_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal
+}; // cast_*：查询里的 x as 类型
 
 pub const Call = struct { func: Func, args: []const Expr, native: ?SqlFn = null }; // native：@SqlFn 的函数，func 不用
 
@@ -192,7 +206,15 @@ pub const InList = struct { expr: Expr, items: []const Expr, negate: bool = fals
 /// x LIKE ? ESCAPE '\'：pattern 是已经转义好的文本（用 like_pattern / starts_with 这些造）
 /// LIKE：pattern 是拼好的模式；param 不空时模式是第 param 个参数的文本转义以后前后按 pre / post 加 %（渲染时才有值；值是 null 时整个是 NULL）
 /// pat 不空时模式是这个表达式（列：c.path.starts_with(d.path)），前后按 pre / post 用方言的拼接加 %；值里的 % _ 不转义
-pub const Like = struct { expr: Expr, pattern: []const u8 = "", negate: bool = false, param: ?u32 = null, pre: bool = false, post: bool = false, pat: ?Expr = null };
+pub const Like = struct {
+    expr: Expr,
+    pattern: []const u8 = "",
+    negate: bool = false,
+    param: ?u32 = null,
+    pre: bool = false,
+    post: bool = false,
+    pat: ?Expr = null
+};
 
 pub const Exists = struct { sel: Select, negate: bool = false };
 
@@ -200,7 +222,13 @@ pub const JoinKind = enum { inner, left, right, full };
 
 pub const Join = struct { kind: JoinKind, table: TableRef, on: Expr };
 
-pub const SelectItem = struct { expr: Expr, alias: []const u8 = "", enc: ?EncCol = null, json: bool = false, array: bool = false }; // array：数组列（读出后拆开）；enc：@Encrypted 的列（读出后解密）；json：JSON 列（读出后解析成字段的类型）
+pub const SelectItem = struct {
+    expr: Expr,
+    alias: []const u8 = "",
+    enc: ?EncCol = null,
+    json: bool = false,
+    array: bool = false
+}; // array：数组列（读出后拆开）；enc：@Encrypted 的列（读出后解密）；json：JSON 列（读出后解析成字段的类型）
 
 pub const Order = struct { expr: Expr, desc: bool = false };
 
@@ -253,16 +281,38 @@ pub const LockMode = enum { none, update, update_nowait, update_skip_locked, sha
 
 /// 写入：INSERT 一条语句多行（行里每个值是 Expr：参数、函数、默认值……）
 /// rows 里的值可以是 Expr.db_default（用库里的默认值）
-pub const Insert = struct { table: []const u8, columns: []const []const u8, rows: []const []const Expr, ic: ?*const Active = null, max_packet: usize = 0 }; // ic：会话上换的表名；max_packet：一条语句大约最多几个字节（0 是照方言的）
+pub const Insert = struct {
+    table: []const u8,
+    columns: []const []const u8,
+    rows: []const []const Expr,
+    ic: ?*const Active = null,
+    max_packet: usize = 0
+}; // ic：会话上换的表名；max_packet：一条语句大约最多几个字节（0 是照方言的）
 
 pub const Assign = struct { column: []const u8, value: Expr };
 
 /// UPDATE … FROM（改的条件要连别的表时）：from 的表和它的连接
 pub const FromClause = struct { table: TableRef, joins: []const Join = &.{} };
 
-pub const Update = struct { table: TableRef, sets: []const Assign, from: ?FromClause = null, where: ?Expr = null, bound: []const Value = &.{}, subs: []const Select = &.{}, slots: []const TableAt = &.{}, ic: ?*const Active = null };
+pub const Update = struct {
+    table: TableRef,
+    sets: []const Assign,
+    from: ?FromClause = null,
+    where: ?Expr = null,
+    bound: []const Value = &.{},
+    subs: []const Select = &.{},
+    slots: []const TableAt = &.{},
+    ic: ?*const Active = null
+};
 
-pub const Delete = struct { table: TableRef, where: ?Expr = null, bound: []const Value = &.{}, subs: []const Select = &.{}, slots: []const TableAt = &.{}, ic: ?*const Active = null }; // bound、subs、slots：同 Select 的
+pub const Delete = struct {
+    table: TableRef,
+    where: ?Expr = null,
+    bound: []const Value = &.{},
+    subs: []const Select = &.{},
+    slots: []const TableAt = &.{},
+    ic: ?*const Active = null
+}; // bound、subs、slots：同 Select 的
 
 // ---------------------------------------------------------------- 构造的小帮手（节点放在分配器里）
 

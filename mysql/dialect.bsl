@@ -44,8 +44,10 @@ fn func_name(f: Func) ?[]const u8 {
         .atan2 => "atan2",
         .log2 => "log2",
         .trunc_num => null, // func_sql：TRUNCATE(x, 0)
-        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
-        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text, .collate => null, // 日期截断：func_sql 的模板
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months,
+        .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
+        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter,
+        .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text, .collate => null, // 日期截断：func_sql 的模板
     };
 }
 

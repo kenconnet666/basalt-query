@@ -19,7 +19,14 @@ import query_sqlite;
 import query_postgres;
 import query_mysql;
 
-const Url = struct { scheme: []const u8, user: []const u8 = "", password: []const u8 = "", host: []const u8 = "127.0.0.1", port: u16 = 0, path: []const u8 = "" };
+const Url = struct {
+    scheme: []const u8,
+    user: []const u8 = "",
+    password: []const u8 = "",
+    host: []const u8 = "127.0.0.1",
+    port: u16 = 0,
+    path: []const u8 = ""
+};
 
 fn parse_url(s: []const u8) ?Url {
     if (starts(s, "sqlite:")) return .{ .scheme = "sqlite", .path = s[7..] };
@@ -135,17 +142,37 @@ fn run_db(a: mem.Allocator, u: Url, files: []const migrate.Migration, opts: migr
         var db = try sqlite.Db.open(c.dupe_z(a, u.path));
         defer db.close();
         var m = query_sqlite.Migrator{ .a = a, .db = &db };
-        return report(if (up) try migrate.up(query_sqlite.Migrator, a, &m, files, opts) else try migrate.status(query_sqlite.Migrator, a, &m, files, opts), up);
+        return report(
+            if (up) try migrate.up(query_sqlite.Migrator, a, &m, files, opts)
+                else try migrate.status(query_sqlite.Migrator, a, &m, files, opts),
+            up
+        );
     }
     const addr = io.Address.parse(fmt.alloc_print(a, $"{u.host}:{u.port}")) ?? return error.bad_address;
     if (u.scheme == "postgres") {
-        var conn = try postgres.Conn.connect(a, io.blocking(), addr, .{ .user = u.user, .password = u.password, .database = u.path });
+        var conn = try postgres.Conn.connect(a, io.blocking(), addr, .{
+            .user = u.user,
+            .password = u.password,
+            .database = u.path
+        });
         defer conn.close();
         var m = query_postgres.Migrator{ .a = a, .conn = &conn };
-        return report(if (up) try migrate.up(query_postgres.Migrator, a, &m, files, opts) else try migrate.status(query_postgres.Migrator, a, &m, files, opts), up);
+        return report(
+            if (up) try migrate.up(query_postgres.Migrator, a, &m, files, opts)
+                else try migrate.status(query_postgres.Migrator, a, &m, files, opts),
+            up
+        );
     }
-    var conn = try mysql.Conn.connect(a, io.blocking(), addr, .{ .user = u.user, .password = u.password, .database = u.path });
+    var conn = try mysql.Conn.connect(a, io.blocking(), addr, .{
+        .user = u.user,
+        .password = u.password,
+        .database = u.path
+    });
     defer conn.close();
     var m = query_mysql.Migrator{ .a = a, .conn = &conn };
-    return report(if (up) try migrate.up(query_mysql.Migrator, a, &m, files, opts) else try migrate.status(query_mysql.Migrator, a, &m, files, opts), up);
+    return report(
+        if (up) try migrate.up(query_mysql.Migrator, a, &m, files, opts)
+            else try migrate.status(query_mysql.Migrator, a, &m, files, opts),
+        up
+    );
 }

@@ -47,13 +47,31 @@ pub const Options = struct {
 };
 
 pub fn belongs_to(Target: type, o: Options) Relation {
-    return .{ .kind = .belongs_to, .target = Target, .from = o.from, .to = o.to, .skip_interceptors = o.skip_interceptors };
+    return .{
+        .kind = .belongs_to,
+        .target = Target,
+        .from = o.from,
+        .to = o.to,
+        .skip_interceptors = o.skip_interceptors
+    };
 }
 
 pub fn has_one(Target: type, o: Options) Relation {
-    return .{ .kind = .has_one, .target = Target, .from = o.from, .to = o.to, .skip_interceptors = o.skip_interceptors };
+    return .{
+        .kind = .has_one,
+        .target = Target,
+        .from = o.from,
+        .to = o.to,
+        .skip_interceptors = o.skip_interceptors
+    };
 }
 
 pub fn has_many(Target: type, o: Options) Relation {
-    return .{ .kind = .has_many, .target = Target, .from = o.from, .to = o.to, .skip_interceptors = o.skip_interceptors };
+    return .{
+        .kind = .has_many,
+        .target = Target,
+        .from = o.from,
+        .to = o.to,
+        .skip_interceptors = o.skip_interceptors
+    };
 }

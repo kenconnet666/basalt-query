@@ -64,28 +64,60 @@ pub fn one_on(T: type, cond: $F) Relation {
 /// 多对一（`.from`：我这边的外键，对方默认是主键）或一对一（`.to`：对方指向我的外键）
 pub fn one(T: type, o: $O) Relation {
     const req = if (comptime #has_field(O, "required")) o.required else false;
-    if (comptime #has_field(O, "from")) return .{ .kind = .belongs_to, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .skip_interceptors = skips_of(o), .required = req };
-    if (comptime #has_field(O, "to")) return .{ .kind = .has_one, .target = T, .to = names_of(o, "to"), .skip_interceptors = skips_of(o) };
+    if (comptime #has_field(O, "from"))
+        return .{
+            .kind = .belongs_to,
+            .target = T,
+            .from = names_of(o, "from"),
+            .to = names_of(o, "to"),
+            .skip_interceptors = skips_of(o),
+            .required = req
+        };
+    if (comptime #has_field(O, "to"))
+        return .{ .kind = .has_one, .target = T, .to = names_of(o, "to"), .skip_interceptors = skips_of(o) };
     #compile_error("query.one needs .from (my foreign key: many-to-one) or .to (its foreign key to me: one-to-one)");
 }
 
 /// 一对多（`.to`：对方指向我的外键；`.from` 默认是我的主键）
 pub fn many(T: type, o: $O) Relation {
     if (comptime !#has_field(O, "to")) #compile_error("query.many needs .to: the target's foreign key to me");
-    return .{ .kind = .has_many, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .skip_interceptors = skips_of(o) };
+    return .{
+        .kind = .has_many,
+        .target = T,
+        .from = names_of(o, "from"),
+        .to = names_of(o, "to"),
+        .skip_interceptors = skips_of(o)
+    };
 }
 
 /// 多对多：经中间表（也是个实体）；through_from 指向我、through_to 指向对方
 pub fn many_to_many(T: type, o: $O) Relation {
     if (comptime !#has_field(O, "through")) #compile_error("query.many_to_many needs .through: the link entity");
-    return .{ .kind = .many_to_many, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .through = o.through, .through_from = names_of(o, "through_from"), .through_to = names_of(o, "through_to"), .skip_interceptors = skips_of(o) };
+    return .{
+        .kind = .many_to_many,
+        .target = T,
+        .from = names_of(o, "from"),
+        .to = names_of(o, "to"),
+        .through = o.through,
+        .through_from = names_of(o, "through_from"),
+        .through_to = names_of(o, "through_to"),
+        .skip_interceptors = skips_of(o)
+    };
 }
 
 /// 一对多里挑一行当一对一读（对照 easy-query 的 oneOfMany）：按 order_by 排序取第一行（descending 倒着排）
 pub fn one_of_many(T: type, o: $O) Relation {
     if (comptime !#has_field(O, "to")) #compile_error("query.one_of_many needs .to: the target's foreign key to me");
     const desc = if (comptime #has_field(O, "descending")) o.descending else false;
-    return .{ .kind = .one_of_many, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .order_by = names_of(o, "order_by"), .descending = desc, .skip_interceptors = skips_of(o) };
+    return .{
+        .kind = .one_of_many,
+        .target = T,
+        .from = names_of(o, "from"),
+        .to = names_of(o, "to"),
+        .order_by = names_of(o, "order_by"),
+        .descending = desc,
+        .skip_interceptors = skips_of(o)
+    };
 }
 
 // 选项里 field 那一项的列名：没写给空的，枚举字面量给一个，Keys 给几个；一串字符串（&.{"user_id"}，旧写法）照原样
@@ -125,7 +157,8 @@ pub fn Merge(A: type, B: type) type {
     comptime {
         for fa in #fields(#TypeOf(A.graph)) {
             for fb in #fields(#TypeOf(B.graph)) {
-                if (fa.name == fb.name) #compile_error("query.Merge: '" ++ fa.name ++ "' has relations in both schemas; keep them in one");
+                if (fa.name == fb.name)
+                    #compile_error("query.Merge: '" ++ fa.name ++ "' has relations in both schemas; keep them in one");
             }
         }
     }

@@ -330,16 +330,39 @@ test "按时间：表名跨年、第一张以前和最后一张以后；范围�
     const a = arena.allocator();
     const s = by_month("k", .{ .year = 2024, .month = 11, .day = 9 }).until(last_day);
     const all = shard_tables(a, s, "t");
-    try #expect(all.len == 4 and all[0] == "t_202411" and all[1] == "t_202412" and all[2] == "t_202501" and all[3] == "t_202502");
-    if (shard_table(a, s, "t", .{ .date = .{ .year = 2024, .month = 10, .day = 31 } })) |_| try #expect(false) else |e| try #expect(e == error.no_shard_table);
-    try is(try shard_table(a, by_day("k", .{ .year = 2024, .month = 1, .day = 1 }).until(last_day), "t", .{ .date = .{ .year = 2024, .month = 2, .day = 29 } }), "t_20240229");
-    try is(try shard_table(a, by_year("k", .{ .year = 2024, .month = 1, .day = 1 }).until(last_day), "t", .{ .date = last_day() }), "t_2025");
+    try #expect(all.len == 4
+        and all[0] == "t_202411"
+        and all[1] == "t_202412"
+        and all[2] == "t_202501"
+        and all[3] == "t_202502");
+    if (shard_table(a, s, "t", .{ .date = .{ .year = 2024, .month = 10, .day = 31 } })) |_| try #expect(false)
+    else |e| try #expect(e == error.no_shard_table);
+    try is(
+        try shard_table(a, by_day("k", .{ .year = 2024, .month = 1, .day = 1 }).until(last_day), "t", .{ .date = .{
+            .year = 2024,
+            .month = 2,
+            .day = 29
+        } }),
+        "t_20240229"
+    );
+    try is(
+        try shard_table(
+            a,
+            by_year("k", .{ .year = 2024, .month = 1, .day = 1 }).until(last_day),
+            "t",
+            .{ .date = last_day() }
+        ),
+        "t_2025"
+    );
     const key = col_of("x", "k");
     const dec1 = Expr{ .value = .{ .date = .{ .year = 2024, .month = 12, .day = 1 } } };
     const jan1 = Expr{ .value = .{ .date = .{ .year = 2025, .month = 1, .day = 1 } } };
     const ge = bin(a, .ge, key, dec1);
     try #expect(pruned(a, s, ge).len == 3 and pruned(a, s, bin(a, .and_, ge, bin(a, .lt, key, jan1))).len == 1); // 不含 1 月 1 日
-    try #expect(pruned(a, s, bin(a, .and_, ge, bin(a, .le, key, jan1))).len == 2 and pruned(a, s, bin(a, .gt, jan1, key)).len == 2); // 反过来写的一样
-    try #expect(pruned(a, s, bin(a, .and_, ge, in_list(a, key, &.{ dec1, jan1 }, false))).len == 2 and pruned(a, s, in_list(a, key, &.{dec1}, true)).len == 4);
-    try #expect(pruned(a, s, bin(a, .or_, ge, bin(a, .lt, key, jan1))).len == 4 and pruned(a, s, bin(a, .eq, col_of("y", "k"), dec1)).len == 4);
+    try #expect(pruned(a, s, bin(a, .and_, ge, bin(a, .le, key, jan1))).len == 2
+        and pruned(a, s, bin(a, .gt, jan1, key)).len == 2); // 反过来写的一样
+    try #expect(pruned(a, s, bin(a, .and_, ge, in_list(a, key, &.{ dec1, jan1 }, false))).len == 2
+        and pruned(a, s, in_list(a, key, &.{dec1}, true)).len == 4);
+    try #expect(pruned(a, s, bin(a, .or_, ge, bin(a, .lt, key, jan1))).len == 4
+        and pruned(a, s, bin(a, .eq, col_of("y", "k"), dec1)).len == 4);
 }

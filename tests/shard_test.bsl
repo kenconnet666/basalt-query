@@ -8,21 +8,26 @@ import std.core.time.{Date, DateTime};
 import query;
 import query.{col};
 
-const ShardLog = query.Entity(query.table("t_shard_log").sharding(query.by_mod("user_id", 3)).indexes(&.{.{ .name = "ix_shard_msg", .columns = &.{"msg"} }}).fields(.{
-    .id = col.bigint().pk(),
-    .user_id = col.bigint(),
-    .msg = col.text().length(50),
-}));
+const ShardLog = query.Entity(query.table("t_shard_log")
+    .sharding(query.by_mod("user_id", 3))
+    .indexes(&.{.{ .name = "ix_shard_msg", .columns = &.{"msg"} }})
+    .fields(.{
+        .id = col.bigint().pk(),
+        .user_id = col.bigint(),
+        .msg = col.text().length(50),
+    }));
 
 fn mid_march() Date {
     return .{ .year = 2026, .month = 3, .day = 15 };
 }
 
-const ShardOrder = query.Entity(query.table("t_shard_order").sharding(query.by_month("at", .{ .year = 2026, .month = 1, .day = 1 }).until(mid_march)).fields(.{
-    .id = col.bigint().pk(),
-    .at = col.datetime(),
-    .amount = col.bigint(),
-}));
+const ShardOrder = query.Entity(query.table("t_shard_order")
+    .sharding(query.by_month("at", .{ .year = 2026, .month = 1, .day = 1 }).until(mid_march))
+    .fields(.{
+        .id = col.bigint().pk(),
+        .at = col.datetime(),
+        .amount = col.bigint(),
+    }));
 
 // 两个用例并行跑，各用各的表
 const ModApp = query.Schema(.{ShardLog}, .{});
@@ -55,7 +60,9 @@ fn mod_case(D: type) !void {
     try db.create_tables(.{});
     try #expect((try db.plan_sync(.{})).statements.len == 0); // 三张表都在
     var rows: [6]ShardLog = undefined;
-    for *r, i in &rows, [1..) { r.* = .{ .id = i as i64, .user_id = i as i64, .msg = if (i % 2 == 0) "even" else "odd" }; }
+    for *r, i in &rows, [1..) {
+        r.* = .{ .id = i as i64, .user_id = i as i64, .msg = if (i % 2 == 0) "even" else "odd" };
+    }
     try #expect(try db.insert(ShardLog).values(&rows).execute() == 6);
     try #expect((try db.sql_query("select count(*) from t_shard_log_0", .{}, i64))[0] == 2); // 3、6
     // 等于：只查一张；IN：两张
@@ -71,7 +78,11 @@ fn mod_case(D: type) !void {
     try #expect(try db.from(ShardLog).count() == 6);
     const page = try db.from(ShardLog).order_by_desc(|l| => l.id).page(2, 4);
     try #expect(page.total == 6 and page.rows.len == 2 and page.rows[0].id == 2 and page.rows[1].id == 1);
-    const groups = try db.from(ShardLog).group_by(|l| => l.msg).order_by(|g| => g.key).select(|g| => .{ .msg = g.key, .n = g.count() }).to_list();
+    const groups = try db.from(ShardLog)
+        .group_by(|l| => l.msg)
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .msg = g.key, .n = g.count() })
+        .to_list();
     try #expect(groups.len == 2 and groups[0].msg == "even" and groups[0].n == 3);
     // 按主键（不是分片键）：全部表里找；按行改、删从行里取分片键
     var row = try db.find_or_error(ShardLog, 5);
@@ -81,7 +92,8 @@ fn mod_case(D: type) !void {
     try #expect(try db.update(ShardLog).entities(&rows).execute() == 6);
     try #expect(try db.from(ShardLog).where(|l| => l.msg == "all").count() == 6);
     try #expect(try db.delete(ShardLog).entity(rows[0]).execute() == 1);
-    try #expect(try db.insert(ShardLog).values(&rows).on_conflict(.{}).execute() >= 1 and try db.from(ShardLog).count() == 6);
+    try #expect(try db.insert(ShardLog).values(&rows).on_conflict(.{}).execute() >= 1
+        and try db.from(ShardLog).count() == 6);
     // 点名一张
     try #expect(try db.from(ShardLog).as_table("t_shard_log_2").count() == 2);
     // 事务里锁一行
@@ -90,7 +102,9 @@ fn mod_case(D: type) !void {
     try #expect(try tx.lock(ShardLog, 5) and !try tx.lock(ShardLog, 50));
     tx.rollback();
     // 条件里再读同一个实体：读的是全部的表
-    try #expect(try db.from(ShardLog).where(|l| => l.user_id == 1 and db.from(ShardLog).any(|x| => x.id == 6)).set(.{ .msg = "saw six" }) == 1);
+    try #expect(try db.from(ShardLog)
+        .where(|l| => l.user_id == 1 and db.from(ShardLog).any(|x| => x.id == 6))
+        .set(.{ .msg = "saw six" }) == 1);
     try db.drop_tables();
 }
 
@@ -121,15 +135,21 @@ fn month_case(D: type) !void {
     // 分片键落在没有表的月份：查不到，不报错；插进去报错
     const july = day(7, 1);
     try #expect(try db.from(ShardOrder).where(|o| => o.at == july).count() == 0);
-    if (db.insert(ShardOrder).value(.{ .id = 9, .at = july, .amount = 1 }).execute()) |_| try #expect(false) else |e| try #expect(e == error.no_shard_table);
+    if (db.insert(ShardOrder).value(.{ .id = 9, .at = july, .amount = 1 }).execute()) |_| try #expect(false)
+    else |e| try #expect(e == error.no_shard_table);
     // 按条件改、删：只碰裁剪出的表，行数合计
-    try #expect(try db.from(ShardOrder).where(|o| => o.at >= from).select(|o| => .{ .amount = o.amount + 1 }).update() == 3);
+    try #expect(try db.from(ShardOrder)
+        .where(|o| => o.at >= from)
+        .select(|o| => .{ .amount = o.amount + 1 })
+        .update() == 3);
     try #expect((try db.from(ShardOrder).select(|o| => o.amount).sum()).! == 103);
     try #expect(try db.from(ShardOrder).where(|o| => o.amount > 20).delete() == 3);
     try #expect(try db.from(ShardOrder).count() == 1);
     // 连接、关系：另一边也分了表
     _ = try db.insert(ShardNote).value(.{ .id = 1, .user_id = 7, .msg = "a" }).execute();
-    const joined = try db.from(ShardNote).select(|l| => .{ .msg = l.msg, .n = l.orders.count(), .ids = l.orders.select(|o| => o.id) }).to_list();
+    const joined = try db.from(ShardNote)
+        .select(|l| => .{ .msg = l.msg, .n = l.orders.count(), .ids = l.orders.select(|o| => o.id) })
+        .to_list();
     try #expect(joined.len == 1 and joined[0].n == 1 and joined[0].ids.items.len == 1 and joined[0].ids.items[0] == 1);
     try db.drop_tables();
 }

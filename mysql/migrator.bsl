@@ -25,15 +25,36 @@ pub const Migrator = struct {
     }
 
     pub fn ensure_history(self: *Migrator) !void {
-        try self.exec(fmt.alloc_print(self.a, $"create table if not exists {self.history}(id bigint primary key auto_increment, kind varchar(1) not null, version bigint not null, description varchar(255) not null, checksum varchar(64) not null, applied_at timestamp not null default current_timestamp, duration_ms bigint not null, success boolean not null)"));
+        try self.exec(fmt.alloc_print(
+            self.a,
+            $"create table if not exists {self.history}(id bigint primary key auto_increment, kind varchar(1) not null, version bigint not null, description varchar(255) not null, checksum varchar(64) not null, applied_at timestamp not null default current_timestamp, duration_ms bigint not null, success boolean not null)"
+        ));
     }
 
     pub fn applied(self: *Migrator, a: mem.Allocator) ![]Applied {
-        const Row = struct { kind: []const u8, version: i64, description: []const u8, checksum: []const u8, success: bool };
-        const rows = try sql.all(a, self.conn, fmt.alloc_print(a, $"select kind, version, description, checksum, success from {self.history} order by id"), &.{}, Row);
+        const Row = struct {
+            kind: []const u8,
+            version: i64,
+            description: []const u8,
+            checksum: []const u8,
+            success: bool
+        };
+        const rows = try sql.all(
+            a,
+            self.conn,
+            fmt.alloc_print(a, $"select kind, version, description, checksum, success from {self.history} order by id"),
+            &.{},
+            Row
+        );
         const out = mem.alloc(a, Applied, rows.len);
         for r, i in rows, [0..) {
-            out[i] = .{ .kind = if (r.kind == "R") .repeatable else .versioned, .version = r.version as u64, .description = r.description, .checksum = undefined, .success = r.success };
+            out[i] = .{
+                .kind = if (r.kind == "R") .repeatable else .versioned,
+                .version = r.version as u64,
+                .description = r.description,
+                .checksum = undefined,
+                .success = r.success
+            };
             for ch, j in r.checksum, [0..) {
                 if (j < 64) out[i].checksum[j] = ch;
             }
@@ -50,7 +71,13 @@ pub const Migrator = struct {
     }
 
     fn record(self: *Migrator, m: Migration, ok: bool) !void {
-        var r = try self.conn.query_args(fmt.alloc_print(self.a, $"insert into {self.history}(kind, version, description, checksum, duration_ms, success) values (?, ?, ?, ?, 0, ?)"), .{ if (m.kind == .repeatable) "R" else "V", m.version as i64, m.description, m.checksum[0..], ok });
+        var r = try self.conn.query_args(
+            fmt.alloc_print(
+                self.a,
+                $"insert into {self.history}(kind, version, description, checksum, duration_ms, success) values (?, ?, ?, ?, 0, ?)"
+            ),
+            .{ if (m.kind == .repeatable) "R" else "V", m.version as i64, m.description, m.checksum[0..], ok }
+        );
         r.deinit();
     }
 

@@ -49,7 +49,8 @@ pub fn plan(a: mem.Allocator, files: []const Migration, applied: []const Applied
         for f in files {
             if (f.kind == .versioned and f.version == ap.version) {
                 found = true;
-                if (f.checksum[0..] != ap.checksum[0..]) return .{ .todo = &.{}, .problem = .{ .err = .checksum_mismatch, .version = ap.version } };
+                if (f.checksum[0..] != ap.checksum[0..])
+                    return .{ .todo = &.{}, .problem = .{ .err = .checksum_mismatch, .version = ap.version } };
             }
         }
         if (!found) return .{ .todo = &.{}, .problem = .{ .err = .missing_file, .version = ap.version } };
@@ -62,7 +63,8 @@ pub fn plan(a: mem.Allocator, files: []const Migration, applied: []const Applied
                 if (ap.kind == .versioned and ap.version == f.version) done = true;
             }
             if (done) continue;
-            if (f.version < highest and !o.out_of_order) return .{ .todo = &.{}, .problem = .{ .err = .out_of_order, .version = f.version } };
+            if (f.version < highest and !o.out_of_order)
+                return .{ .todo = &.{}, .problem = .{ .err = .out_of_order, .version = f.version } };
             todo.push(f);
         } else {
             // 可重复的：最近一次执行的校验和不一样（或没跑过）才跑

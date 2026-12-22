@@ -40,7 +40,8 @@ pub fn compare_columns(a: mem.Allocator, m: *const Meta, cols: []const DbColumn)
             if (k == f.name) is_pk = true;
         }
         // 主键列在有的库里不报 NOT NULL（SQLite 的 integer primary key），不比可空
-        if (!is_pk and c.nullable != f.nullable) out.push(.{ .table = m.table, .field = f.name, .what = .nullable_mismatch });
+        if (!is_pk and c.nullable != f.nullable)
+            out.push(.{ .table = m.table, .field = f.name, .what = .nullable_mismatch });
     }
     return out.to_owned_slice();
 }

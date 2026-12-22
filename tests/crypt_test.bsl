@@ -30,7 +30,12 @@ fn crypt_case(D: type) !void {
     db.drop_table(CrUser) catch {};
     try db.create_table(CrUser);
     _ = try db.insert(CrUser).values(&.{
-        .{ .id = 1, .phone = "12345678901", .address = "浙江省绍兴市越城区城市广场旁边2-102", .id_card = "33068219900101" },
+        .{
+            .id = 1,
+            .phone = "12345678901",
+            .address = "浙江省绍兴市越城区城市广场旁边2-102",
+            .id_card = "33068219900101"
+        },
         .{ .id = 2, .phone = "18888888800", .address = null, .id_card = "33068219900102" },
         .{ .id = 3, .phone = "18888888812", .address = "杭州", .id_card = "33068219900103" },
     }).execute();
@@ -42,21 +47,27 @@ fn crypt_case(D: type) !void {
     const mid: []const u8 = "34567";
     try #expect((try db.from(CrUser).where(|u| => u.phone.contains(mid)).to_list()).len == 1);
     try #expect(try db.from(CrUser).where(|u| => u.phone == "12345678901").count() == 1);
-    try #expect(try db.from(CrUser).where(|u| => u.phone.starts_with("188888888")).count() == 2 and try db.from(CrUser).where(|u| => u.phone.starts_with("8888")).count() == 0);
-    try #expect(try db.from(CrUser).where(|u| => u.phone.ends_with("8800")).count() == 1 and try db.from(CrUser).where(|u| => u.phone.ends_with("8888")).count() == 0);
+    try #expect(try db.from(CrUser).where(|u| => u.phone.starts_with("188888888")).count() == 2
+        and try db.from(CrUser).where(|u| => u.phone.starts_with("8888")).count() == 0);
+    try #expect(try db.from(CrUser).where(|u| => u.phone.ends_with("8800")).count() == 1
+        and try db.from(CrUser).where(|u| => u.phone.ends_with("8888")).count() == 0);
     try #expect(try db.from(CrUser).where(|u| => !u.phone.contains("8888")).count() == 1);
     const town: []const u8 = "绍兴";
-    try #expect(try db.from(CrUser).where(|u| => u.address.contains(town)).count() == 1 and try db.from(CrUser).where(|u| => u.address.ends_with("2-102")).count() == 1);
+    try #expect(try db.from(CrUser).where(|u| => u.address.contains(town)).count() == 1
+        and try db.from(CrUser).where(|u| => u.address.ends_with("2-102")).count() == 1);
     try #expect(try db.from(CrUser).where(|u| => u.address.starts_with("浙江省绍兴市")).count() == 1);
     // 太短的搜不了：报错，不悄悄给空的
     const short: []const u8 = "绍";
-    if (db.from(CrUser).where(|u| => u.address.contains(short)).count()) |_| try #expect(false) else |e| try #expect(e == error.encrypted_search_too_short);
+    if (db.from(CrUser).where(|u| => u.address.contains(short)).count()) |_| try #expect(false)
+    else |e| try #expect(e == error.encrypted_search_too_short);
     // 改了以后按新的搜：按行改、按条件改
     var row = one;
     row.phone = "13232323321";
-    try #expect(try db.update(CrUser).entity(row).execute() == 1 and try db.from(CrUser).where(|u| => u.phone.contains("23233")).count() == 1);
+    try #expect(try db.update(CrUser).entity(row).execute() == 1
+        and try db.from(CrUser).where(|u| => u.phone.contains("23233")).count() == 1);
     try #expect(try db.from(CrUser).where(|u| => u.id == 1).set(.{ .phone = "19876543210" }) == 1);
-    try #expect(try db.from(CrUser).where(|u| => u.phone.contains("9876")).count() == 1 and try db.from(CrUser).where(|u| => u.phone.contains("2323")).count() == 0);
+    try #expect(try db.from(CrUser).where(|u| => u.phone.contains("9876")).count() == 1
+        and try db.from(CrUser).where(|u| => u.phone.contains("2323")).count() == 0);
     const phones = try db.from(CrUser).where(|u| => u.id == 1).select(|u| => u.phone).to_list();
     try #expect(phones[0] == "19876543210");
 }

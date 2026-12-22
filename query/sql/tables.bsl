@@ -85,7 +85,13 @@ pub fn push_ident(out: *List(u8), d: *const Dialect, name: []const u8) void {
 /// 链接不加引号，只认字母、数字、_ $ # 和点
 pub fn valid_link(s: []const u8) bool {
     for c in s {
-        const ok = (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_' or c == '$' or c == '#' or c == '.';
+        const ok = (c >= 'a' and c <= 'z')
+            or (c >= 'A' and c <= 'Z')
+            or (c >= '0' and c <= '9')
+            or c == '_'
+            or c == '$'
+            or c == '#'
+            or c == '.';
         if (!ok) return false;
     }
     return true;
@@ -98,11 +104,19 @@ test "表名：对照表按先后盖、名字里的点是 schema、引用处的�
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    const maps = [_]TableMap{ .{ .at = .{ .schema = "archive" } }, .{ .table = "t_blog", .at = .{ .name = "t_blog_2024" } }, .{ .table = "t_user", .at = .{ .schema = "hot", .link = "far" } } };
+    const maps = [_]TableMap{
+        .{ .at = .{ .schema = "archive" } },
+        .{ .table = "t_blog", .at = .{ .name = "t_blog_2024" } },
+        .{ .table = "t_user", .at = .{ .schema = "hot", .link = "far" } }
+    };
     try #expect(table_sql(a, ansi, table_at(&maps, "t_blog")) == "\"archive\".\"t_blog_2024\"");
     try #expect(table_sql(a, ansi, table_at(&maps, "t_user")) == "\"hot\".\"t_user\"@far");
     try #expect(table_sql(a, ansi, table_at(&.{}, "audit.t_log")) == "\"audit\".\"t_log\"");
     try #expect(table_sql(a, ansi, table_at(&maps, "audit.t_log")) == "\"archive\".\"t_log\"");
-    try #expect(table_sql(a, ansi, table_at(&maps, "t_blog").over(.{ .name = "t_blog_1" })) == "\"archive\".\"t_blog_1\"");
+    try #expect(table_sql(
+        a,
+        ansi,
+        table_at(&maps, "t_blog").over(.{ .name = "t_blog_1" })
+    ) == "\"archive\".\"t_blog_1\"");
     try #expect(valid_link("remote_db") and !valid_link("bad link"));
 }

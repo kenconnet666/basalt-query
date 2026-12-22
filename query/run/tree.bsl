@@ -13,7 +13,9 @@ pub const TreeNode(R: type) = struct {
 };
 
 /// 行按 key 字段和 parent 字段挂成树（parent 可以是可空的）；给根的列表
-pub fn build_tree(a: mem.Allocator, R: type, rows: []const R, comptime key: []const u8, comptime parent: []const u8) ![]TreeNode(R) {
+pub fn build_tree(
+    a: mem.Allocator, R: type, rows: []const R, comptime key: []const u8, comptime parent: []const u8
+) ![]TreeNode(R) {
     const K = KeyType(R, key);
     var index = HashMap(K, usize){};
     defer index.deinit(a);

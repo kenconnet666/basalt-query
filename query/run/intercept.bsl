@@ -372,10 +372,17 @@ pub const Active = struct {
     }
 
     /// 这张表上要加的条件（AND 起来；没有给 null）：内置的“没删”、各拦截器的 filter
-    pub fn filters(self: *const Active, a: mem.Allocator, meta: *const Meta, alias: []const u8, kind: StatementKind) ?Expr {
+    pub fn filters(
+        self: *const Active, a: mem.Allocator, meta: *const Meta, alias: []const u8, kind: StatementKind
+    ) ?Expr {
         var f = Filter{ .a, .meta, .alias, .kind, .conds = List(Expr).init(a) };
         if (meta.soft_delete >= 0 and kind != .delete and self.soft_delete_on()) { // 删除不加“没删”：已经逻辑删除的行还能真删
-            f.conds.push(bin(a, .eq, col_of(alias, meta.fields[meta.soft_delete as usize].column), .{ .value = .{ .boolean = false } }));
+            f.conds.push(bin(
+                a,
+                .eq,
+                col_of(alias, meta.fields[meta.soft_delete as usize].column),
+                .{ .value = .{ .boolean = false } }
+            ));
         }
         for i in self.list {
             if (!self.on(i)) continue;

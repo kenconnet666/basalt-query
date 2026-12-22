@@ -68,7 +68,9 @@ pub fn grams(a: mem.Allocator, key: [32]u8, ad: []const u8, text: []const u8) ?[
     while (at < text.len) : (at = next_char(text, at)) {
         var end = at;
         var wide: usize = 0;
-        while (end < text.len and wide < gram_width) : (end = next_char(text, end)) { wide += if (text[end] < 0x80) 1 else 2; }
+        while (end < text.len and wide < gram_width) : (end = next_char(text, end)) {
+            wide += if (text[end] < 0x80) 1 else 2;
+        }
         if (wide < gram_width) break;
         const msg = fmt.alloc_print(a, $"gram\x00{ad}\x00{text[at..end]}"); // 开头和 seal_det 的（表.列）分得开
         defer mem.free(a, msg);
@@ -210,12 +212,16 @@ test "能搜索的加密列：片段的指纹连着、先后一样；同一个�
     const a = arena.allocator();
     const key = filled(7);
     const x = seal_searchable(a, key, "users.phone", "12345678901");
-    try #expect(x == seal_searchable(a, key, "users.phone", "12345678901") and try open(a, key, "users.phone", x) == "12345678901");
-    try #expect(x.contains(grams(a, key, "users.phone", "34567").!) and x.ends_with(grams(a, key, "users.phone", "8901").!));
+    try #expect(x == seal_searchable(a, key, "users.phone", "12345678901")
+        and try open(a, key, "users.phone", x) == "12345678901");
+    try #expect(x.contains(grams(a, key, "users.phone", "34567").!)
+        and x.ends_with(grams(a, key, "users.phone", "8901").!));
     try #expect(!x.contains(grams(a, key, "users.phone", "3457").!) and grams(a, key, "users.phone", "345") == null);
     try #expect(grams(a, key, "users.addr", "3456").! != grams(a, key, "users.phone", "3456").!); // 别的列的指纹不一样
     const y = seal_searchable(a, key, "users.addr", "浙江省绍兴市2-102");
-    try #expect(y.contains(grams(a, key, "users.addr", "绍兴").!) and y.contains(grams(a, key, "users.addr", "市2-1").!) and grams(a, key, "users.addr", "绍") == null);
+    try #expect(y.contains(grams(a, key, "users.addr", "绍兴").!)
+        and y.contains(grams(a, key, "users.addr", "市2-1").!)
+        and grams(a, key, "users.addr", "绍") == null);
     try #expect(try open(a, key, "users.phone", seal_searchable(a, key, "users.phone", "")) == "");
 }
 

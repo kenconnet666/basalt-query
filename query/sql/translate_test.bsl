@@ -68,7 +68,12 @@ test "导航 u.company.name：LEFT JOIN，同一条只连一次" {
         .{ .kind = .bin, .op = .gt, .a = 5, .b = 6 }, // 7
         .{ .kind = .field, .a = 0, .s = "id" }, // 8
     };
-    const tree = Tree{ .nodes = nodes[0..], .vars = &.{.{ .name = "u", .meta = user_meta }}, .wheres = &.{ 4, 7 }, .select = &.{8} };
+    const tree = Tree{
+        .nodes = nodes[0..],
+        .vars = &.{.{ .name = "u", .meta = user_meta }},
+        .wheres = &.{ 4, 7 },
+        .select = &.{8}
+    };
     const x = try select(a, ansi, try translate(a, &tree, &.{}));
     try #expect(x.sql == "SELECT t0.\"id\" AS \"c0\" FROM \"users\" t0 LEFT JOIN \"companys\" t1 ON t0.\"company_id\" = t1.\"id\" WHERE t1.\"name\" = ? AND t1.\"id\" > 1"); // 数的字面量直接写进文本
 }
@@ -118,7 +123,12 @@ test "has_many 的 any / count：相关子查询" {
         .{ .kind = .bin, .op = .and_, .a = 5, .b = 8 }, // 9
         .{ .kind = .field, .a = 0, .s = "name" }, // 10
     };
-    const tree = Tree{ .nodes = nodes[0..], .vars = &.{.{ .name = "u", .meta = author_meta }}, .wheres = &.{9}, .select = &.{10} };
+    const tree = Tree{
+        .nodes = nodes[0..],
+        .vars = &.{.{ .name = "u", .meta = author_meta }},
+        .wheres = &.{9},
+        .select = &.{10}
+    };
     const x = try select(a, ansi, try translate(a, &tree, &.{}));
     try #expect(x.sql == "SELECT t0.\"name\" AS \"c0\" FROM \"authors\" t0 WHERE EXISTS (SELECT 1 FROM \"posts\" t1 WHERE t1.\"user_id\" = t0.\"id\" AND t1.\"title\" = ?) AND (SELECT COUNT(*) AS \"v\" FROM \"posts\" t2 WHERE t2.\"user_id\" = t0.\"id\") > 1");
 }
@@ -153,7 +163,12 @@ test "many_to_many 的 any：从中间表出发连目标表的相关子查询" {
         .{ .kind = .exists, .n = 1, .a = 0, .s = "tags", .b = 5 }, // 5
         .{ .kind = .field, .a = 0, .s = "title" }, // 6
     };
-    const tree = Tree{ .nodes = nodes[0..], .vars = &.{.{ .name = "a", .meta = article_meta }}, .wheres = &.{5}, .select = &.{6} };
+    const tree = Tree{
+        .nodes = nodes[0..],
+        .vars = &.{.{ .name = "a", .meta = article_meta }},
+        .wheres = &.{5},
+        .select = &.{6}
+    };
     const x = try select(a, ansi, try translate(a, &tree, &.{}));
     try #expect(x.sql == "SELECT t0.\"title\" AS \"c0\" FROM \"articles\" t0 WHERE EXISTS (SELECT 1 FROM \"post_tags\" t1 INNER JOIN \"tags\" t2 ON t2.\"id\" = t1.\"tag_id\" WHERE t1.\"post_id\" = t0.\"id\" AND t2.\"label\" = ?)");
 }
@@ -228,7 +243,9 @@ test "@Encrypted：直接选出来的加密列标成要解密（附加数据是 
     const vars = [_]Var{.{ .name = "s", .meta = secretive_meta }};
     const ok_tree = Tree{ .nodes = nodes[0..], .vars = vars[0..], .select = &.{ 4, 1 } };
     const sel = try translate(a, &ok_tree, &.{});
-    try #expect(sel.items[0].enc == null and sel.items[1].enc.!.key == "default" and sel.items[1].enc.!.ad == "secretives.ssn");
+    try #expect(sel.items[0].enc == null
+        and sel.items[1].enc.!.key == "default"
+        and sel.items[1].enc.!.ad == "secretives.ssn");
     const in_where = Tree{ .nodes = nodes[0..], .vars = vars[0..], .wheres = &.{3}, .select = &.{4} };
     try #expect(if (translate(a, &in_where, &.{})) |_| false else |e| e == error.encrypted_column_in_sql);
     const in_order = Tree{ .nodes = nodes[0..], .vars = vars[0..], .orders = &.{.{ .node = 1 }}, .select = &.{4} };

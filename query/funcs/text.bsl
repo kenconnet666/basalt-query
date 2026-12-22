@@ -24,7 +24,11 @@ pub fn collate(s: []const u8, comptime rule: []const u8) []const u8 {
 }
 
 /// 逗号分隔的一列（"1,5,12"）里有没有 item（整项相等，不是子串）；项的前后不能有空格。能拆成中间表的别这样存：走不了索引
-@SqlFn(.{ .sqlite = "INSTR(',' || $1 || ',', ',' || $2 || ',') > 0", .postgres = "STRPOS(',' || $1 || ',', ',' || $2 || ',') > 0", .mysql = "FIND_IN_SET($2, $1) > 0" })
+@SqlFn(.{
+    .sqlite = "INSTR(',' || $1 || ',', ',' || $2 || ',') > 0",
+    .postgres = "STRPOS(',' || $1 || ',', ',' || $2 || ',') > 0",
+    .mysql = "FIND_IN_SET($2, $1) > 0"
+})
 pub fn csv_has(list: []const u8, item: $T) bool {
     var buf: [80]u8 = undefined;
     const want: []const u8 = if (comptime T == []const u8) item else fmt.buf_print(&buf, $"{item}") catch return false;
@@ -48,7 +52,11 @@ pub fn left(s: []const u8, n: i64) []const u8 {
 }
 
 /// 后 n 个字符（不够长的原样）
-@SqlFn(.{ .sqlite = "CASE WHEN $2 <= 0 THEN '' WHEN $2 >= LENGTH($1) THEN $1 ELSE SUBSTR($1, LENGTH($1) - $2 + 1) END", .postgres = "RIGHT($1, GREATEST($2, 0)::int)", .mysql = "RIGHT($1, $2)" })
+@SqlFn(.{
+    .sqlite = "CASE WHEN $2 <= 0 THEN '' WHEN $2 >= LENGTH($1) THEN $1 ELSE SUBSTR($1, LENGTH($1) - $2 + 1) END",
+    .postgres = "RIGHT($1, GREATEST($2, 0)::int)",
+    .mysql = "RIGHT($1, $2)"
+})
 pub fn right(s: []const u8, n: i64) []const u8 {
     const have = chars(s);
     const want = if (n > 0) n as usize else 0;
@@ -56,7 +64,11 @@ pub fn right(s: []const u8, n: i64) []const u8 {
 }
 
 /// 包含 / 开头 / 结尾，不分大小写（SQLite 只折叠 ASCII 的大小写，同内存里的）；要找的里面的 % _ 不是通配符
-@SqlFn(.{ .sqlite = "INSTR(LOWER($1), LOWER($2)) > 0", .postgres = "STRPOS(LOWER($1), LOWER($2)) > 0", .mysql = "LOCATE(LOWER($2), LOWER($1)) > 0" })
+@SqlFn(.{
+    .sqlite = "INSTR(LOWER($1), LOWER($2)) > 0",
+    .postgres = "STRPOS(LOWER($1), LOWER($2)) > 0",
+    .mysql = "LOCATE(LOWER($2), LOWER($1)) > 0"
+})
 pub fn contains_nocase(s: []const u8, part: []const u8) bool {
     if (part.len > s.len) return false;
     for i in [0 .. s.len - part.len + 1) {
@@ -65,12 +77,20 @@ pub fn contains_nocase(s: []const u8, part: []const u8) bool {
     return false;
 }
 
-@SqlFn(.{ .sqlite = "SUBSTR(LOWER($1), 1, LENGTH($2)) = LOWER($2)", .postgres = "STARTS_WITH(LOWER($1), LOWER($2))", .mysql = "LEFT(LOWER($1), CHAR_LENGTH($2)) = LOWER($2)" })
+@SqlFn(.{
+    .sqlite = "SUBSTR(LOWER($1), 1, LENGTH($2)) = LOWER($2)",
+    .postgres = "STARTS_WITH(LOWER($1), LOWER($2))",
+    .mysql = "LEFT(LOWER($1), CHAR_LENGTH($2)) = LOWER($2)"
+})
 pub fn starts_with_nocase(s: []const u8, part: []const u8) bool {
     return part.len <= s.len and same_nocase(s[0..part.len], part);
 }
 
-@SqlFn(.{ .sqlite = "LENGTH($2) = 0 OR SUBSTR(LOWER($1), -LENGTH($2)) = LOWER($2)", .postgres = "RIGHT(LOWER($1), LENGTH($2)) = LOWER($2)", .mysql = "RIGHT(LOWER($1), CHAR_LENGTH($2)) = LOWER($2)" })
+@SqlFn(.{
+    .sqlite = "LENGTH($2) = 0 OR SUBSTR(LOWER($1), -LENGTH($2)) = LOWER($2)",
+    .postgres = "RIGHT(LOWER($1), LENGTH($2)) = LOWER($2)",
+    .mysql = "RIGHT(LOWER($1), CHAR_LENGTH($2)) = LOWER($2)"
+})
 pub fn ends_with_nocase(s: []const u8, part: []const u8) bool {
     return part.len <= s.len and same_nocase(s[s.len - part.len ..], part);
 }
@@ -104,7 +124,11 @@ pub const StrMethods = struct {
         return s.repeat(a, n);
     }
 
-    @SqlFn(.{ .sqlite = "NULLIF(INSTR($1, $2), 0) - 1", .postgres = "NULLIF(STRPOS($1, $2), 0) - 1", .mysql = "NULLIF(LOCATE($2, $1), 0) - 1" })
+    @SqlFn(.{
+        .sqlite = "NULLIF(INSTR($1, $2), 0) - 1",
+        .postgres = "NULLIF(STRPOS($1, $2), 0) - 1",
+        .mysql = "NULLIF(LOCATE($2, $1), 0) - 1"
+    })
     pub fn index_of(s: []const u8, needle: []const u8) ?usize {
         return s.index_of(needle);
     }
@@ -115,12 +139,20 @@ pub const StrMethods = struct {
     }
 
     // 够长的原样，不截断（LPAD / RPAD 会截）；fill 是一个字符的码点
-    @SqlFn(.{ .sqlite = "SUBSTR(REPLACE(HEX(ZEROBLOB($3)), '00', CHAR($4)), 1, $3 - LENGTH($1)) || $1", .postgres = "REPEAT(CHR($4), ($3 - LENGTH($1))::int) || $1", .mysql = "CONCAT(REPEAT(CHAR($4 USING utf8mb4), $3 - CHAR_LENGTH($1)), $1)" })
+    @SqlFn(.{
+        .sqlite = "SUBSTR(REPLACE(HEX(ZEROBLOB($3)), '00', CHAR($4)), 1, $3 - LENGTH($1)) || $1",
+        .postgres = "REPEAT(CHR($4), ($3 - LENGTH($1))::int) || $1",
+        .mysql = "CONCAT(REPEAT(CHAR($4 USING utf8mb4), $3 - CHAR_LENGTH($1)), $1)"
+    })
     pub fn pad_start(s: []const u8, a: mem.Allocator, width: usize, fill: u8) []const u8 {
         return s.pad_start(a, width, fill);
     }
 
-    @SqlFn(.{ .sqlite = "$1 || SUBSTR(REPLACE(HEX(ZEROBLOB($3)), '00', CHAR($4)), 1, $3 - LENGTH($1))", .postgres = "$1 || REPEAT(CHR($4), ($3 - LENGTH($1))::int)", .mysql = "CONCAT($1, REPEAT(CHAR($4 USING utf8mb4), $3 - CHAR_LENGTH($1)))" })
+    @SqlFn(.{
+        .sqlite = "$1 || SUBSTR(REPLACE(HEX(ZEROBLOB($3)), '00', CHAR($4)), 1, $3 - LENGTH($1))",
+        .postgres = "$1 || REPEAT(CHR($4), ($3 - LENGTH($1))::int)",
+        .mysql = "CONCAT($1, REPEAT(CHAR($4 USING utf8mb4), $3 - CHAR_LENGTH($1)))"
+    })
     pub fn pad_end(s: []const u8, a: mem.Allocator, width: usize, fill: u8) []const u8 {
         return s.pad_end(a, width, fill);
     }
@@ -157,11 +189,19 @@ fn lower(c: u8) u8 {
 }
 
 test "逗号分隔的列：整项相等" {
-    try #expect(csv_has("1,5,12", 5 as i64) and csv_has("1,5,12", 12 as i64) and !csv_has("1,5,12", 2 as i64) and csv_has("a,b", "b" as []const u8) and !csv_has("", 1 as i64));
+    try #expect(csv_has("1,5,12", 5 as i64)
+        and csv_has("1,5,12", 12 as i64)
+        and !csv_has("1,5,12", 2 as i64)
+        and csv_has("a,b", "b" as []const u8)
+        and !csv_has("", 1 as i64));
 }
 
 test "内存里的文字函数：按字符取前后几个、不分大小写、正则" {
-    try #expect(left("数据库", 2) == "数据" and right("数据库", 1) == "库" and left("ab", 9) == "ab" and right("ab", 9) == "ab" and right("ab", 0) == "");
+    try #expect(left("数据库", 2) == "数据"
+        and right("数据库", 1) == "库"
+        and left("ab", 9) == "ab"
+        and right("ab", 9) == "ab"
+        and right("ab", 0) == "");
     try #expect(contains_nocase("Hello", "ELL") and !contains_nocase("Hello", "xyz") and contains_nocase("a", ""));
     try #expect(starts_with_nocase("Hello", "hE") and ends_with_nocase("Hello", "LO") and !ends_with_nocase("o", "lo"));
     try #expect(matches("alice", "^(a|b)") and !matches("carol", "^(a|b)"));

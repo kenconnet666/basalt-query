@@ -13,7 +13,13 @@ import query.{MetaOf, DbColumn, Issue};
 pub fn verify(a: mem.Allocator, conn: *postgres.Conn, E: type) ![]const Issue {
     const m = MetaOf(E).get();
     const Row = struct { column_name: []const u8, is_nullable: []const u8 };
-    const rows = try sql.all(a, conn, "select column_name, is_nullable from information_schema.columns where table_schema = current_schema() and table_name = $1 order by ordinal_position", &.{.{ .text = m.table }}, Row);
+    const rows = try sql.all(
+        a,
+        conn,
+        "select column_name, is_nullable from information_schema.columns where table_schema = current_schema() and table_name = $1 order by ordinal_position",
+        &.{.{ .text = m.table }},
+        Row
+    );
     var cols = List(DbColumn).init(a);
     for r in rows {
         cols.push(.{ .name = r.column_name, .nullable = r.is_nullable == "YES" });

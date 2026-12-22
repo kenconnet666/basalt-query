@@ -23,7 +23,13 @@ import ..model.entity.{Field, tag_names};
 import .tree.{TreeNode, build_tree};
 import .table_request.{TableRequest, TableOptions, TablePage, columns_of, plan_table};
 import ..funcs.text.{StrMethods};
-import .write.{split_where, next_version, insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
+import .write.{
+    split_where, next_version, insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt,
+    update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field,
+    unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan,
+    hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt,
+    changed_fields
+};
 import .nested.{fetch_nested};
 import ..sql.plan.{read_col, SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
 import ..sql.translate.{hook_of, enc_ad, Tree};
@@ -54,7 +60,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
         /// 会话：拦截器（intercept.bsl：tenant、touch、自己写的）和数据密钥（@Encrypted）都挂在上面，读写都经它
         pub fn session(Sch: type, a: mem.Allocator, conn: *C, opts: SessionOptions = .{}) SessionOf(Sch) {
-            return .{ .a, .conn, .interceptors = opts.interceptors, .keys = opts.keys, .max_rows = opts.max_rows, .max_packet = opts.max_packet, .hard_delete = opts.hard_delete };
+            return .{
+                .a,
+                .conn,
+                .interceptors = opts.interceptors,
+                .keys = opts.keys,
+                .max_rows = opts.max_rows,
+                .max_packet = opts.max_packet,
+                .hard_delete = opts.hard_delete
+            };
         }
 
         /// 会话的类型：Sch 是关系图（query.Schema(…)：db.from(User) 的导航、save / remove 的关系按它找；query.NoSchema 时读实体上的 relations）
@@ -153,7 +167,20 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 /// 换一张关系图（对照 easy-query 的 mount）：同一个连接、事务、拦截器和密钥，关系按 G2 找——
                 /// 在事务里 `tx.session.with_schema(query.Merge(Accounts, Content))` 写的也在这个事务里
                 pub fn with_schema(self: *const Session, G2: type) SessionOf(G2) {
-                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .tables = self.tables, .hooks = self.hooks, .limit = self.limit, .max_rows = self.max_rows, .max_packet = self.max_packet, .hard_delete = self.hard_delete, .writes_off = self.writes_off };
+                    return .{
+                        .a = self.a,
+                        .conn = self.conn,
+                        .interceptors = self.interceptors,
+                        .keys = self.keys,
+                        .toggle = self.toggle,
+                        .tables = self.tables,
+                        .hooks = self.hooks,
+                        .limit = self.limit,
+                        .max_rows = self.max_rows,
+                        .max_packet = self.max_packet,
+                        .hard_delete = self.hard_delete,
+                        .writes_off = self.writes_off
+                    };
                 }
 
                 /// 链式查询的起点（同 easy-query-ts 的 db.queryable(E)）：`db.from(User).where(|u| => …).order_by(|u| => …).select(|u| => …).to_list()`；
@@ -169,12 +196,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 按实体建表（query/ddl/ddl.bsl：列的类型按字段的类型、可空的字段可以是 NULL、@Pk @Auto 是自增主键、索引、值对象）
                 pub fn create_table(self: *const Session, E: type) !void {
-                    for st in try create_table_stmts(E, self.a, d, self.tables) { _ = try run_rendered(self.armed(), st); }
+                    for st in try create_table_stmts(E, self.a, d, self.tables) {
+                        _ = try run_rendered(self.armed(), st);
+                    }
                 }
 
                 /// 建 Schema 里的全部表（按列的先后）；foreign_keys 时多对一 / 一对多的关系写成外键（被引用的表要列在前面）
                 pub fn create_tables(self: *const Session, opts: CreateTables) !void {
-                    for st in try create_tables_stmts(Sch, self.a, d, opts.foreign_keys, self.tables) { _ = try run_rendered(self.armed(), st); }
+                    for st in try create_tables_stmts(Sch, self.a, d, opts.foreign_keys, self.tables) {
+                        _ = try run_rendered(self.armed(), st);
+                    }
                 }
 
                 /// code-first 同步的计划（只算不跑）：没有的表、列，改过名的列；不自动改的差异列在 differences。见 query.sync
@@ -193,10 +224,22 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 const TableReader = struct {
                     s: *const Session,
                     pub fn columns(self: TableReader, table: []const u8) ![]const DbCol {
-                        const Row = struct { name: []const u8, nullable: []const u8, type_name: []const u8, comment: ?[]const u8 };
+                        const Row = struct {
+                            name: []const u8,
+                            nullable: []const u8,
+                            type_name: []const u8,
+                            comment: ?[]const u8
+                        };
                         const rows = try self.s.sql_query(d.columns_sql, .{table}, Row);
                         const out = mem.alloc(self.s.a, DbCol, rows.len);
-                        for r, i in rows, [0..) { out[i] = .{ .name = r.name, .nullable = r.nullable == "YES", .type_name = r.type_name, .comment = r.comment ?? "" }; }
+                        for r, i in rows, [0..) {
+                            out[i] = .{
+                                .name = r.name,
+                                .nullable = r.nullable == "YES",
+                                .type_name = r.type_name,
+                                .comment = r.comment ?? ""
+                            };
+                        }
                         return out;
                     }
 
@@ -257,7 +300,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 fn wctx(self: *const Session, a: mem.Allocator, t: Toggle) !WriteCtx {
                     const seen = mem.create(a, List(Values));
                     seen.* = List(Values).init(a);
-                    return .{ .ic = try self.active(a, t), .keys = self.keys, .seen = seen, .max_packet = self.max_packet };
+                    return .{
+                        .ic = try self.active(a, t),
+                        .keys = self.keys,
+                        .seen = seen,
+                        .max_packet = self.max_packet
+                    };
                 }
 
                 // 有拦截器要改之前的整行：按主键读出来（读不到是空的）
@@ -271,12 +319,20 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 // 按条件改之前：条件对上的那些行（拦截器要 wants_before 时才读；同一个条件、同一个事务里先读再改）
-                fn before_where(self: *const Session, a: mem.Allocator, E: type, sel: Select, w: WriteCtx) ![]const Values {
+                fn before_where(
+                    self: *const Session, a: mem.Allocator, E: type, sel: Select, w: WriteCtx
+                ) ![]const Values {
                     if (!w.ic.!.wants_before()) return &.{};
                     const meta = MetaOf(E).get();
                     const items = mem.alloc(a, SelectItem, meta.fields.len);
                     for f, i in meta.fields, [0..) {
-                        items[i] = .{ .expr = read_col(a, sel.from.alias, &f), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, &f) } else null, .json = f.json, .array = f.array };
+                        items[i] = .{
+                            .expr = read_col(a, sel.from.alias, &f),
+                            .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, &f) }
+                                else null,
+                            .json = f.json,
+                            .array = f.array
+                        };
                     }
                     var rsel = sel;
                     rsel.items = items;
@@ -294,10 +350,22 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     if (self.writes_off) return error.read_only_session;
                     const t0 = time.Instant.now();
                     const res = run_rendered(self.armed(), r) catch |e| {
-                        if (w.ic) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .elapsed_ns = time.Instant.now().since(t0).ns, .failed = e });
+                        if (w.ic) |ic|
+                            ic.on_execute(&.{
+                                .sql = r.sql,
+                                .params = r.params,
+                                .elapsed_ns = time.Instant.now().since(t0).ns,
+                                .failed = e
+                            });
                         return e;
                     };
-                    if (w.ic) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .affected = res.affected, .elapsed_ns = time.Instant.now().since(t0).ns });
+                    if (w.ic) |ic|
+                        ic.on_execute(&.{
+                            .sql = r.sql,
+                            .params = r.params,
+                            .affected = res.affected,
+                            .elapsed_ns = time.Instant.now().since(t0).ns
+                        });
                     return res;
                 }
 
@@ -344,7 +412,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const w = try self.wctx(a, t);
                     var n: u64 = 0;
                     for st in try insert_stmts(E, a, d, rows, w) { n += (try self.exec(w, st)).affected; }
-                    try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
+                    try self.event(w, .{
+                        .kind = .insert,
+                        .table = MetaOf(E).get().table,
+                        .affected = n,
+                        .rows = rows.len
+                    });
                     return n;
                 }
 
@@ -368,11 +441,17 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 /// 存一个父行和它一个一对多关系（rel）的子行（对照 easy-query-ts 的 db.save）：
                 /// 父行的 @Auto 主键是 0 就插（读回主键），不然按主键改（没改到行就插）；子行的外键写成父行的键，按 opts.key（默认主键）对上库里已有的——
                 /// 对上的改、没对上的插，库里有、列表里没有的按 opts.removed 处理。不在事务里时自己开一个：哪一步出错整个回滚
-                pub fn save(self: *const Session, P: type, parent: P, comptime which: RelName(Sch, P), children: []const RelTarget(Sch, P, #tag_name(which)), comptime opts: SaveOptions) !Saved(P, RelTarget(Sch, P, #tag_name(which))) {
+                pub fn save(
+                    self: *const Session, P: type, parent: P, comptime which: RelName(Sch, P),
+                    children: []const RelTarget(Sch, P, #tag_name(which)), comptime opts: SaveOptions
+                ) !Saved(P, RelTarget(Sch, P, #tag_name(which))) {
                     return try self.save_named(P, parent, #tag_name(which), children, opts);
                 }
 
-                fn save_named(self: *const Session, P: type, parent: P, comptime rel: []const u8, children: []const RelTarget(Sch, P, rel), comptime opts: SaveOptions) !Saved(P, RelTarget(Sch, P, rel)) {
+                fn save_named(
+                    self: *const Session, P: type, parent: P, comptime rel: []const u8,
+                    children: []const RelTarget(Sch, P, rel), comptime opts: SaveOptions
+                ) !Saved(P, RelTarget(Sch, P, rel)) {
                     if (self.hooks == null) {
                         var tx = try self.begin(.{});
                         defer tx.rollback();
@@ -395,7 +474,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 只存子行、不动父行（save 的后一半）：父行按主键 key 从库里读（没有是 no_rows），子行的外键写成它的键——关系的 from 不是主键时取那一列的值；
                 /// 对上、插、删的规矩同 save
-                pub fn save_children(self: *const Session, P: type, key: KeyOf(P), comptime which: RelName(Sch, P), children: []const RelTarget(Sch, P, #tag_name(which)), comptime opts: SaveOptions) ![]RelTarget(Sch, P, #tag_name(which)) {
+                pub fn save_children(
+                    self: *const Session, P: type, key: KeyOf(P), comptime which: RelName(Sch, P),
+                    children: []const RelTarget(Sch, P, #tag_name(which)), comptime opts: SaveOptions
+                ) ![]RelTarget(Sch, P, #tag_name(which)) {
                     if (self.hooks == null) {
                         var tx = try self.begin(.{});
                         defer tx.rollback();
@@ -407,14 +489,21 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 // 父行 parent 在 rel 上的子行改成 children（在事务里调）
-                fn sync_children(self: *const Session, P: type, parent: P, comptime rel: []const u8, children: []const RelTarget(Sch, P, rel), comptime opts: SaveOptions) ![]RelTarget(Sch, P, rel) {
+                fn sync_children(
+                    self: *const Session, P: type, parent: P, comptime rel: []const u8,
+                    children: []const RelTarget(Sch, P, rel), comptime opts: SaveOptions
+                ) ![]RelTarget(Sch, P, rel) {
                     const a = self.a;
                     const Child = RelTarget(Sch, P, rel);
                     comptime {
-                        if (rel_of(Sch, P, rel).kind != .has_many) #compile_error("save: the relation must be has_many");
-                        if (rel_of(Sch, P, rel).to.len != 1) #compile_error("save: the relation needs a single foreign key column (to)");
+                        if (rel_of(Sch, P, rel).kind != .has_many)
+                            #compile_error("save: the relation must be has_many");
+                        if (rel_of(Sch, P, rel).to.len != 1)
+                            #compile_error("save: the relation needs a single foreign key column (to)");
                         // 移除的子行写 NULL：外键要可空（不然只能 keep / delete，不替你猜）
-                        if (opts.removed == .unlink and !field_is_optional(RelTarget(Sch, P, rel), rel_of(Sch, P, rel).to[0])) #compile_error("save: removed = .unlink writes NULL into the foreign key, but it can't be null; use .keep or .delete");
+                        if (opts.removed == .unlink
+                                and !field_is_optional(RelTarget(Sch, P, rel), rel_of(Sch, P, rel).to[0]))
+                            #compile_error("save: removed = .unlink writes NULL into the foreign key, but it can't be null; use .keep or .delete");
                     }
                     const fk = comptime rel_of(Sch, P, rel).to[0];
                     const ppk = comptime pk_field(P);
@@ -426,8 +515,20 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const w = try self.wctx(a, .{});
                     const cmeta = MetaOf(Child).get();
                     const fk_col = (cmeta.field(fk) ?? return error.no_such_field).column;
-                    const sel = Select{ .items = entity_items(a, cmeta), .from = .{ .name = cmeta.table, .of = cmeta }, .where = bin(a, .and_, bin(a, .eq, col_ref(fk_col), .{ .value = value_of(parent_key) }), hook_of(a, cmeta, "")), .ic = w.ic };
-                    const existing = try all_decrypted(a, self.armed(), try select(a, d, sel), Child, sel.items, self.keys);
+                    const sel = Select{
+                        .items = entity_items(a, cmeta),
+                        .from = .{ .name = cmeta.table, .of = cmeta },
+                        .where = bin(
+                            a,
+                            .and_,
+                            bin(a, .eq, col_ref(fk_col), .{ .value = value_of(parent_key) }),
+                            hook_of(a, cmeta, "")
+                        ),
+                        .ic = w.ic
+                    };
+                    const existing = try all_decrypted(
+                        a, self.armed(), try select(a, d, sel), Child, sel.items, self.keys
+                    );
                     const used = mem.alloc(a, bool, existing.len);
                     for *u in used { u.* = false; }
                     var out = List(Child).init(a);
@@ -447,7 +548,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             _ = try self.update_row(Child, x, .{}, false);
                             out.push(x);
                         } else {
-                            if (#type_kind(#TypeOf(#field(x, cpk))) == .int and #field(x, cpk) != 0 and key != cpk) #field(x, cpk) = 0; // 业务键没对上：当新行插（主键让库里生成）
+                            if (#type_kind(#TypeOf(#field(x, cpk))) == .int and #field(x, cpk) != 0 and key != cpk)
+                                #field(x, cpk) = 0; // 业务键没对上：当新行插（主键让库里生成）
                             out.push(try self.insert_entity(Child, x, .{}));
                         }
                     }
@@ -464,11 +566,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 删一行和它拥有的子行（对照 easy-query 的 remove(E, key, { include })）：owned 里列的一对多关系的子行先按外键删
                 /// （@SoftDelete 的照常是逻辑删除），再删这一行；这一行不在给 false。不在事务里时自己开一个：哪一步出错整个回滚
-                pub fn remove(self: *const Session, E: type, key: KeyOf(E), comptime owned: []const RelName(Sch, E)) !bool {
+                pub fn remove(
+                    self: *const Session, E: type, key: KeyOf(E), comptime owned: []const RelName(Sch, E)
+                ) !bool {
                     return try self.remove_named(E, key, comptime tag_names(owned));
                 }
 
-                fn remove_named(self: *const Session, E: type, key: KeyOf(E), comptime owned: []const []const u8) !bool {
+                fn remove_named(
+                    self: *const Session, E: type, key: KeyOf(E), comptime owned: []const []const u8
+                ) !bool {
                     const a = self.a;
                     if (self.hooks == null) {
                         var tx = try self.begin(.{});
@@ -479,22 +585,44 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     }
                     const meta = MetaOf(E).get();
                     const w = try self.wctx(a, .{});
-                    const kc = keys_cond(a, "", try pk_columns(a, meta), mem.dupe(a, []const Value, &.{key_values(E, a, key)}));
-                    const sel = Select{ .items = entity_items(a, meta), .from = .{ .name = meta.table, .of = meta }, .where = bin(a, .and_, kc, hook_of(a, meta, "")), .ic = w.ic };
+                    const kc = keys_cond(
+                        a,
+                        "",
+                        try pk_columns(a, meta),
+                        mem.dupe(a, []const Value, &.{key_values(E, a, key)})
+                    );
+                    const sel = Select{
+                        .items = entity_items(a, meta),
+                        .from = .{ .name = meta.table, .of = meta },
+                        .where = bin(a, .and_, kc, hook_of(a, meta, "")),
+                        .ic = w.ic
+                    };
                     const rows = try all_decrypted(a, self.armed(), try select(a, d, sel), E, sel.items, self.keys);
                     if (rows.len == 0) return false;
                     for rel in comptime owned {
                         comptime {
-                            if (rel_of(Sch, E, rel).kind != .has_many) #compile_error("remove: owned children come through has_many relations");
-                            if (rel_of(Sch, E, rel).to.len != 1) #compile_error("remove: the relation needs a single foreign key column (to)");
+                            if (rel_of(Sch, E, rel).kind != .has_many)
+                                #compile_error("remove: owned children come through has_many relations");
+                            if (rel_of(Sch, E, rel).to.len != 1)
+                                #compile_error("remove: the relation needs a single foreign key column (to)");
                         }
                         const Child = RelTarget(Sch, E, rel);
                         const cmeta = MetaOf(Child).get();
-                        const fk_col = (cmeta.field(comptime rel_of(Sch, E, rel).to[0]) ?? return error.no_such_field).column;
-                        const pkey = comptime if (rel_of(Sch, E, rel).from.len == 1) rel_of(Sch, E, rel).from[0] else pk_field(E);
-                        const csel = Select{ .items = &.{}, .from = .{ .name = cmeta.table, .of = cmeta }, .where = bin(a, .eq, col_ref(fk_col), .{ .value = value_of(#field(rows[0], pkey)) }), .ic = w.ic };
+                        const fk_col = (cmeta.field(comptime rel_of(
+                            Sch, E, rel
+                        ).to[0]) ?? return error.no_such_field).column;
+                        const pkey = comptime if (rel_of(Sch, E, rel).from.len == 1) rel_of(Sch, E, rel).from[0]
+                            else pk_field(E);
+                        const csel = Select{
+                            .items = &.{},
+                            .from = .{ .name = cmeta.table, .of = cmeta },
+                            .where = bin(a, .eq, col_ref(fk_col), .{ .value = value_of(#field(rows[0], pkey)) }),
+                            .ic = w.ic
+                        };
                         var n: u64 = 0;
-                        for one in split_where(a, csel, w) { n += (try self.exec(w, try delete_where_stmt(a, d, cmeta, one, w))).affected; }
+                        for one in split_where(a, csel, w) {
+                            n += (try self.exec(w, try delete_where_stmt(a, d, cmeta, one, w))).affected;
+                        }
                         try self.event(w, .{ .kind = .delete, .table = cmeta.table, .affected = n });
                     }
                     _ = try self.delete_row(E, rows[0], .{}, false);
@@ -506,7 +634,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const w = try self.wctx(a, t);
                     var n: u64 = 0;
                     for st in try upsert_stmts(E, a, d, rows, w, opts) { n += (try self.exec(w, st)).affected; }
-                    try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = rows.len });
+                    try self.event(w, .{
+                        .kind = .insert,
+                        .table = MetaOf(E).get().table,
+                        .affected = n,
+                        .rows = rows.len
+                    });
                     return n;
                 }
 
@@ -517,12 +650,19 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     w.ignore_version = ignore_version;
                     const before = try self.before_of(a, E, row, w);
                     const n = (try self.exec(w, try update_stmt(E, a, d, row, w))).affected;
-                    try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n, .before = before });
+                    try self.event(w, .{
+                        .kind = .update,
+                        .table = MetaOf(E).get().table,
+                        .affected = n,
+                        .before = before
+                    });
                     return n;
                 }
 
                 // 按主键只改这几个字段（update_only_stmt）
-                fn update_fields(self: *const Session, E: type, row: E, comptime fields: []const []const u8, t: Toggle) !u64 {
+                fn update_fields(
+                    self: *const Session, E: type, row: E, comptime fields: []const []const u8, t: Toggle
+                ) !u64 {
                     const a = self.a;
                     const w = try self.wctx(a, t);
                     const n = (try self.exec(w, try update_only_stmt(E, a, d, row, fields, w))).affected;
@@ -555,18 +695,34 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const before = try self.before_of(a, E, row, w);
                     if (hard) {
                         const n = (try self.exec(w, try hard_delete_stmt(E, a, d, row, w))).affected;
-                        try self.event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .before = before });
+                        try self.event(w, .{
+                            .kind = .delete,
+                            .table = MetaOf(E).get().table,
+                            .affected = n,
+                            .before = before
+                        });
                         return n;
                     }
                     const dp = try delete_plan(E, a, d, row, w);
                     const n = (try self.exec(w, dp.r)).affected;
-                    try self.event(w, .{ .kind = .delete, .table = MetaOf(E).get().table, .affected = n, .soft = dp.soft, .before = before });
+                    try self.event(w, .{
+                        .kind = .delete,
+                        .table = MetaOf(E).get().table,
+                        .affected = n,
+                        .soft = dp.soft,
+                        .before = before
+                    });
                     return n;
                 }
 
                 /// 读的出口要的：会话上的拦截器和开关
                 fn reads(self: *const Session) Reads {
-                    return .{ .interceptors = self.interceptors, .toggle = self.toggle, .keys = self.keys, .tables = self.tables };
+                    return .{
+                        .interceptors = self.interceptors,
+                        .toggle = self.toggle,
+                        .keys = self.keys,
+                        .tables = self.tables
+                    };
                 }
 
                 /// 会话上的一条查询（Session.query 给的）：会话的一份拷贝和查询本身，按值传，所以能连着写 `db.query(q).to_list()`。
@@ -591,7 +747,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 这张表上关掉一个拦截器（只在这条查询的这个源上）
-                        pub fn skipping(self: From(S), comptime name: []const u8) From(Src(S.Schema, S.Base, S.optional, comptime appended(S.skips, name))) {
+                        pub fn skipping(self: From(S), comptime name: []const u8) From(Src(
+                            S.Schema, S.Base, S.optional, comptime appended(S.skips, name)
+                        )) {
                             return .{ .s = self.s, .src = self.src.skipping(name) };
                         }
 
@@ -620,7 +778,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return .{ .s = self.s, .src = self.src.left() };
                         }
 
-                        pub fn rel(self: From(S), comptime name: []const u8) Src(S.Schema, RelTarget(S.Schema, S.Base, name), false, &.{}) {
+                        pub fn rel(self: From(S), comptime name: []const u8) Src(
+                            S.Schema,
+                            RelTarget(S.Schema, S.Base, name),
+                            false,
+                            &.{}
+                        ) {
                             return self.src.rel(name);
                         }
 
@@ -678,11 +841,26 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.src.param(v);
                         }
 
-                        pub fn run_query(self: From(S), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}, frees: []const TableAt = &.{}) Bound(Query(S.Schema, R, S.Base)) {
+                        pub fn run_query(
+                            self: From(S),
+                            comptime tree: Tree,
+                            params: []const Value,
+                            f: Fn(Entity) $R,
+                            subs: []const SubPlan = &.{},
+                            frees: []const TableAt = &.{}
+                        ) Bound(Query(S.Schema, R, S.Base)) {
                             return .{ .s = self.s, .q = self.src.run_query(tree, params, f, subs, frees) };
                         }
 
-                        pub fn run_join(self: From(S), comptime tree: Tree, params: []const Value, joins: $J, f: $F, subs: []const SubPlan = &.{}, frees: []const TableAt = &.{}) Bound(Query(S.Schema, #return_type(F), S.Base)) {
+                        pub fn run_join(
+                            self: From(S),
+                            comptime tree: Tree,
+                            params: []const Value,
+                            joins: $J,
+                            f: $F,
+                            subs: []const SubPlan = &.{},
+                            frees: []const TableAt = &.{}
+                        ) Bound(Query(S.Schema, #return_type(F), S.Base)) {
                             return .{ .s = self.s, .q = self.src.run_join(tree, params, joins, f, subs, frees) };
                         }
                     };
@@ -705,7 +883,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.src.param(v);
                         }
 
-                        pub fn run_query(self: Grouped(G), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R) Bound(Query(G.Schema, R, G.Base)) {
+                        pub fn run_query(
+                            self: Grouped(G), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R
+                        ) Bound(Query(G.Schema, R, G.Base)) {
                             return .{ .s = self.s, .q = self.src.run_query(tree, params, f) };
                         }
                     };
@@ -740,7 +920,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             const v = self.version ?? return;
                             const meta = MetaOf(Q.Target).get();
                             if (meta.version < 0) return error.no_version_column;
-                            const vc = bin(self.s.a, .eq, col_of(sel.from.alias, meta.fields[meta.version as usize].column), .{ .value = v });
+                            const vc = bin(
+                                self.s.a,
+                                .eq,
+                                col_of(sel.from.alias, meta.fields[meta.version as usize].column),
+                                .{ .value = v }
+                            );
                             sel.where = if (sel.where) |x| bin(self.s.a, .and_, x, vc) else vc;
                             w.version_to = next_version(Q.Target, v);
                         }
@@ -765,7 +950,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.q.param(v);
                         }
 
-                        pub fn rel(self: Bound(Q), comptime name: []const u8) Src(Q.Schema, RelTarget(Q.Schema, Q.Row, name), false, &.{}) {
+                        pub fn rel(self: Bound(Q), comptime name: []const u8) Src(
+                            Q.Schema,
+                            RelTarget(Q.Schema, Q.Row, name),
+                            false,
+                            &.{}
+                        ) {
                             return self.q.rel(name);
                         }
 
@@ -780,7 +970,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return .{ .s = self.s, .src };
                         }
 
-                        pub fn run_query(self: Bound(Q), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}, frees: []const TableAt = &.{}) Bound(Query(Q.Schema, R, Q.Row)) {
+                        pub fn run_query(
+                            self: Bound(Q),
+                            comptime tree: Tree,
+                            params: []const Value,
+                            f: Fn(Entity) $R,
+                            subs: []const SubPlan = &.{},
+                            frees: []const TableAt = &.{}
+                        ) Bound(Query(Q.Schema, R, Q.Row)) {
                             var q = self.q.run_query(tree, params, f, subs, frees);
                             q.sub = self.as_sub(); // 内层带着 UNION、自己的源也是查询的，在这里当场计划好
                             return .{ .s = self.s, .q };
@@ -805,7 +1002,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// 按键填充一对多（对照 easy-query 的 fillMany）：收齐 parents 的 pkey，这条查询按 key IN (…) 读一次，按 key 分给每个父行——
                         /// 结果和 parents 一一对齐（没有的是空切片），子行的次序照查询的 order_by。不要求声明关系，查询可以是别的库的会话；
                         /// 查询的行要带着 key 这个字段（select 了投影的要选上它），不能带 take（分到每个父行以前就截了）
-                        pub fn fill_many(self: Bound(Q), comptime key: Field(Q.Target), parents: []const $P, comptime pkey: Field(P)) ![][]Q.Row {
+                        pub fn fill_many(
+                            self: Bound(Q), comptime key: Field(Q.Target), parents: []const $P, comptime pkey: Field(P)
+                        ) ![][]Q.Row {
                             const k = #tag_name(key);
                             const rows = try self.fill_rows(k, parents, #tag_name(pkey));
                             const out = mem.alloc(self.s.a, []Q.Row, parents.len);
@@ -824,7 +1023,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 按键填充一对一 / 多对一（fillOne）：同 fill_many，每个父行一行或 null（有几行取第一行）
-                        pub fn fill_one(self: Bound(Q), comptime key: Field(Q.Target), parents: []const $P, comptime pkey: Field(P)) ![]?Q.Row {
+                        pub fn fill_one(
+                            self: Bound(Q), comptime key: Field(Q.Target), parents: []const $P, comptime pkey: Field(P)
+                        ) ![]?Q.Row {
                             const many = try self.fill_many(key, parents, pkey);
                             const out = mem.alloc(self.s.a, ?Q.Row, parents.len);
                             for m, i in many, [0..) { out[i] = if (m.len > 0) m[0] else null; }
@@ -832,8 +1033,13 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         // fill_many 的读：父行的键去重（顺带记下每个键的序号），按 IN 读一次
-                        fn fill_rows(self: Bound(Q), comptime k: []const u8, parents: []const $P, comptime pk: []const u8) !FillRows(Q.Row, KeyBase(FieldType(P, pk))) {
-                            if (!#has_field(Q.Row, k)) #compile_error("fill_many / fill_one: the query's rows need the key field '" ++ k ++ "' (select it in the projection)");
+                        fn fill_rows(
+                            self: Bound(Q), comptime k: []const u8, parents: []const $P, comptime pk: []const u8
+                        ) !FillRows(Q.Row, KeyBase(FieldType(P, pk))) {
+                            if (!#has_field(Q.Row, k))
+                                #compile_error("fill_many / fill_one: the query's rows need the key field '"
+                                    ++ k
+                                    ++ "' (select it in the projection)");
                             if (self.q.tree.limit != null) return error.fill_with_take;
                             const K = KeyBase(FieldType(P, pk));
                             var index: HashMap(K, usize) = .{};
@@ -851,12 +1057,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 某个节点的全部下级（对照 easy-query 的 descendantsOf，递归 CTE）：含它自己；之后照常 where、select、to_tree
-                        pub fn descendants_of(self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), at: $K) Bound(Q) {
+                        pub fn descendants_of(
+                            self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), at: $K
+                        ) Bound(Q) {
                             return self.with_q(self.q.descendants_of(#tag_name(key), #tag_name(parent), at, true));
                         }
 
                         /// 某个节点的全部上级（ancestorsOf）：含它自己
-                        pub fn ancestors_of(self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), at: $K) Bound(Q) {
+                        pub fn ancestors_of(
+                            self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), at: $K
+                        ) Bound(Q) {
                             return self.with_q(self.q.ancestors_of(#tag_name(key), #tag_name(parent), at, true));
                         }
 
@@ -957,7 +1167,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// 全部结果行（有嵌套投影的再发子查询拼回）
                         pub fn to_list(self: Bound(Q)) ![]Q.Row {
                             if (self.s.max_rows != 0 and self.q.tree.limit == null and self.q.tree.agg == .none) { // 护栏：没写 take 的读超了就报错（多取一行看超没超）
-                                const rows = try fetch_in(self.s.a, self.s.armed(), self.q.take(self.s.max_rows + 1), self.s.reads(), self.s.keys);
+                                const rows = try fetch_in(
+                                    self.s.a, self.s.armed(), self.q.take(self.s.max_rows + 1), self.s.reads(),
+                                    self.s.keys
+                                );
                                 if (rows.len > self.s.max_rows) return error.too_many_rows;
                                 return rows;
                             }
@@ -968,7 +1181,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// 列只认结果行的字段（白名单），opts 再收窄能筛、能排的列；带了 total 时不再数行数。见 query.table_request
                         pub fn table(self: Bound(Q), req: TableRequest, opts: TableOptions = .{}) !TablePage(Q.Row) {
                             comptime {
-                                if (#type_kind(Q.Row) != .struct_ or Q.has_nested) #compile_error("table: the rows must be a struct without nested projections");
+                                if (#type_kind(Q.Row) != .struct_ or Q.has_nested)
+                                    #compile_error("table: the rows must be a struct without nested projections");
                             }
                             const a = self.s.a;
                             const cols = columns_of(Q.Row, a);
@@ -992,7 +1206,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 读出来按 key / parent 挂成树（对照 easy-query 的 toTree）：父节点不在结果里的是根；有环报 tree_cycle
-                        pub fn to_tree(self: Bound(Q), comptime key: Field(Q.Row), comptime parent: Field(Q.Row)) ![]TreeNode(Q.Row) {
+                        pub fn to_tree(
+                            self: Bound(Q), comptime key: Field(Q.Row), comptime parent: Field(Q.Row)
+                        ) ![]TreeNode(Q.Row) {
                             return build_tree(self.s.a, Q.Row, try self.to_list(), #tag_name(key), #tag_name(parent));
                         }
 
@@ -1014,7 +1230,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 正好一行：没有报 no_rows，多于一行报 many_rows（LIMIT 2 看有没有第二行）；聚合的查询本来就一行，照原样跑
                         pub fn single(self: Bound(Q)) !Q.Row {
-                            return only_row(Q.Row, try self.s.query(if (self.q.tree.agg != .none) self.q else self.q.take(2)).to_list());
+                            return only_row(
+                                Q.Row,
+                                try self.s.query(if (self.q.tree.agg != .none) self.q else self.q.take(2)).to_list()
+                            );
                         }
 
                         /// 聚合：count、any 是 i64 / bool，sum / min / max 是 ?值（没有行时 null），avg 是 ?f64
@@ -1052,7 +1271,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 按结果行的一个字段当键收成表（同一个键后来的盖掉先来的）：用完 deinit(a)
-                        pub fn to_map(self: Bound(Q), comptime key: Field(Q.Row)) !HashMap(FieldType(Q.Row, #tag_name(key)), Q.Row) {
+                        pub fn to_map(
+                            self: Bound(Q), comptime key: Field(Q.Row)
+                        ) !HashMap(FieldType(Q.Row, #tag_name(key)), Q.Row) {
                             return map_by(self.s.a, Q.Row, try self.to_list(), #tag_name(key));
                         }
 
@@ -1071,7 +1292,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 按条件删除（表达式删除：条件取查询的 where，选什么无所谓）：@SoftDelete 的实体同按主键删一样是标记删除；返回删了几行
                         pub fn delete(self: Bound(Q)) !u64 {
-                            if (self.s.hard_delete == .forbid and !has_soft_delete(Q.Target)) return error.hard_delete_forbidden; // 要真删写 .hard_delete()
+                            if (self.s.hard_delete == .forbid and !has_soft_delete(Q.Target))
+                                return error.hard_delete_forbidden; // 要真删写 .hard_delete()
                             return self.delete_rows();
                         }
 
@@ -1095,15 +1317,24 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// `db.from(Post).where(|p| => p.year < 2024).select(|p| => .{ .id = p.id, .title = p.title }).insert_into(OldPost)`
                         pub fn insert_into(self: Bound(Q), E: type) !u64 {
                             comptime {
-                                if (Q.has_nested) #compile_error("insert_into: a query with a nested projection can't be inserted");
+                                if (Q.has_nested)
+                                    #compile_error("insert_into: a query with a nested projection can't be inserted");
                                 insert_fields_check(E, Q.Row);
-                                if (is_sharded(E)) #compile_error("insert_into: one statement can't spread rows over a sharded entity's tables");
+                                if (is_sharded(E))
+                                    #compile_error("insert_into: one statement can't spread rows over a sharded entity's tables");
                             }
                             const a = self.s.a;
                             const sel = try self.q.plan(a);
                             const w = try self.s.wctx(a, sel.toggle);
-                            const n = (try self.s.exec(w, try insert_select_stmt(E, a, d, comptime field_names_any(Q.Row), sel, w))).affected;
-                            try self.s.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = n as usize });
+                            const n = (try self.s.exec(
+                                w, try insert_select_stmt(E, a, d, comptime field_names_any(Q.Row), sel, w)
+                            )).affected;
+                            try self.s.event(w, .{
+                                .kind = .insert,
+                                .table = MetaOf(E).get().table,
+                                .affected = n,
+                                .rows = n as usize
+                            });
                             return expected(self.expect, n);
                         }
 
@@ -1127,8 +1358,17 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             try self.versioned(&sel, &w);
                             const before = try self.s.before_where(a, E, sel, w);
                             var n: u64 = 0;
-                            for one in split_where(a, sel, w) { n += (try self.s.exec(w, try update_set_stmt(E, a, d, comptime field_names_any(Q.Row), one, w))).affected; }
-                            try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
+                            for one in split_where(a, sel, w) {
+                                n += (try self.s.exec(
+                                    w, try update_set_stmt(E, a, d, comptime field_names_any(Q.Row), one, w)
+                                )).affected;
+                            }
+                            try self.s.event(w, .{
+                                .kind = .update,
+                                .table = sel.from.name,
+                                .affected = n,
+                                .before = before
+                            });
                             return self.lock_checked(n);
                         }
 
@@ -1143,13 +1383,22 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             try self.versioned(&sel, &w);
                             const before = try self.s.before_where(a, E, sel, w);
                             var n: u64 = 0;
-                            for one in split_where(a, sel, w) { n += (try self.s.exec(w, try update_where_stmt(E, a, d, sets, one, w))).affected; }
-                            try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
+                            for one in split_where(a, sel, w) {
+                                n += (try self.s.exec(w, try update_where_stmt(E, a, d, sets, one, w))).affected;
+                            }
+                            try self.s.event(w, .{
+                                .kind = .update,
+                                .table = sel.from.name,
+                                .affected = n,
+                                .before = before
+                            });
                             return self.lock_checked(n);
                         }
 
                         /// 按条件改 JSON 列 field 的几处（json_set / jsonb_set / JSON_SET，一条 UPDATE），返回改了几行
-                        pub fn update_json(self: Bound(Q), comptime which: Field(Q.Target), edits: []const JsonEdit) !u64 {
+                        pub fn update_json(
+                            self: Bound(Q), comptime which: Field(Q.Target), edits: []const JsonEdit
+                        ) !u64 {
                             const field = comptime #tag_name(which);
                             const E = Q.Target;
                             const a = self.s.a;
@@ -1158,7 +1407,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             var w = try self.s.wctx(a, sel.toggle);
                             try self.versioned(&sel, &w);
                             var n: u64 = 0;
-                            for one in split_where(a, sel, w) { n += (try self.s.exec(w, try update_json_stmt(E, a, d, field, edits, one, w))).affected; }
+                            for one in split_where(a, sel, w) {
+                                n += (try self.s.exec(w, try update_json_stmt(E, a, d, field, edits, one, w))).affected;
+                            }
                             try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
                             return self.lock_checked(n);
                         }
@@ -1169,7 +1420,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 fn shard_key_kept(E: type, S: type) void {
                     comptime {
                         if (is_sharded(E)) {
-                            for f in #fields(S) { if (f.name == #attr(E, Table).!.shard.!.key) #compile_error("'" ++ f.name ++ "' is the sharding key: changing it doesn't move the row to another table; delete the row and insert it again"); }
+                            for f in #fields(S) {
+                                if (f.name == #attr(E, Table).!.shard.!.key)
+                                    #compile_error("'"
+                                        ++ f.name
+                                        ++ "' is the sharding key: changing it doesn't move the row to another table; delete the row and insert it again");
+                            }
                         }
                     }
                 }
@@ -1239,7 +1495,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 写，返回影响的行数
                         pub fn execute(self: Insert(E)) !u64 {
-                            const n = if (self.conflict) |o| try self.s.upsert_rows(E, self.rows, o, self.toggle) else try self.s.insert_rows(E, self.rows, self.toggle);
+                            const n = if (self.conflict) |o| try self.s.upsert_rows(E, self.rows, o, self.toggle)
+                                else try self.s.insert_rows(E, self.rows, self.toggle);
                             return expected(self.expect, n);
                         }
 
@@ -1272,7 +1529,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// 有 @Version 的按 before 的版本定位、写下一个版本（before 旧了改不到，配 expect_rows(1) 报错）；主键变了报 primary_key_changed
                         pub fn changes(self: Update(E, fields), before: E, after: E) !Update(E, fields) {
                             comptime {
-                                if (fields.len != 0) #compile_error("changes: the changed fields are picked from before / after; drop only(…)");
+                                if (fields.len != 0)
+                                    #compile_error("changes: the changed fields are picked from before / after; drop only(…)");
                             }
                             var x = self;
                             x.picked = try changed_fields(E, self.s.a, before, after);
@@ -1299,14 +1557,23 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 只改这几个字段（别的列不动；字段名编译期核对）
-                        pub fn only(self: Update(E, fields), comptime names: []const Field(E)) Update(E, comptime tag_names(names)) {
-                            return .{ .s = self.s, .rows = self.rows, .ignore_ver = self.ignore_ver, .toggle = self.toggle, .expect = self.expect };
+                        pub fn only(
+                            self: Update(E, fields), comptime names: []const Field(E)
+                        ) Update(E, comptime tag_names(names)) {
+                            return .{
+                                .s = self.s,
+                                .rows = self.rows,
+                                .ignore_ver = self.ignore_ver,
+                                .toggle = self.toggle,
+                                .expect = self.expect
+                            };
                         }
 
                         /// 只改这一行里不是 null 的字段（对照 easy-query-ts 的 columns: 'notNull'：打补丁，没给的不动）；每行各看各的
                         pub fn not_null(self: Update(E, fields)) Update(E, fields) {
                             comptime {
-                                if (fields.len != 0) #compile_error("not_null: the written fields are picked from each row; drop only(…)");
+                                if (fields.len != 0)
+                                    #compile_error("not_null: the written fields are picked from each row; drop only(…)");
                             }
                             var x = self;
                             x.nulls = false;
@@ -1316,7 +1583,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// 只把这一行里是 null 的字段清空（columns: 'null'）
                         pub fn only_null(self: Update(E, fields)) Update(E, fields) {
                             comptime {
-                                if (fields.len != 0) #compile_error("only_null: the written fields are picked from each row; drop only(…)");
+                                if (fields.len != 0)
+                                    #compile_error("only_null: the written fields are picked from each row; drop only(…)");
                             }
                             var x = self;
                             x.nulls = true;
@@ -1432,7 +1700,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 删，返回删了几行（@SoftDelete 的是标记删除）
                         pub fn execute(self: Delete(E)) !u64 {
-                            if (self.s.hard_delete == .forbid and !self.really and !has_soft_delete(E)) return error.hard_delete_forbidden; // 要真删写 .hard()
+                            if (self.s.hard_delete == .forbid and !self.really and !has_soft_delete(E))
+                                return error.hard_delete_forbidden; // 要真删写 .hard()
                             var n: u64 = 0;
                             for r in self.rows { n += try self.s.delete_row(E, r, self.toggle, self.really); }
                             return expected(self.expect, n);
@@ -1501,19 +1770,39 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         if (self.closed) return error.tx_closed;
                         const meta = MetaOf(E).get();
                         const ic = Active{ .tables = self.session.tables }; // 只要换的表名，不经拦截器
-                        const where = keys_cond(self.a, "", try pk_columns(self.a, meta), mem.dupe(self.a, []const Value, &.{key_values(E, self.a, key)}));
-                        const sel = Select{ .items = &.{.{ .expr = int_lit(1) }}, .from = .{ .name = meta.table, .of = meta }, .where = where, .ic = &ic };
+                        const where = keys_cond(
+                            self.a,
+                            "",
+                            try pk_columns(self.a, meta),
+                            mem.dupe(self.a, []const Value, &.{key_values(E, self.a, key)})
+                        );
+                        const sel = Select{
+                            .items = &.{.{ .expr = int_lit(1) }},
+                            .from = .{ .name = meta.table, .of = meta },
+                            .where = where,
+                            .ic = &ic
+                        };
                         for one in split_where(self.a, sel, .{ .ic = &ic }) { // 分了表的：一张张找
                             switch (d.row_lock) {
                                 .for_update => {
                                     const r = try select(self.a, d, one);
-                                    const rows = try all_rendered(self.a, self.session.armed(), .{ .sql = fmt.alloc_print(self.a, $"{r.sql} FOR UPDATE"), .params = r.params }, i64);
+                                    const rows = try all_rendered(
+                                        self.a,
+                                        self.session.armed(),
+                                        .{ .sql = fmt.alloc_print(self.a, $"{r.sql} FOR UPDATE"), .params = r.params },
+                                        i64
+                                    );
                                     if (rows.len > 0) return true;
                                 },
                                 .write_back => {
                                     const pk = (try pk_columns(self.a, meta))[0]; // 拿锁的写：主键写回它自己
                                     const assigns = [_]Assign{.{ .column = pk, .value = col_ref(pk) }};
-                                    const r = try render.update(self.a, d, .{ .table = one.from, .sets = assigns[0..], .where = where, .ic = &ic });
+                                    const r = try render.update(self.a, d, .{
+                                        .table = one.from,
+                                        .sets = assigns[0..],
+                                        .where = where,
+                                        .ic = &ic
+                                    });
                                     if ((try run_rendered(self.session.armed(), r)).affected > 0) return true;
                                 },
                             }
@@ -1547,13 +1836,24 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         }
 
         // 读的出口要的会话的部分（拦截器、开关、数据密钥）：不随关系图变，辅助函数不必跟着泛型
-        const Reads = struct { interceptors: []const Interceptor, toggle: Toggle, keys: []const DataKey, tables: []const TableMap };
+        const Reads = struct {
+            interceptors: []const Interceptor,
+            toggle: Toggle,
+            keys: []const DataKey,
+            tables: []const TableMap
+        };
 
         /// 会话的选项
         /// max_packet：一条插入语句大约最多几个字节，多出来的行拆成后面的语句（0 照方言的：MySQL 4 MB，别的不限；服务器的 max_allowed_packet 更小时要给）
         /// 会话的选项。护栏（对照 easy-query 的 maxRows / hardDelete）：max_rows 不是 0 时没写 take 的 to_list 超了报 too_many_rows
         /// （take、page、first 不受限）；hard_delete = .forbid 时没有逻辑删除的实体要显式 .hard() / .hard_delete() 才删，不然报 hard_delete_forbidden
-        pub const SessionOptions = struct { interceptors: []const Interceptor = &.{}, keys: []const DataKey = &.{}, max_rows: u64 = 0, max_packet: usize = 0, hard_delete: HardDelete = .allow };
+        pub const SessionOptions = struct {
+            interceptors: []const Interceptor = &.{},
+            keys: []const DataKey = &.{},
+            max_rows: u64 = 0,
+            max_packet: usize = 0,
+            hard_delete: HardDelete = .allow
+        };
 
         pub const HardDelete = enum { allow, forbid };
 
@@ -1587,23 +1887,45 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             pub const dialect = d;
 
             /// report 不是 null（会话上的读）时报给拦截器的 on_execute，和普通的读一样
-            pub fn rows(a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, report: ?*const Active) ![]sql.Keyed(Row, Key) {
+            pub fn rows(
+                a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, report: ?*const Active
+            ) ![]sql.Keyed(Row, Key) {
                 const t0 = time.Instant.now();
                 const out = keyed_rows(a, conn, r, Row, Key) catch |e| return failed_read(report, r, t0, e);
-                if (report) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .rows = out.len, .elapsed_ns = time.Instant.now().since(t0).ns });
+                if (report) |ic|
+                    ic.on_execute(&.{
+                        .sql = r.sql,
+                        .params = r.params,
+                        .rows = out.len,
+                        .elapsed_ns = time.Instant.now().since(t0).ns
+                    });
                 return out;
             }
 
             /// 同 rows，外键后面再读一列子行自己的主键（两层的嵌套投影）
-            pub fn rows2(a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, Own: type, report: ?*const Active) ![]sql.Keyed2(Row, Key, Own) {
+            pub fn rows2(
+                a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, Own: type, report: ?*const Active
+            ) ![]sql.Keyed2(Row, Key, Own) {
                 const t0 = time.Instant.now();
                 const out = keyed_rows2(a, conn, r, Row, Key, Own) catch |e| return failed_read(report, r, t0, e);
-                if (report) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .rows = out.len, .elapsed_ns = time.Instant.now().since(t0).ns });
+                if (report) |ic|
+                    ic.on_execute(&.{
+                        .sql = r.sql,
+                        .params = r.params,
+                        .rows = out.len,
+                        .elapsed_ns = time.Instant.now().since(t0).ns
+                    });
                 return out;
             }
 
             fn failed_read(report: ?*const Active, r: Rendered, t0: time.Instant, e: anyerror) anyerror {
-                if (report) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .elapsed_ns = time.Instant.now().since(t0).ns, .failed = e });
+                if (report) |ic|
+                    ic.on_execute(&.{
+                        .sql = r.sql,
+                        .params = r.params,
+                        .elapsed_ns = time.Instant.now().since(t0).ns,
+                        .failed = e
+                    });
                 return e;
             }
 
@@ -1617,7 +1939,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return out.to_owned_slice();
             }
 
-            fn keyed_rows2(a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, Own: type) ![]sql.Keyed2(Row, Key, Own) {
+            fn keyed_rows2(
+                a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, Own: type
+            ) ![]sql.Keyed2(Row, Key, Own) {
                 var cur = try conn.cursor(r.sql, r.params);
                 defer cur.deinit();
                 var out = List(sql.Keyed2(Row, Key, Own)).init(a);
@@ -1640,7 +1964,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             const cols = mem.alloc(a, ColXform, sel.items.len);
             for it, i in sel.items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json, .array = it.array }; }
             const t0 = time.Instant.now();
-            return .{ .a, .cur = try conn.cursor(r.sql, r.params), .cols, .keys, .single_json = sel.items.len == 1 and sel.items[0].json, .report = if (s != null) ic else null, .r, .t0 };
+            return .{
+                .a,
+                .cur = try conn.cursor(r.sql, r.params),
+                .cols,
+                .keys,
+                .single_json = sel.items.len == 1 and sel.items[0].json,
+                .report = if (s != null) ic else null,
+                .r,
+                .t0
+            };
         }
 
         fn fetch_in(a: mem.Allocator, conn: *C, q: $Q, s: ?Reads, keys: []const DataKey) ![]Q.Row {
@@ -1655,21 +1988,34 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         // 会话上的拦截器叠上这条查询自己的开关
         fn active(a: mem.Allocator, s: ?Reads, t: Toggle) !*Active {
             const ic = mem.create(a, Active);
-            ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(t), .tables = x.tables } else .{ .toggle = t };
+            ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(t), .tables = x.tables }
+                else .{ .toggle = t };
             try ic.check();
             return ic;
         }
 
         // 渲染、执行、解码一条 SELECT；report 不是 null（会话上的读）时报给拦截器的 on_execute
-        fn read_sel(a: mem.Allocator, conn: *C, sel: Select, Row: type, keys: []const DataKey, report: ?*const Active) ![]Row {
+        fn read_sel(
+            a: mem.Allocator, conn: *C, sel: Select, Row: type, keys: []const DataKey, report: ?*const Active
+        ) ![]Row {
             const r = try select(a, d, sel);
             const ic = report ?? return all_decrypted(a, conn, r, Row, sel.items, keys);
             const t0 = time.Instant.now();
             const rows = all_decrypted(a, conn, r, Row, sel.items, keys) catch |e| {
-                ic.on_execute(&.{ .sql = r.sql, .params = r.params, .elapsed_ns = time.Instant.now().since(t0).ns, .failed = e });
+                ic.on_execute(&.{
+                    .sql = r.sql,
+                    .params = r.params,
+                    .elapsed_ns = time.Instant.now().since(t0).ns,
+                    .failed = e
+                });
                 return e;
             };
-            ic.on_execute(&.{ .sql = r.sql, .params = r.params, .rows = rows.len, .elapsed_ns = time.Instant.now().since(t0).ns });
+            ic.on_execute(&.{
+                .sql = r.sql,
+                .params = r.params,
+                .rows = rows.len,
+                .elapsed_ns = time.Instant.now().since(t0).ns
+            });
             return rows;
         }
 
@@ -1695,7 +2041,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return out.to_owned_slice();
         }
 
-        fn page_in(a: mem.Allocator, conn: *C, q: $Q, index: u64, size: u64, s: ?Reads, keys: []const DataKey) !Page(Q.Row) {
+        fn page_in(
+            a: mem.Allocator, conn: *C, q: $Q, index: u64, size: u64, s: ?Reads, keys: []const DataKey
+        ) !Page(Q.Row) {
             if (index == 0 or size == 0) return error.page_out_of_range;
             var csel = try q.plan_count(a);
             const ic = try active(a, s, csel.toggle);
@@ -1708,7 +2056,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         }
 
         // 结果里有 @Encrypted 的列：游标外面包一层，读那几列时先解密（会话上没有那把密钥报 key_missing）；没有就照常
-        fn all_decrypted(a: mem.Allocator, conn: *C, r: Rendered, Row: type, items: []const SelectItem, keys: []const DataKey) ![]Row {
+        fn all_decrypted(
+            a: mem.Allocator, conn: *C, r: Rendered, Row: type, items: []const SelectItem, keys: []const DataKey
+        ) ![]Row {
             // 一律经包装的游标读：加密的列解密、JSON 列解析（直接交给驱动的话，结构体类型的列在编译期就过不去）
             const cols = mem.alloc(a, ColXform, items.len);
             for it, i in items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json, .array = it.array }; }
@@ -1774,13 +2124,21 @@ fn VersionType(E: type) type {
 
 // insert_into：选的每个字段 E 里都有、类型一样（整数之间不分宽窄）；可空的值不能进不可空的字段
 fn insert_fields_check(E: type, Row: type) void {
-    if (#type_kind(Row) != .struct_) #compile_error("insert_into: select the columns to insert: select(|p| => .{ .id = p.id, … })");
+    if (#type_kind(Row) != .struct_)
+        #compile_error("insert_into: select the columns to insert: select(|p| => .{ .id = p.id, … })");
     for f in #fields(Row) {
-        if (!#has_field(E, f.name)) #compile_error("insert_into: " ++ #type_name(E) ++ " has no field '" ++ f.name ++ "'");
+        if (!#has_field(E, f.name))
+            #compile_error("insert_into: " ++ #type_name(E) ++ " has no field '" ++ f.name ++ "'");
         const T = FieldType(E, f.name);
         const both = #type_kind(Bare(T)) == .int and #type_kind(Bare(f.type)) == .int;
-        if (Bare(T) != Bare(f.type) and !both) #compile_error("insert_into: '" ++ f.name ++ "' has a different type in " ++ #type_name(E));
-        if (#type_kind(f.type) == .optional and #type_kind(T) != .optional) #compile_error("insert_into: '" ++ f.name ++ "' may be null but the field in " ++ #type_name(E) ++ " is not optional: give a default with '??'");
+        if (Bare(T) != Bare(f.type) and !both)
+            #compile_error("insert_into: '" ++ f.name ++ "' has a different type in " ++ #type_name(E));
+        if (#type_kind(f.type) == .optional and #type_kind(T) != .optional)
+            #compile_error("insert_into: '"
+                ++ f.name
+                ++ "' may be null but the field in "
+                ++ #type_name(E)
+                ++ " is not optional: give a default with '??'");
     }
 }
 
@@ -1789,7 +2147,8 @@ fn Bare(T: type) type {
 }
 
 fn set_fields_check(E: type, Row: type) void {
-    if (#type_kind(Row) != .struct_) #compile_error("update_set: select the fields to set: select .{ .age = u.age + 1 }");
+    if (#type_kind(Row) != .struct_)
+        #compile_error("update_set: select the fields to set: select .{ .age = u.age + 1 }");
     for f in #fields(Row) {
         if (!#has_field(E, f.name)) #compile_error("update_set: the entity has no such field");
     }
@@ -1823,7 +2182,14 @@ pub fn RowStream(Rows: type, Row: type) type {
 
         pub fn deinit(self: *Self) void {
             self.cur.deinit();
-            if (self.report) |ic| ic.on_execute(&.{ .sql = self.r.sql, .params = self.r.params, .rows = self.n, .elapsed_ns = time.Instant.now().since(self.t0).ns, .failed = self.failed });
+            if (self.report) |ic|
+                ic.on_execute(&.{
+                    .sql = self.r.sql,
+                    .params = self.r.params,
+                    .rows = self.n,
+                    .elapsed_ns = time.Instant.now().since(self.t0).ns,
+                    .failed = self.failed
+                });
         }
     };
 }

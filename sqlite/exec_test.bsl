@@ -69,7 +69,9 @@ test "查询：where、order_by、select，参数取外面的变量" {
 
     const persons = query.Source(Person){};
     const min_age: i32 = 21;
-    const q = persons.where(|p| => p.age >= min_age and p.name != "dee").order_by_desc(|p| => p.name).select(|p| => .{ .name = p.name, .age = p.age });
+    const q = persons.where(|p| => p.age >= min_age and p.name != "dee")
+        .order_by_desc(|p| => p.name)
+        .select(|p| => .{ .name = p.name, .age = p.age });
     const orm = session(App, a, &db);
     const names = try orm.query(q).to_list();
     try #expect(names.len == 1 and names[0].name == "ada" and names[0].age.! == 36);
@@ -113,7 +115,9 @@ test "LINQ：has_many 的 any / count（相关子查询）" {
     try db.exec("insert into posts(author_id, title) values (1, 'x'), (1, 'y'), (2, 'x'), (3, 'z')");
     const authors = query.Source(Author){};
     const title = "x";
-    const q1 = authors.where(|u| => u.posts.any(|p| => p.title == title)).order_by(|u| => u.name).select(|u| => .{ .name = u.name });
+    const q1 = authors.where(|u| => u.posts.any(|p| => p.title == title))
+        .order_by(|u| => u.name)
+        .select(|u| => .{ .name = u.name });
     const orm = session(App, a, &db);
     const r1 = try orm.query(q1).to_list();
     try #expect(r1.len == 2 and r1[0].name == "ada" and r1[1].name == "bob");
@@ -153,7 +157,8 @@ test "LINQ：many_to_many 的 any / count" {
     try #expect(r2.len == 2 and r2[0].title == "a1" and r2[1].title == "a2");
 }
 
-const Order = query.Entity(query.table("orders").fields(.{ .id = col.bigint(), .user_id = col.bigint(), .total = col.bigint() }));
+const Order = query.Entity(query.table("orders")
+    .fields(.{ .id = col.bigint(), .user_id = col.bigint(), .total = col.bigint() }));
 
 const Buyer = query.Entity(query.table("buyers").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
 
@@ -170,7 +175,10 @@ test "LINQ：显式 join（内连接），两个实体的列一起选" {
     const buyers = query.Source(Buyer){};
     const orders = query.Source(Order){};
     const min_total: i64 = 6;
-    const q = buyers.join(orders, |b, o| => b.id == o.user_id).where(|b, o| => o.total >= min_total).order_by(|b, o| => o.total).select(|b, o| => .{ .name = b.name, .total = o.total });
+    const q = buyers.join(orders, |b, o| => b.id == o.user_id)
+        .where(|b, o| => o.total >= min_total)
+        .order_by(|b, o| => o.total)
+        .select(|b, o| => .{ .name = b.name, .total = o.total });
     const orm = session(App, a, &db);
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 2 and rows[0].name == "ada" and rows[0].total == 10 and rows[1].total == 20);
@@ -188,7 +196,9 @@ test "LINQ：left join 到 SQL 源，没配上的是 null（select 里 o.x 照 o
     try db.exec("insert into orders(user_id, total) values (1, 10), (1, 20), (2, 5)");
     const buyers = query.Source(Buyer){};
     const orders = query.Source(Order){};
-    const q = buyers.left_join(orders, |b, o| => b.id == o.user_id).order_by(|b, o| => b.name).select(|b, o| => .{ .name = b.name, .total = o.total });
+    const q = buyers.left_join(orders, |b, o| => b.id == o.user_id)
+        .order_by(|b, o| => b.name)
+        .select(|b, o| => .{ .name = b.name, .total = o.total });
     const orm = session(App, a, &db);
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 4);
@@ -211,10 +221,16 @@ test "LINQ：right join 到 SQL 源，左边没配上的是 null" {
     try db.exec("insert into orders(user_id, total) values (1, 10), (9, 99)");
     const buyers = query.Source(Buyer){};
     const orders = query.Source(Order){};
-    const q = buyers.right_join(orders, |b, o| => b.id == o.user_id).order_by(|b, o| => o.total).select(|b, o| => .{ .name = b.name, .total = o.total });
+    const q = buyers.right_join(orders, |b, o| => b.id == o.user_id)
+        .order_by(|b, o| => o.total)
+        .select(|b, o| => .{ .name = b.name, .total = o.total });
     const orm = session(App, a, &db);
     const rows = try orm.query(q).to_list();
-    try #expect(rows.len == 2 and rows[0].name.! == "ada" and rows[0].total == 10 and rows[1].name == null and rows[1].total == 99);
+    try #expect(rows.len == 2
+        and rows[0].name.! == "ada"
+        and rows[0].total == 10
+        and rows[1].name == null
+        and rows[1].total == 99);
 }
 
 test "LINQ：join 和 left join 组合" {
@@ -232,10 +248,17 @@ test "LINQ：join 和 left join 组合" {
     const buyers = query.Source(Buyer){};
     const orders = query.Source(Order){};
     const tags = query.Source(OrderTag){};
-    const q = buyers.join(orders, |b, o| => b.id == o.user_id).left_join(tags, |b, o, t| => o.id == t.order_id).order_by(|b, o, t| => b.name).select(|b, o, t| => .{ .name = b.name, .label = t.label });
+    const q = buyers.join(orders, |b, o| => b.id == o.user_id)
+        .left_join(tags, |b, o, t| => o.id == t.order_id)
+        .order_by(|b, o, t| => b.name)
+        .select(|b, o, t| => .{ .name = b.name, .label = t.label });
     const orm = session(App, a, &db);
     const rows = try orm.query(q).to_list();
-    try #expect(rows.len == 2 and rows[0].name == "ada" and rows[0].label.! == "gift" and rows[1].name == "bob" and rows[1].label == null);
+    try #expect(rows.len == 2
+        and rows[0].name == "ada"
+        and rows[0].label.! == "gift"
+        and rows[1].name == "bob"
+        and rows[1].label == null);
 }
 
 test "LINQ：嵌套投影（一对多的子列表，两条查询）" {
@@ -249,18 +272,38 @@ test "LINQ：嵌套投影（一对多的子列表，两条查询）" {
     try db.exec("insert into authors(name) values ('ada'), ('bob'), ('cy')");
     try db.exec("insert into posts(author_id, title) values (1, 'z-first'), (1, 'a-second'), (2, 'only'), (9, 'orphan')");
     const authors = query.Source(Author){};
-    const q = authors.order_by(|u| => u.name).select(|u| => .{ .name = u.name, .posts = u.posts.order_by(|p| => p.title).select(|p| => .{ .title = p.title }) });
+    const q = authors.order_by(|u| => u.name)
+        .select(|u| => .{
+            .name = u.name,
+            .posts = u.posts.order_by(|p| => p.title).select(|p| => .{ .title = p.title })
+        });
     const orm = session(App, a, &db);
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 3);
-    try #expect(rows[0].name == "ada" and rows[0].posts.items.len == 2 and rows[0].posts.items[0].title == "a-second" and rows[0].posts.items[1].title == "z-first");
+    try #expect(rows[0].name == "ada"
+        and rows[0].posts.items.len == 2
+        and rows[0].posts.items[0].title == "a-second"
+        and rows[0].posts.items[1].title == "z-first");
     try #expect(rows[1].name == "bob" and rows[1].posts.items.len == 1 and rows[1].posts.items[0].title == "only");
     try #expect(rows[2].name == "cy" and rows[2].posts.items.len == 0);
     // 每个父行最多 n 条（ROW_NUMBER() OVER (PARTITION BY 外键)）：ada 只要排在前面的一篇
-    const top1 = try orm.query(authors.order_by(|u| => u.name).select(|u| => .{ .name = u.name, .posts = (u.posts.order_by_desc(|p| => p.title).select(|p| => .{ .title = p.title })).take(1) })).to_list();
-    try #expect(top1[0].posts.items.len == 1 and top1[0].posts.items[0].title == "z-first" and top1[1].posts.items.len == 1 and top1[2].posts.items.len == 0);
+    const top1 = try orm.query(authors.order_by(|u| => u.name)
+        .select(|u| => .{
+            .name = u.name,
+            .posts = (u.posts.order_by_desc(|p| => p.title).select(|p| => .{ .title = p.title })).take(1)
+        }))
+        .to_list();
+    try #expect(top1[0].posts.items.len == 1
+        and top1[0].posts.items[0].title == "z-first"
+        and top1[1].posts.items.len == 1
+        and top1[2].posts.items.len == 0);
     const n: u64 = 2;
-    const top2 = try orm.query(authors.order_by(|u| => u.name).select(|u| => .{ .name = u.name, .posts = (u.posts.order_by(|p| => p.title).select(|p| => .{ .title = p.title })).take(n) })).to_list();
+    const top2 = try orm.query(authors.order_by(|u| => u.name)
+        .select(|u| => .{
+            .name = u.name,
+            .posts = (u.posts.order_by(|p| => p.title).select(|p| => .{ .title = p.title })).take(n)
+        }))
+        .to_list();
     try #expect(top2[0].posts.items.len == 2 and top2[0].posts.items[0].title == "a-second");
 }
 
@@ -274,7 +317,16 @@ test "查询：group_by（GROUP BY、HAVING、g.key、g.count()、g.sum(|x| => �
     try db.exec("insert into orders(user_id, total) values (1, 10), (1, 20), (1, 5), (2, 7), (3, 50), (3, 1)");
     const orders = query.Source(Order){};
     const min_n: i64 = 2;
-    const q = orders.where(|o| => o.total > 0).group_by(|o| => o.user_id).where(|g| => g.count() >= min_n).order_by_desc(|g| => g.key).select(|g| => .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total), .biggest = g.max(|x| => x.total) });
+    const q = orders.where(|o| => o.total > 0)
+        .group_by(|o| => o.user_id)
+        .where(|g| => g.count() >= min_n)
+        .order_by_desc(|g| => g.key)
+        .select(|g| => .{
+            .user = g.key,
+            .n = g.count(),
+            .sum = g.sum(|x| => x.total),
+            .biggest = g.max(|x| => x.total)
+        });
     const orm = session(App, a, &db);
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 2);
@@ -294,7 +346,10 @@ test "LINQ：join 以后 group（聚合的 lambda 收两个范围变量）" {
     try db.exec("insert into orders(user_id, total) values (1, 10), (1, 20), (2, 5), (9, 99)");
     const buyers = query.Source(Buyer){};
     const orders = query.Source(Order){};
-    const q = orders.join(buyers, |o, b| => o.user_id == b.id).group_by(|o, b| => b.name).order_by(|g| => g.key).select(|g| => .{ .name = g.key, .n = g.count(), .total = g.sum(|x, _y| => x.total) });
+    const q = orders.join(buyers, |o, b| => o.user_id == b.id)
+        .group_by(|o, b| => b.name)
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .name = g.key, .n = g.count(), .total = g.sum(|x, _y| => x.total) });
     const orm = session(App, a, &db);
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 2);
@@ -315,11 +370,18 @@ test "LINQ：多对多的嵌套投影（中间表出发连目标表，一条 IN 
     try db.exec("insert into tags(label) values ('x'), ('y'), ('z')");
     try db.exec("insert into post_tags values (1, 1), (1, 2), (2, 2), (9, 3)");
     const articles = query.SourceIn(App, Article){};
-    const q = articles.order_by(|r| => r.title).select(|r| => .{ .title = r.title, .tags = r.tags.order_by(|t| => t.label).select(|t| => .{ .label = t.label }) });
+    const q = articles.order_by(|r| => r.title)
+        .select(|r| => .{
+            .title = r.title,
+            .tags = r.tags.order_by(|t| => t.label).select(|t| => .{ .label = t.label })
+        });
     const orm = session(App, a, &db);
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 3);
-    try #expect(rows[0].title == "a1" and rows[0].tags.items.len == 2 and rows[0].tags.items[0].label == "x" and rows[0].tags.items[1].label == "y");
+    try #expect(rows[0].title == "a1"
+        and rows[0].tags.items.len == 2
+        and rows[0].tags.items[0].label == "x"
+        and rows[0].tags.items[1].label == "y");
     try #expect(rows[1].title == "a2" and rows[1].tags.items.len == 1 and rows[1].tags.items[0].label == "y");
     try #expect(rows[2].tags.items.len == 0);
 }
@@ -355,7 +417,9 @@ test "类型钩子：条件里的参数、选出来的字段、可选字段（NU
 
     const items = query.Source(Item){};
     const floor = Money{ .cents = 1000 };
-    const q = items.where(|i| => i.price >= floor).order_by(|i| => i.price).select(|i| => .{ .name = i.name, .price = i.price, .sale = i.sale });
+    const q = items.where(|i| => i.price >= floor)
+        .order_by(|i| => i.price)
+        .select(|i| => .{ .name = i.name, .price = i.price, .sale = i.sale });
     const orm = session(App, a, &db);
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 2);
@@ -385,21 +449,39 @@ test "写入：insert_one 返回新主键、update / delete 返回影响的行�
     defer db.close();
     try db.exec("create table gadgets(id integer primary key autoincrement, name text, price integer, note text)");
     const orm = session(App, a, &db);
-    const id1 = try orm.insert(Gadget).value(.{ .id = 0, .name = "tea", .price = .{ .cents = 1250 }, .note = null }).return_id();
-    const id2 = try orm.insert(Gadget).value(.{ .id = 0, .name = "mug", .price = .{ .cents = 800 }, .note = "blue" }).return_id();
+    const id1 = try orm.insert(Gadget)
+        .value(.{ .id = 0, .name = "tea", .price = .{ .cents = 1250 }, .note = null })
+        .return_id();
+    const id2 = try orm.insert(Gadget)
+        .value(.{ .id = 0, .name = "mug", .price = .{ .cents = 800 }, .note = "blue" })
+        .return_id();
     try #expect(id1 == 1 and id2 == 2);
-    _ = try orm.insert(Gadget).values(&.{ .{ .id = 0, .name = "pot", .price = .{ .cents = 4200 }, .note = null }, .{ .id = 0, .name = "jar", .price = .{ .cents = 300 }, .note = null } }).execute();
+    _ = try orm.insert(Gadget)
+        .values(&.{
+            .{ .id = 0, .name = "pot", .price = .{ .cents = 4200 }, .note = null },
+            .{ .id = 0, .name = "jar", .price = .{ .cents = 300 }, .note = null }
+        })
+        .execute();
     const gadgets = query.Source(Gadget){};
-    const all_rows = try orm.query(gadgets.order_by(|g| => g.id).select(|g| => .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note })).to_list();
+    const all_rows = try orm.query(gadgets.order_by(|g| => g.id)
+        .select(|g| => .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note }))
+        .to_list();
     try #expect(all_rows.len == 4 and all_rows[1].note.! == "blue" and all_rows[2].price.cents == 4200);
     // 更新：按主键，改了价格和备注
-    const changed = try orm.update(Gadget).entity(.{ .id = id2, .name = "mug", .price = .{ .cents = 999 }, .note = null }).execute();
+    const changed = try orm.update(Gadget)
+        .entity(.{ .id = id2, .name = "mug", .price = .{ .cents = 999 }, .note = null })
+        .execute();
     try #expect(changed == 1);
-    const one = (try orm.query(gadgets.where(|g| => g.id == id2).select(|g| => .{ .price = g.price, .note = g.note })).first()).!;
+    const one = (try orm.query(gadgets.where(|g| => g.id == id2).select(|g| => .{ .price = g.price, .note = g.note }))
+        .first()).!;
     try #expect(one.price.cents == 999 and one.note == null);
     // 删除
-    try #expect((try orm.delete(Gadget).entity(.{ .id = id1, .name = "", .price = .{ .cents = 0 }, .note = null }).execute()) == 1);
-    try #expect((try orm.delete(Gadget).entity(.{ .id = 99, .name = "", .price = .{ .cents = 0 }, .note = null }).execute()) == 0); // 没有这一行：0
+    try #expect((try orm.delete(Gadget)
+        .entity(.{ .id = id1, .name = "", .price = .{ .cents = 0 }, .note = null })
+        .execute()) == 1);
+    try #expect((try orm.delete(Gadget)
+        .entity(.{ .id = 99, .name = "", .price = .{ .cents = 0 }, .note = null })
+        .execute()) == 0); // 没有这一行：0
     const left = try orm.query(gadgets.order_by(|g| => g.id).select(|g| => g.name)).to_list();
     try #expect(left.len == 3 and left[0] == "mug");
 }
@@ -414,10 +496,28 @@ test "写入：upsert（没有就插、有就改）和 delete_where（按 LINQ �
     const gadgets = query.Source(Gadget){};
     // upsert：id 1、2 是新的，再 upsert id 2 改了价格、id 3 新增
     const orm = session(App, a, &db);
-    _ = try orm.insert(Gadget).values(&.{ .{ .id = 1, .name = "tea", .price = .{ .cents = 100 }, .note = null }, .{ .id = 2, .name = "mug", .price = .{ .cents = 200 }, .note = "x" } }).on_conflict(.{}).execute();
-    _ = try orm.insert(Gadget).values(&.{ .{ .id = 2, .name = "mug2", .price = .{ .cents = 250 }, .note = null }, .{ .id = 3, .name = "pot", .price = .{ .cents = 300 }, .note = null } }).on_conflict(.{}).execute();
-    const rows = try orm.query(gadgets.order_by(|g| => g.id).select(|g| => .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note })).to_list();
-    try #expect(rows.len == 3 and rows[1].name == "mug2" and rows[1].price.cents == 250 and rows[1].note == null and rows[2].id == 3);
+    _ = try orm.insert(Gadget)
+        .values(&.{
+            .{ .id = 1, .name = "tea", .price = .{ .cents = 100 }, .note = null },
+            .{ .id = 2, .name = "mug", .price = .{ .cents = 200 }, .note = "x" }
+        })
+        .on_conflict(.{})
+        .execute();
+    _ = try orm.insert(Gadget)
+        .values(&.{
+            .{ .id = 2, .name = "mug2", .price = .{ .cents = 250 }, .note = null },
+            .{ .id = 3, .name = "pot", .price = .{ .cents = 300 }, .note = null }
+        })
+        .on_conflict(.{})
+        .execute();
+    const rows = try orm.query(gadgets.order_by(|g| => g.id)
+        .select(|g| => .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note }))
+        .to_list();
+    try #expect(rows.len == 3
+        and rows[1].name == "mug2"
+        and rows[1].price.cents == 250
+        and rows[1].note == null
+        and rows[2].id == 3);
     // 按条件批量删：价格大于等于 250 的两行
     const floor = Money{ .cents = 250 };
     const n = try orm.query(gadgets.where(|g| => g.price >= floor).select(|g| => g.id)).delete();
@@ -425,25 +525,45 @@ test "写入：upsert（没有就插、有就改）和 delete_where（按 LINQ �
     const left = try orm.query(gadgets.select(|g| => g.name)).to_list();
     try #expect(left.len == 1 and left[0] == "tea");
     // 按条件批量更新：价格小于 1000 的都把备注改成 "cheap"、价格改成 1
-    _ = try orm.insert(Gadget).values(&.{ .{ .id = 10, .name = "a", .price = .{ .cents = 10 }, .note = null }, .{ .id = 11, .name = "b", .price = .{ .cents = 20 }, .note = null }, .{ .id = 12, .name = "c", .price = .{ .cents = 5000 }, .note = null } }).on_conflict(.{}).execute();
+    _ = try orm.insert(Gadget)
+        .values(&.{
+            .{ .id = 10, .name = "a", .price = .{ .cents = 10 }, .note = null },
+            .{ .id = 11, .name = "b", .price = .{ .cents = 20 }, .note = null },
+            .{ .id = 12, .name = "c", .price = .{ .cents = 5000 }, .note = null }
+        })
+        .on_conflict(.{})
+        .execute();
     const top = Money{ .cents = 1000 };
     const cheap: ?[]const u8 = "cheap";
-    const changed = try orm.query(gadgets.where(|g| => g.price < top).select(|g| => g.id)).set(.{ .note = cheap, .price = Money{ .cents = 1 } });
+    const changed = try orm.query(gadgets.where(|g| => g.price < top).select(|g| => g.id))
+        .set(.{ .note = cheap, .price = Money{ .cents = 1 } });
     try #expect(changed == 3); // tea（100）、a、b
-    const notes = try orm.query(gadgets.order_by(|g| => g.id).select(|g| => .{ .id = g.id, .note = g.note, .price = g.price })).to_list();
-    try #expect(notes.len == 4 and notes[0].note.! == "cheap" and notes[0].price.cents == 1 and notes[3].note == null and notes[3].price.cents == 5000);
+    const notes = try orm.query(gadgets.order_by(|g| => g.id)
+        .select(|g| => .{ .id = g.id, .note = g.note, .price = g.price }))
+        .to_list();
+    try #expect(notes.len == 4
+        and notes[0].note.! == "cheap"
+        and notes[0].price.cents == 1
+        and notes[3].note == null
+        and notes[3].price.cents == 5000);
     // 带 order_by / take：只动排在前面的几行（最贵的一行删掉；最便宜的两行改备注）
     const zero = Money{ .cents = 0 };
-    try #expect(try orm.query((gadgets.where(|g| => g.price > zero).order_by_desc(|g| => g.price).select(|g| => g.id)).take(1)).delete() == 1);
+    try #expect(try orm.query((gadgets.where(|g| => g.price > zero)
+        .order_by_desc(|g| => g.price)
+        .select(|g| => g.id)).take(1))
+        .delete() == 1);
     const after = try orm.query(gadgets.order_by(|g| => g.id).select(|g| => g.id)).to_list();
     try #expect(after.len == 3 and after[2] == 11);
     const two: ?[]const u8 = "two";
-    try #expect(try orm.query((gadgets.where(|g| => g.price > zero).order_by(|g| => g.id).select(|g| => g.id)).take(2)).set(.{ .note = two }) == 2);
+    try #expect(try orm.query((gadgets.where(|g| => g.price > zero).order_by(|g| => g.id).select(|g| => g.id)).take(2))
+        .set(.{ .note = two }) == 2);
     const tagged = try orm.query(gadgets.where(|g| => g.note == two).select(|g| => g.id)).to_list();
     try #expect(tagged.len == 2);
     // 没写 where：不加 all() 报错（少写一句条件不会删光、改光）；加了才是整张表
-    if (orm.query(gadgets.select(|g| => g.id)).delete()) |_| try #expect(false) else |e| try #expect(e == error.no_where_condition);
-    if (orm.query(gadgets.select(|g| => g.id)).set(.{ .note = cheap })) |_| try #expect(false) else |e| try #expect(e == error.no_where_condition);
+    if (orm.query(gadgets.select(|g| => g.id)).delete()) |_| try #expect(false)
+    else |e| try #expect(e == error.no_where_condition);
+    if (orm.query(gadgets.select(|g| => g.id)).set(.{ .note = cheap })) |_| try #expect(false)
+    else |e| try #expect(e == error.no_where_condition);
     try #expect((try orm.query(gadgets.select(|g| => g.id)).to_list()).len == 3);
     try #expect(try orm.query((gadgets.select(|g| => g.id)).all()).set(.{ .note = cheap }) == 3);
     try #expect(try orm.query((gadgets.select(|g| => g.id)).all()).delete() == 3);
@@ -472,20 +592,41 @@ test "行为属性：软删除读不到、乐观锁冲突返回 0 行、@Default
     defer db.close();
     try db.exec("create table notes(id integer primary key autoincrement, title text, author text, created integer, touched integer, rev integer, deleted integer)");
     const orm = session(App, a, &db);
-    const id1 = try orm.insert(Note).value(.{ .id = 0, .title = "one", .author = "ada", .created = 0, .touched = 0, .rev = 0, .deleted = false }).return_id();
-    const id2 = try orm.insert(Note).value(.{ .id = 0, .title = "two", .author = "bob", .created = 77, .touched = 0, .rev = 0, .deleted = false }).return_id();
+    const id1 = try orm.insert(Note)
+        .value(.{ .id = 0, .title = "one", .author = "ada", .created = 0, .touched = 0, .rev = 0, .deleted = false })
+        .return_id();
+    const id2 = try orm.insert(Note)
+        .value(.{ .id = 0, .title = "two", .author = "bob", .created = 77, .touched = 0, .rev = 0, .deleted = false })
+        .return_id();
     const notes = query.SourceIn(App, Note){};
     // @Default：created 是 0 用函数的值、给了值用给的
-    const made = try orm.query(notes.order_by(|n| => n.id).select(|n| => .{ .id = n.id, .created = n.created })).to_list();
+    const made = try orm.query(notes.order_by(|n| => n.id).select(|n| => .{ .id = n.id, .created = n.created }))
+        .to_list();
     try #expect(made.len == 2 and made[0].created == 1700000000 and made[1].created == 77);
     // update：@InsertOnly 的 author 不改、@OnUpdate 的 touched 写函数的值、@Version 的 rev 加一
-    try #expect((try orm.update(Note).entity(.{ .id = id1, .title = "one!", .author = "MALLORY", .created = 0, .touched = 0, .rev = 0, .deleted = false }).execute()) == 1);
-    const after = (try orm.query(notes.where(|n| => n.id == id1).select(|n| => .{ .title = n.title, .author = n.author, .touched = n.touched, .rev = n.rev })).first()).!;
+    try #expect((try orm.update(Note)
+        .entity(.{
+            .id = id1,
+            .title = "one!",
+            .author = "MALLORY",
+            .created = 0,
+            .touched = 0,
+            .rev = 0,
+            .deleted = false
+        })
+        .execute()) == 1);
+    const after = (try orm.query(notes.where(|n| => n.id == id1)
+        .select(|n| => .{ .title = n.title, .author = n.author, .touched = n.touched, .rev = n.rev }))
+        .first()).!;
     try #expect(after.title == "one!" and after.author == "ada" and after.touched == 1700000000 and after.rev == 1);
     // 乐观锁：用旧版本（rev = 0）再改一次 → 没更新到行
-    try #expect((try orm.update(Note).entity(.{ .id = id1, .title = "stale", .author = "", .created = 0, .touched = 0, .rev = 0, .deleted = false }).execute()) == 0);
+    try #expect((try orm.update(Note)
+        .entity(.{ .id = id1, .title = "stale", .author = "", .created = 0, .touched = 0, .rev = 0, .deleted = false })
+        .execute()) == 0);
     // 软删除：delete 不真删、读不到了
-    try #expect((try orm.delete(Note).entity(.{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 0, .deleted = false }).execute()) == 1);
+    try #expect((try orm.delete(Note)
+        .entity(.{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 0, .deleted = false })
+        .execute()) == 1);
     const live = try orm.query(notes.order_by(|n| => n.id).select(|n| => n.title)).to_list();
     try #expect(live.len == 1 and live[0] == "one!");
     var raw = try db.prepare("select count(*) from notes");
@@ -493,7 +634,10 @@ test "行为属性：软删除读不到、乐观锁冲突返回 0 行、@Default
     _ = try raw.step();
     try #expect((try raw.row(i64)) == 2); // 行还在表里
     // 真删
-    try #expect((try orm.delete(Note).entity(.{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 1, .deleted = false }).hard().execute()) == 1);
+    try #expect((try orm.delete(Note)
+        .entity(.{ .id = id2, .title = "", .author = "", .created = 0, .touched = 0, .rev = 1, .deleted = false })
+        .hard()
+        .execute()) == 1);
 }
 
 // 软删除的读侧：已删的行在 any / count 的子查询、嵌套投影、join、导航里都不算
@@ -532,32 +676,52 @@ test "软删除的读侧：any / count / 嵌套投影 / join 都只看没删的"
     const none = try orm.query(authors.where(|u| => u.posts.count() == 0).select(|u| => u.name)).to_list();
     try #expect(none.len == 1 and none[0] == "bob");
     // any：bob 没有没删的文章
-    const has = try orm.query(authors.where(|u| => u.posts.any(|p| => p.title == "dead2")).select(|u| => u.name)).to_list();
+    const has = try orm.query(authors.where(|u| => u.posts.any(|p| => p.title == "dead2")).select(|u| => u.name))
+        .to_list();
     try #expect(has.len == 0);
     // join：已删的文章不参与
-    const joined = try orm.query(authors.join(posts, |u, p| => u.id == p.author_id).order_by(|u, p| => p.id).select(|u, p| => .{ .name = u.name, .title = p.title })).to_list();
+    const joined = try orm.query(authors.join(posts, |u, p| => u.id == p.author_id)
+        .order_by(|u, p| => p.id)
+        .select(|u, p| => .{ .name = u.name, .title = p.title }))
+        .to_list();
     try #expect(joined.len == 1 and joined[0].title == "live");
     // 回收站：with_deleted() 把已删的也读出来（条件、排序、take 照常）
     const all_posts = try orm.query((posts.order_by(|p| => p.id).select(|p| => p.title)).with_deleted()).to_list();
     try #expect(all_posts.len == 3 and all_posts[1] == "dead");
-    const dead = try orm.query((posts.where(|p| => p.gone == true).order_by(|p| => p.id).select(|p| => p.title)).with_deleted().take(1)).to_list();
+    const dead = try orm.query((posts.where(|p| => p.gone == true)
+        .order_by(|p| => p.id)
+        .select(|p| => p.title)).with_deleted()
+        .take(1))
+        .to_list();
     try #expect(dead.len == 1 and dead[0] == "dead");
     const total = try orm.query((posts.select(|p| => p.id)).with_deleted()).count();
     try #expect(total == 3);
     // 嵌套投影：ada 的 posts 里只有没删的、bob 的是空
-    const nested = try orm.query(authors.order_by(|u| => u.id).select(|u| => .{ .name = u.name, .posts = u.posts.select(|p| => .{ .title = p.title }) })).to_list();
-    try #expect(nested.len == 2 and nested[0].posts.items.len == 1 and nested[0].posts.items[0].title == "live" and nested[1].posts.items.len == 0);
+    const nested = try orm.query(authors.order_by(|u| => u.id)
+        .select(|u| => .{ .name = u.name, .posts = u.posts.select(|p| => .{ .title = p.title }) }))
+        .to_list();
+    try #expect(nested.len == 2
+        and nested[0].posts.items.len == 1
+        and nested[0].posts.items[0].title == "live"
+        and nested[1].posts.items.len == 0);
     // 关系上关掉 softDelete：沿 all_posts 读时已删的也算（根表照常过滤）
     const two = try orm.query(authors.where(|u| => u.all_posts.count() == 2).select(|u| => u.name)).to_list();
     try #expect(two.len == 1 and two[0] == "ada");
-    const everything = try orm.query(authors.order_by(|u| => u.id).select(|u| => .{ .name = u.name, .posts = u.all_posts.select(|p| => .{ .title = p.title }) })).to_list();
+    const everything = try orm.query(authors.order_by(|u| => u.id)
+        .select(|u| => .{ .name = u.name, .posts = u.all_posts.select(|p| => .{ .title = p.title }) }))
+        .to_list();
     try #expect(everything[0].posts.items.len == 2 and everything[1].posts.items.len == 1);
     // 只在一张表上关：根表 posts.skipping("softDelete") 读到已删的；join 的那张表关掉，另一张照常
     const all3 = try orm.query(posts.skipping("softDelete").order_by(|p| => p.id).select(|p| => p.title)).to_list();
     try #expect(all3.len == 3 and all3[1] == "dead");
-    const joined_all = try orm.query(authors.join(posts.skipping("softDelete"), |u, p| => u.id == p.author_id).order_by(|u, p| => p.id).select(|u, p| => .{ .name = u.name, .title = p.title })).to_list();
+    const joined_all = try orm.query(authors.join(posts.skipping("softDelete"), |u, p| => u.id == p.author_id)
+        .order_by(|u, p| => p.id)
+        .select(|u, p| => .{ .name = u.name, .title = p.title }))
+        .to_list();
     try #expect(joined_all.len == 3 and joined_all[2].title == "dead2");
-    const joined_live = try orm.query(authors.join(posts, |u, p| => u.id == p.author_id).select(|u, p| => .{ .name = u.name, .title = p.title })).to_list();
+    const joined_live = try orm.query(authors.join(posts, |u, p| => u.id == p.author_id)
+        .select(|u, p| => .{ .name = u.name, .title = p.title }))
+        .to_list();
     try #expect(joined_live.len == 1);
 }
 
@@ -599,11 +763,18 @@ test "LINQ：?? / if / % / 字符串和数的方法翻成 SQL（COALESCE、CASE�
     const trimmed = try orm.query(people.where(|p| => p.name.trim() == "Ada").select(|p| => p.id)).to_list();
     try #expect(trimmed.len == 1 and trimmed[0] == 1);
     // 不分大小写地找：先转小写再 contains（lower(name) LIKE '%bob%'）；LIKE 的通配符照字面找
-    const ci = try orm.query(people.where(|p| => p.name.to_lower_ascii(a).contains("bob")).select(|p| => p.id)).to_list();
+    const ci = try orm.query(people.where(|p| => p.name.to_lower_ascii(a).contains("bob")).select(|p| => p.id))
+        .to_list();
     try #expect(ci.len == 1 and ci[0] == 2);
     try #expect((try orm.query(people.where(|p| => p.name.contains("%")).select(|p| => p.id)).to_list()).len == 0);
     // 截取（按字符，从 0 数、左闭右开，同 s[i..j]）和拼接（fmt.alloc_print 的插值）
-    const cut = try orm.query(people.order_by(|p| => p.id).select(|p| => .{ .head = p.name[0..2], .rest = p.name[1..], .label = fmt.alloc_print(a, $"{p.name}#{p.id}!") })).to_list();
+    const cut = try orm.query(people.order_by(|p| => p.id)
+        .select(|p| => .{
+            .head = p.name[0..2],
+            .rest = p.name[1..],
+            .label = fmt.alloc_print(a, $"{p.name}#{p.id}!")
+        }))
+        .to_list();
     try #expect(cut[1].head == "Bo" and cut[1].rest == "ob" and cut[1].label == "Bob#2!" and cut[2].label == "Cy#3!");
     const by_head = try orm.query(people.where(|p| => p.name[0..1] == "C").select(|p| => p.id)).to_list();
     try #expect(by_head.len == 1 and by_head[0] == 3);
@@ -638,9 +809,11 @@ test "LINQ：where 里调用户的函数（体是一句 return 的内联成 SQL�
     const orders = query.Source(Order){};
     const floor: i64 = 10;
     const orm = session(App, a, &db);
-    const big = try orm.query(orders.where(|o| => at_least(o, floor)).order_by(|o| => o.total).select(|o| => o.total)).to_list();
+    const big = try orm.query(orders.where(|o| => at_least(o, floor)).order_by(|o| => o.total).select(|o| => o.total))
+        .to_list();
     try #expect(big.len == 3 and big[0] == 10 and big[2] == 50);
-    const mine = try orm.query(orders.where(|o| => of_user(o, 3)).order_by(|o| => o.total).select(|o| => o.total)).to_list();
+    const mine = try orm.query(orders.where(|o| => of_user(o, 3)).order_by(|o| => o.total).select(|o| => o.total))
+        .to_list();
     try #expect(mine.len == 2 and mine[0] == 1 and mine[1] == 50);
 }
 
@@ -706,7 +879,9 @@ test "拦截器：租户（受保护）、自己写的条件和逻辑删除、�
     var tenant = query.Tenant{ .field = "tenant_id", .value = .{ .int = 1 } };
     var dept = DeptScope{ .dept = 7 };
     var audit = Audit{ .who = "ada" };
-    const ics = [_]query.Interceptor{ &tenant as query.Interceptor, &dept as query.Interceptor, &audit as query.Interceptor };
+    const ics = [_]query.Interceptor{
+        &tenant as query.Interceptor, &dept as query.Interceptor, &audit as query.Interceptor
+    };
     const t1 = session(App, a, &db, .{ .interceptors = ics[0..] });
     const mine = try t1.query(orders.order_by(|o| => o.total).select(|o| => o.total)).to_list();
     try #expect(mine.len == 2 and mine[0] == 10 and mine[1] == 20);
@@ -739,7 +914,8 @@ test "拦截器：租户（受保护）、自己写的条件和逻辑删除、�
     try #expect(audit.n == 5 and audit.log[0] == 1 and audit.log[3] == 1 and audit.log[4] == 1);
     // 没有这个名字的拦截器：报错
     const orm = session(App, a, &db);
-    if (t1.query((orders.select(|o| => o.total)).no_interceptor("tenat")).to_list()) |_| try #expect(false) else |e| try #expect(e == error.unknown_interceptor);
+    if (t1.query((orders.select(|o| => o.total)).no_interceptor("tenat")).to_list()) |_| try #expect(false)
+    else |e| try #expect(e == error.unknown_interceptor);
     // 不经会话：没有拦截器，所有租户
     try #expect((try orm.query(orders.select(|o| => o.total)).to_list()).len == 5);
 }
@@ -784,7 +960,12 @@ test "拦截器：after_write 拿到写了什么（明文）和改之前的整�
     var mark = Audit{ .who = "bob" };
     const ics = [_]query.Interceptor{ &ch as query.Interceptor, &mark as query.Interceptor };
     const s = session(App, a, &db, .{ .interceptors = ics[0..] });
-    _ = try s.insert(ScopedOrder).values(&.{ .{ .id = 0, .tenant_id = 1, .dept = 1, .total = 10 }, .{ .id = 0, .tenant_id = 1, .dept = 1, .total = 20 } }).execute();
+    _ = try s.insert(ScopedOrder)
+        .values(&.{
+            .{ .id = 0, .tenant_id = 1, .dept = 1, .total = 10 },
+            .{ .id = 0, .tenant_id = 1, .dept = 1, .total = 20 }
+        })
+        .execute();
     try #expect(ch.inserted == 2);
     var row = (try s.query(orders.where(|o| => o.total == 10).select(|o| => o)).to_list())[0];
     row.total = 15;
@@ -886,9 +1067,16 @@ const RetDoc = query.Entity(query.table("ret_docs").fields(.{
     .created = col.bigint().default(clock),
 }));
 
-const UpUser = query.Entity(query.table("up_users").fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.bigint() }));
+const UpUser = query.Entity(query.table("up_users")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.bigint() }));
 
-const SvPost = query.Entity(query.table("sv_posts").fields(.{ .id = col.bigint().pk().auto(), .user_id = col.bigint().nullable(), .title = col.text(), .amount = col.bigint() }));
+const SvPost = query.Entity(query.table("sv_posts")
+    .fields(.{
+        .id = col.bigint().pk().auto(),
+        .user_id = col.bigint().nullable(),
+        .title = col.text(),
+        .amount = col.bigint()
+    }));
 
 const SvUser = query.Entity(query.table("sv_users").fields(.{
     .id = col.bigint().pk().auto(),
@@ -915,10 +1103,23 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     const prefs = query.SourceIn(App, Pref){};
     const tags = [_][]const u8{ "x", "y" };
     const orm = session(App, a, &db);
-    _ = try orm.insert(Pref).values(&.{ .{ .id = 1, .settings = .{ .theme = "light", .level = 1, .tags = tags[0..] }, .extra = null }, .{ .id = 2, .settings = .{ .theme = "dark", .level = 2, .tags = &.{} }, .extra = .{ .theme = "x", .level = 9, .tags = &.{} } } }).execute();
+    _ = try orm.insert(Pref)
+        .values(&.{
+            .{ .id = 1, .settings = .{ .theme = "light", .level = 1, .tags = tags[0..] }, .extra = null },
+            .{
+                .id = 2,
+                .settings = .{ .theme = "dark", .level = 2, .tags = &.{} },
+                .extra = .{ .theme = "x", .level = 9, .tags = &.{} }
+            }
+        })
+        .execute();
     // 整行读回来：JSON 列解析成结构体，可空的 NULL 是 null
     const rows = try orm.query(prefs.order_by(|p| => p.id).select(|p| => p)).to_list();
-    try #expect(rows.len == 2 and rows[0].settings.theme == "light" and rows[0].settings.tags.len == 2 and rows[0].settings.tags[1] == "y" and rows[0].extra == null);
+    try #expect(rows.len == 2
+        and rows[0].settings.theme == "light"
+        and rows[0].settings.tags.len == 2
+        and rows[0].settings.tags[1] == "y"
+        and rows[0].extra == null);
     try #expect(rows[1].extra.!.level == 9);
     // 直接选这一列
     const only = try orm.query(prefs.where(|p| => p.id == 2).select(|p| => p.settings)).to_list();
@@ -945,9 +1146,13 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
         query.JsonEdit.append(a, &.{"tags"}, "z"),
         query.JsonEdit.set(a, &.{"note"}, "tmp"),
     };
-    try #expect(try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json(.settings, edits[0..]) == 1);
+    try #expect(try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id))
+        .update_json(.settings, edits[0..]) == 1);
     const edited = try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.settings)).to_list();
-    try #expect(edited[0].level == 7 and edited[0].theme == "it's \"b\"" and edited[0].tags.len == 3 and edited[0].tags[2] == "z");
+    try #expect(edited[0].level == 7
+        and edited[0].theme == "it's \"b\""
+        and edited[0].tags.len == 3
+        and edited[0].tags[2] == "z");
     const drop = [_]query.JsonEdit{query.JsonEdit.remove(&.{"note"})};
     _ = try orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json(.settings, drop[0..]);
     const raw = try orm.all(.{ .sql = "select settings from j_prefs where id = 1", .params = &.{} }, []const u8);
@@ -967,9 +1172,19 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     try #expect(prof.profile.name == "a" and prof.profile.level == 2);
     // 路径里只认字母、数字、下划线
     const bad = [_]query.JsonEdit{query.JsonEdit.remove(&.{"x'; drop"})};
-    if (orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json(.settings, bad[0..])) |_| try #expect(false) else |_| {}
+    if (orm.query(prefs.where(|p| => p.id == 1).select(|p| => p.id)).update_json(.settings, bad[0..])) |_|
+        try #expect(false)
+    else |_| {}
     // JSON 数组：个数、按下标取元素（下标是整数字面量），条件里也能用
-    const tg = try orm.query(prefs.where(|p| => p.settings.tags.count() > 0).order_by(|p| => p.id).select(|p| => .{ .id = p.id, .n = p.settings.tags.count(), .first = p.settings.tags[0], .third = p.settings.tags[2] })).to_list();
+    const tg = try orm.query(prefs.where(|p| => p.settings.tags.count() > 0)
+        .order_by(|p| => p.id)
+        .select(|p| => .{
+            .id = p.id,
+            .n = p.settings.tags.count(),
+            .first = p.settings.tags[0],
+            .third = p.settings.tags[2]
+        }))
+        .to_list();
     try #expect(tg.len >= 1 and tg[0].id == 1 and tg[0].n == 3 and tg[0].first == "x" and tg[0].third == "z");
     const by_first = try orm.query(prefs.where(|p| => p.settings.tags[2] == "z").select(|p| => p.id)).to_list();
     try #expect(by_first.len == 1 and by_first[0] == 1);
@@ -1024,7 +1239,9 @@ test "执行钩子：会话的每条语句报给拦截器的 on_execute（SQL、
     var spy = Spy{};
     const ics = [_]query.Interceptor{&spy as query.Interceptor};
     const s = session(App, a, &db, .{ .interceptors = ics[0..] });
-    _ = try s.insert(UpUser).values(&.{ .{ .id = 1, .name = "a", .age = 1 }, .{ .id = 2, .name = "b", .age = 2 } }).execute();
+    _ = try s.insert(UpUser)
+        .values(&.{ .{ .id = 1, .name = "a", .age = 1 }, .{ .id = 2, .name = "b", .age = 2 } })
+        .execute();
     try #expect(spy.count == 1 and spy.writes == 2 and spy.last_sql.starts_with("INSERT"));
     const got = try s.query(users.select(|u| => u.id)).to_list();
     try #expect(got.len == 2 and spy.count == 2 and spy.reads == 2 and spy.last_sql.starts_with("SELECT"));
@@ -1061,10 +1278,19 @@ test "@Encrypted：会话带密钥，写入加密、读出解密（整行、投�
     try db.exec("create table people_enc(id integer primary key, name text, ssn text, note text)");
     const keys = [_]DataKey{ .{ .name = "default", .key = filled_key(1) }, .{ .name = "notes", .key = filled_key(2) } };
     const s = session(App, a, &db, .{ .keys = keys[0..] });
-    _ = try s.insert(PersonEnc).values(&.{ .{ .id = 0, .name = "ada", .ssn = "111-11", .note = null }, .{ .id = 0, .name = "bob", .ssn = "222-22", .note = "vip" } }).execute();
+    _ = try s.insert(PersonEnc)
+        .values(&.{
+            .{ .id = 0, .name = "ada", .ssn = "111-11", .note = null },
+            .{ .id = 0, .name = "bob", .ssn = "222-22", .note = "vip" }
+        })
+        .execute();
     const people = query.SourceIn(App, PersonEnc){};
     const rows = try s.query(people.order_by(|p| => p.name).select(|p| => p)).to_list();
-    try #expect(rows.len == 2 and rows[0].ssn == "111-11" and rows[0].note == null and rows[1].ssn == "222-22" and rows[1].note.! == "vip");
+    try #expect(rows.len == 2
+        and rows[0].ssn == "111-11"
+        and rows[0].note == null
+        and rows[1].ssn == "222-22"
+        and rows[1].note.! == "vip");
     const orm = session(App, a, &db);
     // 库里是密文
     const raw = try orm.all(.{ .sql = "select ssn from people_enc order by id", .params = &.{} }, []const u8);
@@ -1082,8 +1308,11 @@ test "@Encrypted：会话带密钥，写入加密、读出解密（整行、投�
     const cy = try s.insert(PersonEnc).value(.{ .id = 0, .name = "cy", .ssn = "444-44", .note = null }).return_entity();
     try #expect(cy.id == 3 and cy.ssn == "444-44");
     // 没有密钥：读写都报错
-    if (orm.query(people.select(|p| => p)).to_list()) |_| try #expect(false) else |e| try #expect(e == error.key_missing);
-    if (orm.insert(PersonEnc).values(&.{.{ .id = 0, .name = "cy", .ssn = "x", .note = null }}).execute()) |_| try #expect(false) else |e| try #expect(e == error.key_missing);
+    if (orm.query(people.select(|p| => p)).to_list()) |_| try #expect(false)
+    else |e| try #expect(e == error.key_missing);
+    if (orm.insert(PersonEnc).values(&.{.{ .id = 0, .name = "cy", .ssn = "x", .note = null }}).execute()) |_|
+        try #expect(false)
+    else |e| try #expect(e == error.key_missing);
 }
 
 // 只看成年人：dn_users 上加 age >= 18（别的表不加）——根表、连进来的表（条件进 ON）、子查询、嵌套投影都带上
@@ -1118,7 +1347,8 @@ const DnPost = query.Entity(query.table("dn_posts").fields(.{
     .title = col.text(),
 }));
 
-const DnComment = query.Entity(query.table("dn_comments").fields(.{ .id = col.bigint().pk(), .post_id = col.bigint(), .body = col.text() }));
+const DnComment = query.Entity(query.table("dn_comments")
+    .fields(.{ .id = col.bigint().pk(), .post_id = col.bigint(), .body = col.text() }));
 
 const MmUser = query.Entity(query.table("mm_users").fields(.{
     .id = col.bigint().pk(),
@@ -1130,7 +1360,8 @@ const MmRole = query.Entity(query.table("mm_roles").fields(.{
     .name = col.text(),
 }));
 
-const MmUserRole = query.Entity(query.table("mm_user_roles").fields(.{ .user_id = col.bigint(), .role_id = col.bigint() }));
+const MmUserRole = query.Entity(query.table("mm_user_roles")
+    .fields(.{ .user_id = col.bigint(), .role_id = col.bigint() }));
 
 // 复合外键：(tenant_id, member_id) 对 (tenant_id, id)
 const MmMember = query.Entity(query.table("mm_members").fields(.{
@@ -1139,7 +1370,8 @@ const MmMember = query.Entity(query.table("mm_members").fields(.{
     .name = col.text(),
 }));
 
-const MmNote = query.Entity(query.table("mm_notes").fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .member_id = col.bigint(), .body = col.text() }));
+const MmNote = query.Entity(query.table("mm_notes")
+    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .member_id = col.bigint(), .body = col.text() }));
 
 const DetPerson = query.Entity(query.table("det_people").fields(.{
     .id = col.bigint().pk(),
@@ -1162,20 +1394,30 @@ test "@Encrypted(.{ .deterministic = true })：同一个值密文一样，能在
     try db.exec("create table det_people(id integer primary key, name text, email text)");
     const keys = [_]DataKey{.{ .name = "default", .key = det_key() }};
     const s = session(App, a, &db, .{ .keys = keys[0..] });
-    _ = try s.insert(DetPerson).values(&.{ .{ .id = 1, .name = "ada", .email = "a@x" }, .{ .id = 2, .name = "bob", .email = "b@x" }, .{ .id = 3, .name = "cy", .email = "a@x" } }).execute();
+    _ = try s.insert(DetPerson)
+        .values(&.{
+            .{ .id = 1, .name = "ada", .email = "a@x" },
+            .{ .id = 2, .name = "bob", .email = "b@x" },
+            .{ .id = 3, .name = "cy", .email = "a@x" }
+        })
+        .execute();
     const orm = session(App, a, &db);
     // 库里是密文，同一个值密文一样
     const raw = try orm.all(.{ .sql = "select email from det_people order by id", .params = &.{} }, []const u8);
     try #expect(raw[0].starts_with("enc1:") and raw[0] == raw[2] and raw[0] != raw[1]);
     const people = query.SourceIn(App, DetPerson){};
-    const same = try s.query(people.where(|p| => p.email == "a@x").order_by(|p| => p.id).select(|p| => .{ .id = p.id, .email = p.email })).to_list();
+    const same = try s.query(people.where(|p| => p.email == "a@x")
+        .order_by(|p| => p.id)
+        .select(|p| => .{ .id = p.id, .email = p.email }))
+        .to_list();
     try #expect(same.len == 2 and same[0].id == 1 and same[1].id == 3 and same[1].email == "a@x");
     const who = "b@x";
     const others = try s.query(people.where(|p| => p.email != who).order_by(|p| => p.id).select(|p| => p.id)).to_list();
     try #expect(others.len == 2 and others[0] == 1 and others[1] == 3);
     try #expect(try s.query(people.where(|p| => p.email == who).select(|p| => p.id)).count() == 1);
     // 没有密钥：渲染时报错
-    if (orm.query(people.where(|p| => p.email == "a@x").select(|p| => p.id)).to_list()) |_| try #expect(false) else |_| {}
+    if (orm.query(people.where(|p| => p.email == "a@x").select(|p| => p.id)).to_list()) |_| try #expect(false)
+    else |_| {}
 }
 
 const VerDoc = query.Entity(query.table("ver_docs").fields(.{
@@ -1186,7 +1428,8 @@ const VerDoc = query.Entity(query.table("ver_docs").fields(.{
     .deleted = col.boolean().soft_delete(),
 }));
 
-const ExtRow = query.Entity(query.table("ext_rows").fields(.{ .id = col.bigint().pk(), .amount = col.of(d64), .big = col.bigint() }));
+const ExtRow = query.Entity(query.table("ext_rows")
+    .fields(.{ .id = col.bigint().pk(), .amount = col.of(d64), .big = col.bigint() }));
 
 test "十进制列（d64）：往返、和十进制的值比；64 位整数原样往返（SQLite 没有十进制：按 REAL 存、比，算式和求和不精确）" {
     var arena = mem.Arena.init(testing.allocator());
@@ -1196,7 +1439,9 @@ test "十进制列（d64）：往返、和十进制的值比；64 位整数原�
     defer db.close();
     try db.exec("create table ext_rows(id integer primary key, amount numeric, big integer)");
     const orm = session(App, a, &db);
-    _ = try orm.insert(ExtRow).values(&.{ .{ .id = 1, .amount = 10.50, .big = 9007199254740993 }, .{ .id = 2, .amount = 0.25, .big = 1 } }).execute();
+    _ = try orm.insert(ExtRow)
+        .values(&.{ .{ .id = 1, .amount = 10.50, .big = 9007199254740993 }, .{ .id = 2, .amount = 0.25, .big = 1 } })
+        .execute();
     const exts = query.Source(ExtRow){};
     const back = try orm.query(exts.order_by(|e| => e.id).select(|e| => e)).to_list();
     try #expect(back[0].amount == 10.5 and back[0].big == 9007199254740993 and back[1].amount == 0.25);
@@ -1265,14 +1510,41 @@ const Customer = query.Entity(query.table("t_customer").fields(.{
 }));
 
 // 这个文件的实体之间的关系
-pub const App = query.Schema(.{ Article, Note, FnPerson, ScopedOrder, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, Kinds, Customer }, .{
-    .Article = .{ .tags = query.many_to_many(Tag, .{ .through = PostTag, .through_from = .post_id, .through_to = .tag_id }) },
-    .SvUser = .{ .posts = query.many(SvPost, .{ .to = .user_id }) },
-    .NavOrder = .{ .user = query.one(NavUser, .{ .from = .user_id }) },
-    .DnCompany = .{ .users = query.many(DnUser, .{ .to = .company_id }) },
-    .DnUser = .{ .company = query.one(DnCompany, .{ .from = .company_id }), .posts = query.many(DnPost, .{ .to = .user_id }), .latest_post = query.one_of_many(DnPost, .{ .to = .user_id, .order_by = .id, .descending = true }) },
-    .DnPost = .{ .comments = query.many(DnComment, .{ .to = .post_id }), .user = query.one(DnUser, .{ .from = .user_id }), .latest_comment = query.one_of_many(DnComment, .{ .to = .post_id, .order_by = .id, .descending = true }) },
-    .MmUser = .{ .roles = query.many_to_many(MmRole, .{ .through = MmUserRole, .through_from = .user_id, .through_to = .role_id }) },
-    .MmRole = .{ .users = query.many_to_many(MmUser, .{ .through = MmUserRole, .through_from = .role_id, .through_to = .user_id }) },
-    .MmMember = .{ .notes = query.many(MmNote, .{ .from = query.keys(.tenant_id, .id), .to = query.keys(.tenant_id, .member_id) }) },
-});
+pub const App = query.Schema(.{
+    Article, Note, FnPerson, ScopedOrder, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser,
+    MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, Kinds, Customer
+},
+    .{
+        .Article = .{ .tags = query.many_to_many(Tag, .{
+            .through = PostTag,
+            .through_from = .post_id,
+            .through_to = .tag_id
+        }) },
+        .SvUser = .{ .posts = query.many(SvPost, .{ .to = .user_id }) },
+        .NavOrder = .{ .user = query.one(NavUser, .{ .from = .user_id }) },
+        .DnCompany = .{ .users = query.many(DnUser, .{ .to = .company_id }) },
+        .DnUser = .{
+            .company = query.one(DnCompany, .{ .from = .company_id }),
+            .posts = query.many(DnPost, .{ .to = .user_id }),
+            .latest_post = query.one_of_many(DnPost, .{ .to = .user_id, .order_by = .id, .descending = true })
+        },
+        .DnPost = .{
+            .comments = query.many(DnComment, .{ .to = .post_id }),
+            .user = query.one(DnUser, .{ .from = .user_id }),
+            .latest_comment = query.one_of_many(DnComment, .{ .to = .post_id, .order_by = .id, .descending = true })
+        },
+        .MmUser = .{ .roles = query.many_to_many(MmRole, .{
+            .through = MmUserRole,
+            .through_from = .user_id,
+            .through_to = .role_id
+        }) },
+        .MmRole = .{ .users = query.many_to_many(MmUser, .{
+            .through = MmUserRole,
+            .through_from = .role_id,
+            .through_to = .user_id
+        }) },
+        .MmMember = .{ .notes = query.many(MmNote, .{
+            .from = query.keys(.tenant_id, .id),
+            .to = query.keys(.tenant_id, .member_id)
+        }) },
+    });

@@ -19,7 +19,10 @@ test "条件、排序、分页" {
     const sel = Select{
         .items = &.{ .{ .expr = col_of("t0", "id") }, .{ .expr = col_of("t0", "name") }, .{ .expr = age } },
         .from = user("t0"),
-        .where = bin(a, .and_, contains(a, col_of("t0", "name"), "a_b"), bin(a, .or_, is_null(a, age), bin(a, .lt, age, int_lit(18)))),
+        .where = bin(
+            a, .and_, contains(a, col_of("t0", "name"), "a_b"),
+            bin(a, .or_, is_null(a, age), bin(a, .lt, age, int_lit(18)))
+        ),
         .order = &.{ .{ .expr = col_of("t0", "created_at"), .desc = true }, .{ .expr = col_of("t0", "id") } },
         .limit = 10,
         .offset = 20,
@@ -53,7 +56,11 @@ test "导航：LEFT JOIN 和相关子查询（EXISTS、COUNT）" {
             .{ .expr = subquery(a, count_sel) },
         },
         .from = user("t0"),
-        .joins = &.{.{ .kind = .left, .table = .{ .name = "t_company", .alias = "t1" }, .on = bin(a, .eq, col_of("t1", "id"), col_of("t0", "company_id")) }},
+        .joins = &.{.{
+            .kind = .left,
+            .table = .{ .name = "t_company", .alias = "t1" },
+            .on = bin(a, .eq, col_of("t1", "id"), col_of("t0", "company_id"))
+        }},
         .where = bin(a, .and_, bin(a, .eq, col_of("t1", "name"), text_lit("acme")), exists(a, exists_sel, false)),
         .auto_alias = true,
     };
@@ -67,9 +74,19 @@ test "空的 IN 是常量条件" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    const sel = Select{ .items = &.{.{ .expr = col_of("t0", "id") }}, .from = user("t0"), .where = in_list(a, col_of("t0", "id"), &.{}, false), .auto_alias = true };
+    const sel = Select{
+        .items = &.{.{ .expr = col_of("t0", "id") }},
+        .from = user("t0"),
+        .where = in_list(a, col_of("t0", "id"), &.{}, false),
+        .auto_alias = true
+    };
     try #expect((try r(a, sel)).sql == "SELECT t0.\"id\" AS \"c0\" FROM \"t_user\" t0 WHERE 1 = 0");
-    const sel2 = Select{ .items = &.{.{ .expr = col_of("t0", "id") }}, .from = user("t0"), .where = in_list(a, col_of("t0", "id"), &.{}, true), .auto_alias = true };
+    const sel2 = Select{
+        .items = &.{.{ .expr = col_of("t0", "id") }},
+        .from = user("t0"),
+        .where = in_list(a, col_of("t0", "id"), &.{}, true),
+        .auto_alias = true
+    };
     try #expect((try r(a, sel2)).sql == "SELECT t0.\"id\" AS \"c0\" FROM \"t_user\" t0 WHERE 1 = 1");
 }
 
@@ -89,7 +106,11 @@ test "IN 列表的参数" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    const sel = Select{ .items = &.{.{ .expr = col_ref("id") }}, .from = .{ .name = "t" }, .where = in_list(a, col_ref("id"), &.{ int_lit(1), int_lit(2), int_lit(3) }, false) };
+    const sel = Select{
+        .items = &.{.{ .expr = col_ref("id") }},
+        .from = .{ .name = "t" },
+        .where = in_list(a, col_ref("id"), &.{ int_lit(1), int_lit(2), int_lit(3) }, false)
+    };
     const x = try r(a, sel);
     try #expect(x.sql == "SELECT \"id\" FROM \"t\" WHERE \"id\" IN (?, ?, ?)");
     try #expect(x.params.len == 3 and x.params[2].int == 3);
@@ -102,7 +123,10 @@ test "UPDATE 带表达式" {
     const a = arena.allocator();
     const u = Update{
         .table = user("t0"),
-        .sets = &.{ .{ .column = "age", .value = bin(a, .add, col_of("t0", "age"), int_lit(1)) }, .{ .column = "name", .value = text_lit("x") } },
+        .sets = &.{
+            .{ .column = "age", .value = bin(a, .add, col_of("t0", "age"), int_lit(1)) },
+            .{ .column = "name", .value = text_lit("x") }
+        },
         .where = bin(a, .eq, col_of("t0", "name"), text_lit("alice")),
     };
     const x = try update(a, ansi, u);
@@ -114,7 +138,11 @@ test "INSERT 多行" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    const ins = Insert{ .table = "t_user", .columns = &.{ "name", "created_at" }, .rows = &.{ &.{ text_lit("a"), int_lit(0) }, &.{ text_lit("c"), int_lit(0) } } };
+    const ins = Insert{
+        .table = "t_user",
+        .columns = &.{ "name", "created_at" },
+        .rows = &.{ &.{ text_lit("a"), int_lit(0) }, &.{ text_lit("c"), int_lit(0) } }
+    };
     const xs = try insert(a, ansi, ins);
     try #expect(xs.len == 1 and xs[0].sql == "INSERT INTO \"t_user\" (\"name\", \"created_at\") VALUES (?, ?), (?, ?)");
 }
@@ -124,13 +152,21 @@ test "INSERT 用库里的默认值" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    const ins = Insert{ .table = "t", .columns = &.{ "x", "y" }, .rows = &.{ &.{ int_lit(1), .db_default }, &.{ .db_default, .db_default }, &.{ int_lit(2), int_lit(3) } } };
+    const ins = Insert{
+        .table = "t",
+        .columns = &.{ "x", "y" },
+        .rows = &.{ &.{ int_lit(1), .db_default }, &.{ .db_default, .db_default }, &.{ int_lit(2), int_lit(3) } }
+    };
     const one = try insert(a, ansi, ins);
-    try #expect(one.len == 1 and one[0].sql == "INSERT INTO \"t\" (\"x\", \"y\") VALUES (?, DEFAULT), (DEFAULT, DEFAULT), (?, ?)");
+    try #expect(one.len == 1
+        and one[0].sql == "INSERT INTO \"t\" (\"x\", \"y\") VALUES (?, DEFAULT), (DEFAULT, DEFAULT), (?, ?)");
     var d = ansi;
     d.default_in_values = false;
     const xs = try insert(a, d, ins);
-    try #expect(xs.len == 3 and xs[0].sql == "INSERT INTO \"t\" (\"x\") VALUES (?)" and xs[1].sql == "INSERT INTO \"t\" DEFAULT VALUES" and xs[2].params.len == 2);
+    try #expect(xs.len == 3
+        and xs[0].sql == "INSERT INTO \"t\" (\"x\") VALUES (?)"
+        and xs[1].sql == "INSERT INTO \"t\" DEFAULT VALUES"
+        and xs[2].params.len == 2);
 }
 
 // 对应 easy-query-ts: splits big inserts into statements that stay below the bind-parameter limit（每行 2 个参数、上限 32766：40000 行是 3 条）
@@ -156,7 +192,11 @@ test "太长的 IN 在发出去之前报错" {
     for *x in items {
         x.* = int_lit(1);
     }
-    const sel = Select{ .items = &.{.{ .expr = col_ref("id") }}, .from = .{ .name = "t" }, .where = in_list(a, col_ref("id"), items, false) };
+    const sel = Select{
+        .items = &.{.{ .expr = col_ref("id") }},
+        .from = .{ .name = "t" },
+        .where = in_list(a, col_ref("id"), items, false)
+    };
     _ = select(a, ansi, sel) catch |e| {
         try #expect(e == error.too_many_params);
         return;
@@ -170,11 +210,23 @@ test "显式 join 按调用的先后" {
     defer arena.deinit();
     const a = arena.allocator();
     const sel = Select{
-        .items = &.{ .{ .expr = col_of("t0", "name") }, .{ .expr = col_of("t1", "title") }, .{ .expr = col_of("t2", "body") } },
+        .items = &.{
+            .{ .expr = col_of("t0", "name") },
+            .{ .expr = col_of("t1", "title") },
+            .{ .expr = col_of("t2", "body") }
+        },
         .from = user("t0"),
         .joins = &.{
-            .{ .kind = .inner, .table = .{ .name = "t_post", .alias = "t1" }, .on = bin(a, .eq, col_of("t1", "user_id"), col_of("t0", "id")) },
-            .{ .kind = .left, .table = .{ .name = "t_comment", .alias = "t2" }, .on = bin(a, .eq, col_of("t2", "post_id"), col_of("t1", "id")) },
+            .{
+                .kind = .inner,
+                .table = .{ .name = "t_post", .alias = "t1" },
+                .on = bin(a, .eq, col_of("t1", "user_id"), col_of("t0", "id"))
+            },
+            .{
+                .kind = .left,
+                .table = .{ .name = "t_comment", .alias = "t2" },
+                .on = bin(a, .eq, col_of("t2", "post_id"), col_of("t1", "id"))
+            },
         },
         .auto_alias = true,
     };

@@ -28,7 +28,10 @@ import .arrays.{array_text};
 import .source.{field_names};
 import ..sql.dialect.{Dialect};
 import ..model.meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
-import ..sql.plan.{read_col, write_value, Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on, keys_cond};
+import ..sql.plan.{
+    read_col, write_value, Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on,
+    keys_cond
+};
 import ..sql.render.{Rendered, select, insert, update, delete, quote_ident};
 import ..sql.tables.{table_sql, table_at, TableAt};
 import ..sql.shard.{Prune, shard_of, shard_table, with_map};
@@ -91,7 +94,9 @@ fn set_variants(v: *Values, comptime name: []const u8, a: mem.Allocator, x: $T) 
 }
 
 fn set_payload(v: *Values, comptime name: []const u8, comptime variant: []const u8, a: mem.Allocator, x: $P) void {
-    for sf in #fields(P) { v.set(name ++ "." ++ variant ++ "." ++ sf.name, field_value(P, sf.name, a, #field(x, sf.name))); }
+    for sf in #fields(P) {
+        v.set(name ++ "." ++ variant ++ "." ++ sf.name, field_value(P, sf.name, a, #field(x, sf.name)));
+    }
 }
 
 fn clear_variant(v: *Values, P: type, comptime name: []const u8, comptime variant: []const u8) void {
@@ -155,7 +160,9 @@ pub fn next_version(E: type, v: Value) Value {
 
 // 按条件改时 ORM 自己会写的列（按主键改的在 update_values）：@OnUpdate、自己定规则的版本写进 v；整数的版本是 列 + 1（每行各加各的），另给出来。
 // given 是这次明确写的字段，照给的
-fn own_columns(E: type, a: mem.Allocator, meta: *const Meta, v: *Values, given: []const []const u8, alias: []const u8, w: WriteCtx) ?Assign {
+fn own_columns(
+    E: type, a: mem.Allocator, meta: *const Meta, v: *Values, given: []const []const u8, alias: []const u8, w: WriteCtx
+) ?Assign {
     var bump: ?Assign = null;
     for f in #fields(E) {
         if (given.contains(f.name)) continue;
@@ -174,7 +181,10 @@ fn own_columns(E: type, a: mem.Allocator, meta: *const Meta, v: *Values, given: 
 }
 
 // SET 的列：given 的那些以外，ORM 自己会写的和拦截器补的
-fn push_own_sets(E: type, a: mem.Allocator, meta: *const Meta, sets: *List(Assign), given: []const []const u8, sel: Select, w: WriteCtx) !void {
+fn push_own_sets(
+    E: type, a: mem.Allocator, meta: *const Meta, sets: *List(Assign), given: []const []const u8, sel: Select,
+    w: WriteCtx
+) !void {
     var v = Values.init(a, meta);
     const bump = own_columns(E, a, meta, &v, given, sel.from.alias, w);
     const act = active_of(w);
@@ -222,7 +232,9 @@ fn seal_values(a: mem.Allocator, meta: *const Meta, v: *Values, keys: []const Da
             .null_ => {},
             .text => |t| {
                 const key = find_key(keys, fm.enc_key) ?? return error.key_missing;
-                v.values.items[i] = .{ .text = if (fm.enc_search) seal_searchable(a, key, enc_ad(a, meta, fm), t) else if (fm.enc_det) seal_det(a, key, enc_ad(a, meta, fm), t) else seal(a, key, enc_ad(a, meta, fm), t) };
+                v.values.items[i] = .{ .text = if (fm.enc_search) seal_searchable(a, key, enc_ad(a, meta, fm), t)
+                    else if (fm.enc_det) seal_det(a, key, enc_ad(a, meta, fm), t)
+                    else seal(a, key, enc_ad(a, meta, fm), t) };
             },
             else => return error.encrypted_needs_text,
         }
@@ -297,7 +309,8 @@ fn row_ctx(E: type, a: mem.Allocator, w: WriteCtx, row: E) !WriteCtx {
     const at = table_at(active_of(w).tables, meta.table);
     const s = shard_of(meta, at) ?? return w;
     for f in #fields(E) {
-        if (f.name == s.key) return on_table(a, w, meta, try shard_table(a, s, at.name, field_value(E, f.name, a, #field(row, f.name))));
+        if (f.name == s.key)
+            return on_table(a, w, meta, try shard_table(a, s, at.name, field_value(E, f.name, a, #field(row, f.name))));
     }
     return error.bad_shard_key;
 }
@@ -350,7 +363,13 @@ pub fn insert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
     var out = List(Rendered).init(a);
     for g in try by_table(a, meta, vs.items, w) {
         const ir = try insert_rows(a, meta, g.vs);
-        out.append_slice(try insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows, .ic = g.w.ic, .max_packet = w.max_packet }));
+        out.append_slice(try insert(a, d, .{
+            .table = meta.table,
+            .columns = ir.columns,
+            .rows = ir.rows,
+            .ic = g.w.ic,
+            .max_packet = w.max_packet
+        }));
     }
     return out.to_owned_slice();
 }
@@ -358,7 +377,9 @@ pub fn insert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
 /// INSERT INTO E (列…) SELECT …（对照 easy-query 的 queryable.select(…).into）：names 是查询选的字段（实体里的同名字段）。
 /// 拦截器的 before_insert 照常：它写的列（租户）成了每行一样的值，查询也选了那一列时以它为准，fill 的只在查询没选时补。
 /// 加密的列不行（值不经过程序，没法加密）；@Default、版本这些要写的在 select 里写明
-pub fn insert_select_stmt(E: type, a: mem.Allocator, d: Dialect, names: []const []const u8, sel: Select, w: WriteCtx) !Rendered {
+pub fn insert_select_stmt(
+    E: type, a: mem.Allocator, d: Dialect, names: []const []const u8, sel: Select, w: WriteCtx
+) !Rendered {
     const meta = MetaOf(E).get();
     if (sel.items.len != names.len) return error.derived_columns_mismatch;
     var v = Values.init(a, meta);
@@ -419,7 +440,14 @@ pub const UpsertOptions = struct {
 /// UPSERT：INSERT 加冲突子句——主键（或 opts.conflict）已经有这一行就改成这一行的值（除主键和 `@Auto` 的字段，或者 opts.merge 的那些）。
 /// 和 insert 不同，主键由调用的人给（`@Auto` 的主键也写进去）；没有可改的列、opts.ignore 时冲突就什么也不做。
 /// 拦截器的 before_insert 照常；冲突时的更新不带拦截器的条件
-pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: WriteCtx = .{}, opts: UpsertOptions = .{}) ![]Rendered {
+pub fn upsert_stmts(
+    E: type,
+    a: mem.Allocator,
+    d: Dialect,
+    rows: []const E,
+    w: WriteCtx = .{},
+    opts: UpsertOptions = .{}
+) ![]Rendered {
     const meta = MetaOf(E).get();
     if (meta.pk.len == 0) return error.no_primary_key;
     if (rows.len == 0) return &.{};
@@ -431,7 +459,9 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
     return out.to_owned_slice();
 }
 
-fn upsert_group(E: type, a: mem.Allocator, d: Dialect, vs: []const Values, w: WriteCtx, opts: UpsertOptions) ![]Rendered {
+fn upsert_group(
+    E: type, a: mem.Allocator, d: Dialect, vs: []const Values, w: WriteCtx, opts: UpsertOptions
+) ![]Rendered {
     const meta = MetaOf(E).get();
     const ir = try insert_rows(a, meta, vs);
     var updates = List([]const u8).init(a); // 冲突时要改的列
@@ -443,12 +473,16 @@ fn upsert_group(E: type, a: mem.Allocator, d: Dialect, vs: []const Values, w: Wr
                 var is_pk = false;
                 for name in meta.pk { if (name == n) is_pk = true; }
                 var auto = false;
-                for f in #fields(E) { if (f.name == n and (#attr(f, Auto) != null or #attr(f, Generated) != null)) auto = true; }
+                for f in #fields(E) {
+                    if (f.name == n and (#attr(f, Auto) != null or #attr(f, Generated) != null)) auto = true;
+                }
                 if (!is_pk and !auto) updates.push(ir.columns[i]);
             }
         }
     }
-    const newer: []const u8 = if (opts.only_if_newer.len != 0) (meta.field(opts.only_if_newer) ?? return error.no_such_field).column else "";
+    const newer: []const u8 = if (opts.only_if_newer.len != 0) (meta.field(opts.only_if_newer)
+        ?? return error.no_such_field).column
+        else "";
     if (newer.len != 0) { // 判断的那一列放到最后（MySQL 从左往右赋值：前面的列比较时它还是旧值）
         var k: usize = 0;
         var has = false;
@@ -462,7 +496,13 @@ fn upsert_group(E: type, a: mem.Allocator, d: Dialect, vs: []const Values, w: Wr
         }
         if (has) updates.push(newer);
     }
-    const stmts = try insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows, .ic = w.ic, .max_packet = w.max_packet });
+    const stmts = try insert(a, d, .{
+        .table = meta.table,
+        .columns = ir.columns,
+        .rows = ir.rows,
+        .ic = w.ic,
+        .max_packet = w.max_packet
+    });
     const update_cols = updates.to_owned_slice();
     const act = active_of(w);
     const table = quote_ident(a, d, act.table(meta.table).name); // 冲突子句里指现有的行：光写表名，各家都认
@@ -529,7 +569,14 @@ fn upsert_group(E: type, a: mem.Allocator, d: Dialect, vs: []const Values, w: Wr
 /// 条件里可以有导航（连表放进主键 IN 的子查询里）；分组的不行（error.delete_needs_a_single_table）。sel 是 Query.plan 给的（条件里带着拦截器的占位）
 pub fn delete_where_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, sel: Select, w: WriteCtx = .{}) !Rendered {
     if (sel.group.len != 0) return error.delete_needs_a_single_table;
-    return delete(a, d, .{ .table = sel.from, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
+    return delete(a, d, .{
+        .table = sel.from,
+        .where = try bulk_where(a, meta, sel),
+        .bound = sel.bound,
+        .subs = sel.subs,
+        .slots = sel.slots,
+        .ic = w.ic ?? bare(a, sel)
+    });
 }
 
 /// 按条件删除（db.query(q).delete()）：实体有 @SoftDelete（而且软删除这个拦截器开着）时同按主键删一样改成更新——标记列写成已删除、
@@ -546,7 +593,18 @@ pub fn delete_where_plan(E: type, a: mem.Allocator, d: Dialect, sel: Select, w: 
     }
     act.delete_as(&v);
     const ic = w.ic ?? bare(a, sel);
-    if (v.len() == 0) return .{ .r = try delete(a, d, .{ .table = sel.from, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic }), .soft = false };
+    if (v.len() == 0)
+        return .{
+            .r = try delete(a, d, .{
+                .table = sel.from,
+                .where = try bulk_where(a, meta, sel),
+                .bound = sel.bound,
+                .subs = sel.subs,
+                .slots = sel.slots,
+                .ic
+            }),
+            .soft = false
+        };
     try finish_values(a, meta, &v, w);
     var sets = List(Assign).init(a);
     sets.append_slice(try assigns_of(a, meta, &v));
@@ -554,7 +612,18 @@ pub fn delete_where_plan(E: type, a: mem.Allocator, d: Dialect, sel: Select, w: 
         const vcol = meta.fields[meta.version as usize].column;
         sets.push(.{ .column = vcol, .value = bin(a, .add, col_of(sel.from.alias, vcol), .{ .lit = .{ .int = 1 } }) });
     }
-    return .{ .r = try update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic }), .soft = true };
+    return .{
+        .r = try update(a, d, .{
+            .table = sel.from,
+            .sets = sets.to_owned_slice(),
+            .where = try bulk_where(a, meta, sel),
+            .bound = sel.bound,
+            .subs = sel.subs,
+            .slots = sel.slots,
+            .ic
+        }),
+        .soft = true
+    };
 }
 
 // 按条件删、改的条件：查询带了 order_by / take / skip 时只动排在前面的那几行——
@@ -566,9 +635,26 @@ fn bulk_where(a: mem.Allocator, meta: *const Meta, sel: Select) !?Expr {
     if (meta.pk.len != 1) return error.limited_write_needs_single_pk;
     const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
     const inner = mem.create(a, Select);
-    inner.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of(sel.from.alias, pk), .alias = "k" }}), .from = sel.from, .joins = sel.joins, .where = sel.where, .order = sel.order, .limit = sel.limit, .offset = sel.offset, .bound = sel.bound, .subs = sel.subs, .slots = sel.slots };
+    inner.* = .{
+        .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of(sel.from.alias, pk), .alias = "k" }}),
+        .from = sel.from,
+        .joins = sel.joins,
+        .where = sel.where,
+        .order = sel.order,
+        .limit = sel.limit,
+        .offset = sel.offset,
+        .bound = sel.bound,
+        .subs = sel.subs,
+        .slots = sel.slots
+    };
     const outer = mem.create(a, Select);
-    outer.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of("x", "k"), .alias = "k" }}), .from = .{ .name = "", .alias = "x", .sub = inner }, .bound = sel.bound, .subs = sel.subs, .slots = sel.slots };
+    outer.* = .{
+        .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of("x", "k"), .alias = "k" }}),
+        .from = .{ .name = "", .alias = "x", .sub = inner },
+        .bound = sel.bound,
+        .subs = sel.subs,
+        .slots = sel.slots
+    };
     const l = mem.create(a, InList);
     l.* = .{ .expr = col_of(sel.from.alias, pk), .items = &.{}, .sel = outer };
     return .{ .in_list = l };
@@ -603,9 +689,18 @@ pub const JsonEdit = struct {
 };
 
 /// 按条件改 JSON 列 field 的几处（一条 UPDATE：编辑一层层套在列上）；条件取一个查询的 where（同 update_where）
-pub fn update_json_stmt(E: type, a: mem.Allocator, d: Dialect, comptime field: []const u8, edits: []const JsonEdit, sel: Select, w: WriteCtx = .{}) !Rendered {
+pub fn update_json_stmt(
+    E: type,
+    a: mem.Allocator,
+    d: Dialect,
+    comptime field: []const u8,
+    edits: []const JsonEdit,
+    sel: Select,
+    w: WriteCtx = .{}
+) !Rendered {
     comptime {
-        if (!is_json_field(E, field)) #compile_error("update_json: the field must be a JSON column (@Column(.{ .store = .json }))");
+        if (!is_json_field(E, field))
+            #compile_error("update_json: the field must be a JSON column (@Column(.{ .store = .json }))");
     }
     if (sel.group.len != 0) return error.update_needs_a_single_table;
     if (edits.len == 0) return error.nothing_to_update;
@@ -620,12 +715,27 @@ pub fn update_json_stmt(E: type, a: mem.Allocator, d: Dialect, comptime field: [
     var sets = List(Assign).init(a);
     sets.push(.{ .column = c, .value = e });
     try push_own_sets(E, a, meta, &sets, &.{field}, sel, w);
-    return update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
+    return update(a, d, .{
+        .table = sel.from,
+        .sets = sets.to_owned_slice(),
+        .where = try bulk_where(a, meta, sel),
+        .bound = sel.bound,
+        .subs = sel.subs,
+        .slots = sel.slots,
+        .ic = w.ic ?? bare(a, sel)
+    });
 }
 
 /// 按主键只改 fields 这几个字段（对照 easy-query-ts 按策略挑列写）：别的列不动；@Version 的照常加一、带旧版本的条件，@OnUpdate 的照常写；
 /// 交给拦截器的 before_update（它补的列也写）
-pub fn update_only_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, comptime fields: []const []const u8, w: WriteCtx = .{}) !Rendered {
+pub fn update_only_stmt(
+    E: type,
+    a: mem.Allocator,
+    d: Dialect,
+    row: E,
+    comptime fields: []const []const u8,
+    w: WriteCtx = .{}
+) !Rendered {
     comptime {
         for n in fields {
             var found = false;
@@ -639,7 +749,14 @@ pub fn update_only_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, comptime 
 }
 
 /// 同 update_only_stmt，要改的字段是运行时的名字（changes 算出来的）
-pub fn update_fields_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, fields: []const []const u8, w: WriteCtx = .{}) !Rendered {
+pub fn update_fields_stmt(
+    E: type,
+    a: mem.Allocator,
+    d: Dialect,
+    row: E,
+    fields: []const []const u8,
+    w: WriteCtx = .{}
+) !Rendered {
     const meta = MetaOf(E).get();
     var v = Values.init(a, meta);
     for f in #fields(E) {
@@ -657,7 +774,12 @@ pub fn update_fields_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, fields:
     const act = active_of(w);
     act.before_update(&v);
     try finish_values(a, meta, &v, w);
-    return update(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = (try row_ctx(E, a, w, row)).ic });
+    return update(a, d, .{
+        .table = .{ .name = meta.table, .of = meta },
+        .sets = try assigns_of(a, meta, &v),
+        .where = try row_where(E, a, row),
+        .ic = (try row_ctx(E, a, w, row)).ic
+    });
 }
 
 /// 两行之间变了的字段（对照 easy-query 的 changes(before, after)）：按值比（文本比内容、结构体 / 可空 / 切片逐个比）；
@@ -681,7 +803,12 @@ pub fn fields_by_null(E: type, a: mem.Allocator, row: E, nulls: bool) []const []
     var out = List([]const u8).init(a);
     const pk = MetaOf(E).get().pk;
     for f in #fields(E) {
-        if (#attr(f, Auto) != null or #attr(f, InsertOnly) != null or #attr(f, Generated) != null or #attr(f, Version) != null or #attr(f, OnUpdate) != null) continue;
+        if (#attr(f, Auto) != null
+                or #attr(f, InsertOnly) != null
+                or #attr(f, Generated) != null
+                or #attr(f, Version) != null
+                or #attr(f, OnUpdate) != null)
+            continue;
         var is_null = false;
         if (#type_kind(f.type) == .optional) is_null = #field(row, f.name) == null;
         if (is_null == nulls and !pk.contains(f.name)) out.push(f.name);
@@ -716,7 +843,8 @@ fn deep_eq(T: type, x: T, y: T) bool {
             if (#tag_name(x) != #tag_name(y)) return false;
             for f in #fields(T) {
                 if (#tag_name(x) != f.name) continue;
-                if (comptime f.type == void) return true else return deep_eq(f.type, #field(x, f.name), #field(y, f.name));
+                if (comptime f.type == void) return true
+                else return deep_eq(f.type, #field(x, f.name), #field(y, f.name));
             }
             return true;
         },
@@ -744,13 +872,28 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
     var assigns = List(Assign).init(a);
     assigns.append_slice(try assigns_of(a, meta, &v));
     if (bump) |b| assigns.push(b);
-    return update(a, d, .{ .table = sel.from, .sets = assigns.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
+    return update(a, d, .{
+        .table = sel.from,
+        .sets = assigns.to_owned_slice(),
+        .where = try bulk_where(a, meta, sel),
+        .bound = sel.bound,
+        .subs = sel.subs,
+        .slots = sel.slots,
+        .ic = w.ic ?? bare(a, sel)
+    });
 }
 
 /// 按条件改、值是表达式（对照 easy-query 的 update().set(u => ({ age: u.age.plus(1) }))）：sel 是 `….where(…).select(|u| => .{ .age = u.age + 1 })` 的计划，
 /// names 是 select 的字段名（要改的字段），值翻成 SET 的表达式（UPDATE t t0 SET age = t0.age + 1 …）；拦截器补的值（@Version、@OnUpdate、before_update 设的）接在后面。
 /// 加密的列不能这样改（表达式过不了加密）；SET 里只能读这张表自己的列（条件里可以有导航：照 update_where 放进主键 IN 的子查询）
-pub fn update_set_stmt(E: type, a: mem.Allocator, d: Dialect, names: []const []const u8, sel: Select, w: WriteCtx = .{}) !Rendered {
+pub fn update_set_stmt(
+    E: type,
+    a: mem.Allocator,
+    d: Dialect,
+    names: []const []const u8,
+    sel: Select,
+    w: WriteCtx = .{}
+) !Rendered {
     if (sel.group.len != 0) return error.update_needs_a_single_table;
     if (names.len != sel.items.len) return error.update_set_columns_mismatch;
     const meta = MetaOf(E).get();
@@ -761,7 +904,15 @@ pub fn update_set_stmt(E: type, a: mem.Allocator, d: Dialect, names: []const []c
         sets.push(.{ .column = fm.column, .value = write_value(a, fm, sel.items[i].expr) });
     }
     try push_own_sets(E, a, meta, &sets, names, sel, w);
-    return update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
+    return update(a, d, .{
+        .table = sel.from,
+        .sets = sets.to_owned_slice(),
+        .where = try bulk_where(a, meta, sel),
+        .bound = sel.bound,
+        .subs = sel.subs,
+        .slots = sel.slots,
+        .ic = w.ic ?? bare(a, sel)
+    });
 }
 
 // 没有会话时：只有内置的 softDelete，按这条查询自己的开关
@@ -811,7 +962,13 @@ fn row_where_v(E: type, a: mem.Allocator, row: E, with_version: bool) !Expr {
     if (meta.version >= 0 and with_version) {
         const vcol = meta.fields[meta.version as usize].column;
         for f in #fields(E) {
-            if (#attr(f, Version) != null) w = bin(a, .and_, w, bin(a, .eq, col_ref(vcol), .{ .value = field_value(E, f.name, a, #field(row, f.name)) }));
+            if (#attr(f, Version) != null)
+                w = bin(
+                    a,
+                    .and_,
+                    w,
+                    bin(a, .eq, col_ref(vcol), .{ .value = field_value(E, f.name, a, #field(row, f.name)) })
+                );
         }
     }
     return bin(a, .and_, w, hook_of(a, meta, ""));
@@ -822,7 +979,12 @@ fn row_where_v(E: type, a: mem.Allocator, row: E, with_version: bool) !Expr {
 pub fn update_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = .{}) !Rendered {
     const meta = MetaOf(E).get();
     var v = try update_values(E, a, meta, row, w);
-    return update(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .sets = try assigns_of(a, meta, &v), .where = try row_where_v(E, a, row, !w.ignore_version), .ic = (try row_ctx(E, a, w, row)).ic });
+    return update(a, d, .{
+        .table = .{ .name = meta.table, .of = meta },
+        .sets = try assigns_of(a, meta, &v),
+        .where = try row_where_v(E, a, row, !w.ignore_version),
+        .ic = (try row_ctx(E, a, w, row)).ic
+    });
 }
 
 // 按主键改一行要写的值：主键、@Auto、@InsertOnly 以外的字段（@Version 写旧值 + 1、@OnUpdate 写函数的值），交给 before_update，再加密
@@ -909,7 +1071,11 @@ pub fn update_many_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E,
                 const thens = mem.alloc(a, Expr, part.len);
                 for r, m in part, [0..) {
                     whens[m] = .{ .value = keys[r] };
-                    thens[m] = write_value(a, meta.field(n) ?? return error.no_such_field, .{ .value = vals[r].values.items[k] });
+                    thens[m] = write_value(
+                        a,
+                        meta.field(n) ?? return error.no_such_field,
+                        .{ .value = vals[r].values.items[k] }
+                    );
                 }
                 const c = (meta.field(n) ?? return error.no_such_field).column;
                 sets[k] = .{ .column = c, .value = case_on(a, col_ref(pk_col), whens, thens, col_ref(c)) };
@@ -917,7 +1083,12 @@ pub fn update_many_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E,
             const ins = mem.alloc(a, Expr, part.len);
             for r, m in part, [0..) { ins[m] = .{ .value = keys[r] }; }
             const where = bin(a, .and_, in_list(a, col_ref(pk_col), ins, false), hook_of(a, meta, ""));
-            out.push(try update(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .sets = sets, .where = where, .ic = w.ic }));
+            out.push(try update(a, d, .{
+                .table = .{ .name = meta.table, .of = meta },
+                .sets = sets,
+                .where = where,
+                .ic = w.ic
+            }));
             start = end;
         }
     }
@@ -949,15 +1120,36 @@ pub fn delete_plan(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
         }
     }
     act.delete_as(&v);
-    if (v.len() == 0) return .{ .r = try delete(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .where = try row_where(E, a, row), .ic = (try row_ctx(E, a, w, row)).ic }), .soft = false };
+    if (v.len() == 0)
+        return .{
+            .r = try delete(a, d, .{
+                .table = .{ .name = meta.table, .of = meta },
+                .where = try row_where(E, a, row),
+                .ic = (try row_ctx(E, a, w, row)).ic
+            }),
+            .soft = false
+        };
     try finish_values(a, meta, &v, w);
-    return .{ .r = try update(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = (try row_ctx(E, a, w, row)).ic }), .soft = true };
+    return .{
+        .r = try update(a, d, .{
+            .table = .{ .name = meta.table, .of = meta },
+            .sets = try assigns_of(a, meta, &v),
+            .where = try row_where(E, a, row),
+            .ic = (try row_ctx(E, a, w, row)).ic
+        }),
+        .soft = true
+    };
 }
 
 /// 按主键（和拦截器的条件）读出这一行现在的样子：所有列，加密的列标上要解密（WriteEvent.before）
 pub fn row_select(E: type, a: mem.Allocator, row: E, w: WriteCtx = .{}) !Select {
     const meta = MetaOf(E).get();
-    return .{ .items = entity_items(a, meta), .from = .{ .name = meta.table, .of = meta }, .where = try row_where(E, a, row), .ic = w.ic };
+    return .{
+        .items = entity_items(a, meta),
+        .from = .{ .name = meta.table, .of = meta },
+        .where = try row_where(E, a, row),
+        .ic = w.ic
+    };
 }
 
 /// 按主键读一整行（insert_returning：插进去以后读回库里的默认值、@Default 的值，加密的列解密）；带拦截器的条件
@@ -980,7 +1172,12 @@ pub fn pk_columns(a: mem.Allocator, meta: *const Meta) ![]const []const u8 {
 pub fn entity_items(a: mem.Allocator, meta: *const Meta) []const SelectItem {
     var items = List(SelectItem).init(a);
     for *f in meta.fields {
-        items.push(.{ .expr = read_col(a, "", f), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null, .json = f.json, .array = f.array });
+        items.push(.{
+            .expr = read_col(a, "", f),
+            .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null,
+            .json = f.json,
+            .array = f.array
+        });
     }
     return items.to_owned_slice();
 }
@@ -1009,11 +1206,23 @@ pub fn pk_field(T: type) []const u8 {
 }
 
 /// UPDATE 子表 SET 外键 = NULL WHERE 主键 = …（save 的 removed = .unlink）；带拦截器的条件
-pub fn unlink_stmt(E: type, a: mem.Allocator, d: Dialect, comptime fk: []const u8, row: E, w: WriteCtx = .{}) !Rendered {
+pub fn unlink_stmt(
+    E: type,
+    a: mem.Allocator,
+    d: Dialect,
+    comptime fk: []const u8,
+    row: E,
+    w: WriteCtx = .{}
+) !Rendered {
     const meta = MetaOf(E).get();
     const col_name = (meta.field(fk) ?? return error.no_such_field).column;
     const sets = mem.dupe(a, Assign, &.{.{ .column = col_name, .value = .{ .value = .null_ } }});
-    return update(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .sets = sets, .where = try row_where(E, a, row), .ic = (try row_ctx(E, a, w, row)).ic });
+    return update(a, d, .{
+        .table = .{ .name = meta.table, .of = meta },
+        .sets = sets,
+        .where = try row_where(E, a, row),
+        .ic = (try row_ctx(E, a, w, row)).ic
+    });
 }
 
 /// 一行实体的所有字段 → Values（WriteEvent.before）
@@ -1030,7 +1239,11 @@ pub fn delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
 /// 真删：不管 `@SoftDelete`、delete_as（拦截器的条件照常：别的租户的行删不到）
 pub fn hard_delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = .{}) !Rendered {
     const meta = MetaOf(E).get();
-    return delete(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .where = try row_where(E, a, row), .ic = (try row_ctx(E, a, w, row)).ic });
+    return delete(a, d, .{
+        .table = .{ .name = meta.table, .of = meta },
+        .where = try row_where(E, a, row),
+        .ic = (try row_ctx(E, a, w, row)).ic
+    });
 }
 
 // “已删除”的值：bool 是 true，整数是 1

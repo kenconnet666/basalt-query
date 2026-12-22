@@ -117,9 +117,17 @@ test "数组的文本：引号、反斜杠、逗号、NULL 和文字 \"NULL\"、
     defer arena.deinit();
     const a = arena.allocator();
     const xs = try parse_array(?[]const u8, a, "{a,\"b,c\",\"x\\\"y\",\"back\\\\slash\",NULL,\"NULL\",\"\"}");
-    try #expect(xs.len == 7 and xs[1].! == "b,c" and xs[2].! == "x\"y" and xs[3].! == "back\\slash" and xs[4] == null and xs[5].! == "NULL" and xs[6].! == "");
-    try #expect(array_text(a, xs as []const ?[]const u8) == "{a,\"b,c\",\"x\\\"y\",\"back\\\\slash\",NULL,\"NULL\",\"\"}");
+    try #expect(xs.len == 7
+        and xs[1].! == "b,c"
+        and xs[2].! == "x\"y"
+        and xs[3].! == "back\\slash"
+        and xs[4] == null
+        and xs[5].! == "NULL"
+        and xs[6].! == "");
+    try #expect(array_text(a, xs as []const ?[]const u8)
+        == "{a,\"b,c\",\"x\\\"y\",\"back\\\\slash\",NULL,\"NULL\",\"\"}");
     try #expect((try parse_array(i32, a, "{}")).len == 0 and (try parse_array(i32, a, "{1,-2}"))[1] == -2);
-    if (parse_array(i32, a, "{{1,2},{3,4}}")) |_| try #expect(false) else |e| try #expect(e == error.multi_dimensional_array);
+    if (parse_array(i32, a, "{{1,2},{3,4}}")) |_| try #expect(false)
+    else |e| try #expect(e == error.multi_dimensional_array);
     if (parse_array(i32, a, "{1,NULL}")) |_| try #expect(false) else |e| try #expect(e == error.unexpected_null);
 }

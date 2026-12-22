@@ -8,7 +8,10 @@ import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
 import std.core.time.{DatePattern};
-import .plan.{SetOp, Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin, call, CteDef, like_pattern};
+import .plan.{
+    SetOp, Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet,
+    bin, call, CteDef, like_pattern
+};
 import ..run.crypt.{DataKey, find_key, seal_det, seal_searchable, grams};
 import ..run.intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
@@ -180,7 +183,12 @@ const Printer = struct {
             .float => |x| { // 最短的写法；没有小数点、指数的补 .0（不当成整数）
                 const t = fmt.alloc_print(self.a, $"{x}");
                 self.put(t);
-                if (!t.contains(".") and !t.contains("e") and !t.contains("E") and !t.contains("n") and !t.contains("i")) self.put(".0");
+                if (!t.contains(".")
+                        and !t.contains("e")
+                        and !t.contains("E")
+                        and !t.contains("n")
+                        and !t.contains("i"))
+                    self.put(".0");
             },
             .boolean => |x| self.put(if (x) "TRUE" else "FALSE"),
             .text => |t| self.text(t),
@@ -216,7 +224,13 @@ const Printer = struct {
     fn collate(self: *Printer, x: Expr, name: Expr) void {
         const rule = const_text(name);
         for ch in rule {
-            if (!((ch >= 'a' and ch <= 'z') or (ch >= 'A' and ch <= 'Z') or (ch >= '0' and ch <= '9') or ch == '_' or ch == '-' or ch == '.')) return self.fail("a collation name may only have letters, digits, '_', '-' and '.'");
+            if (!((ch >= 'a' and ch <= 'z')
+                or (ch >= 'A' and ch <= 'Z')
+                or (ch >= '0' and ch <= '9')
+                or ch == '_'
+                or ch == '-'
+                or ch == '.'))
+                return self.fail("a collation name may only have letters, digits, '_', '-' and '.'");
         }
         if (rule.len == 0) return self.fail("a collation name is a string literal");
         self.put("(");
@@ -273,9 +287,13 @@ const Printer = struct {
 
     // @SqlFn 的模板：这个方言自己的，没有就用通用的
     fn native(self: *Printer, f: SqlFn, args: []const Expr) void {
-        const own = if (self.d.name == "sqlite") f.sqlite else if (self.d.name == "postgres") f.postgres else if (self.d.name == "mysql") f.mysql else "";
+        const own = if (self.d.name == "sqlite") f.sqlite
+            else if (self.d.name == "postgres") f.postgres
+            else if (self.d.name == "mysql") f.mysql
+            else "";
         const tpl = if (own.len != 0) own else f.sql;
-        if (tpl.len == 0) return self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no SQL for this function (@SqlFn)"));
+        if (tpl.len == 0)
+            return self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no SQL for this function (@SqlFn)"));
         self.template(tpl, args);
     }
 
@@ -455,7 +473,12 @@ const Printer = struct {
                 self.put(" IS NOT NULL");
             },
             .call => |c| {
-                const once: []const u8 = switch (c.func) { .count_distinct => "COUNT", .sum_distinct => "SUM", .avg_distinct => "AVG", else => "" };
+                const once: []const u8 = switch (c.func) {
+                    .count_distinct => "COUNT",
+                    .sum_distinct => "SUM",
+                    .avg_distinct => "AVG",
+                    else => ""
+                };
                 if (once.len != 0) { // 三家一样：COUNT(DISTINCT x)
                     self.put(once);
                     self.put("(DISTINCT ");
@@ -529,7 +552,8 @@ const Printer = struct {
                     self.expr(pat);
                 } else if (l.param) |i| { // 模式是参数：值转义、加 %；null 是 NULL（条件不成立）
                     const v = if (i as usize < self.bound.len) self.bound[i as usize] else Value.null_;
-                    if (v == .text) self.param(.{ .text = like_pattern(self.a, v.text, l.pre, l.post) }) else self.put("NULL");
+                    if (v == .text) self.param(.{ .text = like_pattern(self.a, v.text, l.pre, l.post) })
+                    else self.put("NULL");
                 } else {
                     self.param(.{ .text = l.pattern });
                 }
@@ -572,7 +596,8 @@ const Printer = struct {
                             self.fail("the session has no data key for this encrypted column");
                             return;
                         };
-                        self.param(.{ .text = if (sl.search) seal_searchable(self.a, key, sl.ad, t) else seal_det(self.a, key, sl.ad, t) });
+                        self.param(.{ .text = if (sl.search) seal_searchable(self.a, key, sl.ad, t)
+                            else seal_det(self.a, key, sl.ad, t) });
                     },
                     else => self.fail("an encrypted column is compared with text"),
                 }
@@ -1012,7 +1037,8 @@ const Printer = struct {
             const std_style = sel.group_mode != .plain and self.d.grouping == .standard;
             if (sel.group_mode != .plain) {
                 if (self.d.grouping == .none) self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no ROLLUP / CUBE"));
-                if (sel.group_mode == .cube and self.d.grouping == .mysql) self.fail("MySQL has no CUBE (only WITH ROLLUP)");
+                if (sel.group_mode == .cube and self.d.grouping == .mysql)
+                    self.fail("MySQL has no CUBE (only WITH ROLLUP)");
             }
             if (std_style) self.put(if (sel.group_mode == .rollup) "ROLLUP(" else "CUBE(");
             for g, i in sel.group, [0..) {
@@ -1095,7 +1121,21 @@ fn const_text(e: Expr) []const u8 {
 }
 
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .numbered = .init(a), .inlined = .init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle, .subs = sel.subs, .slots = sel.slots, .keys = sel.keys, .stmt_kind = sel.as_kind };
+    var p = Printer{
+        .a = a,
+        .d = &d,
+        .out = List(u8).init(a),
+        .params = List(Value).init(a),
+        .numbered = .init(a),
+        .inlined = .init(a),
+        .bound = sel.bound,
+        .ic = sel.ic,
+        .toggle = sel.toggle,
+        .subs = sel.subs,
+        .slots = sel.slots,
+        .keys = sel.keys,
+        .stmt_kind = sel.as_kind
+    };
     p.with_clause(sel);
     p.note_group_params(sel);
     p.select_head(sel, false);
@@ -1113,9 +1153,11 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
     p.from_tail(sel);
     p.unions(sel.unions);
     if (sel.lock != .none) {
-        if (p.unioned) p.fail("rows of several sharded tables can't be locked in one query: add a condition on the sharding key");
+        if (p.unioned)
+            p.fail("rows of several sharded tables can't be locked in one query: add a condition on the sharding key");
         if (!d.caps.row_locks) p.fail(fmt.alloc_print(a, $"{d.name} has no row locks (FOR UPDATE)"));
-        if ((sel.lock == .no_key_update or sel.lock == .key_share) and !d.caps.key_locks) p.fail(fmt.alloc_print(a, $"{d.name} has no FOR NO KEY UPDATE / FOR KEY SHARE"));
+        if ((sel.lock == .no_key_update or sel.lock == .key_share) and !d.caps.key_locks)
+            p.fail(fmt.alloc_print(a, $"{d.name} has no FOR NO KEY UPDATE / FOR KEY SHARE"));
         p.put(switch (sel.lock) {
             .update => " FOR UPDATE",
             .update_nowait => " FOR UPDATE NOWAIT",
@@ -1155,7 +1197,14 @@ pub fn raw(a: mem.Allocator, d: Dialect, text: []const u8, args: $A) !Rendered {
             vals[i] = .{ .value = value_of(#field(args, f.name)) };
         }
     }
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .numbered = .init(a), .inlined = .init(a) };
+    var p = Printer{
+        .a = a,
+        .d = &d,
+        .out = List(u8).init(a),
+        .params = List(Value).init(a),
+        .numbered = .init(a),
+        .inlined = .init(a)
+    };
     var k: usize = 0;
     var in_quote = false;
     for ch in text {
@@ -1192,7 +1241,19 @@ pub fn quote_ident(a: mem.Allocator, d: Dialect, name: []const u8) []const u8 {
 
 /// UPDATE "t" AS t0 SET "a" = <表达式>, … [FROM …] [WHERE …]
 pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .numbered = .init(a), .inlined = .init(a), .bound = u.bound, .subs = u.subs, .slots = u.slots, .ic = u.ic, .stmt_kind = .update };
+    var p = Printer{
+        .a = a,
+        .d = &d,
+        .out = List(u8).init(a),
+        .params = List(Value).init(a),
+        .numbered = .init(a),
+        .inlined = .init(a),
+        .bound = u.bound,
+        .subs = u.subs,
+        .slots = u.slots,
+        .ic = u.ic,
+        .stmt_kind = .update
+    };
     p.put("UPDATE ");
     p.target_table(u.table);
     p.put(" SET ");
@@ -1213,7 +1274,19 @@ pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
 
 /// DELETE FROM "t" AS t0 [WHERE …]
 pub fn delete(a: mem.Allocator, d: Dialect, x: Delete) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .numbered = .init(a), .inlined = .init(a), .bound = x.bound, .subs = x.subs, .slots = x.slots, .ic = x.ic, .stmt_kind = .delete };
+    var p = Printer{
+        .a = a,
+        .d = &d,
+        .out = List(u8).init(a),
+        .params = List(Value).init(a),
+        .numbered = .init(a),
+        .inlined = .init(a),
+        .bound = x.bound,
+        .subs = x.subs,
+        .slots = x.slots,
+        .ic = x.ic,
+        .stmt_kind = .delete
+    };
     p.put("DELETE FROM ");
     p.target_table(x.table);
     p.where_clause(x.where);
@@ -1242,7 +1315,15 @@ pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
                 }
             }
         }
-        var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .numbered = .init(a), .inlined = .init(a), .ic = ins.ic };
+        var p = Printer{
+            .a = a,
+            .d = &d,
+            .out = List(u8).init(a),
+            .params = List(Value).init(a),
+            .numbered = .init(a),
+            .inlined = .init(a),
+            .ic = ins.ic
+        };
         p.put("INSERT INTO ");
         _ = p.entity_table(.{ .name = ins.table });
         p.put(" (");
@@ -1303,7 +1384,13 @@ fn insert_runs(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
             if (first[i] != .db_default) columns.push(c);
         }
         if (columns.items.len == 0) {
-            const one = Rendered{ .sql = fmt.alloc_print(a, $"INSERT INTO {table_sql(a, d, if (ins.ic) |ic| ic.table(ins.table) else table_at(&.{}, ins.table))} DEFAULT VALUES"), .params = &.{} };
+            const one = Rendered{
+                .sql = fmt.alloc_print(
+                    a,
+                    $"INSERT INTO {table_sql(a, d, if (ins.ic) |ic| ic.table(ins.table) else table_at(&.{}, ins.table))} DEFAULT VALUES"
+                ),
+                .params = &.{}
+            };
             for _ in [at..end) { out.push(one); }
         } else {
             const rows = mem.alloc(a, []const Expr, end - at);
@@ -1314,7 +1401,13 @@ fn insert_runs(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
                 }
                 r.* = vals.to_owned_slice();
             }
-            out.append_slice(try insert(a, d, .{ .table = ins.table, .columns = columns.to_owned_slice(), .rows, .ic = ins.ic, .max_packet = ins.max_packet }));
+            out.append_slice(try insert(a, d, .{
+                .table = ins.table,
+                .columns = columns.to_owned_slice(),
+                .rows,
+                .ic = ins.ic,
+                .max_packet = ins.max_packet
+            }));
         }
         at = end;
     }

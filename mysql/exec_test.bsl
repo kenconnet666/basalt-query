@@ -9,10 +9,15 @@ import .my;
 import query.{col};
 import query.{Pk, Auto, Column};
 
-const Person = query.Entity(query.table("persons_t").fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable() }));
+const Person = query.Entity(query.table("persons_t")
+    .fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable() }));
 
 fn open(a: mem.Allocator) ?mysql.Conn {
-    return mysql.Conn.connect(a, io.blocking(), io.Address.localhost(53306), .{ .user = "basalt", .password = "basalt", .database = "basalt" }) catch null;
+    return mysql.Conn.connect(a, io.blocking(), io.Address.localhost(53306), .{
+        .user = "basalt",
+        .password = "basalt",
+        .database = "basalt"
+    }) catch null;
 }
 
 test "端到端：建表、插入、LINQ 查（参数 ?）" {
@@ -29,16 +34,20 @@ test "端到端：建表、插入、LINQ 查（参数 ?）" {
     r1.deinit();
     const persons = query.Source(Person){};
     const min_age: i32 = 21;
-    const q = persons.where(|p| => p.age >= min_age and p.name != "dee").order_by_desc(|p| => p.name).select(|p| => .{ .name = p.name, .age = p.age });
+    const q = persons.where(|p| => p.age >= min_age and p.name != "dee")
+        .order_by_desc(|p| => p.name)
+        .select(|p| => .{ .name = p.name, .age = p.age });
     const orm = session(App, a, &conn);
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 1 and rows[0].name == "ada" and rows[0].age.! == 36);
     // take / skip
-    const page = try orm.query((persons.order_by(|p| => p.name).select(|p| => .{ .name = p.name })).skip(1).take(2)).to_list();
+    const page = try orm.query((persons.order_by(|p| => p.name).select(|p| => .{ .name = p.name })).skip(1).take(2))
+        .to_list();
     try #expect(page.len == 2 and page[0].name == "bob" and page[1].name == "cy");
 }
 
-const PostN = query.Entity(query.table("posts_n").fields(.{ .id = col.bigint(), .author_id = col.bigint(), .title = col.text() }));
+const PostN = query.Entity(query.table("posts_n")
+    .fields(.{ .id = col.bigint(), .author_id = col.bigint(), .title = col.text() }));
 
 const AuthorN = query.Entity(query.table("authors_n").fields(.{
     .id = col.bigint().pk(),
@@ -86,18 +95,36 @@ test "写入：insert_one 返回新主键（LAST_INSERT_ID）、update / delete 
     var rc = try conn.query("create table gadgets(id bigint primary key auto_increment, name varchar(40), price bigint, note varchar(40))");
     rc.deinit();
     const orm = session(App, a, &conn);
-    const id1 = try orm.insert(Gadget).value(.{ .id = 0, .name = "tea", .price = .{ .cents = 1250 }, .note = null }).return_id();
-    const id2 = try orm.insert(Gadget).value(.{ .id = 0, .name = "mug", .price = .{ .cents = 800 }, .note = "blue" }).return_id();
+    const id1 = try orm.insert(Gadget)
+        .value(.{ .id = 0, .name = "tea", .price = .{ .cents = 1250 }, .note = null })
+        .return_id();
+    const id2 = try orm.insert(Gadget)
+        .value(.{ .id = 0, .name = "mug", .price = .{ .cents = 800 }, .note = "blue" })
+        .return_id();
     try #expect(id1 == 1 and id2 == 2);
-    _ = try orm.insert(Gadget).values(&.{ .{ .id = 0, .name = "pot", .price = .{ .cents = 4200 }, .note = null }, .{ .id = 0, .name = "jar", .price = .{ .cents = 300 }, .note = null } }).execute();
+    _ = try orm.insert(Gadget)
+        .values(&.{
+            .{ .id = 0, .name = "pot", .price = .{ .cents = 4200 }, .note = null },
+            .{ .id = 0, .name = "jar", .price = .{ .cents = 300 }, .note = null }
+        })
+        .execute();
     const gadgets = query.Source(Gadget){};
-    const all_rows = try orm.query(gadgets.order_by(|g| => g.id).select(|g| => .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note })).to_list();
+    const all_rows = try orm.query(gadgets.order_by(|g| => g.id)
+        .select(|g| => .{ .id = g.id, .name = g.name, .price = g.price, .note = g.note }))
+        .to_list();
     try #expect(all_rows.len == 4 and all_rows[1].note.! == "blue" and all_rows[2].price.cents == 4200);
-    try #expect((try orm.update(Gadget).entity(.{ .id = id2, .name = "mug", .price = .{ .cents = 999 }, .note = null }).execute()) == 1);
-    const one = (try orm.query(gadgets.where(|g| => g.id == id2).select(|g| => .{ .price = g.price, .note = g.note })).first()).!;
+    try #expect((try orm.update(Gadget)
+        .entity(.{ .id = id2, .name = "mug", .price = .{ .cents = 999 }, .note = null })
+        .execute()) == 1);
+    const one = (try orm.query(gadgets.where(|g| => g.id == id2).select(|g| => .{ .price = g.price, .note = g.note }))
+        .first()).!;
     try #expect(one.price.cents == 999 and one.note == null);
-    try #expect((try orm.delete(Gadget).entity(.{ .id = id1, .name = "", .price = .{ .cents = 0 }, .note = null }).execute()) == 1);
-    try #expect((try orm.delete(Gadget).entity(.{ .id = 99, .name = "", .price = .{ .cents = 0 }, .note = null }).execute()) == 0);
+    try #expect((try orm.delete(Gadget)
+        .entity(.{ .id = id1, .name = "", .price = .{ .cents = 0 }, .note = null })
+        .execute()) == 1);
+    try #expect((try orm.delete(Gadget)
+        .entity(.{ .id = 99, .name = "", .price = .{ .cents = 0 }, .note = null })
+        .execute()) == 0);
     const left = try orm.query(gadgets.order_by(|g| => g.id).select(|g| => g.name)).to_list();
     try #expect(left.len == 3 and left[0] == "mug");
 }
@@ -173,7 +200,13 @@ const RetDoc = query.Entity(query.table("ret_docs").fields(.{
     .created = col.bigint().default(clock),
 }));
 
-const SvPost = query.Entity(query.table("sv_posts").fields(.{ .id = col.bigint().pk().auto(), .user_id = col.bigint().nullable(), .title = col.text(), .amount = col.bigint() }));
+const SvPost = query.Entity(query.table("sv_posts")
+    .fields(.{
+        .id = col.bigint().pk().auto(),
+        .user_id = col.bigint().nullable(),
+        .title = col.text(),
+        .amount = col.bigint()
+    }));
 
 const SvUser = query.Entity(query.table("sv_users").fields(.{
     .id = col.bigint().pk().auto(),
@@ -234,7 +267,8 @@ const DnPost = query.Entity(query.table("dn_posts").fields(.{
     .title = col.text(),
 }));
 
-const DnComment = query.Entity(query.table("dn_comments").fields(.{ .id = col.bigint().pk(), .post_id = col.bigint(), .body = col.text() }));
+const DnComment = query.Entity(query.table("dn_comments")
+    .fields(.{ .id = col.bigint().pk(), .post_id = col.bigint(), .body = col.text() }));
 
 const MmUser = query.Entity(query.table("mm_users").fields(.{
     .id = col.bigint().pk(),
@@ -246,7 +280,8 @@ const MmRole = query.Entity(query.table("mm_roles").fields(.{
     .name = col.text(),
 }));
 
-const MmUserRole = query.Entity(query.table("mm_user_roles").fields(.{ .user_id = col.bigint(), .role_id = col.bigint() }));
+const MmUserRole = query.Entity(query.table("mm_user_roles")
+    .fields(.{ .user_id = col.bigint(), .role_id = col.bigint() }));
 
 // 复合外键：(tenant_id, member_id) 对 (tenant_id, id)
 const MmMember = query.Entity(query.table("mm_members").fields(.{
@@ -255,7 +290,8 @@ const MmMember = query.Entity(query.table("mm_members").fields(.{
     .name = col.text(),
 }));
 
-const MmNote = query.Entity(query.table("mm_notes").fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .member_id = col.bigint(), .body = col.text() }));
+const MmNote = query.Entity(query.table("mm_notes")
+    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .member_id = col.bigint(), .body = col.text() }));
 
 const DetPerson = query.Entity(query.table("det_people").fields(.{
     .id = col.bigint().pk(),
@@ -298,13 +334,15 @@ const GLine = query.Entity(query.table("t_gline").indexes(&.{
 }));
 
 // MySQL 没有部分索引：同一张表只留表达式索引
-const GLineM = query.Entity(query.table("t_gline").indexes(&.{.{ .name = "t_gline_lower_sku_idx", .expressions = &.{"lower(sku)"} }}).fields(.{
-    .id = col.bigint().pk(),
-    .sku = col.text().length(40),
-    .qty = col.bigint(),
-    .price = col.bigint(),
-    .total = col.bigint().generated("qty * price"),
-}));
+const GLineM = query.Entity(query.table("t_gline")
+    .indexes(&.{.{ .name = "t_gline_lower_sku_idx", .expressions = &.{"lower(sku)"} }})
+    .fields(.{
+        .id = col.bigint().pk(),
+        .sku = col.text().length(40),
+        .qty = col.bigint(),
+        .price = col.bigint(),
+        .total = col.bigint().generated("qty * price"),
+    }));
 
 test "生成列（库里算、写的时候不写）、表达式索引、部分索引（MySQL 没有：建表报错、什么都不建）" {
     var arena = mem.Arena.init(testing.allocator());
@@ -363,10 +401,17 @@ const Customer = query.Entity(query.table("t_customer").fields(.{
     .work = col.embed(PostAddress).prefix("w_").nullable(),
 }));
 
-const JtPost = query.Entity(query.table("jt_posts").fields(.{ .id = col.bigint().pk().auto(), .user_id = col.bigint().nullable(), .title = col.text(), .amount = col.bigint() }));
+const JtPost = query.Entity(query.table("jt_posts")
+    .fields(.{
+        .id = col.bigint().pk().auto(),
+        .user_id = col.bigint().nullable(),
+        .title = col.text(),
+        .amount = col.bigint()
+    }));
 const JtUser = query.Entity(query.table("jt_users").fields(.{ .id = col.bigint().pk().auto(), .name = col.text() }));
 
-const TpDept = query.Entity(query.table("tp_depts").fields(.{ .id = col.bigint().pk(), .path = col.text(), .name = col.text() }));
+const TpDept = query.Entity(query.table("tp_depts")
+    .fields(.{ .id = col.bigint().pk(), .path = col.text(), .name = col.text() }));
 
 fn tp_under(d: TpDept, c: TpDept) bool {
     return c.path.starts_with(d.path) and c.id != d.id;
@@ -384,7 +429,8 @@ const DdNote = query.Entity(query.table("dd_notes").comment("工单").fields(.{
     .state = col.text().db_default("'draft'"),
 }));
 
-const MyDoc = query.Entity(query.table("my_docs").fields(.{ .id = col.bigint().pk(), .body = col.text().length(200), .attrs = col.json(Settings) }));
+const MyDoc = query.Entity(query.table("my_docs")
+    .fields(.{ .id = col.bigint().pk(), .body = col.text().length(200), .attrs = col.json(Settings) }));
 
 test "MySQL 专属函数：JSON 的包含、成员、路径，全文检索和相关度（对照 MySQL.json、MySQL.match）" {
     var arena = mem.Arena.init(testing.allocator());
@@ -406,29 +452,65 @@ test "MySQL 专属函数：JSON 的包含、成员、路径，全文检索和相
     r1.deinit();
     try #expect(try db.from(MyDoc).where(|x| => my.json_contains(x.attrs, "{\"theme\":\"dark\"}")).count() == 2);
     try #expect(try db.from(MyDoc).where(|x| => my.json_contains_at(x.attrs, "\"vip\"", "$.tags")).count() == 1);
-    try #expect(try db.from(MyDoc).where(|x| => my.json_overlaps(x.attrs, "{\"level\":3,\"theme\":\"none\"}")).count() == 1);
+    try #expect(try db.from(MyDoc)
+        .where(|x| => my.json_overlaps(x.attrs, "{\"level\":3,\"theme\":\"none\"}"))
+        .count() == 1);
     try #expect(try db.from(MyDoc).where(|x| => my.has_member(x.attrs.tags, "new")).count() == 1);
-    try #expect(try db.from(MyDoc).where(|x| => my.has_path(x.attrs, "$.nope") or my.has_path(x.attrs, "$.theme")).count() == 3);
+    try #expect(try db.from(MyDoc)
+        .where(|x| => my.has_path(x.attrs, "$.nope") or my.has_path(x.attrs, "$.theme"))
+        .count() == 3);
     try #expect(try db.from(MyDoc).where(|x| => my.has_path(x.attrs, "$.nope")).count() == 0);
     try #expect(try db.from(MyDoc).where(|x| => my.search(x.body, "easy")).count() == 2);
     try #expect(try db.from(MyDoc).where(|x| => my.search_boolean(x.body, "+easy -jdbc")).count() == 1);
-    const ranked = try db.from(MyDoc).order_by_desc(|x| => my.search_rank(x.body, "builder")).then_by(|x| => x.id).select(|x| => .{ .id = x.id, .rank = my.search_rank(x.body, "builder") }).to_list();
+    const ranked = try db.from(MyDoc)
+        .order_by_desc(|x| => my.search_rank(x.body, "builder"))
+        .then_by(|x| => x.id)
+        .select(|x| => .{ .id = x.id, .rank = my.search_rank(x.body, "builder") })
+        .to_list();
     try #expect(ranked.len == 3 and ranked[0].id == 1 and ranked[0].rank > 0 and ranked[2].rank == 0);
     try db.drop_table(MyDoc);
 }
 
 // 这个文件的实体之间的关系
-pub const App = query.Schema(.{ MyDoc, DdNote, MfNum, TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, GLineM, Kinds, Customer }, .{
-    .TpDept = .{ .subs = query.many_on(TpDept, tp_under), .parent = query.one_on(TpDept, tp_parent) },
-    .JtUser = .{ .posts = query.many(JtPost, .{ .to = .user_id }) },
-    .AuthorN = .{ .posts = query.many(PostN, .{ .to = .author_id }) },
-    .ArticleN = .{ .tags = query.many_to_many(TagN, .{ .through = PostTagN, .through_from = .post_id, .through_to = .tag_id }) },
-    .SvUser = .{ .posts = query.many(SvPost, .{ .to = .user_id }) },
-    .NavOrder = .{ .user = query.one(NavUser, .{ .from = .user_id }) },
-    .DnCompany = .{ .users = query.many(DnUser, .{ .to = .company_id }) },
-    .DnUser = .{ .company = query.one(DnCompany, .{ .from = .company_id }), .posts = query.many(DnPost, .{ .to = .user_id }), .latest_post = query.one_of_many(DnPost, .{ .to = .user_id, .order_by = .id, .descending = true }) },
-    .DnPost = .{ .comments = query.many(DnComment, .{ .to = .post_id }), .user = query.one(DnUser, .{ .from = .user_id }), .latest_comment = query.one_of_many(DnComment, .{ .to = .post_id, .order_by = .id, .descending = true }) },
-    .MmUser = .{ .roles = query.many_to_many(MmRole, .{ .through = MmUserRole, .through_from = .user_id, .through_to = .role_id }) },
-    .MmRole = .{ .users = query.many_to_many(MmUser, .{ .through = MmUserRole, .through_from = .role_id, .through_to = .user_id }) },
-    .MmMember = .{ .notes = query.many(MmNote, .{ .from = query.keys(.tenant_id, .id), .to = query.keys(.tenant_id, .member_id) }) },
-});
+pub const App = query.Schema(.{
+    MyDoc, DdNote, MfNum, TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson,
+    RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc,
+    CfGadget, GLine, GLineM, Kinds, Customer
+},
+    .{
+        .TpDept = .{ .subs = query.many_on(TpDept, tp_under), .parent = query.one_on(TpDept, tp_parent) },
+        .JtUser = .{ .posts = query.many(JtPost, .{ .to = .user_id }) },
+        .AuthorN = .{ .posts = query.many(PostN, .{ .to = .author_id }) },
+        .ArticleN = .{ .tags = query.many_to_many(TagN, .{
+            .through = PostTagN,
+            .through_from = .post_id,
+            .through_to = .tag_id
+        }) },
+        .SvUser = .{ .posts = query.many(SvPost, .{ .to = .user_id }) },
+        .NavOrder = .{ .user = query.one(NavUser, .{ .from = .user_id }) },
+        .DnCompany = .{ .users = query.many(DnUser, .{ .to = .company_id }) },
+        .DnUser = .{
+            .company = query.one(DnCompany, .{ .from = .company_id }),
+            .posts = query.many(DnPost, .{ .to = .user_id }),
+            .latest_post = query.one_of_many(DnPost, .{ .to = .user_id, .order_by = .id, .descending = true })
+        },
+        .DnPost = .{
+            .comments = query.many(DnComment, .{ .to = .post_id }),
+            .user = query.one(DnUser, .{ .from = .user_id }),
+            .latest_comment = query.one_of_many(DnComment, .{ .to = .post_id, .order_by = .id, .descending = true })
+        },
+        .MmUser = .{ .roles = query.many_to_many(MmRole, .{
+            .through = MmUserRole,
+            .through_from = .user_id,
+            .through_to = .role_id
+        }) },
+        .MmRole = .{ .users = query.many_to_many(MmUser, .{
+            .through = MmUserRole,
+            .through_from = .role_id,
+            .through_to = .user_id
+        }) },
+        .MmMember = .{ .notes = query.many(MmNote, .{
+            .from = query.keys(.tenant_id, .id),
+            .to = query.keys(.tenant_id, .member_id)
+        }) },
+    });

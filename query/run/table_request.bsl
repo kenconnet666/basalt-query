@@ -25,7 +25,10 @@ import std.core.time;
 import std.core.bytes;
 import std.core.decimal;
 import std.core.collections.{List};
-import ..sql.plan.{Value, Expr, Select, SelectItem, Order, bin, col_of, in_list, not, is_null, is_not_null, contains, starts_with, ends_with};
+import ..sql.plan.{
+    Value, Expr, Select, SelectItem, Order, bin, col_of, in_list, not, is_null, is_not_null, contains, starts_with,
+    ends_with
+};
 import ..sql.translate.{count_rows};
 
 /// 每页条数的上限：超过时报错，不悄悄少给（同 Spring Data 的 max-page-size）
@@ -40,7 +43,10 @@ pub const Search = struct { key: []const u8, text: []const u8 };
 pub const Param = struct { key: []const u8, values: []const []const u8 };
 
 /// 条件树里比较的方式（同组件库 ConditionBuilder 的 ConditionOp）
-pub const Op = enum { eq, ne, gt, gte, lt, lte, between, one_of, not_in, contains, not_contains, starts_with, ends_with, exists, empty, is_null, not_null };
+pub const Op = enum {
+    eq, ne, gt, gte, lt, lte, between, one_of, not_in, contains, not_contains, starts_with, ends_with, exists, empty,
+    is_null, not_null
+};
 
 /// 条件树：比较一个字段，或用 all（全部满足）/ any（任一满足）/ not（不满足）组合
 pub const Cond = union(enum) {
@@ -149,7 +155,8 @@ pub fn parse_table_request(a: mem.Allocator, pairs: []const [2][]const u8) !Tabl
             if (t.len != 0) append_to(Filter, a, &filters, k["filter.".len..], v);
         } else if (k.starts_with("search.")) {
             const t = v.trim();
-            if (t.len != 0 and find(Search, searches.items, k["search.".len..]) == null) searches.push(.{ .key = k["search.".len..], .text = t });
+            if (t.len != 0 and find(Search, searches.items, k["search.".len..]) == null)
+                searches.push(.{ .key = k["search.".len..], .text = t });
         } else {
             append_to(Param, a, &params, k, v);
         }
@@ -217,7 +224,11 @@ pub fn cond_of(a: mem.Allocator, v: json.Value) !Cond {
     const field = v.get("field") ?? return error.bad_condition;
     const op = v.get("op") ?? return error.bad_condition;
     if (field != .string or op != .string) return error.bad_condition;
-    return .{ .leaf = .{ .field = field.string, .op = op_of(op.string) ?? return error.unknown_condition_op, .value = v.get("value") ?? .nil } };
+    return .{ .leaf = .{
+        .field = field.string,
+        .op = op_of(op.string) ?? return error.unknown_condition_op,
+        .value = v.get("value") ?? .nil
+    } };
 }
 
 fn conds_of(a: mem.Allocator, v: json.Value) ![]const Cond {
@@ -228,8 +239,14 @@ fn conds_of(a: mem.Allocator, v: json.Value) ![]const Cond {
 }
 
 fn op_of(s: []const u8) ?Op {
-    const names = [_][]const u8{ "eq", "ne", "gt", "gte", "lt", "lte", "between", "in", "notIn", "contains", "notContains", "startsWith", "endsWith", "exists", "empty", "isNull", "notNull" };
-    const ops = [_]Op{ .eq, .ne, .gt, .gte, .lt, .lte, .between, .one_of, .not_in, .contains, .not_contains, .starts_with, .ends_with, .exists, .empty, .is_null, .not_null };
+    const names = [_][]const u8{
+        "eq", "ne", "gt", "gte", "lt", "lte", "between", "in", "notIn", "contains", "notContains", "startsWith",
+        "endsWith", "exists", "empty", "isNull", "notNull"
+    };
+    const ops = [_]Op{
+        .eq, .ne, .gt, .gte, .lt, .lte, .between, .one_of, .not_in, .contains, .not_contains, .starts_with, .ends_with,
+        .exists, .empty, .is_null, .not_null
+    };
     for n, i in names, [0..) {
         if (n == s) return ops[i];
     }
@@ -310,7 +327,9 @@ pub fn value_of_text(kind: Kind, s: []const u8) !Value {
         .text => .{ .text = s },
         .int => .{ .int = fmt.parse_int(i64, s, 10) catch return error.bad_value },
         .float => .{ .float = fmt.parse_float(f64, s) catch return error.bad_value },
-        .boolean => if (s == "true" or s == "1") Value{ .boolean = true } else if (s == "false" or s == "0") Value{ .boolean = false } else error.bad_value,
+        .boolean => if (s == "true" or s == "1") Value{ .boolean = true }
+            else if (s == "false" or s == "0") Value{ .boolean = false }
+            else error.bad_value,
         .date => .{ .date = time.Date.parse(s) catch return error.bad_value },
         .datetime => .{ .datetime = time.DateTime.parse(s) catch return error.bad_value },
         .decimal => .{ .dec = decimal.parse(d128, s) ?? return error.bad_value },
@@ -343,7 +362,10 @@ fn value_of_json(a: mem.Allocator, kind: Kind, v: json.Value) !Value {
 /// 列表请求在 inner（查询的计划）外面加上：结果列当派生表 x，条件、排序、分页。count 是数行数的那条（不带排序、分页）
 pub const Planned = struct { rows: Select, count: Select };
 
-pub fn plan_table(a: mem.Allocator, inner0: Select, names: []const []const u8, kinds: []const Kind, req: TableRequest, opts: TableOptions) !Planned {
+pub fn plan_table(
+    a: mem.Allocator, inner0: Select, names: []const []const u8, kinds: []const Kind, req: TableRequest,
+    opts: TableOptions
+) !Planned {
     try check_allowed(req, opts);
     if (req.page == 0 or req.page_size == 0) return error.bad_page;
     if (req.page_size > max_page_size) return error.page_size_too_large;
@@ -359,14 +381,23 @@ pub fn plan_table(a: mem.Allocator, inner0: Select, names: []const []const u8, k
     sub.* = inner;
     const outer_items = mem.alloc(a, SelectItem, names.len);
     for n, i in names, [0..) {
-        outer_items[i] = .{ .expr = col_of("x", n), .enc = inner.items[i].enc, .json = inner.items[i].json, .array = inner.items[i].array };
+        outer_items[i] = .{
+            .expr = col_of("x", n),
+            .enc = inner.items[i].enc,
+            .json = inner.items[i].json,
+            .array = inner.items[i].array
+        };
     }
     var where: ?Expr = null;
     for f in req.filters {
         const i = try column_index(names, f.key);
         const vals = mem.alloc(a, Expr, f.values.len);
         for v, j in f.values, [0..) { vals[j] = .{ .value = try value_of_text(kinds[i], v.trim()) }; }
-        where = and_(a, where, if (vals.len == 1) bin(a, .eq, col_of("x", names[i]), vals[0]) else in_list(a, col_of("x", names[i]), vals, false));
+        where = and_(
+            a, where,
+            if (vals.len == 1) bin(a, .eq, col_of("x", names[i]), vals[0])
+                else in_list(a, col_of("x", names[i]), vals, false)
+        );
     }
     for s in req.searches {
         const i = try column_index(names, s.key);
@@ -378,7 +409,13 @@ pub fn plan_table(a: mem.Allocator, inner0: Select, names: []const []const u8, k
     for s, i in req.sorts, [0..) {
         order[i] = .{ .expr = col_of("x", names[try column_index(names, s.key)]), .desc = s.desc };
     }
-    var rows = Select{ .items = outer_items, .from = .{ .name = "", .alias = "x", .sub = sub }, .where = where, .order = order, .toggle = inner.toggle };
+    var rows = Select{
+        .items = outer_items,
+        .from = .{ .name = "", .alias = "x", .sub = sub },
+        .where = where,
+        .order = order,
+        .toggle = inner.toggle
+    };
     const count = count_rows(a, rows);
     rows.limit = req.page_size;
     rows.offset = (req.page - 1) * req.page_size;
@@ -454,8 +491,15 @@ fn cond_expr(a: mem.Allocator, c: Cond, names: []const []const u8, kinds: []cons
                 .ends_with => ends_with(a, col, try text_of(a, l.value)),
                 .is_null => is_null(a, col),
                 .not_null => is_not_null(a, col),
-                .exists => if (k == .text) bin(a, .and_, is_not_null(a, col), bin(a, .ne, col, .{ .value = .{ .text = "" } })) else is_not_null(a, col),
-                .empty => if (k == .text) bin(a, .or_, is_null(a, col), bin(a, .eq, col, .{ .value = .{ .text = "" } })) else is_null(a, col),
+                .exists => if (k == .text) bin(
+                    a,
+                    .and_,
+                    is_not_null(a, col),
+                    bin(a, .ne, col, .{ .value = .{ .text = "" } })
+                )
+                    else is_not_null(a, col),
+                .empty => if (k == .text) bin(a, .or_, is_null(a, col), bin(a, .eq, col, .{ .value = .{ .text = "" } }))
+                    else is_null(a, col),
                 .between => {
                     if (l.value != .array or l.value.array.len != 2) return error.bad_value;
                     return range_of(a, col, k, l.value.array[0], l.value.array[1], offset_min);
@@ -478,12 +522,17 @@ fn text_of(a: mem.Allocator, v: json.Value) ![]const u8 {
 fn range_of(a: mem.Allocator, col: Expr, k: Kind, lo: json.Value, hi: json.Value, offset_min: i32) !Expr {
     var out: ?Expr = null;
     if (!blank(lo)) {
-        const v = if (day_only(k, lo)) Value{ .datetime = try day_start(lo.string, 0, offset_min) } else try value_of_json(a, k, lo);
+        const v = if (day_only(k, lo)) Value{ .datetime = try day_start(lo.string, 0, offset_min) }
+            else try value_of_json(a, k, lo);
         out = and_(a, out, bin(a, .ge, col, .{ .value = v }));
     }
     if (!blank(hi)) {
         if (day_only(k, hi)) {
-            out = and_(a, out, bin(a, .lt, col, .{ .value = .{ .datetime = try day_start(hi.string, 1, offset_min) } }));
+            out = and_(
+                a,
+                out,
+                bin(a, .lt, col, .{ .value = .{ .datetime = try day_start(hi.string, 1, offset_min) } })
+            );
         } else {
             out = and_(a, out, bin(a, .le, col, .{ .value = try value_of_json(a, k, hi) }));
         }
@@ -549,12 +598,14 @@ pub fn parse_search_request(a: mem.Allocator, pairs: []const [2][]const u8, opts
                     suffix = tail;
                 }
             }
-            if (opts.strict and opts.fields != null and !contains_name(opts.fields.!, name)) return error.unknown_search_field;
+            if (opts.strict and opts.fields != null and !contains_name(opts.fields.!, name))
+                return error.unknown_search_field;
             const fi = find_field(&fields, name);
             if (suffix == "op") {
                 fields.items[fi].op = v;
             } else {
-                const at: i64 = if (suffix.len == 0) -1 else (fmt.parse_int(i64, suffix, 10) catch return error.bad_value);
+                const at: i64 = if (suffix.len == 0) -1
+                    else (fmt.parse_int(i64, suffix, 10) catch return error.bad_value);
                 fields.items[fi].values.push(.{ .at, .text = v });
             }
         }
@@ -652,10 +703,15 @@ fn search_leaf(a: mem.Allocator, f: *SearchField, strict: bool) !?Cond {
             if (v.text.len != 0) list.push(.{ .string = v.text });
         }
         if (list.items.len == 0) return null;
-        return .{ .leaf = .{ .field = f.name, .op = if (op == "in") .one_of else .not_in, .value = .{ .array = list.to_owned_slice() } } };
+        return .{ .leaf = .{
+            .field = f.name,
+            .op = if (op == "in") .one_of else .not_in,
+            .value = .{ .array = list.to_owned_slice() }
+        } };
     }
     if (op == "rc" or op == "ro" or op == "roc" or op == "rco") return range_leaf(a, f.name, op, vs);
-    if (op == "nrc" or op == "nro" or op == "nroc" or op == "nrco") return negated(a, range_leaf(a, f.name, op[1..], vs));
+    if (op == "nrc" or op == "nro" or op == "nroc" or op == "nrco")
+        return negated(a, range_leaf(a, f.name, op[1..], vs));
     if (op == "inn") {
         const x = first ?? return null;
         return .{ .leaf = .{ .field = f.name, .op = if (x == "true" or x == "1") .not_null else .is_null } };
@@ -692,10 +748,12 @@ fn range_leaf(a: mem.Allocator, field: []const u8, code: []const u8, vs: []const
     if (hi == null and plain.items.len > 1) hi = plain.items[1];
     var items = List(Cond).init(a);
     if (lo) |x| {
-        if (x.len != 0) items.push(.{ .leaf = .{ .field = field, .op = if (lo_in) .gte else .gt, .value = .{ .string = x } } });
+        if (x.len != 0)
+            items.push(.{ .leaf = .{ .field = field, .op = if (lo_in) .gte else .gt, .value = .{ .string = x } } });
     }
     if (hi) |x| {
-        if (x.len != 0) items.push(.{ .leaf = .{ .field = field, .op = if (hi_in) .lte else .lt, .value = .{ .string = x } } });
+        if (x.len != 0)
+            items.push(.{ .leaf = .{ .field = field, .op = if (hi_in) .lte else .lt, .value = .{ .string = x } } });
     }
     if (items.items.len == 0) return null;
     if (items.items.len == 1) return items.items[0];

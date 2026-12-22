@@ -25,7 +25,9 @@ pub fn load_dir(a: mem.Allocator, dir: []const u8, dialect: []const u8) ![]const
         const is_specific = p.dialect != null;
         var replaced = false;
         for old, i in out.items, [0..) {
-            if (old.kind == m.kind and old.version == m.version and (m.kind == .versioned or old.description == m.description)) {
+            if (old.kind == m.kind
+                    and old.version == m.version
+                    and (m.kind == .versioned or old.description == m.description)) {
                 if (is_specific and !specific.items[i]) {
                     out.items[i] = m;
                     specific.items[i] = true;

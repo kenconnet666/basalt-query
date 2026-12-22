@@ -33,7 +33,8 @@ const CoNote = query.Entity(query.table("co_notes").fields(.{
     .updated_at = col.datetime().on_update(now),
     .rev = col.bigint().version(),
 }));
-const CoDoc = query.Entity(query.table("co_docs").fields(.{ .id = col.bigint().pk(), .body = col.text(), .rev = col.text().version_by(next_rev) }));
+const CoDoc = query.Entity(query.table("co_docs")
+    .fields(.{ .id = col.bigint().pk(), .body = col.text(), .rev = col.text().version_by(next_rev) }));
 
 fn same(x: DateTime, y: DateTime) bool {
     return x.to_unix() == y.to_unix();
@@ -49,7 +50,12 @@ fn columns_case(D: type) !void {
     db.drop_table(CoNote) catch {};
     try db.create_table(CoNote);
     // 没写的列：default 调函数，版本从 0 起
-    _ = try db.insert(CoNote).values(&.{ .{ .id = 1, .title = "a", .meta = .{ .tags = &.{} }, .updated_at = old }, .{ .id = 2, .title = "b", .meta = .{ .tags = &.{} }, .updated_at = old, .created_at = old } }).execute();
+    _ = try db.insert(CoNote)
+        .values(&.{
+            .{ .id = 1, .title = "a", .meta = .{ .tags = &.{} }, .updated_at = old },
+            .{ .id = 2, .title = "b", .meta = .{ .tags = &.{} }, .updated_at = old, .created_at = old }
+        })
+        .execute();
     const one = try db.find_or_error(CoNote, 1);
     try #expect(same(one.created_at, refreshed) and same(one.updated_at, old) and one.rev == 0);
     try #expect(same((try db.find_or_error(CoNote, 2)).created_at, old)); // 给了的照给的
@@ -68,7 +74,9 @@ fn columns_case(D: type) !void {
     try #expect(try db.from(CoNote).select(|n| => .{ .title = "all" }).all().update() == 2);
     try #expect((try db.find_or_error(CoNote, 1)).rev == 2 and (try db.find_or_error(CoNote, 2)).rev == 2);
     try #expect(try db.update(CoNote).entity(two).execute() == 0); // two 的版本是 1，库里已经是 2
-    try #expect(try db.from(CoNote).where(|n| => n.id == 1).update_json(.meta, &.{query.JsonEdit.append(a, &.{"tags"}, "x")}) == 1);
+    try #expect(try db.from(CoNote)
+        .where(|n| => n.id == 1)
+        .update_json(.meta, &.{query.JsonEdit.append(a, &.{"tags"}, "x")}) == 1);
     const edited = try db.find_or_error(CoNote, 1);
     try #expect(edited.rev == 3 and edited.meta.tags.len == 1);
     // 明确给的照给的
@@ -105,7 +113,8 @@ test "自己会写的列：default / on_update / 版本，按主键改和按条�
     }
 }
 
-const CoBatch = query.Entity(query.table("co_batch").fields(.{ .id = col.bigint().pk(), .title = col.text(), .updated_at = col.datetime().on_update(now) }));
+const CoBatch = query.Entity(query.table("co_batch")
+    .fields(.{ .id = col.bigint().pk(), .title = col.text(), .updated_at = col.datetime().on_update(now) }));
 
 fn batch_case(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -115,7 +124,9 @@ fn batch_case(D: type) !void {
     const db = D.session(query.NoSchema, arena.allocator(), &conn, .{});
     db.drop_table(CoBatch) catch {};
     try db.create_table(CoBatch);
-    _ = try db.insert(CoBatch).values(&.{ .{ .id = 1, .title = "a", .updated_at = old }, .{ .id = 2, .title = "b", .updated_at = old } }).execute();
+    _ = try db.insert(CoBatch)
+        .values(&.{ .{ .id = 1, .title = "a", .updated_at = old }, .{ .id = 2, .title = "b", .updated_at = old } })
+        .execute();
     const rows = try db.from(CoBatch).order_by(|n| => n.id).to_list();
     for *r in rows { r.title = "z"; }
     try #expect(try db.update(CoBatch).entities(rows).execute() == 2);
@@ -131,9 +142,18 @@ test "批量改：on_update 的列不写回读出来的旧值" for d in dbs {
 }
 
 // 对应 easy-query-ts 的 sql-convert.test.ts：库里存成十六进制，读出来是原文
-const hex_read = query.SqlFn{ .sqlite = "CAST(unhex($1) AS TEXT)", .postgres = "convert_from(decode($1, 'hex'), 'UTF8')", .mysql = "CONVERT(UNHEX($1) USING utf8mb4)" };
-const hex_write = query.SqlFn{ .sqlite = "hex($1)", .postgres = "upper(encode(convert_to($1, 'UTF8'), 'hex'))", .mysql = "HEX($1)" };
-const CvContact = query.Entity(query.table("cv_contacts").fields(.{ .id = col.bigint().pk(), .name = col.text(), .phone = col.text().sql_convert(hex_read, hex_write) }));
+const hex_read = query.SqlFn{
+    .sqlite = "CAST(unhex($1) AS TEXT)",
+    .postgres = "convert_from(decode($1, 'hex'), 'UTF8')",
+    .mysql = "CONVERT(UNHEX($1) USING utf8mb4)"
+};
+const hex_write = query.SqlFn{
+    .sqlite = "hex($1)",
+    .postgres = "upper(encode(convert_to($1, 'UTF8'), 'hex'))",
+    .mysql = "HEX($1)"
+};
+const CvContact = query.Entity(query.table("cv_contacts")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .phone = col.text().sql_convert(hex_read, hex_write) }));
 const CvRaw = query.Entity(query.table("cv_contacts").fields(.{ .id = col.bigint().pk(), .phone = col.text() }));
 
 fn convert_case(D: type) !void {
@@ -142,13 +162,21 @@ fn convert_case(D: type) !void {
     const a = arena.allocator();
     var conn = D.open(testing.allocator()) ?? return;
     defer conn.close();
-    try D.setup(&conn, "drop table if exists cv_contacts; create table cv_contacts(id bigint primary key, name varchar(40) not null, phone varchar(80) not null)");
+    try D.setup(
+        &conn,
+        "drop table if exists cv_contacts; create table cv_contacts(id bigint primary key, name varchar(40) not null, phone varchar(80) not null)"
+    );
     const db = D.session(query.NoSchema, a, &conn, .{});
-    _ = try db.insert(CvContact).values(&.{ .{ .id = 1, .name = "a", .phone = "138-0000" }, .{ .id = 2, .name = "b", .phone = "139-1111" } }).execute();
+    _ = try db.insert(CvContact)
+        .values(&.{ .{ .id = 1, .name = "a", .phone = "138-0000" }, .{ .id = 2, .name = "b", .phone = "139-1111" } })
+        .execute();
     try #expect((try db.find_or_error(CvRaw, 1)).phone == "3133382D30303030");
     try #expect((try db.find_or_error(CvContact, 1)).phone == "138-0000");
     // 条件、排序、select、列表请求用的都是转换以后的
-    const hit = try db.from(CvContact).where(|c| => c.phone.starts_with("139")).select(|c| => .{ .name = c.name, .phone = c.phone }).to_list();
+    const hit = try db.from(CvContact)
+        .where(|c| => c.phone.starts_with("139"))
+        .select(|c| => .{ .name = c.name, .phone = c.phone })
+        .to_list();
     try #expect(hit.len == 1 and hit[0].name == "b" and hit[0].phone == "139-1111");
     const first = (try db.from(CvContact).order_by_desc(|c| => c.phone).first()).!;
     try #expect(first.id == 2);
@@ -162,7 +190,8 @@ fn convert_case(D: type) !void {
     for *r in rows { r.phone = "电话"; }
     try #expect(try db.update(CvContact).entities(rows).execute() == 2);
     _ = try db.insert(CvContact).value(.{ .id = 2, .name = "b", .phone = "x'y" }).on_conflict(.{}).execute();
-    try #expect((try db.find_or_error(CvContact, 1)).phone == "电话" and (try db.find_or_error(CvContact, 2)).phone == "x'y");
+    try #expect((try db.find_or_error(CvContact, 1)).phone == "电话"
+        and (try db.find_or_error(CvContact, 2)).phone == "x'y");
     try #expect((try db.insert(CvContact).value(.{ .id = 3, .name = "c", .phone = "4" }).return_entity()).phone == "4");
 }
 
@@ -175,7 +204,8 @@ test "库里转换的列（sql_convert）：写入套 write，读出、条件、
 }
 
 const EbAddr = struct { province: []const u8, city: []const u8 };
-const EbShop = query.Entity(query.table("eb_shops").fields(.{ .id = col.bigint().pk(), .name = col.text(), .address = col.embed(EbAddr) }));
+const EbShop = query.Entity(query.table("eb_shops")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .address = col.embed(EbAddr) }));
 
 fn embed_case(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -186,10 +216,26 @@ fn embed_case(D: type) !void {
     const db = D.session(query.NoSchema, a, &conn, .{});
     db.drop_table(EbShop) catch {};
     try db.create_table(EbShop);
-    _ = try db.insert(EbShop).values(&.{ .{ .id = 1, .name = "a", .address = .{ .province = "zj", .city = "hz" } }, .{ .id = 2, .name = "b", .address = .{ .province = "js", .city = "nj" } }, .{ .id = 3, .name = "c", .address = .{ .province = "gd", .city = "sz" } } }).execute();
-    const page = try db.from(EbShop).table(try query.parse_table_request(a, &.{ .{ "sort", "-address.city" }, .{ "filter.address.province", "js" }, .{ "filter.address.province", "zj" } }));
-    try #expect(page.total == 2 and page.rows.len == 2 and page.rows[0].address.city == "nj" and page.rows[1].address.city == "hz" and page.rows[1].name == "a");
-    if (db.from(EbShop).table(try query.parse_table_request(a, &.{.{ "sort", "address" }}))) |_| try #expect(false) else |e| try #expect(e == error.unknown_column);
+    _ = try db.insert(EbShop)
+        .values(&.{
+            .{ .id = 1, .name = "a", .address = .{ .province = "zj", .city = "hz" } },
+            .{ .id = 2, .name = "b", .address = .{ .province = "js", .city = "nj" } },
+            .{ .id = 3, .name = "c", .address = .{ .province = "gd", .city = "sz" } }
+        })
+        .execute();
+    const page = try db.from(EbShop)
+        .table(try query.parse_table_request(a, &.{
+            .{ "sort", "-address.city" },
+            .{ "filter.address.province", "js" },
+            .{ "filter.address.province", "zj" }
+        }));
+    try #expect(page.total == 2
+        and page.rows.len == 2
+        and page.rows[0].address.city == "nj"
+        and page.rows[1].address.city == "hz"
+        and page.rows[1].name == "a");
+    if (db.from(EbShop).table(try query.parse_table_request(a, &.{.{ "sort", "address" }}))) |_| try #expect(false)
+    else |e| try #expect(e == error.unknown_column);
 }
 
 test "列表请求：按值对象的路径筛、排（address.city）" for d in dbs {
@@ -201,7 +247,8 @@ test "列表请求：按值对象的路径筛、排（address.city）" for d in 
 }
 
 const TkLevel = enum { low, mid, high };
-const TkToken = query.Entity(query.table("tk_tokens").fields(.{ .id = col.uuid().pk(), .owner = col.uuid().nullable(), .hits = col.of(u32), .level = col.of(TkLevel) }));
+const TkToken = query.Entity(query.table("tk_tokens")
+    .fields(.{ .id = col.uuid().pk(), .owner = col.uuid().nullable(), .hits = col.of(u32), .level = col.of(TkLevel) }));
 const TkApp = query.Schema(.{TkToken}, .{});
 
 // 对应 easy-query-ts 的 suite：stores uuids and enums …（枚举我们存成员名，不建库里的枚举类型）
@@ -216,9 +263,19 @@ fn token_case(D: type) !void {
     try db.create_tables(.{});
     const id = try Uuid.parse("0192f3a4-1b2c-7d8e-9f01-23456789abcd");
     const owner = try Uuid.parse("0192F3A4-1B2C-7D8E-9F01-23456789ABCE"); // 大写写的，读回来一样
-    _ = try db.insert(TkToken).values(&.{ .{ .id, .owner, .hits = 4000000000, .level = .high }, .{ .id = owner, .owner = null, .hits = 0, .level = .low } }).execute();
+    _ = try db.insert(TkToken)
+        .values(&.{
+            .{ .id, .owner, .hits = 4000000000, .level = .high },
+            .{ .id = owner, .owner = null, .hits = 0, .level = .low }
+        })
+        .execute();
     const rows = try db.from(TkToken).order_by_desc(|t| => t.hits).to_list();
-    try #expect(rows.len == 2 and rows[0].id == id and rows[0].owner.! == owner and rows[0].hits == 4000000000 and rows[0].level == .high and rows[1].owner == null);
+    try #expect(rows.len == 2
+        and rows[0].id == id
+        and rows[0].owner.! == owner
+        and rows[0].hits == 4000000000
+        and rows[0].level == .high
+        and rows[1].owner == null);
     try #expect((try db.find_or_error(TkToken, id)).owner.! == owner);
     try #expect(try db.from(TkToken).where(|t| => t.owner == owner).count() == 1);
     try #expect(try db.from(TkToken).where(|t| => t.level == TkLevel.low).count() == 1);

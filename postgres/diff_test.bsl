@@ -10,9 +10,11 @@ import postgres;
 import query;
 import query.{col};
 
-const Person = query.Entity(query.table("diff_people").fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable(), .city = col.text() }));
+const Person = query.Entity(query.table("diff_people")
+    .fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable(), .city = col.text() }));
 
-const Order = query.Entity(query.table("diff_orders").fields(.{ .id = col.bigint(), .user_id = col.bigint(), .total = col.bigint() }));
+const Order = query.Entity(query.table("diff_orders")
+    .fields(.{ .id = col.bigint(), .user_id = col.bigint(), .total = col.bigint() }));
 
 const people = [_]Person{
     .{ .id = 1, .name = "ada", .age = 36, .city = "london" },
@@ -33,10 +35,16 @@ const orders = [_]Order{
 
 // 连真库（没有容器就返回 null，测试跳过）并重建两张表、灌同一份数据
 fn open_conn(a: mem.Allocator) ?postgres.Conn {
-    var conn = postgres.Conn.connect(a, io.blocking(), io.Address.localhost(55432), .{ .user = "basalt", .password = "basalt", .database = "basalt" }) catch return null;
-    var r0 = conn.query("drop table if exists diff_people; drop table if exists diff_orders; create table diff_people(id bigint primary key, name text, age integer, city text); create table diff_orders(id bigint primary key, user_id bigint, total bigint)") catch return null;
+    var conn = postgres.Conn.connect(a, io.blocking(), io.Address.localhost(55432), .{
+        .user = "basalt",
+        .password = "basalt",
+        .database = "basalt"
+    }) catch return null;
+    var r0 = conn.query("drop table if exists diff_people; drop table if exists diff_orders; create table diff_people(id bigint primary key, name text, age integer, city text); create table diff_orders(id bigint primary key, user_id bigint, total bigint)")
+        catch return null;
     r0.deinit();
-    var r1 = conn.query("insert into diff_people values (1,'ada',36,'london'),(2,'bob',null,'paris'),(3,'cy',20,'london'),(4,'dee',52,'rome'),(5,'eve',36,'paris'); insert into diff_orders values (1,1,10),(2,1,20),(3,3,5),(4,4,70),(5,4,30),(6,4,1)") catch return null;
+    var r1 = conn.query("insert into diff_people values (1,'ada',36,'london'),(2,'bob',null,'paris'),(3,'cy',20,'london'),(4,'dee',52,'rome'),(5,'eve',36,'paris'); insert into diff_orders values (1,1,10),(2,1,20),(3,3,5),(4,4,70),(5,4,30),(6,4,1)")
+        catch return null;
     r1.deinit();
     return conn;
 }
@@ -97,42 +105,128 @@ fn diff_1(a: mem.Allocator, conn: *postgres.Conn) !void {
     const src = query.Source(Person){};
     const min_age: i32 = 21;
     // 年龄 >= 21：age 是 NULL 的（bob）两边都不算
-    const m1 = lines(a, seq.items(people[0..]).filter(|p| => if (p.age) |v| v >= min_age else false).order_by(a, |p| => p.name).map(|p| => p.name).collect(a).items);
+    const m1 = lines(
+        a,
+        seq.items(people[0..])
+            .filter(|p| => if (p.age) |v| v >= min_age else false)
+            .order_by(a, |p| => p.name)
+            .map(|p| => p.name)
+            .collect(a).items
+    );
     const orm = session(query.NoSchema, a, conn);
-    const s1 = lines(a, try orm.query(src.where(|p| => p.age >= min_age).order_by(|p| => p.name).select(|p| => p.name)).to_list());
+    const s1 = lines(
+        a,
+        try orm.query(src.where(|p| => p.age >= min_age).order_by(|p| => p.name).select(|p| => p.name)).to_list()
+    );
     try #expect(m1 == s1);
     // 多键排序：年龄降序、再按名字
-    const m2 = lines(a, seq.items(people[0..]).filter(|p| => p.age != null).order_by_desc(a, |p| => p.name).map(|p| => .{ p.name, p.age }).collect(a).items);
-    const s2 = lines(a, try orm.query(src.where(|p| => p.age != null).order_by_desc(|p| => p.name).select(|p| => .{ p.name, p.age })).to_list());
+    const m2 = lines(
+        a,
+        seq.items(people[0..])
+            .filter(|p| => p.age != null)
+            .order_by_desc(a, |p| => p.name)
+            .map(|p| => .{ p.name, p.age })
+            .collect(a).items
+    );
+    const s2 = lines(
+        a,
+        try orm.query(src.where(|p| => p.age != null).order_by_desc(|p| => p.name).select(|p| => .{ p.name, p.age }))
+            .to_list()
+    );
     try #expect(m2 == s2);
     // 字符串条件
-    const m3 = lines(a, seq.items(people[0..]).filter(|p| => p.city == "london" or p.name == "eve").order_by(a, |p| => p.id).map(|p| => p.id).collect(a).items);
-    const s3 = lines(a, try orm.query(src.where(|p| => p.city == "london" or p.name == "eve").order_by(|p| => p.id).select(|p| => p.id)).to_list());
+    const m3 = lines(
+        a,
+        seq.items(people[0..])
+            .filter(|p| => p.city == "london" or p.name == "eve")
+            .order_by(a, |p| => p.id)
+            .map(|p| => p.id)
+            .collect(a).items
+    );
+    const s3 = lines(
+        a,
+        try orm.query(src.where(|p| => p.city == "london" or p.name == "eve").order_by(|p| => p.id).select(|p| => p.id))
+            .to_list()
+    );
     try #expect(m3 == s3);
 }
 
 fn diff_2(a: mem.Allocator, conn: *postgres.Conn) !void {
     const ps = query.Source(Person){};
     const os = query.Source(Order){};
-    const m1 = lines(a, seq.items(people[0..]).join(a, orders[0..], |p| => p.id, |o| => o.user_id).order_by(a, |r| => r.b.id).map(|r| => .{ r.a.name, r.b.total }).collect(a).items);
+    const m1 = lines(
+        a,
+        seq.items(people[0..])
+            .join(a, orders[0..], |p| => p.id, |o| => o.user_id)
+            .order_by(a, |r| => r.b.id)
+            .map(|r| => .{ r.a.name, r.b.total })
+            .collect(a).items
+    );
     const orm = session(query.NoSchema, a, conn);
-    const s1 = lines(a, try orm.query(ps.join(os, |p, o| => p.id == o.user_id).order_by(|p, o| => o.id).select(|p, o| => .{ p.name, o.total })).to_list());
+    const s1 = lines(
+        a,
+        try orm.query(ps.join(os, |p, o| => p.id == o.user_id)
+            .order_by(|p, o| => o.id)
+            .select(|p, o| => .{ p.name, o.total }))
+            .to_list()
+    );
     try #expect(m1 == s1);
     // left join：没订单的人也在（o 是 null）
-    const m2 = sorted_lines(a, seq.items(people[0..]).left_join(a, orders[0..], |p| => p.id, |o| => o.user_id).order_by(a, |r| => r.a.id).map(|r| => .{ r.a.name, if (r.b) |o| o.total else null }).collect(a).items);
-    const s2 = sorted_lines(a, try orm.query(ps.left_join(os, |p, o| => p.id == o.user_id).order_by(|p, o| => p.id).select(|p, o| => .{ p.name, o.total })).to_list());
+    const m2 = sorted_lines(
+        a,
+        seq.items(people[0..])
+            .left_join(a, orders[0..], |p| => p.id, |o| => o.user_id)
+            .order_by(a, |r| => r.a.id)
+            .map(|r| => .{ r.a.name, if (r.b) |o| o.total else null })
+            .collect(a).items
+    );
+    const s2 = sorted_lines(
+        a,
+        try orm.query(ps.left_join(os, |p, o| => p.id == o.user_id)
+            .order_by(|p, o| => p.id)
+            .select(|p, o| => .{ p.name, o.total }))
+            .to_list()
+    );
     try #expect(m2 == s2);
 }
 
 fn diff_3(a: mem.Allocator, conn: *postgres.Conn) !void {
     const os = query.Source(Order){};
-    const m1 = lines(a, seq.items(orders[0..]).order_by(a, |o| => o.user_id).group_by(a, |o| => o.user_id).map(|g| => .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total) }).collect(a).items);
+    const m1 = lines(
+        a,
+        seq.items(orders[0..])
+            .order_by(a, |o| => o.user_id)
+            .group_by(a, |o| => o.user_id)
+            .map(|g| => .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total) })
+            .collect(a).items
+    );
     const orm = session(query.NoSchema, a, conn);
-    const s1 = lines(a, try orm.query(os.group_by(|o| => o.user_id).order_by(|g| => g.key).select(|g| => .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total) })).to_list());
+    const s1 = lines(
+        a,
+        try orm.query(os.group_by(|o| => o.user_id)
+            .order_by(|g| => g.key)
+            .select(|g| => .{ .user = g.key, .n = g.count(), .sum = g.sum(|x| => x.total) }))
+            .to_list()
+    );
     try #expect(m1 == s1);
     // HAVING：订单数大于 1 的
-    const m2 = lines(a, seq.items(orders[0..]).order_by(a, |o| => o.user_id).group_by(a, |o| => o.user_id).filter(|g| => g.count() > 1).map(|g| => .{ g.key, g.max(|x| => x.total) }).collect(a).items);
-    const s2 = lines(a, try orm.query(os.group_by(|o| => o.user_id).where(|g| => g.count() > 1).order_by(|g| => g.key).select(|g| => .{ g.key, g.max(|x| => x.total) })).to_list());
+    const m2 = lines(
+        a,
+        seq.items(orders[0..])
+            .order_by(a, |o| => o.user_id)
+            .group_by(a, |o| => o.user_id)
+            .filter(|g| => g.count() > 1)
+            .map(|g| => .{ g.key, g.max(|x| => x.total) })
+            .collect(a).items
+    );
+    const s2 = lines(
+        a,
+        try orm.query(os.group_by(|o| => o.user_id)
+            .where(|g| => g.count() > 1)
+            .order_by(|g| => g.key)
+            .select(|g| => .{ g.key, g.max(|x| => x.total) }))
+            .to_list()
+    );
     try #expect(m2 == s2);
 }
 

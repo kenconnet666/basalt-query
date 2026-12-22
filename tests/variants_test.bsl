@@ -12,7 +12,13 @@ import query_sqlite.{sqlite_dialect};
 const Card = struct { card_no: []const u8, holder: ?[]const u8 };
 const Method = union(enum) { card: Card, wechat: struct { open_id: []const u8, fee: i32 }, cash };
 
-const VaPayment = query.Entity(query.table("va_payments").fields(.{ .id = col.bigint().pk(), .amount = col.bigint(), .method = col.embed(Method), .refund = col.embed(Method).nullable().prefix("r_") }));
+const VaPayment = query.Entity(query.table("va_payments")
+    .fields(.{
+        .id = col.bigint().pk(),
+        .amount = col.bigint(),
+        .method = col.embed(Method),
+        .refund = col.embed(Method).nullable().prefix("r_")
+    }));
 
 fn label(a: mem.Allocator, m: Method) []const u8 {
     return switch (m) {
@@ -44,8 +50,15 @@ fn variants_case(D: type) !void {
         .{ .id = 3, .amount = 5, .method = .cash, .refund = .{ .card = .{ .card_no = "5", .holder = "ada" } } },
     }).execute();
     const all = try db.from(VaPayment).order_by(|p| => p.id).to_list();
-    try #expect(all.len == 3 and label(a, all[0].method) == "card 4111" and label(a, all[1].method) == "wechat o-1" and label(a, all[2].method) == "cash");
-    try #expect(all[0].method.card.holder == null and all[1].method.wechat.fee == 3 and all[0].refund.! == .cash and all[1].refund == null and all[2].refund.!.card.holder.! == "ada");
+    try #expect(all.len == 3
+        and label(a, all[0].method) == "card 4111"
+        and label(a, all[1].method) == "wechat o-1"
+        and label(a, all[2].method) == "cash");
+    try #expect(all[0].method.card.holder == null
+        and all[1].method.wechat.fee == 3
+        and all[0].refund.! == .cash
+        and all[1].refund == null
+        and all[2].refund.!.card.holder.! == "ada");
     // 条件：是哪个变体、变体的字段；select 变体的一列
     const cards = try db.from(VaPayment).where(|p| => p.method == .card).select(|p| => p.method.card.card_no).to_list();
     try #expect(cards.len == 1 and cards[0] == "4111");
@@ -56,7 +69,9 @@ fn variants_case(D: type) !void {
     row.method = .{ .wechat = .{ .open_id = "o-2", .fee = 0 } };
     try #expect(try db.update(VaPayment).entity(row).execute() == 1);
     try #expect(try db.from(VaPayment).where(|p| => p.id == 1 and p.method.card.card_no == null).count() == 1);
-    try #expect(try db.from(VaPayment).where(|p| => p.id == 2).set(.{ .method = Method{ .card = .{ .card_no = "6", .holder = null } } }) == 1);
+    try #expect(try db.from(VaPayment)
+        .where(|p| => p.id == 2)
+        .set(.{ .method = Method{ .card = .{ .card_no = "6", .holder = null } } }) == 1);
     try #expect(label(a, (try db.find_or_error(VaPayment, 2)).method) == "card 6");
     // 只改变了的：两行的联合按值比
     const before = try db.find_or_error(VaPayment, 3);
@@ -65,7 +80,11 @@ fn variants_case(D: type) !void {
     try #expect(try (try db.update(VaPayment).changes(before, after)).execute() == 1);
     try #expect((try db.find_or_error(VaPayment, 3)).refund.!.card.holder.! == "bob");
     // 列表请求
-    const page = try db.from(VaPayment).table(try query.parse_table_request(a, &.{ .{ "filter.method", "card" }, .{ "sort", "method.card.card_no" } }));
+    const page = try db.from(VaPayment)
+        .table(try query.parse_table_request(a, &.{
+            .{ "filter.method", "card" },
+            .{ "sort", "method.card.card_no" }
+        }));
     try #expect(page.total == 1 and label(a, page.rows[0].method) == "card 6");
     // 库里的标签不认得：报错，不猜
     try D.setup(&conn, "update va_payments set method = 'cheque' where id = 3");

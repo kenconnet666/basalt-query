@@ -27,7 +27,9 @@ pub const GroupingStyle = enum { none, standard, mysql };
 
 /// 建表时一列的类型（query/ddl/ddl.bsl 按字段的类型定，各方言给自己的类型名）。
 /// 放不进 BIGINT 的整数分三档：uint64（u64）、int128（65 … 128 位）、int256（129 … 256 位）；wide_float 是 f80 / f128（要精确：PG NUMERIC，别家存文本）
-pub const ColType = enum { int, bigint, uint64, int128, int256, float, wide_float, bool_, text, decimal, date, datetime, uuid, json, bytes };
+pub const ColType = enum {
+    int, bigint, uint64, int128, int256, float, wide_float, bool_, text, decimal, date, datetime, uuid, json, bytes
+};
 
 /// 建表时注释的写法
 pub const CommentStyle = enum { none, on_column, statement };
@@ -226,8 +228,10 @@ fn ansi_func(f: Func) ?[]const u8 {
         .atan2 => "atan2",
         .log2 => "log2", // PG 走 func_sql 的模板
         .trunc_num => "trunc",
-        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
-        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text, .collate => null, // 日期截断：func_sql 的模板
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months,
+        .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
+        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter,
+        .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text, .collate => null, // 日期截断：func_sql 的模板
     };
 }
 

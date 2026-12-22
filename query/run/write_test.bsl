@@ -50,7 +50,10 @@ test "批量 UPDATE：同一组列合成一条 CASE 主键 WHEN … 的语句，
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    const rows = [_]Product{ .{ .id = 1, .name = "a", .price = .{ .cents = 1 }, .note = null }, .{ .id = 2, .name = "b", .price = .{ .cents = 2 }, .note = "x" } };
+    const rows = [_]Product{
+        .{ .id = 1, .name = "a", .price = .{ .cents = 1 }, .note = null },
+        .{ .id = 2, .name = "b", .price = .{ .cents = 2 }, .note = "x" }
+    };
     const st = try update_many_stmts(Product, a, ansi, rows[0..]);
     try #expect(st.len == 1);
     try #expect(st[0].sql == "UPDATE \"products\" SET \"name\" = CASE \"id\" WHEN ? THEN ? WHEN ? THEN ? ELSE \"name\" END, \"price\" = CASE \"id\" WHEN ? THEN ? WHEN ? THEN ? ELSE \"price\" END, \"note\" = CASE \"id\" WHEN ? THEN NULL WHEN ? THEN ? ELSE \"note\" END WHERE \"id\" IN (?, ?)");
@@ -122,24 +125,59 @@ test "行为属性：INSERT 的 @Default（0 就调函数）、UPDATE 不写 @In
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    const fresh = Doc{ .id = 0, .title = "t", .created_by = "ada", .created_at = 0, .updated_at = 0, .rev = 0, .deleted = false };
+    const fresh = Doc{
+        .id = 0,
+        .title = "t",
+        .created_by = "ada",
+        .created_at = 0,
+        .updated_at = 0,
+        .rev = 0,
+        .deleted = false
+    };
     const ins = try insert_stmts(Doc, a, ansi, &.{fresh});
     try #expect(ins[0].sql == "INSERT INTO \"docs\" (\"title\", \"created_by\", \"created_at\", \"updated_at\", \"rev\", \"deleted\") VALUES (?, ?, ?, ?, ?, ?)");
     try #expect(ins[0].params[2].int == 1700000000); // created_at 是 0：用 @Default 的函数
-    const given = Doc{ .id = 0, .title = "t", .created_by = "ada", .created_at = 42, .updated_at = 0, .rev = 0, .deleted = false };
+    const given = Doc{
+        .id = 0,
+        .title = "t",
+        .created_by = "ada",
+        .created_at = 42,
+        .updated_at = 0,
+        .rev = 0,
+        .deleted = false
+    };
     const ins2 = try insert_stmts(Doc, a, ansi, &.{given});
     try #expect(ins2[0].params[2].int == 42); // 给了值就用给的
-    const row = Doc{ .id = 7, .title = "u", .created_by = "ada", .created_at = 5, .updated_at = 5, .rev = 3, .deleted = false };
+    const row = Doc{
+        .id = 7,
+        .title = "u",
+        .created_by = "ada",
+        .created_at = 5,
+        .updated_at = 5,
+        .rev = 3,
+        .deleted = false
+    };
     const u = try update_stmt(Doc, a, ansi, row);
     try #expect(u.sql == "UPDATE \"docs\" SET \"title\" = ?, \"created_at\" = ?, \"updated_at\" = ?, \"rev\" = ?, \"deleted\" = ? WHERE \"id\" = ? AND \"rev\" = ? AND \"deleted\" = ?");
-    try #expect(u.params[2].int == 1700000000 and u.params[3].int == 4 and u.params[5].int == 7 and u.params[6].int == 3);
+    try #expect(u.params[2].int == 1700000000
+        and u.params[3].int == 4
+        and u.params[5].int == 7
+        and u.params[6].int == 3);
 }
 
 test "行为属性：@SoftDelete 的实体 delete 变成 UPDATE（deleted = true、版本 + 1），hard_delete 才真删" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    const row = Doc{ .id = 7, .title = "u", .created_by = "ada", .created_at = 5, .updated_at = 5, .rev = 3, .deleted = false };
+    const row = Doc{
+        .id = 7,
+        .title = "u",
+        .created_by = "ada",
+        .created_at = 5,
+        .updated_at = 5,
+        .rev = 3,
+        .deleted = false
+    };
     const d = try delete_stmt(Doc, a, ansi, row);
     try #expect(d.sql == "UPDATE \"docs\" SET \"rev\" = ?, \"deleted\" = ? WHERE \"id\" = ? AND \"rev\" = ? AND \"deleted\" = ?");
     try #expect(d.params[0].int == 4 and d.params[1].boolean and d.params[2].int == 7 and d.params[3].int == 3);

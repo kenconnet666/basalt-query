@@ -44,8 +44,10 @@ fn func_name(f: Func) ?[]const u8 {
         .atan2 => "atan2",
         .log2 => null, // func_sql 的模板
         .trunc_num => "trunc",
-        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
-        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text, .collate => null, // 日期截断：func_sql 的模板
+        .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months,
+        .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
+        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter,
+        .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text, .collate => null, // 日期截断：func_sql 的模板
     };
 }
 
@@ -60,7 +62,16 @@ pub const postgres_dialect = Dialect{
     .placeholder = .dollar_n,
     .quote_open = '"',
     .quote_close = '"',
-    .caps = .{ .full_join = true, .right_join = true, .returning = true, .window = true, .row_locks = true, .key_locks = true, .distinct_on = true, .arrays = true },
+    .caps = .{
+        .full_join = true,
+        .right_join = true,
+        .returning = true,
+        .window = true,
+        .row_locks = true,
+        .key_locks = true,
+        .distinct_on = true,
+        .arrays = true
+    },
     .index_using = .before_columns,
     .advisory_lock_sql = "select pg_advisory_xact_lock(hashtextextended(?, 0))::text",
     .advisory_try_lock_sql = "select pg_try_advisory_xact_lock(hashtextextended(?, 0))",

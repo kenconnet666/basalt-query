@@ -56,7 +56,10 @@ pub fn trunc_date(d: Date, comptime unit: Unit) Date {
 pub fn format(a: mem.Allocator, d: $T, comptime pattern: []const u8) []const u8 {
     comptime {
         if (T != Date and T != DateTime) #compile_error("dates.format takes a Date or a DateTime");
-        if (!DatePattern.valid(pattern, T == DateTime)) #compile_error("dates.format: '" ++ pattern ++ "' is not a date format (yyyy MM dd HH mm ss; other letters in single quotes; a Date has no time)");
+        if (!DatePattern.valid(pattern, T == DateTime))
+            #compile_error("dates.format: '"
+                ++ pattern
+                ++ "' is not a date format (yyyy MM dd HH mm ss; other letters in single quotes; a Date has no time)");
     }
     return d.to_text(a, pattern) catch unreachable;
 }

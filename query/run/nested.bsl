@@ -37,7 +37,10 @@ pub fn fetch_nested(Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Act
 
 // 给 rows（它们自己的键是 own，范围变量号是 owner：主查询 0）填上 Row 里的每个嵌套投影：一项一条子查询（外键 IN (own…)），
 // 子行下面还有一层时子查询多选子行自己的主键，先给子行填好（递归）再按外键分到父行
-fn attach(Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Active, report: ?*const Active, Row: type, Key: type, rows: []Row, own: []const Key, owner: i64) !void {
+fn attach(
+    Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Active, report: ?*const Active, Row: type, Key: type,
+    rows: []Row, own: []const Key, owner: i64
+) !void {
     if (rows.len == 0) return;
     var parent_of = HashMap(Key, usize){}; // 父键 → 父行的下标
     defer parent_of.deinit(a);

@@ -97,5 +97,11 @@ pub fn load(a: mem.Allocator, file: []const u8, sql: []const u8, dialect: []cons
     if (p.dialect) |d| {
         if (d != dialect) return null;
     }
-    return .{ .kind = p.kind, .version = p.version, .description = p.description, .sql = sql, .checksum = checksum_of(a, sql) };
+    return .{
+        .kind = p.kind,
+        .version = p.version,
+        .description = p.description,
+        .sql = sql,
+        .checksum = checksum_of(a, sql)
+    };
 }

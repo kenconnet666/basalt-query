@@ -13,7 +13,21 @@ import .attrs.{SqlFn, SqlConvert, Table, Pk, Column, SoftDelete, Version, Embed,
 import .relations.{Kind, Relation};
 import .schema.{NoSchema, in_graph};
 
-pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool, enc_key: []const u8 = "", json: bool = false, enc_det: bool = false, enc_search: bool = false, bytes: bool = false, text: bool = false, db_default: bool = false, array: bool = false, read: ?SqlFn = null, write: ?SqlFn = null }; // read / write：@SqlConvert，读写时套的 SQL // db_default：建表时有库里的默认值（插入时值是 null 就用它）；text：值是文本（[]const u8、?[]const u8）；enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本；bytes：.store = .bytes，二进制
+pub const FieldMeta = struct {
+    name: []const u8,
+    column: []const u8,
+    nullable: bool,
+    enc_key: []const u8 = "",
+    json: bool = false,
+    enc_det: bool = false,
+    enc_search: bool = false,
+    bytes: bool = false,
+    text: bool = false,
+    db_default: bool = false,
+    array: bool = false,
+    read: ?SqlFn = null,
+    write: ?SqlFn = null
+}; // read / write：@SqlConvert，读写时套的 SQL // db_default：建表时有库里的默认值（插入时值是 null 就用它）；text：值是文本（[]const u8、?[]const u8）；enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本；bytes：.store = .bytes，二进制
 
 pub const RelMeta = struct {
     name: []const u8,
@@ -53,7 +67,11 @@ pub const Meta = struct {
     /// 值对象 path 的字段 name（fields 里叫 path.name；不拼字符串，编译期的校验也能用）
     pub fn embedded_field(self: *const Meta, path: []const u8, name: []const u8) ?*const FieldMeta {
         for *f in self.fields {
-            if (f.name.len == path.len + 1 + name.len and f.name[path.len] == '.' and f.name[0..path.len] == path and f.name[path.len + 1 ..] == name) return f;
+            if (f.name.len == path.len + 1 + name.len
+                    and f.name[path.len] == '.'
+                    and f.name[0..path.len] == path
+                    and f.name[path.len + 1 ..] == name)
+                return f;
         }
         return null;
     }
@@ -168,7 +186,11 @@ fn attr_field_index(E: type, A: type) i32 {
 // name 是 path.variant.什么
 fn under(name: []const u8, path: []const u8, variant: []const u8) bool {
     const n = path.len + variant.len + 1;
-    return name.len > n and name[path.len] == '.' and name[n] == '.' and name[0..path.len] == path and name[path.len + 1 .. n] == variant;
+    return name.len > n
+        and name[path.len] == '.'
+        and name[n] == '.'
+        and name[0..path.len] == path
+        and name[path.len + 1 .. n] == variant;
 }
 
 /// 值对象字段的结构体（?Address 的 Address）；多态的是带标签的联合（一列标签，再是每个变体的字段各一列）
@@ -250,8 +272,10 @@ fn embed_leaves(E: type, T: type, comptime name: []const u8) Leaves {
             }
             const nullable = #type_kind(T) == .optional;
             for sf in #fields(EmbedOf(T)) {
-                if (#attr(sf, Embed) != null) #compile_error("@Embed: a value object inside a value object isn't supported");
-                if (#attr(sf, Encrypted) != null) #compile_error("@Embed: encrypted fields inside a value object aren't supported");
+                if (#attr(sf, Embed) != null)
+                    #compile_error("@Embed: a value object inside a value object isn't supported");
+                if (#attr(sf, Encrypted) != null)
+                    #compile_error("@Embed: encrypted fields inside a value object aren't supported");
                 if (#attr(sf, Pk) != null) #compile_error("@Embed: the primary key can't be inside a value object");
                 var col: []const u8 = sf.name;
                 var json = false;
@@ -261,13 +285,20 @@ fn embed_leaves(E: type, T: type, comptime name: []const u8) Leaves {
                     json = c.store == .json;
                     bytes = c.store == .bytes;
                 }
-                out.fields[out.n] = .{ .name = name ++ "." ++ sf.name, .column = prefix ++ col, .nullable = nullable or #type_kind(sf.type) == .optional, .json, .bytes };
+                out.fields[out.n] = .{
+                    .name = name ++ "." ++ sf.name,
+                    .column = prefix ++ col,
+                    .nullable = nullable or #type_kind(sf.type) == .optional,
+                    .json,
+                    .bytes
+                };
                 out.n += 1;
             }
         }
     } else if (comptime #type_kind(EmbedOf(T)) == .union_) {
         comptime {
-            if (embed_width(T) > 64) #compile_error("embed(): a tagged union has at most 63 fields in all its variants");
+            if (embed_width(T) > 64)
+                #compile_error("embed(): a tagged union has at most 63 fields in all its variants");
             var tag_column: []const u8 = name;
             for pf in #fields(E) {
                 if (pf.name == name) {
@@ -276,13 +307,24 @@ fn embed_leaves(E: type, T: type, comptime name: []const u8) Leaves {
                     }
                 }
             }
-            out.fields[0] = .{ .name = name, .column = tag_column, .nullable = #type_kind(T) == .optional, .text = true };
+            out.fields[0] = .{
+                .name = name,
+                .column = tag_column,
+                .nullable = #type_kind(T) == .optional,
+                .text = true
+            };
             out.n = 1;
             for v in #fields(EmbedOf(T)) { // 列是 字段_变体_子字段；写了 .prefix(p) 是 p + 子字段（几个变体的子字段不能重名）
-                if (v.type != void and #type_kind(v.type) != .struct_) #compile_error("embed(): the payload of a variant is a struct (or none)");
+                if (v.type != void and #type_kind(v.type) != .struct_)
+                    #compile_error("embed(): the payload of a variant is a struct (or none)");
                 const own = variant_leaves(E, v.type, name, v.name);
                 for lf in own.fields[0..own.n] {
-                    for old in out.fields[0..out.n] { if (old.column == lf.column) #compile_error("embed(): two variants have a field that maps to the column '" ++ lf.column ++ "'; leave out .prefix(…) or rename one with @Column"); }
+                    for old in out.fields[0..out.n] {
+                        if (old.column == lf.column)
+                            #compile_error("embed(): two variants have a field that maps to the column '"
+                                ++ lf.column
+                                ++ "'; leave out .prefix(…) or rename one with @Column");
+                    }
                     out.fields[out.n] = lf;
                     out.n += 1;
                 }
@@ -315,7 +357,13 @@ fn variant_leaves(E: type, P: type, comptime name: []const u8, comptime variant:
                     json = c.store == .json;
                     bytes = c.store == .bytes;
                 }
-                out.fields[out.n] = .{ .name = name ++ "." ++ variant ++ "." ++ sf.name, .column = prefix ++ col, .nullable = true, .json, .bytes };
+                out.fields[out.n] = .{
+                    .name = name ++ "." ++ variant ++ "." ++ sf.name,
+                    .column = prefix ++ col,
+                    .nullable = true,
+                    .json,
+                    .bytes
+                };
                 out.n += 1;
             }
         }
@@ -338,7 +386,8 @@ fn build_fields(E: type, comptime n: usize) [n]FieldMeta {
         for f in #fields(E) {
             if (#attr(f, Embed)) |em| { // 值对象：每个子字段一列，名字是 字段.子字段，列是前缀（默认 字段_）+ 子字段的列
                 _ = em;
-                if (#type_kind(EmbedOf(f.type)) != .struct_ and #type_kind(EmbedOf(f.type)) != .union_) #compile_error("embed() takes a struct (a value object) or a tagged union");
+                if (#type_kind(EmbedOf(f.type)) != .struct_ and #type_kind(EmbedOf(f.type)) != .union_)
+                    #compile_error("embed() takes a struct (a value object) or a tagged union");
                 const leaves = embed_leaves(E, f.type, f.name);
                 for lf in leaves.fields[0..leaves.n] {
                     fs[i] = lf;
@@ -355,11 +404,26 @@ fn build_fields(E: type, comptime n: usize) [n]FieldMeta {
                 bytes = c.store == .bytes;
             }
             const enc_key: []const u8 = if (#attr(f, Encrypted)) |e| e.key else "";
-            if (enc_key.len != 0 and f.type != []const u8 and f.type != ?[]const u8) #compile_error("@Encrypted goes on a text field ([]const u8 or ?[]const u8)");
+            if (enc_key.len != 0 and f.type != []const u8 and f.type != ?[]const u8)
+                #compile_error("@Encrypted goes on a text field ([]const u8 or ?[]const u8)");
             const enc_det = if (#attr(f, Encrypted)) |e| e.deterministic else false;
             const enc_search = if (#attr(f, Encrypted)) |e| e.searchable else false;
             const array = if (#attr(f, Column)) |c| c.store == .array else false;
-            fs[i] = .{ .name = f.name, .column = column, .array, .nullable = #type_kind(f.type) == .optional, .enc_key, .json, .enc_det, .enc_search, .bytes, .text = f.type == []const u8 or f.type == ?[]const u8, .db_default = #attr(f, DbDefault) != null, .read = if (#attr(f, SqlConvert)) |cv| cv.read else null, .write = if (#attr(f, SqlConvert)) |cv| cv.write else null };
+            fs[i] = .{
+                .name = f.name,
+                .column = column,
+                .array,
+                .nullable = #type_kind(f.type) == .optional,
+                .enc_key,
+                .json,
+                .enc_det,
+                .enc_search,
+                .bytes,
+                .text = f.type == []const u8 or f.type == ?[]const u8,
+                .db_default = #attr(f, DbDefault) != null,
+                .read = if (#attr(f, SqlConvert)) |cv| cv.read else null,
+                .write = if (#attr(f, SqlConvert)) |cv| cv.write else null
+            };
             i += 1;
         }
     }
@@ -446,13 +510,17 @@ fn Getter(G: type, T: type) type {
 // 直达关系（query.path(T, query.via(.a, .b))）的定义检查：一段段找导航，走到的实体要是 T（对照 easy-query 的定义时核对）
 fn check_path(G: type, E: type, comptime name: []const u8) void {
     const End = PathEnd(G, E, name, rel_of(G, E, name).path);
-    if (End != RelTarget(G, E, name)) #compile_error("relation '" ++ name ++ "' ends at " ++ #type_name(End) ++ ", not " ++ #type_name(RelTarget(G, E, name)));
+    if (End != RelTarget(G, E, name))
+        #compile_error("relation '" ++ name ++ "' ends at " ++ #type_name(End) ++ ", not " ++ #type_name(RelTarget(
+            G, E, name
+        )));
 }
 
 // 从 Cur 沿 segs 一段段走到的实体
 fn PathEnd(G: type, Cur: type, comptime name: []const u8, comptime segs: []const []const u8) type {
     if (segs.len == 0) return Cur;
-    if (!#has_field(RelationsOf(G, Cur), segs[0])) #compile_error("relation '" ++ name ++ "': " ++ #type_name(Cur) ++ " has no navigation '" ++ segs[0] ++ "'");
+    if (!#has_field(RelationsOf(G, Cur), segs[0]))
+        #compile_error("relation '" ++ name ++ "': " ++ #type_name(Cur) ++ " has no navigation '" ++ segs[0] ++ "'");
     return PathEnd(G, RelTarget(G, Cur, segs[0]), name, segs[1..]);
 }
 
@@ -466,29 +534,49 @@ fn build_rels(G: type, E: type) [comptime rel_count(G, E)]RelMeta {
         for f, i in #fields(RelationsOf(G, E)), [0..) {
             const r = rel_of(G, E, f.name);
             for c in r.from {
-                if (!has_field_named(E, c)) #compile_error("relation '" ++ f.name ++ "': '" ++ c ++ "' isn't a field of the entity (from)");
+                if (!has_field_named(E, c))
+                    #compile_error("relation '" ++ f.name ++ "': '" ++ c ++ "' isn't a field of the entity (from)");
             }
             for c in r.to {
-                if (!has_field_named(RelTarget(G, E, f.name), c)) #compile_error("relation '" ++ f.name ++ "': '" ++ c ++ "' isn't a field of its target (to)");
+                if (!has_field_named(RelTarget(G, E, f.name), c))
+                    #compile_error("relation '" ++ f.name ++ "': '" ++ c ++ "' isn't a field of its target (to)");
             }
             if (has_field_named(E, f.name)) #compile_error("relation '" ++ f.name ++ "' has the same name as a field");
-            if (r.from.len != 0 and r.to.len != 0 and r.from.len != r.to.len) #compile_error("relation '" ++ f.name ++ "': a composite key needs as many 'from' columns as 'to' columns");
+            if (r.from.len != 0 and r.to.len != 0 and r.from.len != r.to.len)
+                #compile_error("relation '"
+                    ++ f.name
+                    ++ "': a composite key needs as many 'from' columns as 'to' columns");
             // 没写 from / to 的那一边按主键连：没有主键就连不上（对照 easy-query 的定义检查）
             if (comptime rel_of(G, E, f.name).kind == .path) check_path(G, E, f.name); // 直达关系：每一段是前一段的实体上的导航，终点是声明的目标
             // 一对一 / 一对多 / 多对多 / one_of_many：我这边默认是主键；多对一、多对多：对方默认是主键
             if (!r.on and r.kind != .path) {
-                if (r.from.len == 0 and r.kind != .belongs_to and build_pk(E).count == 0) #compile_error("relation '" ++ f.name ++ "' needs 'from' or a primary key on the entity");
-                if (r.to.len == 0 and (r.kind == .belongs_to or r.kind == .many_to_many) and build_pk(RelTarget(G, E, f.name)).count == 0) #compile_error("relation '" ++ f.name ++ "' needs 'to' or a primary key on its target");
+                if (r.from.len == 0 and r.kind != .belongs_to and build_pk(E).count == 0)
+                    #compile_error("relation '" ++ f.name ++ "' needs 'from' or a primary key on the entity");
+                if (r.to.len == 0
+                        and (r.kind == .belongs_to or r.kind == .many_to_many)
+                        and build_pk(RelTarget(G, E, f.name)).count == 0)
+                    #compile_error("relation '" ++ f.name ++ "' needs 'to' or a primary key on its target");
             }
             if (comptime rel_of(G, E, f.name).kind == .many_to_many) { // 检查时就定：别的关系不展开中间表
                 const Mid = RelThrough(G, E, f.name);
                 for c in r.through_from {
-                    if (!has_field_named(Mid, c)) #compile_error("relation '" ++ f.name ++ "': '" ++ c ++ "' isn't a field of the link entity (through_from)");
+                    if (!has_field_named(Mid, c))
+                        #compile_error("relation '"
+                            ++ f.name
+                            ++ "': '"
+                            ++ c
+                            ++ "' isn't a field of the link entity (through_from)");
                 }
                 for c in r.through_to {
-                    if (!has_field_named(Mid, c)) #compile_error("relation '" ++ f.name ++ "': '" ++ c ++ "' isn't a field of the link entity (through_to)");
+                    if (!has_field_named(Mid, c))
+                        #compile_error("relation '"
+                            ++ f.name
+                            ++ "': '"
+                            ++ c
+                            ++ "' isn't a field of the link entity (through_to)");
                 }
-                if (r.through_from.len == 0 or r.through_to.len == 0) #compile_error("relation '" ++ f.name ++ "': many_to_many needs through_from and through_to");
+                if (r.through_from.len == 0 or r.through_to.len == 0)
+                    #compile_error("relation '" ++ f.name ++ "': many_to_many needs through_from and through_to");
             }
             out[i] = .{
                 .name = f.name,
@@ -496,7 +584,8 @@ fn build_rels(G: type, E: type) [comptime rel_count(G, E)]RelMeta {
                 .target = getter(G, RelTarget(G, E, f.name)),
                 .from = r.from,
                 .to = r.to,
-                .through = if (comptime rel_of(G, E, f.name).kind == .many_to_many) getter(G, RelThrough(G, E, f.name)) else null, // 检查时就定：别的关系不展开中间表
+                .through = if (comptime rel_of(G, E, f.name).kind == .many_to_many) getter(G, RelThrough(G, E, f.name))
+                    else null, // 检查时就定：别的关系不展开中间表
                 .through_from = r.through_from,
                 .through_to = r.through_to,
                 .skip_interceptors = r.skip_interceptors,

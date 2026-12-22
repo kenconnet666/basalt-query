@@ -145,10 +145,15 @@ pub fn ColT(T: type) type {
 
         /// 可空：字段的类型变成 ?T
         pub fn nullable(self: ColT(T)) ColT(?T) {
-            return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store, .len = self.len, .type_text = self.type_text, .convert = self.convert, .is_unique = self.is_unique,
-                .is_embed = self.is_embed, .embed_prefix = self.embed_prefix, .generated_sql = self.generated_sql, .enc_key = self.enc_key, .enc_det = self.enc_det, .enc_search = self.enc_search,
-                .is_version = self.is_version, .is_soft_delete = self.is_soft_delete, .is_insert_only = self.is_insert_only, .version_by_fn = self.version_by_fn, .default_by = self.default_by, .on_update_by = self.on_update_by,
-                .db_default_sql = self.db_default_sql, .comment_text = self.comment_text, .renamed_from_name = self.renamed_from_name };
+            return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store,
+                .len = self.len, .type_text = self.type_text, .convert = self.convert, .is_unique = self.is_unique,
+                .is_embed = self.is_embed, .embed_prefix = self.embed_prefix, .generated_sql = self.generated_sql,
+                .enc_key = self.enc_key, .enc_det = self.enc_det, .enc_search = self.enc_search,
+                .is_version = self.is_version, .is_soft_delete = self.is_soft_delete,
+                .is_insert_only = self.is_insert_only, .version_by_fn = self.version_by_fn,
+                .default_by = self.default_by, .on_update_by = self.on_update_by,
+                .db_default_sql = self.db_default_sql, .comment_text = self.comment_text,
+                .renamed_from_name = self.renamed_from_name };
         }
 
         /// 列名（不按表的命名规则算）
@@ -225,7 +230,8 @@ pub fn ColT(T: type) type {
 
         /// 乐观锁的版本列（整数，每次改加一）
         pub fn version(self: ColT(T)) ColT(T) {
-            if (#type_kind(T) != .int) #compile_error("version() is for an integer column; give another type its rule: version_by(next)");
+            if (#type_kind(T) != .int)
+                #compile_error("version() is for an integer column; give another type its rule: version_by(next)");
             var c = self;
             c.is_version = true;
             return c;
@@ -256,7 +262,8 @@ pub fn ColT(T: type) type {
         /// 插入时没给值就写 f() 的值。没给：数是 0、文本是空串、可空的是 null、日期 / UUID 全是 0（写实体时这一列可以不写）；
         /// bool 和枚举没有“没给”的值：用 nullable() 或者库里的 db_default
         pub fn default(self: ColT(T), comptime f: *const fn () T) ColT(T) {
-            if (#type_kind(T) == .bool or #type_kind(T) == .enum_) #compile_error("default(f): a bool or an enum has no value that means 'not given'; make the column nullable() or use db_default");
+            if (#type_kind(T) == .bool or #type_kind(T) == .enum_)
+                #compile_error("default(f): a bool or an enum has no value that means 'not given'; make the column nullable() or use db_default");
             var c = self;
             c.default_by = Erased(T, f).call;
             return c;
@@ -313,7 +320,12 @@ pub fn Entity(comptime spec: $S) type {
             fs[i] = .{ .name = f.name, .type = ValueOf(f.type) };
             if (#type_kind(ValueOf(f.type)) == .optional) { // 可空的列：不写就是 null
                 fs[i].default = null;
-            } else if (has_blank(ValueOf(f.type)) and (c.is_auto or c.is_version or c.is_soft_delete or c.default_by != null or c.on_update_by != null)) { // 库或者 ORM 会填的：不写就是“没给”
+            } else if (has_blank(ValueOf(f.type))
+                    and (c.is_auto
+                        or c.is_version
+                        or c.is_soft_delete
+                        or c.default_by != null
+                        or c.on_update_by != null)) { // 库或者 ORM 会填的：不写就是“没给”
                 fs[i].default = blank(ValueOf(f.type));
             }
             var at: u32 = 0;
@@ -336,16 +348,32 @@ pub fn Entity(comptime spec: $S) type {
                 }
             }
             const name: []const u8 = if (c.col_name.len != 0) c.col_name else derived;
-            if (name.len != f.name.len or !same(name, f.name) or c.store != .default or c.len != 0 or c.is_unique or c.type_text.len != 0) {
-                at = #attr_set(.{Column{ .name = if (same(name, f.name)) "" else name, .store = c.store, .length = c.len, .unique = c.is_unique, .db_type = c.type_text }}, at);
+            if (name.len != f.name.len
+                    or !same(name, f.name)
+                    or c.store != .default
+                    or c.len != 0
+                    or c.is_unique
+                    or c.type_text.len != 0) {
+                at = #attr_set(
+                    .{Column{
+                        .name = if (same(name, f.name)) "" else name,
+                        .store = c.store,
+                        .length = c.len,
+                        .unique = c.is_unique,
+                        .db_type = c.type_text
+                    }},
+                    at
+                );
             }
             if (c.convert) |cv| {
-                if (c.is_pk or c.is_version or c.is_embed or c.enc_key != null) #compile_error("sql_convert: not for a primary key, a version, an embedded value or an encrypted column");
+                if (c.is_pk or c.is_version or c.is_embed or c.enc_key != null)
+                    #compile_error("sql_convert: not for a primary key, a version, an embedded value or an encrypted column");
                 at = #attr_set(.{cv}, at);
             }
             if (c.is_embed) at = #attr_set(.{Embed{ .prefix = c.embed_prefix }}, at);
             if (c.generated_sql) |g| at = #attr_set(.{Generated{ .sql = g }}, at);
-            if (c.enc_key) |k| at = #attr_set(.{Encrypted{ .key = k, .deterministic = c.enc_det, .searchable = c.enc_search }}, at);
+            if (c.enc_key) |k|
+                at = #attr_set(.{Encrypted{ .key = k, .deterministic = c.enc_det, .searchable = c.enc_search }}, at);
             if (c.is_version) at = #attr_set(.{Version{ .next = c.version_by_fn }}, at);
             if (c.is_soft_delete) at = #attr_set(.{SoftDelete{}}, at);
             if (c.is_insert_only) at = #attr_set(.{InsertOnly{}}, at);
@@ -365,7 +393,15 @@ pub fn Entity(comptime spec: $S) type {
             if (sh.unit == .mod and sh.count == 0) #compile_error("sharding: by_mod needs at least one table");
         }
     }
-    return #Struct(&fs, #attr_set(.{Table{ .name = spec.t.name, .indexes = spec.t.index_list, .comment = spec.t.comment_text, .shard = spec.t.shard }}));
+    return #Struct(
+        &fs,
+        #attr_set(.{Table{
+            .name = spec.t.name,
+            .indexes = spec.t.index_list,
+            .comment = spec.t.comment_text,
+            .shard = spec.t.shard
+        }})
+    );
 }
 
 fn FieldsOf(S: type) type {

@@ -19,7 +19,10 @@ import ..sql.render.{Rendered, quote_ident};
 import ..sql.tables.{TableMap, table_at};
 import ..sql.shard.{shard_maps};
 import ..model.meta.{MetaOf};
-import .ddl.{create_table_stmts_with, create_index_stmt, index_name, indexes_of, column_def, column_type_name, foreign_keys_of, foreign_key_clause, ForeignKey};
+import .ddl.{
+    create_table_stmts_with, create_index_stmt, index_name, indexes_of, column_def, column_type_name, foreign_keys_of,
+    foreign_key_clause, ForeignKey
+};
 import ..model.attrs.{Table, RenamedFrom, Embed, DbDefault, Comment};
 
 /// 库里一张表的一列：名字、可空、类型（各家的写法原样）、注释（没有是空串）
@@ -34,47 +37,80 @@ pub const SyncOptions = struct { foreign_keys: bool = false };
 pub const SyncPlan = struct { statements: []const Rendered, differences: []const []const u8 };
 
 /// 比对 G 里的每个实体。reader 按表名读库里的这张表：columns（空的是没有这张表）、comment、indexes（名字）、foreign_keys
-pub fn plan_sync(G: type, a: mem.Allocator, d: Dialect, opts: SyncOptions, reader: $R, tables: []const TableMap = &.{}) !SyncPlan {
+pub fn plan_sync(
+    G: type,
+    a: mem.Allocator,
+    d: Dialect,
+    opts: SyncOptions,
+    reader: $R,
+    tables: []const TableMap = &.{}
+) !SyncPlan {
     var stmts = List(Rendered).init(a);
     var diffs = List([]const u8).init(a);
     for e in #fields(#TypeOf(G.list)) {
         const E = #field(G.list, e.name);
-        if (#TypeOf(E) != type) #compile_error("plan_sync: a merged schema (query.Merge) isn't supported; sync each part");
-        for maps in shard_maps(a, MetaOf(E).get(), tables) { try plan_table(G, E, a, d, opts, reader, tables, maps, &stmts, &diffs); } // 分了表的：每张都对
+        if (#TypeOf(E) != type)
+            #compile_error("plan_sync: a merged schema (query.Merge) isn't supported; sync each part");
+        for maps in shard_maps(a, MetaOf(E).get(), tables) {
+            try plan_table(G, E, a, d, opts, reader, tables, maps, &stmts, &diffs);
+        } // 分了表的：每张都对
     }
     return .{ .statements = stmts.to_owned_slice(), .differences = diffs.to_owned_slice() };
 }
 
 // 一张表：maps 是它的对照表（分了表的换成那一张）；tables 是会话的（外键指的表按它）
-fn plan_table(G: type, E: type, a: mem.Allocator, d: Dialect, opts: SyncOptions, reader: $R, tables: []const TableMap, maps: []const TableMap, stmts: *List(Rendered), diffs: *List([]const u8)) !void {
+fn plan_table(
+    G: type, E: type, a: mem.Allocator, d: Dialect, opts: SyncOptions, reader: $R, tables: []const TableMap,
+    maps: []const TableMap, stmts: *List(Rendered), diffs: *List([]const u8)
+) !void {
     const at = table_at(maps, MetaOf(E).get().table);
     if (at.schema.len != 0 or at.link.len != 0) return error.sync_in_another_schema;
     const table = at.name;
     const cols = try reader.columns(table);
     if (cols.len == 0) { // 没有这张表：建
-        stmts.append_slice(try create_table_stmts_with(E, a, d, if (opts.foreign_keys) try foreign_keys_of(G, E, a, tables) else &.{}, maps));
+        stmts.append_slice(try create_table_stmts_with(
+            E,
+            a,
+            d,
+            if (opts.foreign_keys) try foreign_keys_of(G, E, a, tables) else &.{},
+            maps
+        ));
         return;
     }
     plan_columns(E, a, d, table, cols, stmts, diffs);
-    if (d.comments != .none and table_comment(E) != try reader.comment(table)) diffs.push(fmt.alloc_print(a, $"{table}: table comment differs"));
+    if (d.comments != .none and table_comment(E) != try reader.comment(table))
+        diffs.push(fmt.alloc_print(a, $"{table}: table comment differs"));
     const want = indexes_of(E, a);
     if (want.len > 0) { // 在列以后：可能建在刚加的列上
         const have = try reader.indexes(table);
         for ix in want {
-            if (!contains(have, index_name(a, MetaOf(E).get(), ix, maps))) stmts.push(try create_index_stmt(a, d, MetaOf(E).get(), ix, maps));
+            if (!contains(have, index_name(a, MetaOf(E).get(), ix, maps)))
+                stmts.push(try create_index_stmt(a, d, MetaOf(E).get(), ix, maps));
         }
     }
-    if (opts.foreign_keys) plan_foreign_keys(a, d, table, try foreign_keys_of(G, E, a, tables), try reader.foreign_keys(table), stmts, diffs);
+    if (opts.foreign_keys)
+        plan_foreign_keys(
+            a, d, table, try foreign_keys_of(G, E, a, tables), try reader.foreign_keys(table), stmts, diffs
+        );
 }
 
-fn plan_foreign_keys(a: mem.Allocator, d: Dialect, table: []const u8, want: []const ForeignKey, have: []const DbFkCol, stmts: *List(Rendered), diffs: *List([]const u8)) void {
+fn plan_foreign_keys(
+    a: mem.Allocator, d: Dialect, table: []const u8, want: []const ForeignKey, have: []const DbFkCol,
+    stmts: *List(Rendered), diffs: *List([]const u8)
+) void {
     for fk in want {
         if (has_foreign_key(have, fk)) continue;
         const clause = foreign_key_clause(a, d, fk);
         if (d.add_foreign_key) {
-            stmts.push(.{ .sql = fmt.alloc_print(a, $"ALTER TABLE {quote_ident(a, d, table)} ADD {clause}"), .params = &.{} });
+            stmts.push(.{
+                .sql = fmt.alloc_print(a, $"ALTER TABLE {quote_ident(a, d, table)} ADD {clause}"),
+                .params = &.{}
+            });
         } else {
-            diffs.push(fmt.alloc_print(a, $"{table}: {clause} is missing; {d.name} can't add a foreign key to an existing table (rebuild the table)"));
+            diffs.push(fmt.alloc_print(
+                a,
+                $"{table}: {clause} is missing; {d.name} can't add a foreign key to an existing table (rebuild the table)"
+            ));
         }
     }
 }
@@ -98,7 +134,10 @@ fn table_comment(E: type) []const u8 {
     return "";
 }
 
-fn plan_columns(E: type, a: mem.Allocator, d: Dialect, table: []const u8, cols: []const DbCol, stmts: *List(Rendered), diffs: *List([]const u8)) void {
+fn plan_columns(
+    E: type, a: mem.Allocator, d: Dialect, table: []const u8, cols: []const DbCol, stmts: *List(Rendered),
+    diffs: *List([]const u8)
+) void {
     const m = MetaOf(E).get();
     const tq = quote_ident(a, d, table);
     var used = List([]const u8).init(a); // 实体对上了的库里的列（剩下的是库里多出来的）
@@ -110,33 +149,59 @@ fn plan_columns(E: type, a: mem.Allocator, d: Dialect, table: []const u8, cols: 
             used.push(c.name);
             const want = family(column_type_name(E, f.name, d));
             const have = family(c.type_name);
-            if (want != have and want != .other and have != .other) diffs.push(fmt.alloc_print(a, $"{table}.{fm.column}: type is {c.type_name} in the database, the entity wants {column_type_name(E, f.name, d)}"));
-            if (!is_pk(m.pk, f.name) and c.nullable != fm.nullable) diffs.push(fmt.alloc_print(a, $"{table}.{fm.column}: {if (c.nullable) "nullable" else "NOT NULL"} in the database, {if (fm.nullable) "nullable" else "NOT NULL"} in the entity"));
+            if (want != have and want != .other and have != .other)
+                diffs.push(fmt.alloc_print(
+                    a,
+                    $"{table}.{fm.column}: type is {c.type_name} in the database, the entity wants {column_type_name(E, f.name, d)}"
+                ));
+            if (!is_pk(m.pk, f.name) and c.nullable != fm.nullable)
+                diffs.push(fmt.alloc_print(
+                    a,
+                    $"{table}.{fm.column}: {if (c.nullable) "nullable" else "NOT NULL"} in the database, {if (fm.nullable) "nullable" else "NOT NULL"} in the entity"
+                ));
             const comment = if (#attr(f, Comment)) |cm| cm.text else "";
-            if (d.comments != .none and c.comment != comment) diffs.push(fmt.alloc_print(a, $"{table}.{fm.column}: comment differs"));
+            if (d.comments != .none and c.comment != comment)
+                diffs.push(fmt.alloc_print(a, $"{table}.{fm.column}: comment differs"));
         } else if (renamed(f)) |old| {
             if (find(cols, old)) |c| { // 改过名字：库里还是旧名字
                 used.push(c.name);
-                stmts.push(.{ .sql = fmt.alloc_print(a, $"ALTER TABLE {tq} RENAME COLUMN {quote_ident(a, d, old)} TO {quote_ident(a, d, fm.column)}"), .params = &.{} });
+                stmts.push(.{
+                    .sql = fmt.alloc_print(
+                        a, $"ALTER TABLE {tq} RENAME COLUMN {quote_ident(a, d, old)} TO {quote_ident(a, d, fm.column)}"
+                    ),
+                    .params = &.{}
+                });
             } else {
-                add_column(E, f.name, a, d, tq, fm.nullable or #attr(f, DbDefault) != null, table, fm.column, stmts, diffs);
+                add_column(
+                    E, f.name, a, d, tq, fm.nullable or #attr(f, DbDefault) != null, table, fm.column, stmts, diffs
+                );
             }
         } else {
             add_column(E, f.name, a, d, tq, fm.nullable or #attr(f, DbDefault) != null, table, fm.column, stmts, diffs);
         }
     }
     for c in cols {
-        if (!contains(used.items, c.name) and !has_embed(E)) diffs.push(fmt.alloc_print(a, $"{table}.{c.name}: in the database but not in the entity"));
+        if (!contains(used.items, c.name) and !has_embed(E))
+            diffs.push(fmt.alloc_print(a, $"{table}.{c.name}: in the database but not in the entity"));
     }
 }
 
 // 新列：可空或者有库里默认值的 ADD COLUMN；NOT NULL 又没有默认值的只列出来（表里有行时加不上）
-fn add_column(E: type, comptime name: []const u8, a: mem.Allocator, d: Dialect, tq: []const u8, can_add: bool, table: []const u8, column: []const u8, stmts: *List(Rendered), diffs: *List([]const u8)) void {
+fn add_column(
+    E: type, comptime name: []const u8, a: mem.Allocator, d: Dialect, tq: []const u8, can_add: bool, table: []const u8,
+    column: []const u8, stmts: *List(Rendered), diffs: *List([]const u8)
+) void {
     if (!can_add) {
-        diffs.push(fmt.alloc_print(a, $"{table}.{column}: missing; a NOT NULL column without a default isn't added automatically (make it nullable, give it db_default, or add it by hand)"));
+        diffs.push(fmt.alloc_print(
+            a,
+            $"{table}.{column}: missing; a NOT NULL column without a default isn't added automatically (make it nullable, give it db_default, or add it by hand)"
+        ));
         return;
     }
-    stmts.push(.{ .sql = fmt.alloc_print(a, $"ALTER TABLE {tq} ADD COLUMN {column_def(E, name, a, d)}"), .params = &.{} });
+    stmts.push(.{
+        .sql = fmt.alloc_print(a, $"ALTER TABLE {tq} ADD COLUMN {column_def(E, name, a, d)}"),
+        .params = &.{}
+    });
 }
 
 // 带值对象的实体（展开的列还没比）：不报库里多出来的列

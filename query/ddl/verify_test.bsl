@@ -14,7 +14,12 @@ test "对照：列缺了、可空对不上、多出的列不管、主键不比�
     defer arena.deinit();
     const a = arena.allocator();
     const m = MetaOf(V).get();
-    const ok = [_]DbColumn{ .{ .name = "id", .nullable = true }, .{ .name = "name", .nullable = false }, .{ .name = "birth_year", .nullable = true }, .{ .name = "extra", .nullable = true } };
+    const ok = [_]DbColumn{
+        .{ .name = "id", .nullable = true },
+        .{ .name = "name", .nullable = false },
+        .{ .name = "birth_year", .nullable = true },
+        .{ .name = "extra", .nullable = true }
+    };
     try #expect(compare_columns(a, m, ok[0..]).len == 0);
     const bad = [_]DbColumn{ .{ .name = "id", .nullable = false }, .{ .name = "name", .nullable = true } };
     const issues = compare_columns(a, m, bad[0..]);
