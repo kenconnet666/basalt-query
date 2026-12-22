@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 67 |
+| 待移植 | 64 |
 | 重写 | 32 |
 | 暂缓 | 82 |
 | 不适合 | 21 |
-| 已移植 | 228 |
+| 已移植 | 231 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 111 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 113 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 12 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 10 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -58,8 +58,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 5 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 78 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
-| 核心 | 待移植 | 19 |  |
+| 核心 | 已移植 | 79 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
+| 核心 | 待移植 | 18 |  |
 | 租户 | 已移植 | 5 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 1 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -357,14 +357,14 @@
 | ${name}: save, returnEntity, batch updates and write hooks / updates only the given columns of an existing parent and deletes removed children | 已移植 | 三个库的 exec_test.bsl save（removed = .delete） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / refuses to guess what to do with removed children and unknown navigations | 已移植 | 三个库的 exec_test.bsl save：外键不可空时 removed = .unlink 是编译错误；关系名是枚举，写错是编译错误 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / matches children by a business key and keeps the rest | 已移植 | 三个库的 exec_test.bsl save（.key = "title"、removed = .keep） | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / saves a many-to-one target first and nested children after the parent | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / saves a many-to-one target first and nested children after the parent | 已移植 | tests/exec_test.bsl save_tree：事务里先插公司，再 save 父子、save 下一层 | 嵌套的 include 写成一层一层的 save：每层的类型、选项都看得见 |
 | ${name}: save, returnEntity, batch updates and write hooks / unlinks removed children whose foreign key is nullable | 已移植 | 三个库的 exec_test.bsl save（removed = .unlink） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / rolls the whole save back when a child fails | 已移植 | sqlite / postgres / mysql 的 save | 出错整个回滚 |
 | ${name}: save, returnEntity, batch updates and write hooks / removes a row with the children it owns | 已移植 | 三个库的 exec_test.bsl remove(E, key, &.{.comments}) | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / returns the whole inserted row | 已移植 | 三个库的 exec_test.bsl insert_returning、insert(E).return_entity() | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / updates a batch of entities by primary key | 已移植 | 三个库的 exec_test.bsl update(E).entities(rows) | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / merges a batch of entity updates into one statement per written column set | 已移植 | 三个库的 exec_test.bsl update(E).entities：同一组列合成一条 CASE … WHEN | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: save, returnEntity, batch updates and write hooks / writes only the columns the strategy picks | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: save, returnEntity, batch updates and write hooks / writes only the columns the strategy picks | 已移植 | tests/exec_test.bsl 更新时挑列（not_null / only_null）；插入时空的字段用库里的默认值 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / updates and deletes through many-to-one navigations | 已移植 | 三个库的 exec_test.bsl 按条件改、删的条件里有导航（主键 IN 子查询） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / hands the rows before an update to interceptors that ask for them | 已移植 | 三个库的 exec_test.bsl 拦截器：after_write 拿到改之前的整行 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: save, returnEntity, batch updates and write hooks / notifies afterWrite interceptors after every write | 已移植 | 三个库的 exec_test.bsl 拦截器：after_write | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -925,4 +925,4 @@
 | sqlite: $onUpdate on rows read back / entity(row) 不把读出来的旧值写回去 | 待移植 |  |  |
 | sqlite: $onUpdate on rows read back / entities(rows).batch() 也一样 | 待移植 |  |  |
 | sqlite: $onUpdate on rows read back / set 明确给的值照用 | 待移植 |  |  |
-| sqlite: save with a relation not on the primary key / 父行只给主键时，子项的关联列从库里的行取 | 待移植 |  |  |
+| sqlite: save with a relation not on the primary key / 父行只给主键时，子项的关联列从库里的行取 | 已移植 | tests/exec_test.bsl save_children | 实体是完整的结构体，给不出半行：只给主键的写成 save_children(E, key, .rel, rows)，不动父行 |

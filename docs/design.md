@@ -382,7 +382,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     _ = try db.from(User).where(|u| => u.age < 18).delete();                                       // @SoftDelete 的是标记删除；.hard_delete() 真删
     _ = try db.from(User).all().delete();                                                           // 没写 where 要加 all()，不然报 no_where_condition
 
-其他：`db.save(P, parent, .rel, children, .{})` / `db.remove(E, key, &.{.rel})`（聚合；字段名、关系名都是枚举：`query.Field(E)`、`query.RelName(App, E)`，写错是编译错误）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
+其他：`db.save(P, parent, .rel, children, .{})` / `db.save_children(P, key, .rel, children, .{})`（只给父行的主键、不动父行；关联列不是主键时从库里那行取）/ `db.remove(E, key, &.{.rel})`（聚合；字段名、关系名都是枚举：`query.Field(E)`、`query.RelName(App, E)`，写错是编译错误）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
 `db.create_table(E)` / `db.drop_table(E)`、`db.begin(.{})`（事务：`tx.session` 是带着事务的会话）。
 
 类型钩子（用户自己的类型当列用）：类型里写 `pub const DbType = i64;`（库里存什么）、`pub fn to_db(self) DbType`、`pub fn from_db(x: DbType) Self`（或 `!Self`）。

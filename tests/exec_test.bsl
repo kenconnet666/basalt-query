@@ -2390,3 +2390,79 @@ pub const App = query.Schema(.{ PgDoc, DdNote, MfNum, TpDept, JtUser, JtPost, Au
     .MmRole = .{ .users = query.many_to_many(MmUser, .{ .through = MmUserRole, .through_from = .role_id, .through_to = .user_id }) },
     .MmMember = .{ .notes = query.many(MmNote, .{ .from = query.keys(.tenant_id, .id), .to = query.keys(.tenant_id, .member_id) }) },
 });
+
+// 关系接在非主键的列上：书按作者名字挂
+const KnAuthor = query.Entity(query.table("kn_authors").fields(.{ .id = col.bigint().pk().auto(), .name = col.text().length(40) }));
+
+const KnBook = query.Entity(query.table("kn_books").fields(.{ .id = col.bigint().pk().auto(), .author_name = col.text().length(40), .title = col.text().length(40) }));
+
+const KnApp = query.Schema(.{ .KnAuthor = KnAuthor, .KnBook = KnBook }, .{ .KnAuthor = .{ .books = query.many(KnBook, .{ .from = .name, .to = .author_name }) } });
+
+fn case_46(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = D.session(KnApp, a, &conn, .{});
+    db.drop_table(KnBook) catch {};
+    db.drop_table(KnAuthor) catch {};
+    try db.create_table(KnAuthor);
+    try db.create_table(KnBook);
+    _ = try db.insert(KnAuthor).values(&.{ .{ .id = 0, .name = "jia" }, .{ .id = 0, .name = "yi" } }).execute();
+    _ = try db.insert(KnBook).values(&.{ .{ .id = 0, .author_name = "jia", .title = "old" }, .{ .id = 0, .author_name = "yi", .title = "other" } }).execute();
+    const id = (try db.from(KnAuthor).where(|x| => x.name == "jia").select(|x| => x.id).first()).!;
+    // 只给主键：author_name 从库里那行取；留着原来的
+    const made = try db.save_children(KnAuthor, id, .books, &.{.{ .id = 0, .author_name = "", .title = "new" }}, .{});
+    try #expect(made.len == 1 and made[0].id != 0 and made[0].author_name == "jia");
+    const titles = try db.from(KnBook).where(|b| => b.author_name == "jia").order_by(|b| => b.id).select(|b| => b.title).to_list();
+    try #expect(titles.len == 2 and titles[0] == "old" and titles[1] == "new" and try db.from(KnBook).count() == 3);
+    // 按业务键对上、列表里没有的删掉；别的作者的书不动
+    _ = try db.save_children(KnAuthor, id, .books, &.{.{ .id = 0, .author_name = "", .title = "new" }}, .{ .key = "title", .removed = .delete });
+    try #expect(try db.from(KnBook).where(|b| => b.author_name == "jia").count() == 1 and try db.from(KnBook).count() == 2);
+    if (db.save_children(KnAuthor, id + 1000, .books, &.{}, .{ .removed = .delete })) |_| try #expect(false) else |e| try #expect(e == error.no_rows);
+    try #expect(try db.from(KnBook).count() == 2);
+    try db.drop_table(KnBook);
+    try db.drop_table(KnAuthor);
+}
+
+test "save_children：只给父行的主键，关联列从库里的行取；不动父行、别的父行的子行" for d in dbs {
+    switch (d) {
+        .sqlite => try case_46(Sqlite),
+        .postgres => try case_46(Postgres),
+        .mysql => try case_46(Mysql),
+    }
+}
+
+const NpUser = query.Entity(query.table("np_users").fields(.{ .id = col.bigint().pk().auto(), .name = col.text().length(40), .age = col.int().nullable(), .city = col.text().length(40).nullable() }));
+
+fn case_47(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = D.session(App, a, &conn, .{});
+    db.drop_table(NpUser) catch {};
+    try db.create_table(NpUser);
+    const one = try db.insert(NpUser).value(.{ .id = 0, .name = "alice", .age = 20, .city = "oslo" }).return_entity();
+    // only_null：只清空是 null 的，name 不动
+    try #expect(try db.update(NpUser).entity(.{ .id = one.id, .name = "ignored", .age = null, .city = "ignored" }).only_null().execute() == 1);
+    const x = try db.find_or_error(NpUser, one.id);
+    try #expect(x.name == "alice" and x.age == null and x.city.! == "oslo");
+    // not_null：打补丁，null 的不动
+    try #expect(try db.update(NpUser).entity(.{ .id = one.id, .name = "bob", .age = 7, .city = null }).not_null().execute() == 1);
+    const y = try db.find_or_error(NpUser, one.id);
+    try #expect(y.name == "bob" and y.age.! == 7 and y.city.! == "oslo");
+    // 没有要写的：不发语句
+    try #expect(try db.update(NpUser).entity(y).only_null().execute() == 0);
+    try db.drop_table(NpUser);
+}
+
+test "更新时挑列：not_null 只写不空的、only_null 只清空是 null 的，都没有就不发语句" for d in dbs {
+    switch (d) {
+        .sqlite => try case_47(Sqlite),
+        .postgres => try case_47(Postgres),
+        .mysql => try case_47(Mysql),
+    }
+}

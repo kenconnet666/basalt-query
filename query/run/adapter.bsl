@@ -22,7 +22,7 @@ import ..model.entity.{Field, tag_names};
 import .tree.{TreeNode, build_tree};
 import .table_request.{TableRequest, TableOptions, TablePage, Columns, plan_table};
 import ..funcs.text.{StrMethods};
-import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
+import .write.{fields_by_null, delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
 import .nested.{fetch_nested};
 import ..sql.plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
 import ..sql.translate.{hook_of, enc_ad, Tree};
@@ -322,7 +322,6 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 fn save_named(self: *const Session, P: type, parent: P, comptime rel: []const u8, children: []const RelTarget(Sch, P, rel), comptime opts: SaveOptions) !Saved(P, RelTarget(Sch, P, rel)) {
-                    const a = self.a;
                     if (self.hooks == null) {
                         var tx = try self.begin(.{});
                         defer tx.rollback();
@@ -330,6 +329,35 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         try tx.commit();
                         return r;
                     }
+                    const ppk = comptime pk_field(P);
+                    // 父行
+                    var p = parent;
+                    var is_new = false;
+                    if (#type_kind(#TypeOf(#field(p, ppk))) == .int) is_new = #field(p, ppk) == 0;
+                    if (is_new) {
+                        p = try self.insert_entity(P, p, .{});
+                    } else if (try self.update_row(P, p, .{}, false) == 0) {
+                        _ = try self.insert_rows(P, &.{p}, .{});
+                    }
+                    return .{ .parent = p, .children = try self.sync_children(P, p, rel, children, opts) };
+                }
+
+                /// 只存子行、不动父行（save 的后一半）：父行按主键 key 从库里读（没有是 no_rows），子行的外键写成它的键——关系的 from 不是主键时取那一列的值；
+                /// 对上、插、删的规矩同 save
+                pub fn save_children(self: *const Session, P: type, key: KeyOf(P), comptime which: RelName(Sch, P), children: []const RelTarget(Sch, P, #tag_name(which)), comptime opts: SaveOptions) ![]RelTarget(Sch, P, #tag_name(which)) {
+                    if (self.hooks == null) {
+                        var tx = try self.begin(.{});
+                        defer tx.rollback();
+                        const r = try tx.session.save_children(P, key, which, children, opts);
+                        try tx.commit();
+                        return r;
+                    }
+                    return try self.sync_children(P, try self.find_or_error(P, key), #tag_name(which), children, opts);
+                }
+
+                // 父行 parent 在 rel 上的子行改成 children（在事务里调）
+                fn sync_children(self: *const Session, P: type, parent: P, comptime rel: []const u8, children: []const RelTarget(Sch, P, rel), comptime opts: SaveOptions) ![]RelTarget(Sch, P, rel) {
+                    const a = self.a;
                     const Child = RelTarget(Sch, P, rel);
                     comptime {
                         if (rel_of(Sch, P, rel).kind != .has_many) #compile_error("save: the relation must be has_many");
@@ -342,16 +370,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const pkey = comptime if (rel_of(Sch, P, rel).from.len == 1) rel_of(Sch, P, rel).from[0] else ppk;
                     const cpk = comptime pk_field(Child);
                     const key = comptime if (opts.key.len != 0) opts.key else cpk;
-                    // 父行
-                    var p = parent;
-                    var is_new = false;
-                    if (#type_kind(#TypeOf(#field(p, ppk))) == .int) is_new = #field(p, ppk) == 0;
-                    if (is_new) {
-                        p = try self.insert_entity(P, p, .{});
-                    } else if (try self.update_row(P, p, .{}, false) == 0) {
-                        _ = try self.insert_rows(P, &.{p}, .{});
-                    }
-                    const parent_key = #field(p, pkey);
+                    const parent_key = #field(parent, pkey);
                     // 库里已有的子行
                     const w = try self.wctx(a, .{});
                     const cmeta = MetaOf(Child).get();
@@ -389,7 +408,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             .unlink => _ = (try self.exec(w, try unlink_stmt(Child, a, d, fk, e, w))).affected,
                         }
                     }
-                    return .{ .parent = p, .children = out.to_owned_slice() };
+                    return out.to_owned_slice();
                 }
 
                 /// 删一行和它拥有的子行（对照 easy-query 的 remove(E, key, { include })）：owned 里列的一对多关系的子行先按外键删
@@ -1058,6 +1077,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         toggle: Toggle = .{},
                         expect: ?u64 = null,
                         picked: ?[]const []const u8 = null, // changes 算出来的、变了的字段（运行时的）
+                        nulls: ?bool = null, // not_null / only_null：只写不空的（false）、只写空的（true）
 
                         /// 只改 before 到 after 之间变了的字段（对照 easy-query 的 changes(before, after)）：没变的不发语句（改了 0 行）；
                         /// 有 @Version 的按 before 的版本定位、写下一个版本（before 旧了改不到，配 expect_rows(1) 报错）；主键变了报 primary_key_changed
@@ -1092,6 +1112,26 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// 只改这几个字段（别的列不动；字段名编译期核对）
                         pub fn only(self: Update(E, fields), comptime names: []const Field(E)) Update(E, comptime tag_names(names)) {
                             return .{ .s = self.s, .rows = self.rows, .ignore_ver = self.ignore_ver, .toggle = self.toggle, .expect = self.expect };
+                        }
+
+                        /// 只改这一行里不是 null 的字段（对照 easy-query-ts 的 columns: 'notNull'：打补丁，没给的不动）；每行各看各的
+                        pub fn not_null(self: Update(E, fields)) Update(E, fields) {
+                            comptime {
+                                if (fields.len != 0) #compile_error("not_null: the written fields are picked from each row; drop only(…)");
+                            }
+                            var x = self;
+                            x.nulls = false;
+                            return x;
+                        }
+
+                        /// 只把这一行里是 null 的字段清空（columns: 'null'）
+                        pub fn only_null(self: Update(E, fields)) Update(E, fields) {
+                            comptime {
+                                if (fields.len != 0) #compile_error("only_null: the written fields are picked from each row; drop only(…)");
+                            }
+                            var x = self;
+                            x.nulls = true;
+                            return x;
                         }
 
                         /// 不管 @Version：不带版本条件、版本列不动（管理员强改、数据修复）
@@ -1131,6 +1171,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             if (self.picked) |names| { // changes：只改变了的；没变的不发语句
                                 if (names.len != 0) {
                                     for r in self.rows { n += try self.s.update_picked(E, r, names, self.toggle); }
+                                }
+                            } else if (self.nulls) |want| {
+                                for r in self.rows {
+                                    const names = fields_by_null(E, self.s.a, r, want);
+                                    if (names.len != 0) n += try self.s.update_picked(E, r, names, self.toggle);
                                 }
                             } else if (comptime fields.len != 0) {
                                 for r in self.rows { n += try self.s.update_fields(E, r, fields, self.toggle); }

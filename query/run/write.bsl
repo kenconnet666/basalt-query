@@ -445,6 +445,20 @@ pub fn changed_fields(E: type, a: mem.Allocator, before: E, after: E) ![]const [
     return out.to_owned_slice();
 }
 
+/// 这一行里空的（nulls）或者不空的字段（对照 easy-query-ts 的 columns: 'null' / 'notNull'）；主键和写不了的（@Auto、@InsertOnly、@Generated）、
+/// 自己会写的（@Version、@OnUpdate）不算
+pub fn fields_by_null(E: type, a: mem.Allocator, row: E, nulls: bool) []const []const u8 {
+    var out = List([]const u8).init(a);
+    const pk = MetaOf(E).get().pk;
+    for f in #fields(E) {
+        if (#attr(f, Auto) != null or #attr(f, InsertOnly) != null or #attr(f, Generated) != null or #attr(f, Version) != null or #attr(f, OnUpdate) != null) continue;
+        var is_null = false;
+        if (#type_kind(f.type) == .optional) is_null = #field(row, f.name) == null;
+        if (is_null == nulls and !pk.contains(f.name)) out.push(f.name);
+    }
+    return out.to_owned_slice();
+}
+
 // 按值相等：文本、切片逐个元素；结构体逐个字段；可空的都空或者都有且相等
 fn deep_eq(T: type, x: T, y: T) bool {
     switch (#type_kind(T)) {
