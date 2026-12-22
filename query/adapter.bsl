@@ -615,6 +615,32 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return expected(self.expect, n);
                         }
 
+                        // ---- 存下来的查询接着写链（const q = db.from(Post).where(…); q.where(…)）：编译器看到 Entity 和 run_query，把它当派生表
+
+                        pub const Entity = Q.Entity;
+                        pub const Row = Q.Row;
+                        pub const Schema = Q.Schema;
+
+                        pub fn meta() *const Meta {
+                            return Q.meta();
+                        }
+
+                        pub fn param(self: Bound(Q), v: $T) Value {
+                            return self.q.param(v);
+                        }
+
+                        pub fn rel(self: Bound(Q), comptime name: []const u8) Src(Q.Schema, RelTarget(Q.Schema, Q.Row, name), false, &.{}) {
+                            return self.q.rel(name);
+                        }
+
+                        pub fn grouped_by(self: Bound(Q), f: Fn(Entity) $K) Grouped(GroupSrc(Q.Schema, Q.Row, K)) {
+                            return .{ .s = self.s, .src = self.q.grouped_by(f) };
+                        }
+
+                        pub fn run_query(self: Bound(Q), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(Q.Schema, R, Q.Row)) {
+                            return .{ .s = self.s, .q = self.q.run_query(tree, params, f, subs) };
+                        }
+
                         // ---- 运行时的修饰（转给查询值；子句由编译器拼好了，这些接在后面）
                         fn with_q(self: Bound(Q), q: Q) Bound(Q) {
                             var b = self;

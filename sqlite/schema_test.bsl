@@ -1245,3 +1245,34 @@ test "插入时库里的默认值生效（对照 inserts rows grouped by the col
     try #expect(again.title == "e2" and again.state.! == "draft" and again.score.! == 3);
     try db.drop_table(DvRow);
 }
+
+test "存下来的会话查询接着写链：条件、投影、导航、修饰、写都行，存的那条不变；嵌套投影的链不当派生表" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    const shown = db.from(Post).where(|p| => p.published); // a1、b1
+    try #expect(try shown.count() == 2);
+    const more = try shown.where(|p| => p.title.starts_with("b")).to_list();
+    try #expect(more.len == 1 and more[0].title == "b1");
+    const who = try shown.where(|p| => p.author.company.name == "acme").select(|p| => .{ .title = p.title, .who = p.author.name }).to_list();
+    try #expect(who.len == 1 and who[0].title == "a1" and who[0].who.! == "ada");
+    const last = shown.order_by_desc(|p| => p.id).take(1);
+    try #expect((try last.to_list()).len == 1 and (try last.first()).!.title == "b1");
+    try #expect(try shown.count() == 2 and (try shown.to_list()).len == 2); // 存的那条没变
+    // 先取前两条再筛：take 在里面那层
+    const two = db.from(Post).order_by(|p| => p.id).take(2);
+    try #expect((try two.where(|p| => p.title.starts_with("b")).to_list()).len == 0);
+    const per = try two.group_by(|p| => p.user_id).select(|g| => .{ .who = g.key, .n = g.count() }).to_list();
+    try #expect(per.len == 1 and per[0].who == 1 and per[0].n == 2);
+    // 投影过的：按投影的字段接着筛
+    const slim = db.from(User).select(|u| => .{ .id = u.id, .nick = u.name });
+    try #expect((try slim.where(|x| => x.nick == "ada").to_list()).len == 1 and (try slim.to_list()).len == 2);
+    const nested = db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .titles = u.posts.select(|p| => p.title) });
+    const rows = try nested.to_list();
+    try #expect(rows.len == 2 and rows[0].titles.items.len == 2 and rows[1].titles.items.len == 1);
+    try #expect((try nested.take(1).to_list()).len == 1 and (try nested.where_key(2).to_list())[0].name == "bob");
+}

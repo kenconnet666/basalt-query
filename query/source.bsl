@@ -301,6 +301,12 @@ pub fn Query(G: type, R: type, E: type) type {
             return .{ .q = self };
         }
 
+        /// 结果行是实体时（整行的查询）沿它的关系导航：给 lambda 里的字段推类型
+        pub fn rel(self: Query(G, R, E), comptime name: []const u8) Src(G, RelTarget(G, R, name), false, &.{}) {
+            _ = self;
+            return .{};
+        }
+
         /// from t in (查询) group …：分组的源是这条查询（派生表）
         pub fn grouped_by(self: Query(G, R, E), f: Fn(R) $K2) GroupSrc(G, R, K2) {
             _ = f;
