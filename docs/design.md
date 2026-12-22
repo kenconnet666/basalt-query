@@ -343,6 +343,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     //   first / first_or_error / single / count / any / sum / min / max / avg / count_distinct / page(i, n) / to_map(.id) / stream / explain / to_sql
     //   运行时的修饰接在后面：take(n) / skip(n) / distinct_rows() / with_deleted() / no_interceptor("tenant") / for_update()
     const pairs = try db.from(User).join(db.from(Post), |u, p| => u.id == p.user_id).where(|u, p| => p.published).select(|u, p| => .{ u.name, p.title }).to_list();
+    //   连接的条件不限一个相等：left_join(db.from(Post), |u, p| => u.id == p.user_id and p.published)（整个进 ON；要用连进来的表自己的导航就先再连一次）
     const by = try db.from(User).group_by(|u| => u.dept).select(|g| => .{ .dept = g.key, .n = g.count(), .oldest = g.max(|x| => x.age) }).to_list();
     //   组里的聚合：g.count()、g.count(|x| => 条件)（COUNT(CASE WHEN … THEN 1 END)）、g.count_distinct(|x| => 值)、sum / min / max / avg / join_text；
     //   group_by(…).count() 是有几组（分组的查询当派生表再数）；查询里的 if (c) a else b 是 CASE

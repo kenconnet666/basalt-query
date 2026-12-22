@@ -1262,7 +1262,11 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     for jt in tree.joins {
         const m = tree.vars[jt.var_ as usize].meta();
         const hook = hook_skipping(a, m, alias_name(a, jt.var_ as usize), tree.vars[jt.var_ as usize].skip);
+        const nav_at = t.seen.items.len;
         const on = try t.expr(jt.on);
+        for s in t.seen.items[nav_at..] { // 连进来的表自己的导航：要先有它才能连，写不进它的 ON
+            if (s.base == alias_name(a, jt.var_ as usize)) return error.unsupported_navigation;
+        }
         if (jt.kind == .right) kept = and_live(a, kept, hook);
         t.joins.push(.{
             .kind = jt.kind,

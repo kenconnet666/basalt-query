@@ -318,6 +318,58 @@ fn combined(db: *const $S) !void {
     try #expect(users.len >= 1 and users[0].id == "u1");
 }
 
+// QueryTest22：同一个关系上几个条件不同的聚合，条件、排序、选出来的一起用；聚合里转成数、去重、套聚合；连接的条件里也能用
+fn many_groups(db: *const $S) !void {
+    const rows = try db.from(User)
+        .where(|u| => u.cards.where(|c| => c.kind == "储蓄卡").sum(|c| => c.code as i32) > 500
+            and u.cards.group_join().sum(|c| => if (c.kind == "信用卡") c.code as i32 else 0) > 300)
+        .order_by(|u| => u.cards.where(|c| => c.kind == "储蓄卡").sum(|c| => c.code as i32))
+        .then_by_desc(|u| => u.cards.where(|c| => c.kind == "储蓄卡").max(|c| => c.code))
+        .select(|u| => .{ .id = u.id, .sum = u.cards.where(|c| => c.kind == "储蓄卡").sum(|c| => c.code as i32),
+            .min = u.cards.where(|c| => c.kind == "储蓄卡").min(|c| => c.code),
+            .kinds = u.cards.count_distinct(|c| => c.kind),
+            .banks = u.cards.where(|c| => c.kind == "储蓄卡").count_distinct(|c| => c.bank.id),
+            .any = u.cards.any(), .none = !u.cards.where(|c| => c.kind == "购物卡").any() }).to_list();
+    try #expect(rows.len == 2
+        and rows[0].id == "u1"
+        and rows[0].sum.! == 579
+        and rows[0].min.! == "123"
+        and rows[0].kinds == 2
+        and rows[0].banks == 2);
+    try #expect(rows[1].sum.! == 654 and rows[1].banks == 1 and rows[1].any and rows[1].none);
+    // testManyGroup15、16：从卡走到用户，再数他的卡；连进来的那张表的关系
+    const back = try db.from(Card).where(|c| => c.user.cards.where(|x| => x.kind == "储蓄卡").count() == 1).to_list();
+    try #expect(back.len == 2);
+    const of_joined = try db.from(Bank).join(db.from(User), |b, u| => b.id == "1" and u.age > 0)
+        .where(|b, u| => u.cards.where(|c| => c.code.contains("2")).max(|c| => c.code) == "321")
+        .select(|b, u| => u.id)
+        .to_list();
+    try #expect(of_joined.len == 1 and of_joined[0] == "u2");
+    // testManyGroup13：连接的条件里用左边那张表的关系
+    const named = try db.from(User)
+        .left_join(db.from(Bank), |u, b| => u.cards.max(|c| => c.bank.name) == b.name and b.id != "3")
+        .order_by(|u, b| => u.id).select(|u, b| => .{ .id = u.id, .bank = b.name }).to_list();
+    try #expect(named.len == 3 and named[0].bank != null and named[2].bank == null);
+    // testOrderCountDistinct…：聚合里面再套一个子查询的聚合
+    const deep = try db.from(User)
+        .order_by_desc(|u| => u.cards.where(|c| => c.kind == "储蓄卡")
+            .sum(|c| => c.bank.cards.count_distinct(|x| => x.uid)))
+        .then_by(|u| => u.id)
+        .select(|u| => .{
+            .id = u.id,
+            .n = u.cards.where(|c| => c.kind == "储蓄卡").sum(|c| => c.bank.cards.count_distinct(|x| => x.uid))
+        })
+        .to_list();
+    var by_id = [_]?i64{ null, null, null };
+    for r in deep { by_id[(r.id[1] - '1') as usize] = if (r.n) |n| n as i64 else null; }
+    try #expect(by_id[0].! == 4 and by_id[1].! == 2 and by_id[2] == null);
+    const either = try db.from(User)
+        .where(|u| => u.cards.count() == 1
+            or u.cards.where(|c| => c.kind == "储蓄卡").count_distinct(|c| => c.bank_id) == 2)
+        .to_list();
+    try #expect(ids(either) == 1);
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -334,6 +386,7 @@ fn run_all(D: type) !void {
     try nested(&db, a);
     try grouped(&db);
     try through(&db);
+    try many_groups(&db);
     try combined(&db);
 }
 

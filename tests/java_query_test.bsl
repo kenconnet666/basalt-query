@@ -1500,6 +1500,190 @@ fn query_test7(db: *const $S) !void {
 }
 
 // 一个库上建一次数据、依次跑完（几条测试并行跑会抢同一批表）
+// QueryTest12：排序的几种写法、连接后选整行、聚合和算式、条件表达式、子查询拼成一段再找、软删除只对一张表关
+fn query_test12(db: *const $S, a: mem.Allocator) !void {
+    // orderTest1、testAny1：几个键、按格式写出来的日期、空值排最后
+    const byday = try db.from(Topic)
+        .order_by_desc(|t| => dates.format(a, t.create_time, "yyyy-MM"))
+        .then_by(|t| => t.stars)
+        .to_list();
+    try #expect(byday.len == 100 and byday[0].stars == 191 and byday[99].stars == 130);
+    const nulls_last = try db.from(Topic)
+        .order_by(|t| => t.title == null)
+        .then_by(|t| => t.title)
+        .then_by_desc(|t| => t.create_time)
+        .to_list();
+    try #expect(nulls_last[0].id == "0"
+        and try db.from(Topic).where(|t| => t.title == "标题1").order_by(|t| => t.id).any());
+    const picked = [_][]const u8{ "11", "88" };
+    // testJoinSelect、testMap1、testMap2：选左边整行、右边整行（没配上是 null）、整行再带一列
+    const right = try db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id and b.star < 50)
+        .where(|t, b| => t.id in picked[0..])
+        .order_by(|t, b| => t.id).select(|t, b| => b).to_list();
+    try #expect(right.len == 2 and right[0].!.title == "title11" and right[1] == null);
+    const left = try db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .where(|t, b| => t.id == "11")
+        .select(|t, b| => t)
+        .to_list();
+    try #expect(left.len == 1 and left[0].title.! == "标题11");
+    const wide = try db.from(Blog).left_join(db.from(Topic), |b, t| => b.id == t.id).where(|b, t| => b.id == "7")
+        .select(|b, t| => .{ .blog = b, .xx = t.create_time }).to_list();
+    try #expect(wide[0].blog.star == 7 and wide[0].xx.!.to_unix() == plus_days(7).to_unix());
+    // testDraft21：连一条分组的查询，键是子串，拼起来的一列
+    const heads = db.from(Blog)
+        .group_by(|b| => (b.content ?? "")[0..8])
+        .select(|g| => .{ .head = g.key, .ids = g.join_text(|b| => b.id, ",") });
+    const with_heads = try db.from(Blog)
+        .left_join(heads, |b, h| => b.content == h.head)
+        .where(|b, h| => h.head != null)
+        .select(|b, h| => .{ b.id, h.ids })
+        .to_list();
+    try #expect(with_heads.len == 10); // content0 … content9 正好八个字
+    // testOr26、testNum1 … testNum6
+    try #expect((try db.from(Blog).where(|b| => b.id == "50" or b.create_time <= plus_days(3)).to_list()).len == 5);
+    const zero = try db.from(Blog)
+        .group_by(|b| => b.deleted)
+        .select(|g| => .{ .d = (g.sum(|b| => b.score) ?? 0) - (g.sum(|b| => b.score) ?? 0), .n = g.count() })
+        .to_list();
+    try #expect(zero.len == 1 and zero[0].n == 100 and zero[0].d == 0);
+    const math = try db.from(Blog)
+        .where(|b| => #floor(b.score) == 1)
+        .order_by(|b| => b.star)
+        .select(|b| => b.star as d128 * b.score + b.score)
+        .to_list();
+    try #expect(math.len == 100 and #abs(math[2] - 3.6) < 0.001 and #abs(math[99] - 120) < 0.001); // SQLite 没有十进制
+    // testNum7、testNum8、testOrSub1：标题在不在子查询拼出来的那一段里
+    const posts = db.from(Blog);
+    const listed = try db.from(Blog)
+        .where(|b| => text.csv_has(posts.where(|x| => x.star < 3).join_text(|x| => x.title, ","), b.title)
+            or b.score > 5)
+        .to_list();
+    try #expect(listed.len == 3);
+    // testSelectPropTypeColumn1 … 12：CASE 当值、当条件，聚合里的 CASE
+    const cases = try db.from(Blog).group_by(|b| => b.status).order_by(|g| => g.key).select(|g| => .{
+        .status = g.key,
+        .even = g.sum(|b| => if (b.is_top) 1 as i64 else 0),
+        .low = g.min(|b| => if (b.score == 1) 1 as i32 else 0)
+    }).to_list();
+    try #expect(cases.len == 2 and cases[0].even.! == 17 and cases[1].even.! == 33 and cases[0].low.! == 0);
+    const same = try db.from(Blog)
+        .where(|b| => (b.url ?? "yy") == (if (b.title == b.id or b.title.contains("e12")) b.url ?? "xx" else "2"))
+        .select(|b| => .{ .id = b.id, .v = if (b.id == "12") b.score else b.order }).to_list();
+    try #expect(same.len == 1 and same[0].id == "12" and same[0].v == 1.2);
+    const middle = try db.from(Blog).where(|b| => b.title[1..3] == "it").count();
+    try #expect(middle == 100);
+    // testDoc18 … 20：拼起来再找
+    try #expect(try db.from(Blog).where(|b| => fmt.alloc_print(a, $",{b.id},").contains(",2,")).count() == 1);
+    // testDoc15：连接的条件里有常量、有 or
+    const some = try db.from(Blog)
+        .join(
+            db.from(Topic),
+            |b, t| => b.id == "12" and b.id == t.id and (b.title.contains("123") or t.title.contains("12"))
+        )
+        .where(|b, t| => b.title.contains("12")).to_list();
+    try #expect(some.len == 1);
+    // testLogicDeleteRecentlyTable、testDoc12、testDoc13：只有一边看得见删掉的
+    _ = try db.from(Blog).where_key("5").delete();
+    const seen = db.from(Blog).skipping("softDelete"); // 只关这张表的；with_deleted() 是整条查询
+    const mixed = try seen.left_join(db.from(Blog), |x, y| => x.id == y.id)
+        .where(|x, y| => x.id == "5")
+        .select(|x, y| => .{ .own = x.id, .other = y.id })
+        .to_list();
+    try #expect(mixed.len == 1 and mixed[0].other == null);
+    try #expect(try db.from(Blog).where(|b| => b.id in seen.select(|x| => x.id)).count() == 99);
+    try #expect(try seen.where(|b| => b.id in posts.select(|x| => x.id)).count() == 99);
+    _ = try db.from(Blog).with_deleted().where(|b| => b.id == "5").set(.{ .deleted = false });
+}
+
+// QueryTest18：默认值、去重以后分页和数数、窗口函数的结果再筛、按范围（一头是空的那一截折掉）、流式一批批读、连自己做累计
+fn query_test18(db: *const $S, a: mem.Allocator) !void {
+    // test1_0 … test2、test9、test10
+    try #expect((try db.from(Topic).where(|t| => t.stars < 0).first()) == null);
+    const formatted = try db.from(Topic).where(|t| => dates.format(a, t.create_time, "yyyy/MM/dd") == "2020/01/03")
+        .select(|t| => .{
+            .title = fmt.alloc_print(a, $"{t.stars}"),
+            .alias = t.title ?? "",
+            .again = t.stars as []const u8,
+            .n = t.id as i32
+        })
+        .to_list();
+    try #expect(formatted.len == 1
+        and formatted[0].title == "102"
+        and formatted[0].again == "102"
+        and formatted[0].n == 2
+        and formatted[0].alias == "标题2");
+    // test14 … test18、textDistinct、testCount：去重以后分页、数
+    const page = try db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .select(|t, b| => .{ t.id, t.stars, b.create_time })
+        .distinct_rows()
+        .page(1, 2);
+    try #expect(page.total == 100 and page.rows.len == 2);
+    const parity = try db.from(Blog).select(|b| => b.status).distinct_rows().page(1, 5);
+    try #expect(parity.total == 2
+        and parity.rows.len == 2
+        and try db.from(Blog).select(|b| => b.id).distinct_rows().count() == 100);
+    try #expect(try db.from(Blog).select(|b| => b.id).distinct_rows().any());
+    // testPartitionBy1：窗口函数和整行一起选出来，再按它筛
+    const ranked = db.from(Blog)
+        .select(|b| => .{
+            .id = b.id,
+            .star = b.star,
+            .rn = win.row_number(win.over().partition_by(b.status).order_by_desc(b.star))
+        });
+    const tops = try ranked.where(|r| => r.star > 1 and r.rn == 1).order_by(|r| => r.star).to_list();
+    try #expect(tops.len == 2 and tops[0].star == 98 and tops[1].star == 99);
+    // test125：按一列加小时
+    try #expect(try db.from(Blog).where(|b| => b.create_time.add_hours(b.star) > plus_days(98)).count() == 5);
+    try #expect(try db.from(Blog).where(|b| => b.star == 4 and b.title[1..b.title.len] == "itle4").count() == 1);
+    // test1111、Sum、Sum1：连接以后分组；连自己，比它晚的加起来
+    const later = try db.from(Blog)
+        .left_join(db.from(Blog), |x, y| => x.create_time < y.create_time)
+        .where(|x, y| => x.star >= 97)
+        .group_by(|x, y| => dates.format(a, x.create_time, "yyyyMMdd")).order_by(|g| => g.key)
+        .select(|g| => .{ .day = g.key, .total = g.sum(|x, y| => y.star), .n = g.count(|x, y| => y.id != "") })
+        .to_list();
+    try #expect(later.len == 3
+        and later[0].total.! == 197
+        and later[1].total.! == 99
+        and later[2].total == null
+        and later[2].n == 0);
+    // rangeTest1 … rangeTest3：哪一头是 null 哪一头就不管
+    const cases = [_][3]?i64{ .{ 10, 20, 11 }, .{ null, 20, 21 }, .{ 10, null, 90 }, .{ null, null, 100 } };
+    for x in cases {
+        const lo = if (x[0]) |d| plus_days(d as usize) else null;
+        const hi = if (x[1]) |d| plus_days(d as usize) else null;
+        const n = try db.from(Blog)
+            .where(|b| => (lo == null or b.create_time >= lo.!) and (hi == null or b.create_time <= hi.!))
+            .count();
+        try #expect(n == x[2].!);
+        try #expect(try db.from(Blog)
+            .where(|b| => (lo == null or (b.publish_time ?? b.create_time) > lo.!)
+                and (hi == null or (b.publish_time ?? b.create_time) < hi.!))
+            .count()
+            == n - (if (lo != null) 1 else 0) - (if (hi != null) 1 else 0));
+    }
+    // testChunk1 … 3、testStreamChunk1：游标一行行读，自己攒成一批
+    var st = try db.from(Blog).order_by(|b| => b.create_time).then_by(|b| => b.id).stream();
+    defer st.deinit();
+    var seen: usize = 0;
+    while (try st.next()) |b| {
+        try #expect(b.star == seen as i32);
+        seen += 1;
+    }
+    try #expect(seen == 100);
+    // testUpdate：SET 里的 CASE；test1xa：求和的默认值
+    try #expect(try db.from(Topic)
+        .where(|t| => t.id == "3")
+        .select(|t| => .{ .stars = if (t.stars - 200 < 0) 0 else t.stars - 200 })
+        .update() == 1);
+    try #expect((try db.find(Topic, "3")).!.stars == 0
+        and ((try db.from(Topic).where(|t| => t.stars < 0).select(|t| => t.stars).sum()) ?? 0) == 0);
+    _ = try db.from(Topic).where(|t| => t.id == "3").set(.{ .stars = 103 as i32 });
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -1529,6 +1713,8 @@ fn run_all(D: type) !void {
     try query_test4(&db, a);
     try query_test_rest(&db, a);
     try query_test7(&db);
+    try query_test12(&db, a);
+    try query_test18(&db, a);
     try updates(&db, a);
     try updates_matching(&db, a);
     try deletes(&db, a);
