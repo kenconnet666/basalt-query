@@ -155,14 +155,18 @@ fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
 
 const InsertRows = struct { columns: []const []const u8, names: []const []const u8, rows: []const []const Expr };
 
-// 几行的值 → INSERT 的列和值：列按第一行的顺序（拦截器补的列也在里面），后面的行按名字取，没有的写 NULL
+// 几行的值 → INSERT 的列和值：列按第一行的顺序（拦截器补的列也在里面），后面的行按名字取，没有的写 NULL；
+// 列在库里有默认值（db_default）而值是 null 的，用库里的默认值（要真的存 NULL：插入以后再改）
 fn insert_rows(a: mem.Allocator, meta: *const Meta, vs: []const Values) !InsertRows {
     var columns = List([]const u8).init(a);
     for n in vs[0].names.items { columns.push((meta.field(n) ?? return error.no_such_field).column); }
     var out = List([]const Expr).init(a);
     for v in vs {
         var vals = List(Expr).init(a);
-        for n in vs[0].names.items { vals.push(.{ .value = v.get(n) ?? .null_ }); }
+        for n in vs[0].names.items {
+            const x = v.get(n) ?? .null_;
+            vals.push(if (x == .null_ and (meta.field(n) ?? return error.no_such_field).db_default) .db_default else .{ .value = x });
+        }
         out.push(vals.to_owned_slice());
     }
     return .{ .columns = columns.to_owned_slice(), .names = vs[0].names.items, .rows = out.to_owned_slice() };

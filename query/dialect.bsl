@@ -61,6 +61,8 @@ pub const Dialect = struct {
     indexes_sql: []const u8 = "select name from sqlite_master where type = 'index' and tbl_name = ?",
     /// 外键：每行 外键的编号（同一条的列挨着、按先后）、列、被引用的表
     foreign_keys_sql: []const u8 = "select cast(id as text), \"from\", \"table\" from pragma_foreign_key_list(?) order by id, seq",
+    /// INSERT 的 VALUES 里能不能写 DEFAULT：SQLite 不认，要按“写了哪些列”拆成几条
+    default_in_values: bool = true,
     /// 已有的表能不能加外键（ALTER TABLE … ADD FOREIGN KEY）：SQLite 只能建表时写
     add_foreign_key: bool = false,
     /// 看查询计划：加在 SELECT 前面的话（null 是不支持）和结果里读哪一列（每行一段文字）

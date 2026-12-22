@@ -304,6 +304,7 @@ const Printer = struct {
                 self.put(")");
             },
             .count_star => self.put("COUNT(*)"),
+            .db_default => self.put("DEFAULT"),
             .as_bytes => |x| {
                 const v: Value = switch (x.*) {
                     .value => |y| y,
@@ -960,6 +961,7 @@ pub fn delete(a: mem.Allocator, d: Dialect, x: Delete) !Rendered {
 /// INSERT INTO "t" ("a", "b") VALUES (?, ?), (?, ?)；一条语句的参数不超过方言的 max_params，多出来的行拆成后面的语句
 pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
     var out = List(Rendered).init(a);
+    if (!d.default_in_values and has_default(ins.rows)) return insert_runs(a, d, ins);
     const per_row = ins.columns.len;
     if (per_row == 0 or ins.rows.len == 0) return out.to_owned_slice();
     var rows_per: usize = d.max_params as usize / per_row;
@@ -989,6 +991,53 @@ pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
         at = end;
     }
     return out.to_owned_slice();
+}
+
+fn has_default(rows: []const []const Expr) bool {
+    for r in rows {
+        for v in r {
+            if (v == .db_default) return true;
+        }
+    }
+    return false;
+}
+
+// VALUES 里不认 DEFAULT 的方言：挨着的、用默认值的列一样的行合成一条，不写那几列（行的先后不变）；全用默认值的行是 INSERT … DEFAULT VALUES
+fn insert_runs(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
+    var out = List(Rendered).init(a);
+    var at: usize = 0;
+    while (at < ins.rows.len) {
+        const first = ins.rows[at];
+        var end = at + 1;
+        while (end < ins.rows.len and same_defaults(first, ins.rows[end])) end += 1;
+        var columns = List([]const u8).init(a);
+        for c, i in ins.columns, [0..) {
+            if (first[i] != .db_default) columns.push(c);
+        }
+        if (columns.items.len == 0) {
+            const one = Rendered{ .sql = fmt.alloc_print(a, $"INSERT INTO {quote_ident(a, d, ins.table)} DEFAULT VALUES"), .params = &.{} };
+            for _ in [at..end) { out.push(one); }
+        } else {
+            const rows = mem.alloc(a, []const Expr, end - at);
+            for *r, k in rows, [0..) {
+                var vals = List(Expr).init(a);
+                for v in ins.rows[at + k] {
+                    if (v != .db_default) vals.push(v);
+                }
+                r.* = vals.to_owned_slice();
+            }
+            out.append_slice(try insert(a, d, .{ .table = ins.table, .columns = columns.to_owned_slice(), .rows }));
+        }
+        at = end;
+    }
+    return out.to_owned_slice();
+}
+
+fn same_defaults(x: []const Expr, y: []const Expr) bool {
+    for v, i in x, [0..) {
+        if ((v == .db_default) != (y[i] == .db_default)) return false;
+    }
+    return true;
 }
 
 // JSON 路径的一段能不能直接写进 SQL：只有字母、数字、下划线

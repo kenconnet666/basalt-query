@@ -234,4 +234,4 @@
   要先弄清编译器在哪一步把查询值当了链的根；现在的写法是没绑会话的 `query.Source(E)` 上的链存起来，`db.query(…)` 再跑。
 - 2026-12-21：列表页的请求（`query.parse_table_request` / `parse_search_request`、`Bound.table(req, .{ .filterable, .sortable })`：查询的计划当派生表，外面加筛选、关键字、条件树、排序、分页）；
   groupJoin（`u.posts.group_join().count()`）；计算属性（函数当列用，用到关系的参数写 `$U`）；数学函数；建表的库里默认值（`col.….db_default(sql)`）和注释（MySQL 写在列上、PostgreSQL 另外的 COMMENT ON）。
-  外键也做了：`db.create_tables(.{ .foreign_keys = true })` / `db.drop_tables()`（按 Schema 列的先后，被引用的要列在前面，编译期查）。code-first 同步也做了（`db.plan_sync` / `sync_tables`：建没有的表、RENAME 改名的列、ADD 可空或有默认值的新列，补缺的索引和外键，类型 / 可空 / 注释 / 多的列、SQLite 上缺的外键列进 differences）。还没做：插入时让库里的默认值生效（`?T` 是 null 时不写这一列：SQLite 的 VALUES 里没有 DEFAULT，要按行分组）。
+  外键也做了：`db.create_tables(.{ .foreign_keys = true })` / `db.drop_tables()`（按 Schema 列的先后，被引用的要列在前面，编译期查）。code-first 同步也做了（`db.plan_sync` / `sync_tables`：建没有的表、RENAME 改名的列、ADD 可空或有默认值的新列，补缺的索引和外键，类型 / 可空 / 注释 / 多的列、SQLite 上缺的外键列进 differences）。插入时库里的默认值也生效了：有 `db_default` 的字段值是 null 就用默认值（PG / MySQL 写 DEFAULT；SQLite 的 VALUES 不认，挨着的、写的列一样的行合成一条；要真的存 NULL 就插入以后再改）。

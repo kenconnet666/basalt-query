@@ -50,6 +50,7 @@ fn func_name(f: Func) ?[]const u8 {
 
 pub const sqlite_dialect = Dialect{
     .name = "sqlite",
+    .default_in_values = false,
     .placeholder = .question,
     .quote_open = '"',
     .quote_close = '"',

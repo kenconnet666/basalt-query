@@ -119,6 +119,20 @@ test "INSERT 多行" {
     try #expect(xs.len == 1 and xs[0].sql == "INSERT INTO \"t_user\" (\"name\", \"created_at\") VALUES (?, ?), (?, ?)");
 }
 
+// VALUES 里不认 DEFAULT 的方言（SQLite）按“写了哪些列”拆，先后不变；全用默认值的是 DEFAULT VALUES；别的方言一条、写 DEFAULT
+test "INSERT 用库里的默认值" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const ins = Insert{ .table = "t", .columns = &.{ "x", "y" }, .rows = &.{ &.{ int_lit(1), .db_default }, &.{ .db_default, .db_default }, &.{ int_lit(2), int_lit(3) } } };
+    const one = try insert(a, ansi, ins);
+    try #expect(one.len == 1 and one[0].sql == "INSERT INTO \"t\" (\"x\", \"y\") VALUES (?, DEFAULT), (DEFAULT, DEFAULT), (?, ?)");
+    var d = ansi;
+    d.default_in_values = false;
+    const xs = try insert(a, d, ins);
+    try #expect(xs.len == 3 and xs[0].sql == "INSERT INTO \"t\" (\"x\") VALUES (?)" and xs[1].sql == "INSERT INTO \"t\" DEFAULT VALUES" and xs[2].params.len == 2);
+}
+
 // 对应 easy-query-ts: splits big inserts into statements that stay below the bind-parameter limit（每行 2 个参数、上限 32766：40000 行是 3 条）
 test "大 INSERT 按参数上限拆" {
     var arena = mem.Arena.init(testing.allocator());

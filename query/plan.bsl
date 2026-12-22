@@ -50,6 +50,7 @@ pub const Expr = union(enum) {
     seal: *const Seal, // 确定性加密的列和值比：值按那一列的密钥加密成密文再比（渲染时才有密钥）
     window: *const Window, // 函数(值) OVER (PARTITION BY … ORDER BY …)：query.win 的窗口函数、嵌套投影的每个父行取前 n 条
     count_star, // COUNT(*)
+    db_default, // INSERT 的值：用库里的默认值（DEFAULT；方言的 VALUES 里不认时这一行不写这一列，render.insert）
 };
 
 pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
@@ -238,6 +239,7 @@ pub const SetOp = struct { all: bool, sel: *const Select };
 pub const LockMode = enum { none, update, update_nowait, update_skip_locked, share };
 
 /// 写入：INSERT 一条语句多行（行里每个值是 Expr：参数、函数、默认值……）
+/// rows 里的值可以是 Expr.db_default（用库里的默认值）
 pub const Insert = struct { table: []const u8, columns: []const []const u8, rows: []const []const Expr };
 
 pub const Assign = struct { column: []const u8, value: Expr };

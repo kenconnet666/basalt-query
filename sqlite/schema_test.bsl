@@ -1207,3 +1207,41 @@ test "code-first 同步：已有的表补上索引（含建在新列上的）、
     try #expect(fresh.statements.len == 0 and fresh.differences.len == 0);
     try now.drop_tables();
 }
+
+// 库里的默认值：可空的字段是 null 时不写，库里填
+const DvRow = query.Entity(query.table("sc_dv").fields(.{
+    .id = col.bigint().pk().auto(),
+    .title = col.text(),
+    .state = col.text().length(20).nullable().db_default("'draft'"),
+    .score = col.int().nullable().db_default("7"),
+    .note = col.text().nullable(),
+}));
+
+test "插入时库里的默认值生效（对照 inserts rows grouped by the columns they set）：null 的字段用默认值，没有默认值的照常是 NULL；upsert、return_entity 一样" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    db.drop_table(DvRow) catch {};
+    try db.create_table(DvRow);
+    const rows = [_]DvRow{
+        .{ .id = 0, .title = "a", .state = null, .score = null, .note = null },
+        .{ .id = 0, .title = "b", .state = null, .score = null, .note = "n" },
+        .{ .id = 0, .title = "c", .state = "open", .score = null, .note = null },
+        .{ .id = 0, .title = "d", .state = null, .score = 1, .note = null },
+    };
+    const stmts = try query.insert_stmts(DvRow, a, sqlite_dialect, &rows); // SQLite 的 VALUES 里没有 DEFAULT：a、b 一条，c、d 各一条
+    try #expect(stmts.len == 3 and stmts[0].params.len == 3 and !stmts[0].sql.contains("state") and stmts[1].sql.contains("state") and !stmts[1].sql.contains("score"));
+    try #expect(try db.insert(DvRow).values(&rows).execute() == 4);
+    const got = try db.from(DvRow).order_by(|x| => x.id).to_list();
+    try #expect(got.len == 4 and got[0].title == "a" and got[0].state.! == "draft" and got[0].score.! == 7 and got[0].note == null and got[1].note.! == "n");
+    try #expect(got[2].state.! == "open" and got[2].score.! == 7 and got[3].title == "d" and got[3].state.! == "draft" and got[3].score.! == 1);
+    const one = try db.insert(DvRow).value(.{ .id = 0, .title = "e", .state = null, .score = null, .note = null }).return_entity();
+    try #expect(one.id > 0 and one.state.! == "draft" and one.score.! == 7);
+    _ = try db.insert(DvRow).value(.{ .id = one.id, .title = "e2", .state = null, .score = 3, .note = null }).on_conflict(.{}).execute();
+    const again = (try db.find(DvRow, one.id)).!;
+    try #expect(again.title == "e2" and again.state.! == "draft" and again.score.! == 3);
+    try db.drop_table(DvRow);
+}

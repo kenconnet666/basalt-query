@@ -812,7 +812,7 @@
 | sqlite: SQL text / renders raw fragments with bound parameters | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / treats empty in-lists as constant conditions | 已移植 | query/render_test.bsl 空的 IN 是常量条件 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / rejects comparing with null | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: SQL text / inserts rows grouped by the columns they set | 已移植 | query/render_test.bsl INSERT 多行 | 分组（按设了哪些列）是翻译层的事；这里是每组一条 Insert 的渲染 |
+| sqlite: SQL text / inserts rows grouped by the columns they set | 已移植 | query/render_test.bsl INSERT 多行 | 没给的列（有库里的默认值、值是 null）：PG / MySQL 写 DEFAULT 一条，SQLite 按写了哪些列拆（schema_test.bsl 插入时库里的默认值生效） |
 | sqlite: SQL text / renders updates with expressions | 已移植 | query/render_test.bsl UPDATE 带表达式 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / refuses unconditional writes unless all() is called | 已移植 | sqlite/exec_test.bsl 按条件改、删 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / joins navigations in writes through a self-join on the primary key | 已移植 | sqlite/schema_test.bsl 按条件改、删的条件经过导航 | 我们按主键 IN (子查询)，不写自连接；结果一样 |
