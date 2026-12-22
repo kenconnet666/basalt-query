@@ -451,6 +451,7 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
   `var stop = sql.Canceler{}; const watched = db.with_canceler(&stop);` 别的线程 `stop.cancel()` 以后报 `error.canceled`，之后的也不再发。连接照常能用，
   事务能回滚（begin / commit / rollback 不受限制）。做在驱动里（basalt-sql-drive 的 `sql/wire.bsl`）：等结果的线程自己看时间，不另起线程（自己定的）。
 - 按名字的锁、通知（PostgreSQL，别的库报 `unsupported`）：`tx.advisory_lock("report:2026-10", true)`（第二个参数：等不等）、`tx.notify("channel", payload)`，都跟着事务走。
+- 文字的长度：`x.len` 是字节数（和内存里一样，一个汉字 3），按字数用 `text.char_count(x)`；取子串 `x[0..2]` 按字，算出来的文字也能接着取：`(t.title ?? "")[0..2]`。
 - 逗号分隔的列：`text.csv_has(r.book_ids, b.id)`，能写在 where 里，也能当 `many_on` 的条件（嵌套投影、`any`、`count` 都行；条件函数能调别的函数）。
 - 回收站：`….select(…).with_deleted()`，这条查询的根表和显式 join 的表里已删的也读出来（导航、`any` / `count`、嵌套投影还是只看没删的；这条查询的 Plan 在运行时翻）。
 - `.insert_only()`：`update` 不改这一列。`.default(f)`：insert 时没给值（数是 0、文本是空串、可空的是 null、日期全 0；写实体时这一列可以不写）就写 `f()`。`.on_update(f)`：改的时候写 `f()`。`f` 的返回类型就是列的类型（`fn now() DateTime`）。

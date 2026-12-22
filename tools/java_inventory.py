@@ -25,6 +25,7 @@ MARK = re.compile(r'@(?:org\.junit\.)?(?:jupiter\.api\.)?(?:Test|ParameterizedTe
 CATS = {'direct': '可移植', 'convert': '需要转化', 'na': '不合适'}
 METHOD = re.compile(r'(?:public|private|protected|static)\s[^;{}()=]*?\s(\w+)\s*\([^)]*\)[^{;]*\{')
 RUNS = re.compile(r'\.\s*(toList|executeRows|toSQL|firstOrNull|singleOrNull|count|any|toPageResult|executeCommand)\s*\(')
+OTHER_DB = re.compile(r'(MSSQL|MsSQL|Mssql|ORACLE|Oracle|SqlServer|SQLServer|Dameng|DAMENG|KingbaseES|Kingbase|ClickHouse|DuckDB)(_?\d*)$')
 PROGRESS = ['已核对', '待核对', '缺写法', '暂缓', '不移植']
 
 
@@ -105,6 +106,8 @@ def main():
             cat, progress, why = 'na', '不移植', '空的测试'
         elif cat == 'na':
             progress = '不移植'
+        elif OTHER_DB.search(name):  # 同一条按各数据库各写一遍：我们没有这个方言的那几遍
+            progress, why = '暂缓', '这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对）'
         elif cap.get('defer'):
             progress, why = '暂缓', cap['defer']
         elif gaps:

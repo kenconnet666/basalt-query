@@ -7,8 +7,8 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 48 | 606 | 0 | 78 | 0 | 732 |
-| 需要转化 | 92 | 1288 | 0 | 112 | 0 | 1492 |
+| 可移植 | 56 | 574 | 0 | 102 | 0 | 732 |
+| 需要转化 | 106 | 1253 | 0 | 133 | 0 | 1492 |
 | 不合适 | 0 | 0 | 0 | 0 | 180 | 180 |
 
 ## 缺的写法（按卡住的用例数）
@@ -20,7 +20,7 @@
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 45 | 307 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 53 | 288 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
 | 分组与 having（`query.group`） | 83 | 9 | 74 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 3 | 19 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
 | 显式 join（含 merge 写法）（`query.join`） | 104 | 6 | 98 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
@@ -28,21 +28,21 @@
 | CTE（`query.cte`） | 11 | 0 | 11 | 0 | q.cte(a, "名字")、query.recursive；exec_test、schema_test 参数的先后 |
 | 流式读取（`query.stream`） | 8 | 0 | 7 | 0 | stream()；exec_test 执行钩子 |
 | 无实体的 Map 查询、toMap（`query.map`） | 11 | 0 | 11 | 0 | to_map(.id)；没有实体的查用 db.sql_query(text, 参数, 行类型)：行是结构体，不是按名字取的 Map |
-| 复用查询（cloneQueryable）（`query.reuse`） | 2 | 0 | 2 | 0 | 查询是值，直接复用；schema_test 复用查询不串状态、存下来的会话查询接着写链 |
-| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 12 | 123 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
+| 复用查询（cloneQueryable）（`query.reuse`） | 2 | 0 | 1 | 0 | 查询是值，直接复用；schema_test 复用查询不串状态、存下来的会话查询接着写链 |
+| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 12 | 114 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
 | include 带出导航（`nav.include`） | 37 | 5 | 32 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
 | 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 0 | 55 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
-| 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 0 | 67 | 0 | u.posts.group_join().count()；schema_test groupJoin |
+| 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 0 | 66 | 0 | u.posts.group_join().count()；schema_test groupJoin |
 | 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 0 | 36 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
 | 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 0 | 118 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 0 | 25 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
 | 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
-| 字符串聚合（joining）（`func.joining`） | 29 | 0 | 29 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
-| 日期函数（`func.date`） | 101 | 1 | 100 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
-| 字符串函数（`func.string`） | 135 | 14 | 121 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
+| 字符串聚合（joining）（`func.joining`） | 29 | 0 | 27 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
+| 日期函数（`func.date`） | 101 | 1 | 99 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
+| 字符串函数（`func.string`） | 135 | 28 | 91 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
 | 数学函数（`func.math`） | 4 | 0 | 4 | 0 | #sqrt / #floor …；schema_test 数学函数 |
 | JSON 函数（`func.json`） | 18 | 0 | 18 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
-| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 0 | 56 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
+| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 0 | 52 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
 | 窗口函数与分区（`window`） | 45 | 0 | 45 | 0 | query.win；三个库的 窗口函数 |
 | CASE WHEN（`expr.case`） | 27 | 0 | 27 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
 | 原生 SQL（`sql.native`） | 56 | 3 | 53 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
@@ -368,9 +368,9 @@
 | GeneralFunctionsTest.java#likePgSQL | 需要转化 | 待核对 |  | `` SELECT \ `` |
 | GeneralFunctionsTest.java#likePgSQL2 | 需要转化 | 待核对 |  | `` SELECT \ `` |
 | GeneralFunctionsTest.java#likePgSQL3 | 需要转化 | 待核对 |  | `` SELECT \ `` |
-| GeneralFunctionsTest.java#likeOracle | 需要转化 | 待核对 |  | `` SELECT \ `` |
-| GeneralFunctionsTest.java#likeOracle2 | 需要转化 | 待核对 |  | `` SELECT \ `` |
-| GeneralFunctionsTest.java#likeOracle3 | 需要转化 | 待核对 |  | `` SELECT \ `` |
+| GeneralFunctionsTest.java#likeOracle | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT \ `` |
+| GeneralFunctionsTest.java#likeOracle2 | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT \ `` |
+| GeneralFunctionsTest.java#likeOracle3 | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT \ `` |
 | GenericWithDatabaseTest.java#queryLargeColumnTest1 | 可移植 | 待核对 |  | `` SELECT `id`,`name`,`content` FROM `query_large_column_test` `` |
 | MyTest1.java#testDraft3 | 需要转化 | 待核对 |  | `` SELECT date_add(t.`create_time`, interval (?) day) AS `value1` FROM `t_blog` t W… `` |
 | MyTest1.java#testSelect1 | 可移植 | 待核对 |  | `` SELECT ? AS `title`,t.`title` AS `id` FROM `t_topic` t WHERE t.`title` IS NOT NU… `` |
@@ -382,22 +382,22 @@
 | MyTest2.java#testSelect2 | 需要转化 | 待核对 |  | `` SELECT t.`title` AS `id`,1+1+t.`stars` AS `title` FROM `t_topic` t WHERE t.`titl… `` |
 | MyTest2.java#testSelect8 | 需要转化 | 待核对 |  | `` SELECT t.`title` FROM `t_topic` t WHERE t.`title` IS NOT NULL AND t.`create_time… `` |
 | MyTest2.java#testSelect10 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time`,(SELECT COUNT(*) FROM `t_blog`… `` |
-| NumberFunctionsTest.java#addMySQL | 需要转化 | 待核对 |  | `` SELECT (t.`score` + ?) AS `value1`,(t.`score` + ?) AS `value2`,(t.`score` + ?) A… `` |
-| NumberFunctionsTest.java#addMSSQL | 需要转化 | 待核对 |  | `` SELECT (t.[score] + ?) AS [value1],(t.[score] + ?) AS [value2],(t.[score] + ?) A… `` |
-| NumberFunctionsTest.java#addPGSQL | 需要转化 | 待核对 |  | `` SELECT (t.\ `` |
-| NumberFunctionsTest.java#addORACLE | 需要转化 | 待核对 |  | `` SELECT (t.\ `` |
-| NumberFunctionsTest.java#subtractMySQL | 需要转化 | 待核对 |  | `` SELECT (t.`score` - ?) AS `value1`,(t.`score` - ?) AS `value2`,(t.`score` - ?) A… `` |
-| NumberFunctionsTest.java#subtractMSSQL | 需要转化 | 待核对 |  | `` SELECT (t.[score] - ?) AS [value1],(t.[score] - ?) AS [value2],(t.[score] - ?) A… `` |
-| NumberFunctionsTest.java#subtractPGSQL | 需要转化 | 待核对 |  | `` SELECT (t.\ `` |
-| NumberFunctionsTest.java#subtractORACLE | 需要转化 | 待核对 |  | `` SELECT (t.\ `` |
-| NumberFunctionsTest.java#divideMySQL | 需要转化 | 待核对 |  | `` SELECT (t.`score` / ?) AS `value1`,(t.`score` / t.`score`) AS `value2` FROM `t_b… `` |
-| NumberFunctionsTest.java#divideMSSQL | 需要转化 | 待核对 |  | `` SELECT (t.[score] / ?) AS [value1],(t.[score] / t.[score]) AS [value2] FROM [t_b… `` |
-| NumberFunctionsTest.java#dividePGSQL | 需要转化 | 待核对 |  | `` SELECT (t.\ `` |
-| NumberFunctionsTest.java#divideORACLE | 需要转化 | 待核对 |  | `` SELECT (t.\ `` |
-| NumberFunctionsTest.java#multiplyMySQL | 需要转化 | 待核对 |  | `` SELECT (t.`score` * ?) AS `value1`,(t.`score` * t.`score`) AS `value2` FROM `t_b… `` |
-| NumberFunctionsTest.java#multiplyMSSQL | 需要转化 | 待核对 |  | `` SELECT (t.[score] * ?) AS [value1],(t.[score] * t.[score]) AS [value2] FROM [t_b… `` |
-| NumberFunctionsTest.java#multiplyPGSQL | 需要转化 | 待核对 |  | `` SELECT (t.\ `` |
-| NumberFunctionsTest.java#multiplyORACLE | 需要转化 | 待核对 |  | `` SELECT (t.\ `` |
+| NumberFunctionsTest.java#addMySQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT (t.`score` + ?) AS `value1`,(t.`score` + ?) AS `value2`,(t.`score` + ?) A… `` |
+| NumberFunctionsTest.java#addMSSQL | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (t.[score] + ?) AS [value1],(t.[score] + ?) AS [value2],(t.[score] + ?) A… `` |
+| NumberFunctionsTest.java#addPGSQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT (t.\ `` |
+| NumberFunctionsTest.java#addORACLE | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (t.\ `` |
+| NumberFunctionsTest.java#subtractMySQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT (t.`score` - ?) AS `value1`,(t.`score` - ?) AS `value2`,(t.`score` - ?) A… `` |
+| NumberFunctionsTest.java#subtractMSSQL | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (t.[score] - ?) AS [value1],(t.[score] - ?) AS [value2],(t.[score] - ?) A… `` |
+| NumberFunctionsTest.java#subtractPGSQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT (t.\ `` |
+| NumberFunctionsTest.java#subtractORACLE | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (t.\ `` |
+| NumberFunctionsTest.java#divideMySQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT (t.`score` / ?) AS `value1`,(t.`score` / t.`score`) AS `value2` FROM `t_b… `` |
+| NumberFunctionsTest.java#divideMSSQL | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (t.[score] / ?) AS [value1],(t.[score] / t.[score]) AS [value2] FROM [t_b… `` |
+| NumberFunctionsTest.java#dividePGSQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT (t.\ `` |
+| NumberFunctionsTest.java#divideORACLE | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (t.\ `` |
+| NumberFunctionsTest.java#multiplyMySQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT (t.`score` * ?) AS `value1`,(t.`score` * t.`score`) AS `value2` FROM `t_b… `` |
+| NumberFunctionsTest.java#multiplyMSSQL | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (t.[score] * ?) AS [value1],(t.[score] * t.[score]) AS [value2] FROM [t_b… `` |
+| NumberFunctionsTest.java#multiplyPGSQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT (t.\ `` |
+| NumberFunctionsTest.java#multiplyORACLE | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (t.\ `` |
 | QueryTest.java#query0 | 可移植 | 已核对 | tests/java_query_test.bsl 按主键和范围 | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
 | QueryTest.java#query0_2 | 可移植 | 已核对 | tests/java_query_test.bsl 按主键和范围 | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
 | QueryTest.java#query0_1 | 需要转化 | 已核对 | tests/java_query_test.bsl 按主键和范围；表的别名由 ORM 起 | `` SELECT x.`id`,x.`create_time`,x.`username`,x.`phone`,x.`id_card`,x.`address` FRO… `` |
@@ -1007,7 +1007,7 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| QueryTest16.java#testSubSumOracle2 | 需要转化 | 待核对 |  | `` SELECT COUNT(*) FROM \ `` |
+| QueryTest16.java#testSubSumOracle2 | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT COUNT(*) FROM \ `` |
 | QueryTest18.java#testSubCountPage | 需要转化 | 待核对 |  | `` SELECT COUNT(*) FROM `easy-query-test`.`t_sys_user` WHERE `phone` LIKE ? `` |
 
 ### 隐式子查询（any / none / count / sum …）（`nav.subquery`）
@@ -1015,23 +1015,23 @@
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
 | GeneralFunctionsTest.java#countMySQL | 可移植 | 待核对 |  | `` SELECT COUNT(t.`id`) AS `value1`,COUNT(DISTINCT t.`id`) AS `value2` FROM `doc_ba… `` |
-| GeneralFunctionsTest.java#countMSSQL | 可移植 | 待核对 |  | `` SELECT COUNT(t.[id]) AS [value1],COUNT(DISTINCT t.[id]) AS [value2] FROM [doc_ba… `` |
+| GeneralFunctionsTest.java#countMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT COUNT(t.[id]) AS [value1],COUNT(DISTINCT t.[id]) AS [value2] FROM [doc_ba… `` |
 | GeneralFunctionsTest.java#countPGSQL | 可移植 | 待核对 |  | `` SELECT COUNT(t.\ `` |
-| GeneralFunctionsTest.java#countORACLE | 可移植 | 待核对 |  | `` SELECT COUNT(t.\ `` |
+| GeneralFunctionsTest.java#countORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT COUNT(t.\ `` |
 | GeneralFunctionsTest.java#maxMinMySQL | 可移植 | 待核对 |  | `` SELECT MAX(t.`id`) AS `value1`,MIN(t.`id`) AS `value2` FROM `doc_bank_card` t `` |
-| GeneralFunctionsTest.java#maxMinMSSQL | 可移植 | 待核对 |  | `` SELECT MAX(t.[id]) AS [value1],MIN(t.[id]) AS [value2] FROM [doc_bank_card] t `` |
+| GeneralFunctionsTest.java#maxMinMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT MAX(t.[id]) AS [value1],MIN(t.[id]) AS [value2] FROM [doc_bank_card] t `` |
 | GeneralFunctionsTest.java#maxMinPGSQL | 可移植 | 待核对 |  | `` SELECT MAX(t.\ `` |
-| GeneralFunctionsTest.java#maxMinORACLE | 可移植 | 待核对 |  | `` SELECT MAX(t.\ `` |
+| GeneralFunctionsTest.java#maxMinORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT MAX(t.\ `` |
 | GeneralFunctionsTest.java#countFilterMySQL | 可移植 | 待核对 |  | `` SELECT COUNT(t.`id`) AS `value1`,COUNT(DISTINCT t.`title`) AS `value2`,COUNT((CA… `` |
 | GeneralFunctionsTest.java#minMaxFilterMySQL | 可移植 | 待核对 |  | `` SELECT MAX(t.`score`) AS `value1`,MAX((CASE WHEN t.`title` <> ? THEN t.`score` E… `` |
 | NumberFunctionsTest.java#avgMySQL | 可移植 | 待核对 |  | `` SELECT AVG(t.`score`) AS `value1`,AVG(DISTINCT t.`score`) AS `value2`,AVG(DISTIN… `` |
-| NumberFunctionsTest.java#avgMSSQL | 可移植 | 待核对 |  | `` SELECT AVG(t.[score]) AS [value1],AVG(DISTINCT t.[score]) AS [value2],AVG(DISTIN… `` |
+| NumberFunctionsTest.java#avgMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT AVG(t.[score]) AS [value1],AVG(DISTINCT t.[score]) AS [value2],AVG(DISTIN… `` |
 | NumberFunctionsTest.java#avgPGSQL | 可移植 | 待核对 |  | `` SELECT AVG(t.\ `` |
-| NumberFunctionsTest.java#avgORACLE | 可移植 | 待核对 |  | `` SELECT AVG(t.\ `` |
+| NumberFunctionsTest.java#avgORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT AVG(t.\ `` |
 | NumberFunctionsTest.java#sumMySQL | 需要转化 | 待核对 |  | `` SELECT SUM(t.`score`) AS `value1`,SUM(DISTINCT t.`score`) AS `value2`,SUM(DISTIN… `` |
-| NumberFunctionsTest.java#sumMSSQL | 需要转化 | 待核对 |  | `` SELECT SUM(t.[score]) AS [value1],SUM(DISTINCT t.[score]) AS [value2],SUM(DISTIN… `` |
+| NumberFunctionsTest.java#sumMSSQL | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT SUM(t.[score]) AS [value1],SUM(DISTINCT t.[score]) AS [value2],SUM(DISTIN… `` |
 | NumberFunctionsTest.java#sumPGSQL | 需要转化 | 待核对 |  | `` SELECT SUM(t.\ `` |
-| NumberFunctionsTest.java#sumORACLE | 需要转化 | 待核对 |  | `` SELECT SUM(t.\ `` |
+| NumberFunctionsTest.java#sumORACLE | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT SUM(t.\ `` |
 | QueryTest.java#query61 | 需要转化 | 已核对 | tests/java_query_test.bsl 子查询 |  |
 | QueryTest.java#query63 | 需要转化 | 已核对 | tests/java_query_test.bsl 子查询；相关子查询当一列：db.from(E).count(\|b\| => …) | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time`,(SELECT COUNT(t1.`id`) FROM `t… `` |
 | QueryTest.java#query63_1 | 需要转化 | 已核对 | tests/java_query_test.bsl 子查询；db.from(E).where(…).sum(…)；没有行时是 null | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time`,(SELECT SUM(t1.`star`) FROM `t… `` |
@@ -1057,7 +1057,7 @@
 | QueryTest16.java#test19 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t WH… `` |
 | QueryTest16.java#test20 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t LE… `` |
 | QueryTest16.java#testSubSum | 可移植 | 待核对 |  | `` SELECT t1.`id` AS `value1`,IFNULL((SELECT SUM(t2.`age`) FROM `t_user` t2 WHERE t… `` |
-| QueryTest16.java#testSubSumOracle | 可移植 | 待核对 |  | `` SELECT t1.\ `` |
+| QueryTest16.java#testSubSumOracle | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT t1.\ `` |
 | QueryTest17.java#testFlatElement5 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`f1`,t.`f2`,t.`parent_id` FROM `MyObject` t LEFT JOIN `MyObjectP… `` |
 | QueryTest18.java#textDistinct1 | 可移植 | 待核对 |  | `` SELECT DISTINCT COUNT(*) FROM `t_topic` `` |
 | QueryTest18.java#testSubCountLimitSelect1 | 需要转化 | 待核对 |  | `` SELECT t1.`id` AS `value1`,t1.`phone` AS `value2`,(SELECT COUNT(*) FROM `t_blog`… `` |
@@ -1257,7 +1257,7 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| NumberFunctionsTest.java#subQueryORACLE | 可移植 | 待核对 |  | `` SELECT NVL(t2.\ `` |
+| NumberFunctionsTest.java#subQueryORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT NVL(t2.\ `` |
 | NumberFunctionsTest.java#subQueryMySQL | 可移植 | 待核对 |  | `` SELECT IFNULL(t2.`__any7__`,?) AS `value1` FROM `t_sys_user` t LEFT JOIN (SELECT… `` |
 | QueryTest19.java#test1_3 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t LE… `` |
 | QueryTest22.java#testManyGroup | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t LEFT JOIN (SELECT t1.… `` |
@@ -1545,9 +1545,9 @@
 | QueryTest26.java#joiningTest | 需要转化 | 待核对 |  |  |
 | StringFunctionsTest.java#joining2MySQL | 可移植 | 待核对 |  | `` SELECT t.`code` AS `value1`,GROUP_CONCAT(DISTINCT (CASE WHEN t.`type` = ? THEN t… `` |
 | StringFunctionsTest.java#joiningMySQL | 可移植 | 待核对 |  | `` SELECT t.`code` AS `value1`,GROUP_CONCAT(DISTINCT (CASE WHEN t.`type` = ? THEN t… `` |
-| StringFunctionsTest.java#joiningMSSQL | 可移植 | 待核对 |  | `` SELECT t.[code] AS [value1],STRING_AGG(DISTINCT (CASE WHEN t.[type] = ? THEN t1.… `` |
+| StringFunctionsTest.java#joiningMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT t.[code] AS [value1],STRING_AGG(DISTINCT (CASE WHEN t.[type] = ? THEN t1.… `` |
 | StringFunctionsTest.java#joiningPGSQL | 可移植 | 待核对 |  | `` SELECT t.\ `` |
-| StringFunctionsTest.java#joiningORACLE | 可移植 | 待核对 |  | `` SELECT t.\ `` |
+| StringFunctionsTest.java#joiningORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT t.\ `` |
 | mysql8/MySQL8Test2.java#testGroupConcat1 | 可移植 | 待核对 |  | `` SELECT t.`id` AS `value1`,GROUP_CONCAT(DISTINCT t.`title` SEPARATOR ?) AS `value… `` |
 | mysql8/MySQL8Test5.java#testManyLimit1_1 | 可移植 | 待核对 |  | `` SELECT t.`id` AS `value1`,t4.`__joining2__` AS `value2` FROM `m8_user` t LEFT JO… `` |
 | mysql8/MySQL8Test5.java#testManyLimit2 | 可移植 | 待核对 |  | `` SELECT t.`id` AS `value1`,t4.`__joining2__` AS `value2` FROM `m8_user` t LEFT JO… `` |
@@ -1602,7 +1602,7 @@
 | QueryTest11.java#testOrder1 | 需要转化 | 待核对 |  | `` SELECT t.`title`,t.`id`,DATE_FORMAT(t.`create_time`,'%Y-%m-%d %H:%i:%s') FROM `t… `` |
 | QueryTest12.java#orderTest1 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` ORDER BY `id` ASC `` |
 | QueryTest13.java#testMultiSelect | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`content`,t.`create_time` AS `create_time`,t1.`address`,t1.`id_c… `` |
-| QueryTest14.java#testOracle | 需要转化 | 待核对 |  | `` SELECT \ `` |
+| QueryTest14.java#testOracle | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT \ `` |
 | QueryTest14.java#testPlus | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `create_time` < d… `` |
 | QueryTest14.java#testPlus_1 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `create_time` < d… `` |
 | QueryTest14.java#testPropertyFunc | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `create_time` < C… `` |
@@ -1772,38 +1772,38 @@
 | RelationTest.java#testSub3 | 可移植 | 已核对 | tests/java_relation_test.bsl 选导航到的行；可空的导航列上调方法，没有关联的行是 null | `` SELECT LOWER(t1.`name`) FROM `school_student` t LEFT JOIN `school_class` t1 ON t… `` |
 | RelationTest.java#testSub4 | 需要转化 | 已核对 | tests/java_relation_test.bsl 选导航到的行 | `` SELECT LOWER(t1.`name`) FROM `school_student` t LEFT JOIN `school_class` t1 ON t… `` |
 | SkipTest.java#test11 | 可移植 | 待核对 |  |  |
-| StringFunctionsTest.java#concatMySQL | 需要转化 | 待核对 |  | `` SELECT CONCAT(?,t.`code`,?,t.`type`) FROM `doc_bank_card` t WHERE CONCAT(t.`code… `` |
-| StringFunctionsTest.java#concatMSSQL | 需要转化 | 待核对 |  | `` SELECT CONCAT(?,t.[code],?,t.[type]) FROM [doc_bank_card] t WHERE CONCAT(t.[code… `` |
-| StringFunctionsTest.java#concatPGSQL | 需要转化 | 待核对 |  | `` SELECT CONCAT(?,t.\ `` |
-| StringFunctionsTest.java#concatORACLE | 需要转化 | 待核对 |  | `` SELECT ? \|\| t.\ `` |
-| StringFunctionsTest.java#lowerUpperMySQL | 可移植 | 待核对 |  | `` SELECT LOWER(t.`id`) AS `value1`,UPPER(t.`id`) AS `value2` FROM `doc_bank_card` … `` |
-| StringFunctionsTest.java#lowerUpperMSSQL | 可移植 | 待核对 |  | `` SELECT LOWER(t.[id]) AS [value1],UPPER(t.[id]) AS [value2] FROM [doc_bank_card] … `` |
-| StringFunctionsTest.java#lowerUpperPGSQL | 可移植 | 待核对 |  | `` SELECT LOWER(t.\ `` |
-| StringFunctionsTest.java#lowerUpperORACLE | 可移植 | 待核对 |  | `` SELECT LOWER(t.\ `` |
+| StringFunctionsTest.java#concatMySQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；fmt.alloc_print 的模板 | `` SELECT CONCAT(?,t.`code`,?,t.`type`) FROM `doc_bank_card` t WHERE CONCAT(t.`code… `` |
+| StringFunctionsTest.java#concatMSSQL | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT CONCAT(?,t.[code],?,t.[type]) FROM [doc_bank_card] t WHERE CONCAT(t.[code… `` |
+| StringFunctionsTest.java#concatPGSQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；fmt.alloc_print 的模板 | `` SELECT CONCAT(?,t.\ `` |
+| StringFunctionsTest.java#concatORACLE | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT ? \|\| t.\ `` |
+| StringFunctionsTest.java#lowerUpperMySQL | 可移植 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；to_upper_ascii / to_lower_ascii | `` SELECT LOWER(t.`id`) AS `value1`,UPPER(t.`id`) AS `value2` FROM `doc_bank_card` … `` |
+| StringFunctionsTest.java#lowerUpperMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT LOWER(t.[id]) AS [value1],UPPER(t.[id]) AS [value2] FROM [doc_bank_card] … `` |
+| StringFunctionsTest.java#lowerUpperPGSQL | 可移植 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；to_upper_ascii / to_lower_ascii | `` SELECT LOWER(t.\ `` |
+| StringFunctionsTest.java#lowerUpperORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT LOWER(t.\ `` |
 | StringFunctionsTest.java#subStringMySQL | 可移植 | 待核对 |  | `` SELECT SUBSTR(t.`id`,1,2) AS `value1`,SUBSTR(t.`id`,1,t.`stars`) AS `value2` FRO… `` |
-| StringFunctionsTest.java#subStringMSSQL | 可移植 | 待核对 |  | `` SELECT SUBSTRING(t.[id],1,2) AS [value1],SUBSTRING(t.[id],1,t.[stars]) AS [value… `` |
+| StringFunctionsTest.java#subStringMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT SUBSTRING(t.[id],1,2) AS [value1],SUBSTRING(t.[id],1,t.[stars]) AS [value… `` |
 | StringFunctionsTest.java#subStringPGSQL | 可移植 | 待核对 |  | `` SELECT SUBSTR(t.\ `` |
-| StringFunctionsTest.java#subStringORACLE | 可移植 | 待核对 |  | `` SELECT SUBSTR(t.\ `` |
-| StringFunctionsTest.java#trimMySQL | 可移植 | 待核对 |  | `` SELECT TRIM(t.`id`) AS `value1` FROM `doc_bank_card` t WHERE TRIM(t.`code`) = ? … `` |
-| StringFunctionsTest.java#trimMSSQL | 可移植 | 待核对 |  | `` SELECT LTRIM(RTRIM(t.[id])) AS [value1] FROM [doc_bank_card] t WHERE LTRIM(RTRIM… `` |
-| StringFunctionsTest.java#trimPGSQL | 可移植 | 待核对 |  | `` SELECT TRIM(t.\ `` |
-| StringFunctionsTest.java#trimORACLE | 可移植 | 待核对 |  | `` SELECT TRIM(t.\ `` |
-| StringFunctionsTest.java#replaceMySQL | 可移植 | 待核对 |  | `` SELECT REPLACE(t.`id`,?,?) AS `value1` FROM `doc_bank_card` t WHERE REPLACE(t.`c… `` |
-| StringFunctionsTest.java#replaceMSSQL | 可移植 | 待核对 |  | `` SELECT REPLACE(t.[id],?,?) AS [value1] FROM [doc_bank_card] t WHERE REPLACE(t.[c… `` |
-| StringFunctionsTest.java#replacePGSQL | 可移植 | 待核对 |  | `` SELECT REPLACE(t.\ `` |
-| StringFunctionsTest.java#replaceORACLE | 可移植 | 待核对 |  | `` SELECT REPLACE(t.\ `` |
-| StringFunctionsTest.java#leftRightPadMySQL | 可移植 | 待核对 |  | `` SELECT `id`,`uid`,`code`,`type`,`bank_id` FROM `doc_bank_card` WHERE LPAD(`code`… `` |
-| StringFunctionsTest.java#leftRightPadMSSQL | 可移植 | 待核对 |  | `` SELECT [id],[uid],[code],[type],[bank_id] FROM [doc_bank_card] WHERE LPAD([code]… `` |
-| StringFunctionsTest.java#leftRightPadPGSQL | 可移植 | 待核对 |  | `` SELECT \ `` |
-| StringFunctionsTest.java#leftRightPadORACLE | 可移植 | 待核对 |  | `` SELECT \ `` |
-| StringFunctionsTest.java#lengthMySQL | 需要转化 | 待核对 |  | `` SELECT CHAR_LENGTH(t.`code`) FROM `doc_bank_card` t WHERE CHAR_LENGTH(t.`code`) … `` |
-| StringFunctionsTest.java#lengthMSSQL | 需要转化 | 待核对 |  | `` SELECT LEN(t.[code]) FROM [doc_bank_card] t WHERE LEN(t.[code]) = ? `` |
-| StringFunctionsTest.java#lengthPGSQL | 需要转化 | 待核对 |  | `` SELECT CHAR_LENGTH(t.\ `` |
-| StringFunctionsTest.java#lengthORACLE | 需要转化 | 待核对 |  | `` SELECT LENGTH(t.\ `` |
-| StringFunctionsTest.java#compareToMySQL | 需要转化 | 待核对 |  | `` SELECT STRCMP(t.`code`,t.`type`) FROM `doc_bank_card` t WHERE STRCMP(t.`code`,?)… `` |
-| StringFunctionsTest.java#compareToMSSQL | 需要转化 | 待核对 |  | `` SELECT (CASE WHEN t.[code] = t.[type] THEN 0 WHEN t.[code] > t.[type] THEN 1 ELS… `` |
-| StringFunctionsTest.java#compareToPGSQL | 需要转化 | 待核对 |  | `` SELECT (CASE WHEN t.\ `` |
-| StringFunctionsTest.java#compareToORACLE | 需要转化 | 待核对 |  | `` SELECT (CASE WHEN t.\ `` |
+| StringFunctionsTest.java#subStringORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT SUBSTR(t.\ `` |
+| StringFunctionsTest.java#trimMySQL | 可移植 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT TRIM(t.`id`) AS `value1` FROM `doc_bank_card` t WHERE TRIM(t.`code`) = ? … `` |
+| StringFunctionsTest.java#trimMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT LTRIM(RTRIM(t.[id])) AS [value1] FROM [doc_bank_card] t WHERE LTRIM(RTRIM… `` |
+| StringFunctionsTest.java#trimPGSQL | 可移植 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT TRIM(t.\ `` |
+| StringFunctionsTest.java#trimORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT TRIM(t.\ `` |
+| StringFunctionsTest.java#replaceMySQL | 可移植 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT REPLACE(t.`id`,?,?) AS `value1` FROM `doc_bank_card` t WHERE REPLACE(t.`c… `` |
+| StringFunctionsTest.java#replaceMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT REPLACE(t.[id],?,?) AS [value1] FROM [doc_bank_card] t WHERE REPLACE(t.[c… `` |
+| StringFunctionsTest.java#replacePGSQL | 可移植 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest | `` SELECT REPLACE(t.\ `` |
+| StringFunctionsTest.java#replaceORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT REPLACE(t.\ `` |
+| StringFunctionsTest.java#leftRightPadMySQL | 可移植 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；pad_start / pad_end：不截断 | `` SELECT `id`,`uid`,`code`,`type`,`bank_id` FROM `doc_bank_card` WHERE LPAD(`code`… `` |
+| StringFunctionsTest.java#leftRightPadMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT [id],[uid],[code],[type],[bank_id] FROM [doc_bank_card] WHERE LPAD([code]… `` |
+| StringFunctionsTest.java#leftRightPadPGSQL | 可移植 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；pad_start / pad_end：不截断 | `` SELECT \ `` |
+| StringFunctionsTest.java#leftRightPadORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT \ `` |
+| StringFunctionsTest.java#lengthMySQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；text.char_count（.len 是字节数） | `` SELECT CHAR_LENGTH(t.`code`) FROM `doc_bank_card` t WHERE CHAR_LENGTH(t.`code`) … `` |
+| StringFunctionsTest.java#lengthMSSQL | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT LEN(t.[code]) FROM [doc_bank_card] t WHERE LEN(t.[code]) = ? `` |
+| StringFunctionsTest.java#lengthPGSQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；text.char_count（.len 是字节数） | `` SELECT CHAR_LENGTH(t.\ `` |
+| StringFunctionsTest.java#lengthORACLE | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT LENGTH(t.\ `` |
+| StringFunctionsTest.java#compareToMySQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；compare | `` SELECT STRCMP(t.`code`,t.`type`) FROM `doc_bank_card` t WHERE STRCMP(t.`code`,?)… `` |
+| StringFunctionsTest.java#compareToMSSQL | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (CASE WHEN t.[code] = t.[type] THEN 0 WHEN t.[code] > t.[type] THEN 1 ELS… `` |
+| StringFunctionsTest.java#compareToPGSQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；compare | `` SELECT (CASE WHEN t.\ `` |
+| StringFunctionsTest.java#compareToORACLE | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (CASE WHEN t.\ `` |
 | mysql8/ExampleTest.java#test2 | 可移植 | 待核对 |  |  |
 | fork/dialect/DialectEntrySqlTest.java#mysqlPredicateInsideImplicitSubquery | 可移植 | 待核对 |  | `` SELECT t. `` |
 | fork/dialect/DialectEntrySqlTest.java#userDefinedFunctionHasTheSameShape | 可移植 | 待核对 |  | `` SELECT t. `` |
@@ -1845,13 +1845,13 @@
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
 | GeneralFunctionsTest.java#nullOrDefaultMySQL | 可移植 | 待核对 |  | `` SELECT `id`,`uid`,`code`,`type`,`bank_id` FROM `doc_bank_card` WHERE IFNULL(`cod… `` |
-| GeneralFunctionsTest.java#nullOrDefaultMSSQL | 可移植 | 待核对 |  | `` SELECT [id],[uid],[code],[type],[bank_id] FROM [doc_bank_card] WHERE ISNULL([cod… `` |
+| GeneralFunctionsTest.java#nullOrDefaultMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT [id],[uid],[code],[type],[bank_id] FROM [doc_bank_card] WHERE ISNULL([cod… `` |
 | GeneralFunctionsTest.java#nullOrDefaultPGSQL | 可移植 | 待核对 |  | `` SELECT \ `` |
-| GeneralFunctionsTest.java#nullOrDefaultORACLE | 可移植 | 待核对 |  | `` SELECT \ `` |
+| GeneralFunctionsTest.java#nullOrDefaultORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT \ `` |
 | GeneralFunctionsTest.java#equalsWithMySQL | 可移植 | 待核对 |  | `` SELECT (CASE t.`id` WHEN ? THEN 1 ELSE 0 END) AS `value1` FROM `doc_bank_card` t… `` |
-| GeneralFunctionsTest.java#equalsWithMSSQL | 可移植 | 待核对 |  | `` SELECT (CASE t.[id] WHEN ? THEN 1 ELSE 0 END) AS [value1] FROM [doc_bank_card] t… `` |
+| GeneralFunctionsTest.java#equalsWithMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (CASE t.[id] WHEN ? THEN 1 ELSE 0 END) AS [value1] FROM [doc_bank_card] t… `` |
 | GeneralFunctionsTest.java#equalsWithPGSQL | 可移植 | 待核对 |  | `` SELECT (CASE t.\ `` |
-| GeneralFunctionsTest.java#equalsWithORACLE | 可移植 | 待核对 |  | `` SELECT (CASE t.\ `` |
+| GeneralFunctionsTest.java#equalsWithORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (CASE t.\ `` |
 | QueryTest.java#query16_1_1 | 需要转化 | 待核对 |  | `` SELECT COUNT(1) FROM (SELECT IFNULL(t1.`id`,?) AS `id`,SUM(t1.`score`) AS `score… `` |
 | QueryTest.java#query16_1_3 | 需要转化 | 待核对 |  | `` SELECT COUNT(1) FROM (SELECT IFNULL(t1.`id`,?) AS `id`,SUM(t1.`score`) AS `score… `` |
 | QueryTest10.java#testDraft9 | 可移植 | 待核对 |  | `` SELECT IFNULL(t.`title`,?) AS `title`,t.`id` AS `id`,t.`stars` AS `stars` FROM `… `` |

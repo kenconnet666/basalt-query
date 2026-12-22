@@ -35,6 +35,12 @@ pub fn csv_has(list: []const u8, item: $T) bool {
     return false;
 }
 
+/// 有几个字（一个汉字算一个）；s.len 是字节数，和内存里一样
+@SqlFn(.{ .sqlite = "LENGTH($1)", .sql = "CHAR_LENGTH($1)" })
+pub fn char_count(s: []const u8) i64 {
+    return chars(s) as i64;
+}
+
 /// 前 n 个字符（不够长的原样）
 @SqlFn(.{ .sql = "SUBSTR($1, 1, $2)" })
 pub fn left(s: []const u8, n: i64) []const u8 {

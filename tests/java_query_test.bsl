@@ -8,6 +8,7 @@ import std.core.fmt;
 import std.core.time.{DateTime};
 import query;
 import query.{col};
+import query.text;
 
 const Blog = query.Entity(query.table("jt_blog").fields(.{
     .id = col.text().length(32).pk(),
@@ -211,6 +212,45 @@ fn joined_totals(db: *const $S) !void {
     try #expect((try db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).where(|t, b| => t.id == "3").skip(1).take(2).to_list()).len == 0);
 }
 
+// StringFunctionsTest、NumberFunctionsTest：同一个函数在三个库里结果一样
+fn functions(db: *const $S, a: mem.Allocator) !void {
+    const nine = db.from(Topic).where(|t| => t.id == "9");
+    const sep: []const u8 = "|";
+    // concat：接字面量、接别的列、模板
+    const joined_text = try nine.select(|t| => .{ .x = fmt.alloc_print(a, $"{t.id}nextCode"), .y = fmt.alloc_print(a, $"编号:{t.id},星:{t.stars}{sep}") }).to_list();
+    try #expect(joined_text[0].x == "9nextCode" and joined_text[0].y == "编号:9,星:109|");
+    try #expect(try db.from(Topic).where(|t| => fmt.alloc_print(a, $"{t.id}-{t.stars}") == "9-109").count() == 1);
+    // 大小写、截取（按字符数，不是字节）、去空白、替换、补位、长度、比较
+    const row = (try db.from(Blog).where(|b| => b.id == "10").select(|b| => .{
+        .up = b.title.to_upper_ascii(a),
+        .low = b.title.to_upper_ascii(a).to_lower_ascii(a),
+        .head = b.title[0..2],
+        .trimmed = fmt.alloc_print(a, $"  {b.id} ").trim(),
+        .start = fmt.alloc_print(a, $"  {b.id} ").trim_start(),
+        .end = fmt.alloc_print(a, $"  {b.id} ").trim_end(),
+        .new = b.title.replace(a, "tit", "新"),
+        .left = b.id.pad_start(a, 4, '0'),
+        .right = b.id.pad_end(a, 4, '*'),
+        .n = text.char_count(b.title),
+        .more = b.id.compare("1"),
+        .same = b.id.compare(b.create_by),
+        .less = b.id.compare("2"),
+    }).to_list())[0];
+    try #expect(row.up == "TITLE10" and row.low == "title10" and row.head == "ti" and row.trimmed == "10" and row.start == "10 " and row.end == "  10");
+    try #expect(row.new == "新le10" and row.left == "0010" and row.right == "10**" and row.n == 7 and row.more == 1 and row.same == 0 and row.less == -1);
+    const cut = try nine.select(|t| => .{ .one = (t.title ?? "")[0..1], .n = text.char_count(t.title ?? "") }).to_list();
+    try #expect(cut[0].one == "标" and cut[0].n == 3); // 中文按字数
+    try #expect(try db.from(Blog).where(|b| => b.id.replace(a, "1", "2") == "20" and text.char_count(b.title) == 7).count() == 2); // 10、20
+    // 加减乘除
+    const num = (try db.from(Blog).where(|b| => b.id == "10").select(|b| => .{ .plus = b.score + 1, .minus = b.score - b.score, .twice = b.score * 2, .half = b.score / 2, .own = b.order / b.score, .mixed = b.star + 5 }).to_list())[0];
+    try #expect(num.plus == 2.2 and num.minus == 0 and num.twice == 2.4 and num.half == 0.6 and num.own == 10 and num.mixed == 15);
+    // 整张表的几个聚合一行出来；带条件的、去重的；拼文字
+    const all = (try db.from(Blog).group_by(|b| => b.deleted).select(|g| => .{ .avg = g.avg(|b| => b.score), .sum = g.sum(|b| => b.score), .some = g.sum(|b| => if (b.star < 2) b.score else null), .kinds = g.count_distinct(|b| => b.score), .n = g.count(|b| => b.status == 0) }).to_list())[0];
+    try #expect(all.sum.! == 120 and all.some.! == 2.4 and all.kinds == 1 and all.n == 34 and all.avg.! > 1.19 and all.avg.! < 1.21);
+    const texts = try db.from(Blog).where(|b| => b.star < 4).group_by(|b| => b.status).order_by(|g| => g.key).select(|g| => .{ .status = g.key, .ids = g.join_text(|b| => b.id, ","), .even = g.join_text(|b| => if (b.top) b.id else null, ",") }).to_list();
+    try #expect(texts.len == 2 and texts[0].ids.!.len == 3 and texts[0].ids.!.contains("3") and texts[1].even.! == "2");
+}
+
 // UpdateTest：按条件改、值是表达式、只改变了的、只写空的 / 不空的、改到的行数、批量。最后跑（会改数据）
 fn updates(db: *const $S, a: mem.Allocator) !void {
     // updateTest1、updateTest2
@@ -278,6 +318,7 @@ fn run_all(D: type) !void {
     try unions(&db);
     try subqueries(&db);
     try joined_totals(&db);
+    try functions(&db, a);
     try updates(&db, a);
 }
 
