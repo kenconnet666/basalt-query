@@ -173,5 +173,10 @@
   "packages/test/src/suite.ts::uses navigations of a joined table": {"status": "ported", "ours": "sqlite/schema_test.bsl 显式 join", "note": "p.author.name 在 where / select 里"},
   "packages/test/src/suite.ts::joins the same entity twice only when columns are named by select": {"status": "ported", "ours": "sqlite/schema_test.bsl 显式 join", "note": "自连接；join 的条件是一个相等，别的条件写 where；没写 select 时选第一个范围变量（不会两份同名的列）"},
   "packages/test/test/relations.test.ts::needs a primary key when many-to-many leaves from / to out": {"status": "ported", "ours": "query/meta.bsl 的关系定义检查（编译错误）", "note": "没写 from 的一对多 / 多对多要实体有主键，没写 to 的多对一 / 多对多要目标有主键（标了 pk 或者叫 id 的字段）；是编译错误，没有运行时的用例"},
-  "packages/test/test/relations.test.ts::makes the target nullable when any column of a composite key is nullable": {"status": "ported", "ours": "sqlite/schema_test.bsl 导航", "note": "导航点出来的列本来就是 ?T（只有一路 required 的才不可空），复合键里有可空的列时照样是 ?T"}
+  "packages/test/test/relations.test.ts::makes the target nullable when any column of a composite key is nullable": {"status": "ported", "ours": "sqlite/schema_test.bsl 导航", "note": "导航点出来的列本来就是 ?T（只有一路 required 的才不可空），复合键里有可空的列时照样是 ?T"},
+  "packages/test/test/group-join.test.ts::同一个导航上的几个聚合共用一个分组 join，结果与关联子查询一致": {"status": "ported", "ours": "sqlite/schema_test.bsl groupJoin；pg / mysql 的 exec_test", "note": "u.posts.group_join().count() / count(|p| => 条件) / sum / max：LEFT JOIN (SELECT 外键 AS g0, 聚合 AS aN … GROUP BY 外键) ON g0 = 主键；count 是 COALESCE(…, 0)"},
+  "packages/test/test/group-join.test.ts::导航的 where 进分组的语句；where、orderBy 里也能用": {"status": "ported", "ours": "sqlite/schema_test.bsl groupJoin", "note": "where / order_by 里也能用；聚合自己的条件进 CASE（同一个关系只一个分组），外面的变量是参数（分组的语句取外层的参数表）"},
+  "packages/test/src/suite.ts::groupJoin: aggregates over a grouped LEFT JOIN match the correlated subqueries": {"status": "ported", "ours": "pg / mysql 的 exec_test groupJoin", "note": ""},
+  "packages/test/test/path.test.ts::定义时核对导航名、终点与种类": {"status": "ported", "ours": "query/meta.bsl 的直达关系检查（编译错误）", "note": "每一段要是前一段实体上的导航（X has no navigation …）、走到的实体要是声明的目标（ends at …, not …）；没有 pathOne，种类那一条不适用"},
+  "packages/test/test/one-of-many.test.ts::定义时就报出写错的导航": {"status": "ported", "ours": "编译期", "note": "one_of_many 不引用别的导航：.to / .order_by 是字段的枚举，写错是编译错误"}
 }

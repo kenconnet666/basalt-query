@@ -794,3 +794,29 @@ test "显式 join：left join 带出两边的整行（没匹配上的是 null）
     const pairs = try db.from(User).join(db.from(User), |x, y| => x.company_id == y.company_id).where(|x, y| => x.id != y.id).order_by(|x, y| => x.id).select(|x, y| => .{ .a = x.name, .b = y.name }).to_list();
     try #expect(pairs.len == 2 and pairs[0].a == "ada" and pairs[0].b == "cid" and pairs[1].a == "cid");
 }
+
+test "groupJoin（对照 easy-query）：同一个关系上的几个聚合共用一个分组的 LEFT JOIN，结果和相关子查询一样；where、order_by 里也能用" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    _ = try db.insert(User).values(&.{.{ .id = 0, .name = "cid", .company_id = null }}).execute();
+    const grouped = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .n = u.posts.group_join().count(), .shown = u.posts.group_join().count(|p| => p.published), .total = u.posts.group_join().sum(|p| => p.id), .top = u.posts.group_join().max(|p| => p.title) }).to_list();
+    const correlated = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .n = u.posts.count(), .shown = u.posts.count(|p| => p.published), .total = u.posts.sum(|p| => p.id), .top = u.posts.max(|p| => p.title) }).to_list();
+    try #expect(grouped.len == 3 and correlated.len == 3);
+    for g, i in grouped, [0..) {
+        const c = correlated[i];
+        try #expect(g.n == c.n and g.shown == c.shown and (g.total ?? -1) == (c.total ?? -1) and (g.top ?? "") == (c.top ?? ""));
+    }
+    try #expect(grouped[0].n == 2 and grouped[0].shown == 1 and grouped[0].total.! == 3 and grouped[2].n == 0 and grouped[2].total == null);
+    const sql = (try db.from(User).select(|u| => .{ .n = u.posts.group_join().count(), .t = u.posts.group_join().max(|p| => p.title) }).to_sql()).sql;
+    try #expect(sql.contains("LEFT JOIN (SELECT") and !sql.contains("(SELECT COUNT") and sql.contains("GROUP BY"));
+    const busy = try db.from(User).where(|u| => u.posts.group_join().count() >= 1).order_by_desc(|u| => u.posts.group_join().count(|p| => p.published)).select(|u| => u.name).to_list();
+    try #expect(busy.len == 2);
+    const want: []const u8 = "a1"; // 外面的变量在分组的语句里是参数（取外层的参数表）
+    const hit = try db.from(User).where(|u| => u.name != want).order_by(|u| => u.id).select(|u| => .{ .n = u.posts.group_join().count(|p| => p.title == want or p.title == "b1") }).to_list();
+    try #expect(hit.len == 3 and hit[0].n == 1 and hit[1].n == 1 and hit[2].n == 0);
+}

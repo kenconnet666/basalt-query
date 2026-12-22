@@ -336,6 +336,19 @@ fn Getter(G: type, T: type) type {
     };
 }
 
+// 直达关系（query.path(T, query.via(.a, .b))）的定义检查：一段段找导航，走到的实体要是 T（对照 easy-query 的定义时核对）
+fn check_path(G: type, E: type, comptime name: []const u8) void {
+    const End = PathEnd(G, E, name, rel_of(G, E, name).path);
+    if (End != RelTarget(G, E, name)) #compile_error("relation '" ++ name ++ "' ends at " ++ #type_name(End) ++ ", not " ++ #type_name(RelTarget(G, E, name)));
+}
+
+// 从 Cur 沿 segs 一段段走到的实体
+fn PathEnd(G: type, Cur: type, comptime name: []const u8, comptime segs: []const []const u8) type {
+    if (segs.len == 0) return Cur;
+    if (!#has_field(RelationsOf(G, Cur), segs[0])) #compile_error("relation '" ++ name ++ "': " ++ #type_name(Cur) ++ " has no navigation '" ++ segs[0] ++ "'");
+    return PathEnd(G, RelTarget(G, Cur, segs[0]), name, segs[1..]);
+}
+
 fn getter(G: type, T: type) *const fn () *const Meta {
     return Getter(G, T).get;
 }
@@ -354,6 +367,7 @@ fn build_rels(G: type, E: type) [comptime rel_count(G, E)]RelMeta {
             if (has_field_named(E, f.name)) #compile_error("relation '" ++ f.name ++ "' has the same name as a field");
             if (r.from.len != 0 and r.to.len != 0 and r.from.len != r.to.len) #compile_error("relation '" ++ f.name ++ "': a composite key needs as many 'from' columns as 'to' columns");
             // 没写 from / to 的那一边按主键连：没有主键就连不上（对照 easy-query 的定义检查）
+            if (comptime rel_of(G, E, f.name).kind == .path) check_path(G, E, f.name); // 直达关系：每一段是前一段的实体上的导航，终点是声明的目标
             // 一对一 / 一对多 / 多对多 / one_of_many：我这边默认是主键；多对一、多对多：对方默认是主键
             if (!r.on and r.kind != .path) {
                 if (r.from.len == 0 and r.kind != .belongs_to and build_pk(E).count == 0) #compile_error("relation '" ++ f.name ++ "' needs 'from' or a primary key on the entity");

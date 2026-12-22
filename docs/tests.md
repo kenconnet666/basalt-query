@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 135 |
+| 待移植 | 130 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 164 |
+| 已移植 | 169 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 91 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 92 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 32 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 31 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 54 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 44 |  |
+| 核心 | 已移植 | 58 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 40 |  |
 | 租户 | 已移植 | 3 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 3 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -390,7 +390,7 @@
 | ${name}: column rules / ignores the version when asked and guards deletes by version (official VersionTest) | 已移植 | 三个库的 exec_test.bsl @Version：不管版本的改（ignore_version） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / never updates insert-only columns | 已移植 | 三个库的 exec_test.bsl 行为属性：@InsertOnly | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / encrypts transparently, including in equality conditions | 已移植 | 三个库的 exec_test.bsl @Encrypted、@Encrypted(.{ .deterministic = true }) | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: subqueries, derived tables, unions and CTEs / groupJoin: aggregates over a grouped LEFT JOIN match the correlated subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / groupJoin: aggregates over a grouped LEFT JOIN match the correlated subqueries | 已移植 | pg / mysql 的 exec_test groupJoin |  |
 | ${name}: subqueries, derived tables, unions and CTEs / implicit subqueries: all, at(i), countDistinct (official sub-query/README) | 已移植 | sqlite/schema_test.bsl 隐式子查询 | u.posts.all(|p| => …)、u.posts.order_by(…).select(…).first() / .at(i)、count_distinct |
 | ${name}: subqueries, derived tables, unions and CTEs / oneOfMany: a to-many navigation picks one row and reads like a to-one | 已移植 | 三个库的 exec_test.bsl one_of_many；sqlite/schema_test.bsl | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / uses a subquery in in(...) and as a scalar | 已移植 | sqlite/schema_test.bsl 复用查询；exec_test 的标量子查询 | x in db.from(Post).select(…)、!(x in …)、子查询里带条件 |
@@ -562,8 +562,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: groupJoin / 同一个导航上的几个聚合共用一个分组 join，结果与关联子查询一致 | 待移植 |  |  |
-| sqlite: groupJoin / 导航的 where 进分组的语句；where、orderBy 里也能用 | 待移植 |  |  |
+| sqlite: groupJoin / 同一个导航上的几个聚合共用一个分组 join，结果与关联子查询一致 | 已移植 | sqlite/schema_test.bsl groupJoin；pg / mysql 的 exec_test | u.posts.group_join().count() / count(|p| => 条件) / sum / max：LEFT JOIN (SELECT 外键 AS g0, 聚合 AS aN … GROUP BY 外键) ON g0 = 主键；count 是 COALESCE(…, 0) |
+| sqlite: groupJoin / 导航的 where 进分组的语句；where、orderBy 里也能用 | 已移植 | sqlite/schema_test.bsl groupJoin | where / order_by 里也能用；聚合自己的条件进 CASE（同一个关系只一个分组），外面的变量是参数（分组的语句取外层的参数表） |
 
 ### `packages/test/test/guards.test.ts`（拦截器）
 
@@ -646,7 +646,7 @@
 | sqlite: r.oneOfMany / 能放进条件、排序，也能接着导航 | 已移植 | sqlite/schema_test.bsl one_of_many |  |
 | sqlite: r.oneOfMany / include 带出整行，一条语句，不把父行乘出好几倍 | 待移植 |  |  |
 | sqlite: r.oneOfMany / 排序相同时按主键定下一条；已按主键排序时不重复写这一列 | 已移植 | sqlite/schema_test.bsl one_of_many |  |
-| sqlite: r.oneOfMany / 定义时就报出写错的导航 | 待移植 |  |  |
+| sqlite: r.oneOfMany / 定义时就报出写错的导航 | 已移植 | 编译期 | one_of_many 不引用别的导航：.to / .order_by 是字段的枚举，写错是编译错误 |
 | sqlite: r.oneOfMany / 不能保存 | 已移植 |  | save 的关系要是 has_many（编译期报错） |
 
 ### `packages/test/test/path.test.ts`（核心）
@@ -656,7 +656,7 @@
 | sqlite: path relations / 一对多的直达关系：count、any、toList 与普通导航一样用 | 已移植 | sqlite/schema_test.bsl 直达关系 | query.path(Post, query.via(.users, .posts))：count / any / 嵌套投影 |
 | sqlite: path relations / 经几条路径到达同一个目标只算一次 | 已移植 | sqlite/schema_test.bsl 直达关系 | 外层从目标表出发、路径是 EXISTS 条件；嵌套投影用 DISTINCT |
 | sqlite: path relations / 多对一的直达关系等同于一段段访问导航，共用同样的 JOIN | 已移植 | sqlite/schema_test.bsl 直达关系 | 段段多对一的像多对一一样点列，JOIN 和一段段点的共用 |
-| sqlite: path relations / 定义时核对导航名、终点与种类 | 待移植 |  |  |
+| sqlite: path relations / 定义时核对导航名、终点与种类 | 已移植 | query/meta.bsl 的直达关系检查（编译错误） | 每一段要是前一段实体上的导航（X has no navigation …）、走到的实体要是声明的目标（ends at …, not …）；没有 pathOne，种类那一条不适用 |
 
 ### `packages/test/test/performance.test.ts`（性能）
 

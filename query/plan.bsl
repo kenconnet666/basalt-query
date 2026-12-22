@@ -196,6 +196,7 @@ pub const Order = struct { expr: Expr, desc: bool = false };
 pub const Select = struct {
     items: []const SelectItem,
     from: TableRef,
+    outer_params: bool = false, // 当派生表时里面的 param(i) 取外层的参数（groupJoin 的分组语句是同一条查询翻出来的）
     joins: []const Join = &.{},
     where: ?Expr = null,
     group: []const Expr = &.{},

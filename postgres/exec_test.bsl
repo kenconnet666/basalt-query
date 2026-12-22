@@ -1751,6 +1751,9 @@ test "拼文字（join_text）：组里、关系上；分隔符带单引号" {
     const users = try orm.from(JtUser).order_by(|u| => u.id).select(|u| => .{ .t = u.posts.join_text(|p| => p.title, "'") }).to_list();
     try #expect(users[0].t.! == "a'b" or users[0].t.! == "b'a");
     try #expect(users[1].t.! == "c");
+    // groupJoin：同一个关系上的几个聚合共用一个分组的 LEFT JOIN，结果和相关子查询一样
+    const gj = try orm.from(JtUser).order_by(|u| => u.id).select(|u| => .{ .n = u.posts.group_join().count(), .big = u.posts.group_join().count(|p| => p.amount > 1), .total = u.posts.group_join().sum(|p| => p.amount) }).to_list();
+    try #expect(gj.len == 2 and gj[0].n == 2 and gj[0].big == 1 and gj[0].total.! == 3 and gj[1].n == 1 and gj[1].total.! == 3);
 }
 
 const DtEv = query.Entity(query.table("dt_events").fields(.{ .id = col.bigint().pk().auto(), .at = col.datetime(), .day = col.date() }));

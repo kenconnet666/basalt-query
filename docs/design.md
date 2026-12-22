@@ -336,6 +336,8 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     const by = try db.from(User).group_by(|u| => u.dept).select(|g| => .{ .dept = g.key, .n = g.count(), .oldest = g.max(|x| => x.age) }).to_list();
     //   组里的聚合：g.count()、g.count(|x| => 条件)（COUNT(CASE WHEN … THEN 1 END)）、g.count_distinct(|x| => 值)、sum / min / max / avg / join_text；
     //   group_by(…).count() 是有几组（分组的查询当派生表再数）；查询里的 if (c) a else b 是 CASE
+    //   关系上的聚合默认是相关子查询；写 u.posts.group_join().count() / sum(…) 时同一行同一个关系上的聚合共用一个
+    //   LEFT JOIN (SELECT 外键, 聚合… FROM 目标 GROUP BY 外键)（对照 easy-query 的 groupJoin；聚合多、父行多时快），只认顶层的一对多
     const tree = try db.from(User).select(|u| => .{ .name = u.name, .titles = u.posts.where(|p| => p.published).select(|p| => p.title) }).to_list();   // 嵌套投影
     const u = try db.find(User, 1);                           // 按主键；find_or_error 没有报 no_rows
 

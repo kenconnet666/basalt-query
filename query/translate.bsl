@@ -50,6 +50,7 @@ pub const Node = struct {
     f: f64 = 0,
     s: []const u8 = "",
     s2: []const u8 = "", // join_text 的分隔符
+    g: u8 = 0, // 1：关系上的聚合写了 group_join()（同一个关系上的几个聚合共用一个分组的 LEFT JOIN）
     op: BinOp = .eq,
     func: Func = .lower,
 };
@@ -104,6 +105,7 @@ const Related = struct {
     orders: []const OrderTerm = &.{},
     offset: u64 = 0, // scalar：第几行
     sep: []const u8 = "", // join_text 的分隔符
+    grouped: bool = false, // group_join()：顶层的 count / 聚合改成分组的 LEFT JOIN
 };
 
 /// 标量子查询 (from p in u.posts [where …] [orderby …] select 值).first() / .at(i)：scalar_sub 节点按下标指过来
@@ -171,6 +173,8 @@ const Tr = struct {
     enc_seen: ?EncCol = null,
     det_ok: bool = false, // 正在翻 == / != 的一边、而且就是一个字段：确定性加密的列可以出现（值的那一边加密）
     det_hit: ?EncCol = null,
+    groups: [8]GroupJoin = undefined, // group_join() 的分组 LEFT JOIN（同一行的同一个关系一个）
+    ngroups: usize = 0,
     bytes_hit: bool = false, // 刚翻译的那一边是二进制列（== / != 的另一边的值按二进制送）
     json_seen: bool = false, // 直接选出来的是 JSON 列（读出后解析）
 
@@ -317,7 +321,7 @@ const Tr = struct {
             if (node.kind == .rel_agg) return error.unsupported_navigation;
             return self.json_sub(n, (try self.place(node.a)).json, count);
         }
-        var rd = Related{ .owner = node.a, .rel = node.s, .var_ = node.n as u32, .kind = if (node.kind == .rel_agg) .agg else if (count) .count else .exists, .func = node.func, .sep = node.s2 };
+        var rd = Related{ .owner = node.a, .rel = node.s, .var_ = node.n as u32, .kind = if (node.kind == .rel_agg) .agg else if (count) .count else .exists, .func = node.func, .sep = node.s2, .grouped = node.g == 1 };
         if (node.b != 0) {
             if (node.kind == .rel_agg) rd.value = node.b else rd.conds = mem.dupe(self.a, u32, &.{node.b - 1});
         }
@@ -338,6 +342,10 @@ const Tr = struct {
             else => return error.not_an_entity,
         };
         const r = base.meta.rel(rd.rel) ?? return error.unknown_member;
+        // group_join()：顶层（不在别的子查询里）的一对多上的 count / 聚合改成分组的 LEFT JOIN
+        if (rd.grouped and (rd.kind == .count or (rd.kind == .agg and rd.func != .join_text)) and r.kind == .has_many and !r.on and r.to.len > 0 and self.bound.items.len == 0) {
+            if (try self.grouped_agg(base, r, rd)) |e| return e;
+        }
         if (r.kind != .has_many and r.kind != .many_to_many and r.kind != .path) return error.unsupported_navigation;
         const target = r.target();
         // many_to_many：子查询从中间表出发，再连上目标表（EXISTS (select 1 from 中间表 t1 join 目标 t2 on … where t1.through_from = 基.from …)）
@@ -408,6 +416,73 @@ const Tr = struct {
         self.seen.items = self.seen.items[0..seen_at];
         self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
         return if (rd.kind == .exists) exists(self.a, sel, false) else subquery(self.a, sel);
+    }
+
+    // 对照 easy-query 的 groupJoin：同一行的同一个关系上的聚合共用一个
+    //   LEFT JOIN (SELECT 外键 AS g0…, 聚合 AS a0… FROM 目标 WHERE 拦截器、关系上的条件 GROUP BY 外键) gN ON gN.g0 = 基.键
+    // 聚合自己的条件（count(|p| => 条件)）进 CASE；count 没有匹配的行时是 COALESCE(…, 0)。分组满了（8 个）给 null：照旧走相关子查询
+    fn grouped_agg(self: *Tr, base: Entity, r: *const RelMeta, rd: Related) !?Expr {
+        const target = r.target();
+        var gi: usize = self.ngroups;
+        for g, i in self.groups[0..self.ngroups], [0..) {
+            if (g.owner == base.alias and g.rel == r.name) gi = i;
+        }
+        if (gi == self.ngroups) {
+            if (self.ngroups == self.groups.len) return null;
+            const ga = alias_name(self.a, self.next_alias);
+            const ta = alias_name(self.a, self.next_alias + 1);
+            self.next_alias += 2;
+            var keys = List(SelectItem).init(self.a);
+            var group = List(Expr).init(self.a);
+            var on: ?Expr = null;
+            for c, i in r.to, [0..) {
+                const k = col_of(ta, column_of(target, c));
+                const name = fmt.alloc_print(self.a, $"g{i}");
+                keys.push(.{ .expr = k, .alias = name });
+                group.push(k);
+                const eq = bin(self.a, .eq, col_of(ga, name), col_of(base.alias, column_of(base.meta, if (r.from.len > i) r.from[i] else base.meta.pk[i])));
+                on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
+            }
+            var where = try self.filter_cond(base, r.name, .{ .alias = ta, .meta = target });
+            where = and_live(self.a, where, hook_skipping(self.a, target, ta, r.skip_interceptors));
+            const sub = mem.create(self.a, Select);
+            sub.* = .{ .items = keys.to_owned_slice(), .from = .{ .name = target.table, .alias = ta }, .where = where, .group = group.to_owned_slice(), .outer_params = true };
+            self.joins.push(.{ .kind = .left, .table = .{ .name = "", .alias = ga, .sub = sub }, .on = on.! });
+            self.groups[gi] = .{ .owner = base.alias, .rel = r.name, .alias = ga, .target_alias = ta, .sub = sub, .nkeys = r.to.len };
+            self.ngroups += 1;
+        }
+        const g = &self.groups[gi];
+        self.bound.push(.{ .var_ = rd.var_, .ent = .{ .alias = g.target_alias, .meta = target } });
+        defer self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
+        const joins_at = self.joins.items.len; // 条件、值里的导航连的表进分组的语句
+        var cond: ?Expr = null;
+        for w in rd.conds {
+            const extra = try self.expr(w);
+            cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
+        }
+        const value: Expr = if (rd.kind == .count) int_lit(1) else try self.expr(rd.value - 1);
+        const arg = if (cond) |c| case_when(self.a, c, value, .{ .lit = .null_ }) else value;
+        const agg: Expr = if (rd.kind == .count) (if (cond == null) .count_star else call(self.a, .count, &.{arg})) else call(self.a, rd.func, &.{arg});
+        if (self.joins.items.len > joins_at) {
+            var js = List(Join).init(self.a);
+            for j in g.sub.joins {
+                js.push(j);
+            }
+            for j in self.joins.items[joins_at..] {
+                js.push(j);
+            }
+            g.sub.joins = js.to_owned_slice();
+            self.joins.items = self.joins.items[0..joins_at];
+        }
+        const name = fmt.alloc_print(self.a, $"a{g.sub.items.len - g.nkeys}");
+        var items = List(SelectItem).init(self.a);
+        for it in g.sub.items {
+            items.push(it);
+        }
+        items.push(.{ .expr = agg, .alias = name });
+        g.sub.items = items.to_owned_slice();
+        const out = col_of(g.alias, name);
+        return if (rd.kind == .count) call(self.a, .coalesce, &.{ out, int_lit(0) }) else out;
     }
 
     // 关系上固定的条件：owner 的 rel 有的话，它的变量绑到 ent（目标表的这个别名）翻出来；没有给 null
@@ -568,6 +643,9 @@ const Tr = struct {
 };
 
 const Seen = struct { base: []const u8, rel: []const u8, alias: []const u8 };
+
+// group_join() 的一个分组的 LEFT JOIN：基的别名 + 关系名 → 派生表的别名、里面目标表的别名、派生表（聚合一个个加进它的选择项）
+const GroupJoin = struct { owner: []const u8, rel: []const u8, alias: []const u8, target_alias: []const u8, sub: *Select, nkeys: usize };
 
 /// 加密列的附加数据：表.列（写入加密、读出解密用同一个：密文挪到别的列解不开）
 // 确定性加密的列在 == / != 的一边（就是一个字段）、另一边是值（参数、字面量）：值包成 Expr.seal，渲染时按同样的方法加密
