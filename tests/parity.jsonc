@@ -160,5 +160,9 @@
   "packages/test/src/suite.ts::returns null for aggregates over no rows": {"status": "ported", "ours": "sqlite/schema_test.bsl 根上的聚合", "note": "sum / max 是 ?T；count_distinct（新加的根上的聚合）是 0"},
   "packages/test/src/suite.ts::refuses aggregates combined with limit": {"status": "ported", "ours": "sqlite/schema_test.bsl 根上的聚合", "note": "error.aggregate_with_limit"},
   "packages/test/src/suite.ts::groups with conditional aggregates and having": {"status": "ported", "ours": "sqlite/schema_test.bsl 分组的条件聚合", "note": "g.count(|p| => 条件) 是 COUNT(CASE WHEN … THEN 1 END)；group_by(…).count() 数有几组（分组的查询当派生表）"},
-  "packages/test/src/suite.ts::uses CASE inside conditions and aggregates": {"status": "ported", "ours": "sqlite/schema_test.bsl 分组的条件聚合", "note": "查询里的 if (c) a else b 就是 CASE"}
+  "packages/test/src/suite.ts::uses CASE inside conditions and aggregates": {"status": "ported", "ours": "sqlite/schema_test.bsl 分组的条件聚合", "note": "查询里的 if (c) a else b 就是 CASE"},
+  "packages/test/src/suite.ts::computes row numbers, running totals, lag and global counts": {"status": "ported", "ours": "三个库的 exec_test.bsl 窗口函数", "note": "win.row_number / sum / lag / count(win.over()…)；rows(…) 帧"},
+  "packages/test/src/suite.ts::takes the first row and the top n per parent": {"status": "ported", "ours": "sqlite/exec_test.bsl 嵌套投影的 take(1)、.first()", "note": "每个父行前 n 条（ROW_NUMBER 分区）、关系上的标量子查询 first"},
+  "packages/test/src/suite.ts::reuses builders without leaking state": {"status": "ported", "ours": "sqlite/schema_test.bsl 复用查询", "note": "没绑会话的查询值（query.Source(E) 上的链）能存、接着写，db.query(…) 再跑；绑了会话的 db.from(…) 链能反复跑出口，接着写链还不行"},
+  "packages/test/src/suite.ts::uses a subquery in in(...) and as a scalar": {"status": "ported", "ours": "sqlite/schema_test.bsl 复用查询；exec_test 的标量子查询", "note": "x in db.from(Post).select(…)、!(x in …)、子查询里带条件"}
 }

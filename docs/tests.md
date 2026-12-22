@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 148 |
+| 待移植 | 144 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 151 |
+| 已移植 | 155 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 80 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 84 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 43 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 39 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -309,7 +309,7 @@
 | ${name}: queries / includes navigations on whole rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / groups with conditional aggregates and having | 已移植 | sqlite/schema_test.bsl 分组的条件聚合 | g.count(|p| => 条件) 是 COUNT(CASE WHEN … THEN 1 END)；group_by(…).count() 数有几组（分组的查询当派生表） |
 | ${name}: queries / pages with a total count | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 分页和空值（page） | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / reuses builders without leaking state | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / reuses builders without leaking state | 已移植 | sqlite/schema_test.bsl 复用查询 | 没绑会话的查询值（query.Source(E) 上的链）能存、接着写，db.query(…) 再跑；绑了会话的 db.from(…) 链能反复跑出口，接着写链还不行 |
 | ${name}: queries / explains a query where the dialect can | 已移植 | 三个库的 exec_test.bsl explain | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / likes ignoring case and matches regular expressions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / combines and / or / not helpers | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 条件的组合（and / or / !） | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -330,8 +330,8 @@
 | ${name}: upsert and interceptors / upserts by merging, defaulting the merged columns, and ignoring | 已移植 | 三个库的 exec_test.bsl upsert 的选项：merge 指定字段、ignore | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / applies filters to the root, joins, subqueries, toList and writes | 已移植 | 三个库的 exec_test.bsl 拦截器：租户、自己写的条件和逻辑删除 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: upsert and interceptors / fills values before insert and update | 已移植 | 三个库的 exec_test.bsl 行为属性：@Default / @OnUpdate；拦截器的 before_insert / before_update | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: windows and per-parent limits / computes row numbers, running totals, lag and global counts | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: windows and per-parent limits / takes the first row and the top n per parent | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: windows and per-parent limits / computes row numbers, running totals, lag and global counts | 已移植 | 三个库的 exec_test.bsl 窗口函数 | win.row_number / sum / lag / count(win.over()…)；rows(…) 帧 |
+| ${name}: windows and per-parent limits / takes the first row and the top n per parent | 已移植 | sqlite/exec_test.bsl 嵌套投影的 take(1)、.first() | 每个父行前 n 条（ROW_NUMBER 分区）、关系上的标量子查询 first |
 | ${name}: JSON edits / sets, removes, merges and appends inside a JSON column in one UPDATE | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: JSON edits / filters by the elements of a JSON array with jsonSome | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / runs string functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -393,7 +393,7 @@
 | ${name}: subqueries, derived tables, unions and CTEs / groupJoin: aggregates over a grouped LEFT JOIN match the correlated subqueries | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / implicit subqueries: all, at(i), countDistinct (official sub-query/README) | 已移植 | sqlite/schema_test.bsl 隐式子查询 | u.posts.all(|p| => …)、u.posts.order_by(…).select(…).first() / .at(i)、count_distinct |
 | ${name}: subqueries, derived tables, unions and CTEs / oneOfMany: a to-many navigation picks one row and reads like a to-one | 已移植 | 三个库的 exec_test.bsl one_of_many；sqlite/schema_test.bsl | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: subqueries, derived tables, unions and CTEs / uses a subquery in in(...) and as a scalar | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: subqueries, derived tables, unions and CTEs / uses a subquery in in(...) and as a scalar | 已移植 | sqlite/schema_test.bsl 复用查询；exec_test 的标量子查询 | x in db.from(Post).select(…)、!(x in …)、子查询里带条件 |
 | ${name}: subqueries, derived tables, unions and CTEs / rejects subqueries that do not select exactly one column | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / filters on window results through a derived table (QUALIFY) | 已移植 | 三个库的 exec_test.bsl 窗口函数（派生表上再筛） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / unions and unionAlls queries, aligning columns by name | 已移植 | 三个库的 exec_test.bsl union_all / union_distinct | 同一批用例在各方言的真库上跑（suite.ts） |

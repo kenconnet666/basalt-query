@@ -718,3 +718,25 @@ test "分组的条件聚合、分组数；if 表达式（CASE）当条件、当�
     try #expect(named.len == 1 and named[0] == "ada");
     try #expect((try db.from(Post).select(|p| => if (p.published) (1 as i64) else 0).sum()).! == 2);
 }
+
+test "复用查询不串状态；in 子查询、not in、子查询里带条件" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    _ = try db.insert(User).values(&.{.{ .id = 0, .name = "cid", .company_id = null }}).execute();
+    const posts = query.Source(Post){};
+    const base = posts.where(|p| => p.title.starts_with("a")); // 没绑会话的查询值：能存、能接着写，用的时候 db.query(…)
+    try #expect(try db.query(base).count() == 2);
+    try #expect((try db.query(base.where(|p| => p.published)).to_list()).len == 1);
+    try #expect((try db.query(base).to_list()).len == 2 and try db.query(base).any());
+    const with_posts = try db.from(User).where(|u| => u.id in db.from(Post).select(|p| => p.user_id)).order_by(|u| => u.id).select(|u| => u.name).to_list();
+    try #expect(with_posts.len == 2 and with_posts[1] == "bob");
+    const without = try db.from(User).where(|u| => !(u.id in db.from(Post).select(|p| => p.user_id))).select(|u| => u.name).to_list();
+    try #expect(without.len == 1 and without[0] == "cid");
+    const shown = try db.from(User).where(|u| => u.id in db.from(Post).where(|p| => p.published and p.title.starts_with("b")).select(|p| => p.user_id)).select(|u| => u.name).to_list();
+    try #expect(shown.len == 1 and shown[0] == "bob");
+}

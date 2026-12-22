@@ -227,3 +227,8 @@
 - 2026-12-21：`upsert(…, opts: UpsertOptions = .{})`：`.merge`（冲突时只改这些字段）、`.ignore`（冲突什么也不做）、`.conflict`（按哪些字段判断冲突，SQLite / PG）、
   `.only_if_newer`（新行这个字段大才改：SQLite / PG 的 DO UPDATE … WHERE，MySQL 用 IF(…) 逐列模拟、判断列最后赋值）。顺手修了 MySQL 没有可改的列时
   `id = id` 在 `AS new` 下有歧义（1052）。三个真库测过。
+- 2026-12-21：照 easy-query 的关系选项、fillMany、根上的聚合、条件计数补齐：`many_on` / `one_on`（任意条件的关系）、`required` 的关系（INNER JOIN、不可空）、
+  `fill_many` / `fill_one`（按键填充，一条 IN）、嵌套投影认非主键的 `from`（连回父表，空白的编号不挂子行）、嵌套投影的读报给 `on_execute`、
+  根上的 `count_distinct`、组里的 `g.count(|x| => 条件)` / `count_distinct`、`group_by(…).count()` 是组数。
+  还没做：绑了会话的查询值（`const q = db.from(Post).where(…)`）接着写链——给 `Bound` 加 `run_query` 以后编译器把嵌套投影的链也当成派生表的源（运行时进了它），
+  要先弄清编译器在哪一步把查询值当了链的根；现在的写法是没绑会话的 `query.Source(E)` 上的链存起来，`db.query(…)` 再跑。
