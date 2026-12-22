@@ -1568,7 +1568,7 @@
 |---|---|---|---|---|
 | DateTimeFunctionsTest.java#formatMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest | `` SELECT t.`create_time` AS `value1`,DATE_FORMAT(t.`create_time`,'%Y年%m-01 %H:%i分%… `` |
 | DateTimeFunctionsTest.java#dayOfYearMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest | `` SELECT t.`create_time` AS `value1`,DAYOFYEAR(t.`create_time`) AS `value2` FROM `… `` |
-| DateTimeFunctionsTest.java#dayOfWeekSunDayIsEndDayMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest；weekday：周一是 1 | `` SELECT t.`create_time` AS `value1`,(WEEKDAY(t.`create_time`)+1) AS `value2` FROM… `` |
+| DateTimeFunctionsTest.java#dayOfWeekSunDayIsEndDayMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest；weekday：周一是 0，Java 的是 1 | `` SELECT t.`create_time` AS `value1`,(WEEKDAY(t.`create_time`)+1) AS `value2` FROM… `` |
 | DateTimeFunctionsTest.java#durationMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest；seconds_until，天、小时、分钟由它除出来 | `` SELECT t.`create_time` AS `value1`,timestampdiff(DAY, t.`create_time`, ?) AS `va… `` |
 | DateTimeFunctionsTest.java#testConstant | 需要转化 | 待核对 |  | `` SELECT NOW() AS `value1`,UTC_TIMESTAMP() AS `value2` FROM `t_blog` t WHERE t.`de… `` |
 | GenericTest2.java#sqlFormat | 可移植 | 待核对 |  | `` SELECT IFNULL(t2.`__sum2__`,0) AS `value1`,IFNULL(t2.`__sum3__`,0) AS `value2` F… `` |

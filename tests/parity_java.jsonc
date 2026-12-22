@@ -415,7 +415,7 @@
   "tests": {
     "DateTimeFunctionsTest.java#formatMySQL": {"ours": "tests/java_query_test.bsl DateTimeFunctionsTest"},
     "DateTimeFunctionsTest.java#dayOfYearMySQL": {"ours": "tests/java_query_test.bsl DateTimeFunctionsTest"},
-    "DateTimeFunctionsTest.java#dayOfWeekSunDayIsEndDayMySQL": {"ours": "tests/java_query_test.bsl DateTimeFunctionsTest", "note": "weekday：周一是 1"},
+    "DateTimeFunctionsTest.java#dayOfWeekSunDayIsEndDayMySQL": {"ours": "tests/java_query_test.bsl DateTimeFunctionsTest", "note": "weekday：周一是 0，Java 的是 1"},
     "DateTimeFunctionsTest.java#dateTimePropMySQL": {"ours": "tests/java_query_test.bsl DateTimeFunctionsTest"},
     "DateTimeFunctionsTest.java#dateTimeProp2MySQL": {"ours": "tests/java_query_test.bsl DateTimeFunctionsTest"},
     "DateTimeFunctionsTest.java#durationMySQL": {"ours": "tests/java_query_test.bsl DateTimeFunctionsTest", "note": "seconds_until，天、小时、分钟由它除出来"},
