@@ -140,7 +140,7 @@ pub fn sqlite_type_name(t: ColType) []const u8 {
 
 pub fn ansi_func_sql(f: Func) ?[]const u8 {
     return switch (f) {
-        .join_text => "string_agg(($1)::text, $2)",
+        .join_text => "string_agg(($1)::text, $2$o)",
         .log2 => "(ln($1) / ln(2))", // PG 的 log(b, x) 只收 numeric
         .round => "(sign($1) * floor(abs($1) + 0.5))", // 远离 0（同 #round）：浮点的 round 是“四舍六入五成双”
         .log10 => "log($1)", // PG 的 log(x) 是以 10 为底

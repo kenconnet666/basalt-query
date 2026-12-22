@@ -91,7 +91,7 @@ fn mysql_func_sql(f: Func) ?[]const u8 {
     return switch (f) {
         .trunc_num => "truncate($1, 0)",
         .round => "(sign($1) * floor(abs($1) + 0.5))", // 远离 0（同 #round）：近似值的 ROUND 看 C 库（多半是五成双）
-        .join_text => "GROUP_CONCAT($1 SEPARATOR $2)",
+        .join_text => "GROUP_CONCAT($1$o SEPARATOR $2)",
         .year => "YEAR($1)",
         .month => "MONTH($1)",
         .day => "DAYOFMONTH($1)",

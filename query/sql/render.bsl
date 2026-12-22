@@ -338,21 +338,33 @@ const Printer = struct {
         const tpl = if (own.len != 0) own else f.sql;
         if (tpl.len == 0)
             return self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no SQL for this function (@SqlFn)"));
-        self.template(tpl, args);
+        self.template(tpl, args, &.{});
     }
 
     // 模板：$1 / $2 换成参数
-    fn template(self: *Printer, tpl: []const u8, args: []const Expr) void {
+    // $1 起是参数，$o 是聚合里的 ORDER BY（没有就什么也不写）
+    fn template(self: *Printer, tpl: []const u8, args: []const Expr, order: []const Order) void {
         var i: usize = 0;
         while (i < tpl.len) {
             if (tpl[i] == '$' and i + 1 < tpl.len and tpl[i + 1] >= '1' and tpl[i + 1] <= '9') {
                 const k = (tpl[i + 1] - '1') as usize;
                 if (k < args.len) self.expr(args[k]) else self.fail("function template wants more arguments");
                 i += 2;
+            } else if (tpl[i..].starts_with("$o")) {
+                self.order_by(order);
+                i += 2;
             } else {
                 self.out.push(tpl[i]);
                 i += 1;
             }
+        }
+    }
+
+    fn order_by(self: *Printer, order: []const Order) void {
+        for o, i in order, [0..) {
+            self.put(if (i == 0) " ORDER BY " else ", ");
+            self.expr(o.expr);
+            self.put(if (o.desc) " DESC" else " ASC");
         }
     }
 
@@ -540,7 +552,7 @@ const Printer = struct {
                     self.put(")");
                     return;
                 }
-                if (self.d.func_sql(c.func)) |tpl| return self.template(tpl, c.args);
+                if (self.d.func_sql(c.func)) |tpl| return self.template(tpl, c.args, c.order);
                 const name = self.d.func_name(c.func) ?? {
                     self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no function {c.func}"));
                     return;
@@ -1100,14 +1112,7 @@ const Printer = struct {
             self.put(" HAVING ");
             self.expr(h);
         }
-        if (sel.order.len != 0) {
-            self.put(" ORDER BY ");
-            for o, i in sel.order, [0..) {
-                if (i != 0) self.put(", ");
-                self.expr(o.expr);
-                self.put(if (o.desc) " DESC" else " ASC");
-            }
-        }
+        self.order_by(sel.order);
         if (sel.limit) |n| {
             self.put(fmt.alloc_print(self.a, $" LIMIT {n}"));
         } else if (sel.offset != null and self.d.offset_needs_limit) {

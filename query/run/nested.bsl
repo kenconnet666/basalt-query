@@ -42,7 +42,7 @@ fn attach(
     rows: []Row, own: []const Key, owner: i64
 ) !void {
     if (rows.len == 0) return;
-    var parent_of = HashMap(Key, usize){}; // 父键 → 父行的下标
+    var parent_of = HashMap(Key, usize){}; // 父键 → 第一个有它的父行的下标
     defer parent_of.deinit(a);
     var nkeys: usize = 0;
     const keys = mem.alloc(a, Value, rows.len); // 去重；NULL、空串和全空白的键不去查子行（对照 easy-query 的关系选项）
@@ -108,8 +108,9 @@ fn attach(
                     counts[pi] += 1;
                 }
             }
+            // 键一样的父行（几个用户有同一个角色、连接以后重复的行）是同一份
             for i in [0..rows.len) {
-                #field(rows[i], f.name) = .{ .items = groups[i] };
+                #field(rows[i], f.name) = .{ .items = if (parent_of.get(own[i])) |pi| groups[pi] else &.{} };
             }
         }
     }

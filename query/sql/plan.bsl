@@ -197,7 +197,8 @@ pub const Func = enum {
     count_distinct, sum_distinct, avg_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal
 }; // cast_*：查询里的 x as 类型
 
-pub const Call = struct { func: Func, args: []const Expr, native: ?SqlFn = null }; // native：@SqlFn 的函数，func 不用
+/// native：@SqlFn 的函数，func 不用；order：join_text 拼的先后（写进聚合的括号里）
+pub const Call = struct { func: Func, args: []const Expr, native: ?SqlFn = null, order: []const Order = &.{} };
 
 /// x IN (…)：items 空时渲染成常量（IN → 1 = 0，NOT IN → 1 = 1）
 /// x IN (a, b, …)；sel 不是 null 时是 x IN (SELECT …)（items 不用）
@@ -390,6 +391,13 @@ pub fn is_not_null(a: mem.Allocator, x: Expr) Expr {
 pub fn call(a: mem.Allocator, f: Func, args: []const Expr) Expr {
     const n = mem.create(a, Call);
     n.* = .{ .func = f, .args = mem.dupe(a, Expr, args) };
+    return .{ .call = n };
+}
+
+/// 拼文字的聚合：按 order 的先后
+pub fn text_agg(a: mem.Allocator, x: Expr, sep: []const u8, order: []const Order) Expr {
+    const n = mem.create(a, Call);
+    n.* = .{ .func = .join_text, .args = mem.dupe(a, Expr, &.{ x, .{ .lit = .{ .text = sep } } }), .order };
     return .{ .call = n };
 }
 

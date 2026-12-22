@@ -59,6 +59,7 @@ pub const Node = struct {
     s: []const u8 = "",
     s2: []const u8 = "", // join_text 的分隔符
     w: u32 = 0, // any / count / 聚合前面的 where：条件的节点号 + 1（u.posts.where(…).sum(…)）
+    rows: u32 = 0, // any / count / 聚合前面排好、取了几行（u.posts.order_by(…).take(2).any(…)）：Tree.rows 的下标 + 1
     g: u8 = 0, // 1：关系上的聚合写了 group_join()（同一个关系上的几个聚合共用一个分组的 LEFT JOIN）
     op: BinOp = .eq,
     func: Func = .lower,
@@ -120,6 +121,7 @@ const Related = struct {
     orders: []const OrderTerm = &.{},
     offset: u64 = 0, // scalar：第几行
     sep: []const u8 = "", // join_text 的分隔符
+    rows: RowsTerm = .{}, // 先取哪几行；取了一段（cut）的在派生表里取
     grouped: bool = false, // group_join()：顶层的 count / 聚合改成分组的 LEFT JOIN
 };
 
@@ -134,6 +136,18 @@ pub const ScalarTerm = struct {
     offset: u64 = 0, // at(i) 的 i（字面量）
 };
 
+/// 关系上先筛、排好、取一段，再判断、数、聚合：u.posts.where(…).order_by(…).skip(1).take(2).join_text(…)。变量是用它的那个节点的 n
+pub const RowsTerm = struct {
+    wheres: []const u32 = &.{},
+    orders: []const OrderTerm = &.{},
+    limit: ?u64 = null, // null 是不限
+    offset: u64 = 0,
+
+    fn cut(self: *const RowsTerm) bool {
+        return self.limit != null or self.offset != 0;
+    }
+};
+
 /// 子查询直接读的源（posts.any(|p| => p.user_id == u.id)，不靠关系）：exists / count / rel_agg 节点的 s、标量子查询的 rel 是空的时候，a / owner 是这里的下标
 pub const Free = struct { meta: *const fn () *const Meta, skip: []const []const u8 = &.{} };
 
@@ -146,6 +160,7 @@ pub const Tree = struct {
     windows: []const WindowTerm = &.{}, // query.win 的窗口函数（window 节点按下标指过来）
     frees: []const Free = &.{},
     scalars: []const ScalarTerm = &.{}, // 标量子查询（scalar_sub 节点按下标指过来）
+    rows: []const RowsTerm = &.{},
     /// group_by(|o| => 键)：键的节点号 + 1（0 是没分组）；分组以后的 where 是 having，order_by / select 里的 g.key、g.count() 等是 group_key / agg 节点
     group: u32 = 0,
     group_keys: []const u32 = &.{}, // 多列的键（group p by .{ .a = …, .b = … }）：各列的节点号；group_key 节点的 n 是第几列 + 1
@@ -394,7 +409,7 @@ const Tr = struct {
     fn sub(self: *Tr, n: u32, count: bool) !Expr {
         const node = self.tree.nodes[n];
         if (node.s.len != 0 and try self.place(node.a) == .json) { // JSON 数组上只有 any / count
-            if (node.kind == .rel_agg) return error.unsupported_navigation;
+            if (node.kind == .rel_agg or node.rows != 0) return error.unsupported_navigation;
             return self.json_sub(n, (try self.place(node.a)).json, count);
         }
         var rd = Related{
@@ -412,6 +427,10 @@ const Tr = struct {
         if (node.w != 0) { // 前面的 where（不和别的聚合合成一个分组的连接）
             rd.conds = if (rd.conds.len != 0) mem.dupe(self.a, u32, &.{ node.w - 1, rd.conds[0] })
                 else mem.dupe(self.a, u32, &.{node.w - 1});
+            rd.grouped = false;
+        }
+        if (node.rows != 0) {
+            rd.rows = self.tree.rows[node.rows - 1];
             rd.grouped = false;
         }
         return self.related(rd);
@@ -544,33 +563,29 @@ const Tr = struct {
         link: ?Expr = null, // 和外层的行对上的条件
         fixed: ?Expr = null, // 关系上固定的条件
         skip: []const []const u8 = &.{},
+        cut: bool = false, // 读的是取好的一段：拦截器的条件在里面了
         joins_at: usize, // 进来以前连了几张表、走过几个导航：子查询里多出来的归它自己
         seen_at: usize,
     };
 
     // 拼出子查询；内层的变量（bound 的最后一个）在这里出栈
     fn sub_select(self: *Tr, rd: Related, rs: Reads) !Expr {
+        if (rd.rows.cut()) return self.sub_select_cut(rd, rs);
         var cond = rs.link;
-        for w in rd.conds {
-            const extra = try self.expr(w);
-            cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
-        }
+        for w in rd.rows.wheres { cond = and_live(self.a, cond, try self.expr(w)); }
+        for w in rd.conds { cond = and_live(self.a, cond, try self.expr(w)); }
         cond = and_live(self.a, cond, rs.fixed);
         const item: Expr = switch (rd.kind) {
             .exists => int_lit(1),
             .count => .count_star,
-            .agg => if (rd.func == .join_text) call(self.a, .join_text, &.{
-                try self.expr(rd.value - 1),
-                .{ .lit = .{ .text = rd.sep } }
-            })
+            .agg => if (rd.func == .join_text) text_agg(
+                self.a, try self.expr(rd.value - 1), rd.sep, try self.orders(rd.rows.orders)
+            )
                 else call(self.a, rd.func, &.{try self.expr(rd.value - 1)}), // SELECT max(值) FROM 目标 WHERE 外键 = 父键
             .scalar => try self.expr(rd.value - 1),
         };
-        var order = List(Order).init(self.a);
-        for o in rd.orders {
-            order.push(.{ .expr = try self.expr(o.node), .desc = o.desc });
-        }
-        cond = and_live(self.a, cond, hook_skipping(self.a, rs.target, rs.alias, rs.skip)); // 拦截器的条件（@SoftDelete 的“没删”、tenant……）：多对多时目标是 alias 那张表
+        const order = try self.orders(rd.orders);
+        if (!rs.cut) cond = and_live(self.a, cond, hook_skipping(self.a, rs.target, rs.alias, rs.skip)); // 拦截器的条件（@SoftDelete 的“没删”、tenant……）：多对多时目标是 alias 那张表
         const nav_joins = self.joins.items[rs.joins_at..]; // 条件里的导航连的表
         var all_joins = List(Join).init(self.a);
         if (rs.mid) |j| all_joins.push(j);
@@ -582,7 +597,7 @@ const Tr = struct {
             .from = rs.from,
             .joins = all_joins.to_owned_slice(),
             .where = cond,
-            .order = order.to_owned_slice()
+            .order
         };
         if (rd.kind == .scalar) {
             sel.limit = 1;
@@ -592,6 +607,47 @@ const Tr = struct {
         self.seen.items = self.seen.items[0..rs.seen_at];
         self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
         return if (rd.kind == .exists) exists(self.a, sel, false) else subquery(self.a, sel);
+    }
+
+    fn orders(self: *Tr, terms: []const OrderTerm) ![]const Order {
+        const out = mem.alloc(self.a, Order, terms.len);
+        for *x, o in out, terms { x.* = .{ .expr = try self.expr(o.node), .desc = o.desc }; }
+        return out;
+    }
+
+    // 先取一段再聚合：(SELECT 聚合 FROM (SELECT 目标的全部列 FROM 目标 WHERE 外键 = 父键 … ORDER BY … LIMIT n OFFSET k) x WHERE 条件)。
+    // 内层的变量先绑目标表（筛、排），再绑派生表（条件、值）；拼文字的先后在外面按同样的键再写一遍（派生表的次序不作数）
+    fn sub_select_cut(self: *Tr, rd: Related, rs: Reads) !Expr {
+        var where = rs.link;
+        for w in rd.rows.wheres { where = and_live(self.a, where, try self.expr(w)); }
+        where = and_live(self.a, where, rs.fixed);
+        const order = try self.orders(rd.rows.orders);
+        where = and_live(self.a, where, hook_skipping(self.a, rs.target, rs.alias, rs.skip));
+        var joins = List(Join).init(self.a);
+        if (rs.mid) |j| joins.push(j);
+        for j in self.joins.items[rs.joins_at..] { joins.push(j); }
+        self.joins.items = self.joins.items[0..rs.joins_at];
+        self.seen.items = self.seen.items[0..rs.seen_at];
+        const items = mem.alloc(self.a, SelectItem, rs.target.fields.len);
+        for *it, *f in items, rs.target.fields { it.* = .{ .expr = col_of(rs.alias, f.column), .alias = f.column }; }
+        const inner = mem.create(self.a, Select);
+        inner.* = .{
+            .items, .from = rs.from, .joins = joins.to_owned_slice(), .where, .order, .limit = rd.rows.limit,
+            .offset = if (rd.rows.offset != 0) rd.rows.offset else null, .outer_params = true
+        };
+        const x = alias_name(self.a, self.next_alias);
+        self.next_alias += 1;
+        self.bound.items[^1].ent.alias = x;
+        var rest = rd;
+        rest.rows = .{ .orders = rd.rows.orders };
+        return self.sub_select(rest, .{
+            .target = rs.target,
+            .alias = x,
+            .from = .{ .name = "", .alias = x, .sub = inner },
+            .cut = true,
+            .joins_at = rs.joins_at,
+            .seen_at = rs.seen_at
+        });
     }
 
     // 对照 easy-query 的 groupJoin：同一行的同一个关系上的聚合共用一个
@@ -894,10 +950,7 @@ const Tr = struct {
                 .{ .lit = .null_ }
             )})
                 else if (node.func == .count) .count_star
-                else if (node.func == .join_text) call(a, .join_text, &.{
-                    try self.expr(node.a),
-                    .{ .lit = .{ .text = node.s2 } }
-                })
+                else if (node.func == .join_text) text_agg(a, try self.expr(node.a), node.s2, &.{})
                 else call(a, node.func, &.{try self.expr(node.a)}),
             .exists => try self.sub(n, false),
             .count, .rel_agg => try self.sub(n, true),

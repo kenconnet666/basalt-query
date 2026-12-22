@@ -1,0 +1,346 @@
+//*
+对照 Java 版 mysql8/M8BankTest、SubJoinTest：银行、用户、银行卡。关系上的数数、取前几张、第一张的列、拼文字、嵌套投影，默认的写法和 group_join 的写法结果要一样。
+哪条对哪个 Java 用例写在 parity_java.jsonc。
+*//
+import std.core.testing;
+import std.core.mem;
+import std.core.time.{DateTime};
+import query;
+import query.{col, dates, win};
+
+const User = query.Entity(query.table("jb_user")
+    .fields(.{
+        .id = col.text().length(32).pk(),
+        .name = col.text().length(50),
+        .phone = col.text().length(20),
+        .age = col.int()
+    }));
+const Bank = query.Entity(query.table("jb_bank")
+    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50), .created_at = col.datetime() }));
+const Card = query.Entity(query.table("jb_card")
+    .fields(.{
+        .id = col.text().length(32).pk(),
+        .uid = col.text().length(32),
+        .code = col.text().length(32),
+        .kind = col.text().length(20),
+        .bank_id = col.text().length(32),
+        .opened_at = col.datetime()
+    }));
+
+const Banks = query.Schema(.{ User, Bank, Card }, .{
+    .User = .{ .cards = query.many(Card, .{ .to = .uid }) },
+    .Bank = .{ .cards = query.many(Card, .{ .to = .bank_id }) },
+    .Card = .{ .user = query.one(User, .{ .from = .uid }), .bank = query.one(Bank, .{ .from = .bank_id }) }
+});
+
+fn day(y: i32, m: u8) DateTime {
+    return .{ .year = y, .month = m, .day = 1, .hour = 0, .minute = 0, .second = 0 };
+}
+
+// 小明：2000 工商储蓄、2001 建设储蓄、2003 工商信用；小红：2002 工商信用、2004 建设储蓄；小刚没有卡
+fn seed(db: *const $S) !void {
+    try db.drop_tables();
+    try db.create_tables(.{});
+    _ = try db.insert(User).values(&.{
+        .{ .id = "u1", .name = "小明", .phone = "12345", .age = 18 },
+        .{ .id = "u2", .name = "小红", .phone = "999", .age = 20 },
+        .{ .id = "u3", .name = "小刚", .phone = "1", .age = 30 }
+    }).execute();
+    _ = try db.insert(Bank).values(&.{
+        .{ .id = "1", .name = "工商银行", .created_at = day(1990, 1) },
+        .{ .id = "2", .name = "建设银行", .created_at = day(2005, 1) },
+        .{ .id = "3", .name = "招商银行", .created_at = day(2010, 1) }
+    }).execute();
+    _ = try db.insert(Card).values(&.{
+        .{ .id = "c1", .uid = "u1", .code = "123", .kind = "储蓄卡", .bank_id = "1", .opened_at = day(2000, 1) },
+        .{ .id = "c2", .uid = "u1", .code = "456", .kind = "储蓄卡", .bank_id = "2", .opened_at = day(2001, 1) },
+        .{ .id = "c3", .uid = "u1", .code = "789", .kind = "信用卡", .bank_id = "1", .opened_at = day(2003, 1) },
+        .{ .id = "c4", .uid = "u2", .code = "321", .kind = "信用卡", .bank_id = "1", .opened_at = day(2002, 1) },
+        .{ .id = "c5", .uid = "u2", .code = "654", .kind = "储蓄卡", .bank_id = "2", .opened_at = day(2004, 1) }
+    }).execute();
+}
+
+fn ids(rows: []const User) usize { // 用户的号按位记：1、2、4
+    var n: usize = 0;
+    for r in rows { n += (1 as usize) << (r.id[^1] - '1'); }
+    return n;
+}
+
+// test1 … test3、test9、test10：卡 → 用户、银行；空值过滤；导航和手写的连接混着用
+fn cards(db: *const $S) !void {
+    try #expect((try db.from(Card).where(|c| => c.user.name == "小明").to_list()).len == 3);
+    const both = try db.from(Card).where(|c| => c.user.phone.contains("1234") and c.bank.name == "工商银行").to_list();
+    try #expect(both.len == 2);
+    const three = try db.from(Card)
+        .where(|c| => c.user.name == "小明" and c.bank.name == "工商银行")
+        .order_by(|c| => c.code)
+        .select(|c| => .{ .user = c.user.name, .bank = c.bank.name, .code = c.code }).to_list();
+    try #expect(three.len == 2
+        and three[0].code == "123"
+        and three[1].bank.! == "工商银行"
+        and three[1].user.! == "小明");
+    const name: ?[]const u8 = null;
+    try #expect((try db.from(Card).where(|c| => name == null or c.user.name == name).to_list()).len == 5);
+    const joined = try db.from(Card)
+        .left_join(db.from(Bank), |c, b| => c.bank_id == b.id)
+        .where(|c, b| => c.user.name == "小明")
+        .order_by(|c, b| => c.code)
+        .select(|c, b| => .{ .code = c.code, .user = c.user.name, .bank = b.name })
+        .to_list();
+    try #expect(joined.len == 3 and joined[1].bank.! == "建设银行" and joined[1].user.! == "小明");
+}
+
+// test4、test5、whereSubQuery1 … 7：关系上的条件，三种写法一样
+fn having(db: *const $S) !void {
+    const some = try db.from(User).where(|u| => u.cards.where(|c| => c.bank.name == "工商银行").count() >= 2
+        and !u.cards.any(|c| => c.bank.name == "招商银行")).to_list();
+    try #expect(ids(some) == 1);
+    try #expect(ids(try db.from(User)
+        .where(|u| => u.cards.group_join().count(|c| => c.bank.name == "工商银行") >= 2)
+        .to_list()) == 1);
+    try #expect(ids(try db.from(User).where(|u| => u.cards.any(|c| => c.kind == "储蓄卡")).to_list()) == 3);
+    const left: ?[]const u8 = null;
+    const right: ?[]const u8 = "2";
+    try #expect(ids(try db.from(User).where(|u| => u.cards.any(|c| => c.kind == "储蓄卡"
+        and (left == null or c.code >= left) and (right == null or c.code <= right))).to_list()) == 1);
+    const all = db.from(Card);
+    try #expect(ids(try db.from(User)
+        .where(|u| => all.any(|c| => c.uid == u.id and c.kind == "储蓄卡"))
+        .to_list()) == 3);
+    try #expect(ids(try db.from(User)
+        .where(|u| => u.cards.where(|c| => c.kind == "储蓄卡").count() == 2)
+        .to_list()) == 1);
+    try #expect(ids(try db.from(User)
+        .where(|u| => u.cards.group_join().count(|c| => c.kind == "储蓄卡") == 2)
+        .to_list()) == 1);
+    try #expect(ids(try db.from(User)
+        .where(|u| => all.count(|c| => c.uid == u.id and c.kind == "储蓄卡") == 2)
+        .to_list()) == 1);
+    try #expect(ids(try db.from(User)
+        .where(|u| => 2 == all.count(|c| => c.uid == u.id and c.kind == "储蓄卡"))
+        .to_list()) == 1);
+}
+
+// test6、testQueryBankAndCardImplicitCountTest4、testFirst、partitionBy、testUserAutoSubQueryToGroupJoin2：最早的一张卡，它的列、它的银行
+fn first(db: *const $S) !void {
+    const oldest = try db.from(User)
+        .where(|u| => u.cards.order_by(|c| => c.opened_at).select(|c| => c.bank.name).first() == "工商银行").to_list();
+    try #expect(ids(oldest) == 3);
+    const both = try db.from(User)
+        .where(|u| => u.cards.order_by(|c| => c.opened_at).select(|c| => c.kind).first() == "储蓄卡"
+            and u.cards.order_by(|c| => c.opened_at).select(|c| => c.bank.name).first() == "工商银行").to_list();
+    try #expect(ids(both) == 1);
+    const rows = try db.from(User).order_by(|u| => u.id).select(|u| => .{
+        .user = u,
+        .code = u.cards.order_by(|c| => c.opened_at).select(|c| => c.code).first(),
+        .bank = u.cards.order_by(|c| => c.opened_at).select(|c| => c.bank.name).first()
+    }).to_list();
+    try #expect(rows.len == 3
+        and rows[0].code.! == "123"
+        and rows[1].bank.! == "工商银行"
+        and rows[1].user.name == "小红");
+    try #expect(rows[2].code == null and rows[2].bank == null);
+}
+
+// test7 … test8、test11 … test17、testQueryBankAndCardImplicitCountTest2 / 3：先排好取前几张，再判断、再拼
+fn few(db: *const $S) !void {
+    const rows = try db.from(User).order_by(|u| => u.id).select(|u| => .{
+        .name = u.name,
+        .kinds = u.cards.order_by(|c| => c.opened_at).take(2).join_text(|c| => c.kind, ","),
+        .banks = u.cards.where(|c| => c.kind == "储蓄卡")
+            .order_by(|c| => c.opened_at)
+            .skip(1)
+            .take(2)
+            .join_text(|c| => c.bank.name, ",")
+    }).to_list();
+    try #expect(rows[0].kinds.! == "储蓄卡,储蓄卡" and rows[1].kinds.! == "信用卡,储蓄卡" and rows[2].kinds == null);
+    try #expect(rows[0].banks.! == "建设银行" and rows[1].banks == null);
+    const none = try db.from(User)
+        .where(|u| => !u.cards.order_by(|c| => c.opened_at).take(1).any(|c| => c.bank.name == "工商银行"))
+        .to_list();
+    try #expect(ids(none) == 4);
+    const late = try db.from(Bank).order_by(|b| => b.id).select(|b| => .{
+        .bank = b, .none = !b.cards.order_by(|c| => c.opened_at).take(2).any(|c| => c.opened_at >= day(2002, 1))
+    }).to_list();
+    try #expect(!late[0].none and !late[1].none and late[2].none);
+    const two = try db.from(User)
+        .where(|u| => u.cards.where(|c| => c.kind == "储蓄卡").order_by(|c| => c.opened_at).take(2).count() == 2)
+        .to_list();
+    try #expect(ids(two) == 1);
+}
+
+// testQueryBankAndCard…CountTest、testExtraFilter3 … 5、fromSubQuery1 / 2：每家银行几张卡，六种写法
+fn counts(db: *const $S) !void {
+    const all = db.from(Card);
+    const rows = try db.from(Bank).where(|b| => b.name.contains("银行")).order_by(|b| => b.id).select(|b| => .{
+        .bank = b,
+        .n = b.cards.count(),
+        .same = all.count(|c| => c.bank_id == b.id),
+        .joined = b.cards.group_join().count(),
+        .debit = b.cards.where(|c| => c.kind == "储蓄卡").count(),
+        .credit = b.cards.group_join().count(|c| => c.kind == "信用卡")
+    }).to_list();
+    const want = [_][3]i64{ .{ 3, 1, 2 }, .{ 2, 2, 0 }, .{ 0, 0, 0 } };
+    for r, w in rows, want {
+        try #expect(r.n == w[0] and r.same == w[0] and r.joined == w[0] and r.debit == w[1] and r.credit == w[2]);
+    }
+    const per = db.from(Card).group_by(|c| => c.bank_id).select(|g| => .{ .bank_id = g.key, .n = g.count() });
+    const left = try db.from(Bank).left_join(per, |b, p| => b.id == p.bank_id).order_by(|b, p| => b.id)
+        .select(|b, p| => .{ .name = b.name, .n = p.n }).to_list();
+    try #expect(left.len == 3 and left[0].n.! == 3 and left[2].n == null);
+    const inner = db.from(User)
+        .where(|u| => u.name.contains("小"))
+        .select(|u| => .{ .name = u.name, .phone = u.phone, .n = u.cards.count() });
+    const more = try inner.where(|x| => x.n > 1).order_by(|x| => x.n).to_list();
+    try #expect(more.len == 2 and more[0].name == "小红" and more[1].n == 3);
+}
+
+// includeSubQuery2 … 5、testExtraFilter：每个用户带着卡，卡的列换个名字、走到银行、再带一个子查询
+fn nested(db: *const $S, a: mem.Allocator) !void {
+    const rows = try db.from(User).order_by(|u| => u.id).select(|u| => .{
+        .name = u.name,
+        .cards = u.cards.where(|c| => c.kind == "储蓄卡").order_by(|c| => c.opened_at).select(|c| => .{
+            .kind = c.code,
+            .code = c.bank.name,
+            .last = c.bank.cards.max(|x| => dates.format(a, x.opened_at, "yyyy-MM-dd"))
+        })
+    }).to_list();
+    try #expect(rows[0].cards.items.len == 2
+        and rows[0].cards.items[0].kind == "123"
+        and rows[0].cards.items[1].code.! == "建设银行");
+    try #expect(rows[0].cards.items[0].last.! == "2003-01-01"
+        and rows[1].cards.items[0].last.! == "2004-01-01"
+        and rows[2].cards.items.len == 0);
+    const whole = try db.from(User).order_by(|u| => u.id).select(|u| => .{
+        .user = u, .cards = u.cards.order_by(|c| => c.id).select(|c| => .{ .card = c, .bank = c.bank })
+    }).to_list();
+    try #expect(whole[1].cards.items.len == 2
+        and whole[1].cards.items[1].bank.!.name == "建设银行"
+        and whole[1].cards.items[1].card.code == "654");
+}
+
+// testUserAutoSubQueryToGroupJoin3、testFlatTest、dynamicPartition
+fn grouped(db: *const $S) !void {
+    const rows = try db.from(User).group_by(|u| => u.name).order_by(|g| => g.key)
+        .select(|g| => .{ .name = g.key, .n = g.count(|u| => u.cards.any(|c| => c.kind == "123" or c.code == "456")) })
+        .to_list();
+    try #expect(rows.len == 3);
+    for r in rows { try #expect(r.n == (if (r.name == "小明") 1 else 0)); }
+    try #expect((try db.from(Bank)
+        .where(|b| => b.cards.any(|c| => c.code == "123") and b.cards.any(|c| => c.kind == "储蓄卡"))
+        .to_list()).len == 1);
+    const icbc = false;
+    const name: ?[]const u8 = "小明";
+    try #expect(ids(try db.from(User).where(|u| => (name == null or u.name.contains(name.!))
+        and (!icbc
+            or u.cards.order_by(|c| => c.opened_at).select(|c| => c.bank.name).first() == "工商银行")).to_list()) == 1);
+}
+
+// SubJoinTest：聚合的值从关系再走一步（银行 → 卡 → 用户的年龄），去重的也一样；没有卡的是 null；按“有没有”排序
+fn through(db: *const $S) !void {
+    const rows = try db.from(Bank)
+        .order_by(|b| => if (b.cards.any(|c| => c.code == "321")) 1 else 2)
+        .then_by(|b| => b.id)
+        .select(|b| => .{
+            .id = b.id,
+            .sum = b.cards.sum(|c| => c.user.age),
+            .once = b.cards.sum_distinct(|c| => c.user.age),
+            .avg = b.cards.avg(|c| => c.user.age),
+            .avg_once = b.cards.avg_distinct(|c| => c.user.age),
+            .max = b.cards.max(|c| => c.user.age),
+            .min = b.cards.min(|c| => c.user.age),
+            .kinds = b.cards.count_distinct(|c| => c.user.name)
+        }).to_list();
+    try #expect(rows[0].id == "1"
+        and rows[0].sum.! == 56
+        and rows[0].once.! == 38
+        and rows[0].max.! == 20
+        and rows[0].min.! == 18);
+    try #expect(#abs(rows[0].avg.! - 56.0 / 3.0) < 0.001
+        and #abs(rows[0].avg_once.! - 19.0) < 0.001
+        and rows[0].kinds == 2);
+    try #expect(rows[1].sum.! == 38 and rows[2].sum == null and rows[2].avg == null and rows[2].kinds == 0);
+    const one = try db.from(Bank).where(|b| => b.id == "2").select(|b| => b.cards.sum(|c| => c.user.age)).to_list();
+    try #expect(one[0].! == 38);
+}
+
+// ManyJoinTest 的 test…GroupJoinCombine、testElement…：条件、排序、选出来的都走同一个关系，条件各不一样；第几张卡
+fn combined(db: *const $S) !void {
+    const a = try db.from(User)
+        .where(|u| => u.cards.group_join()
+            .count(|c| => (c.kind == "信用卡" or c.code == "123") and c.user.name == "小明") > 0)
+        .select(|u| => .{ .name = u.name,
+            .n = u.cards.group_join().count(|c| => (c.code == "123" or c.kind == "信用卡") and c.user.name == "小明"),
+            .all = u.cards.group_join().count(),
+            .plain = u.cards.where(|c| => c.kind == "储蓄卡" and c.user.name == "小明").count() }).to_list();
+    try #expect(a.len == 1 and a[0].name == "小明" and a[0].n == 2 and a[0].all == 3 and a[0].plain == 2);
+    const b = try db.from(User).where(|u| => u.cards.where(|c| => c.kind == "储蓄卡").any())
+        .order_by_desc(|u| => u.cards.where(|c| => c.kind == "储蓄卡").count())
+        .select(|u| => .{
+            .name = u.name,
+            .n = u.cards.where(|c| => c.code == "654" and c.user.name == "小红").count()
+        })
+        .to_list();
+    try #expect(b.len == 2 and b[0].name == "小明" and b[0].n == 0 and b[1].n == 1);
+    // NULLS LAST：先按有没有排，再按值排；没有卡的排最后
+    const c = try db.from(User)
+        .order_by(|u| => u.cards.max(|c| => c.opened_at) == null)
+        .then_by_desc(|u| => u.cards.max(|c| => c.opened_at))
+        .select(|u| => u.name)
+        .to_list();
+    try #expect(c.len == 3 and c[0] == "小红" and c[1] == "小明" and c[2] == "小刚");
+    const page = try db.from(User)
+        .order_by(|u| => u.cards.group_join().max(|c| => c.opened_at) == null)
+        .then_by(|u| => u.id)
+        .select(|u| => u.name).page(1, 2);
+    try #expect(page.total == 3 and page.rows.len == 2 and page.rows[1] == "小红");
+    // test2GroupJoinCombine：按关系上的条件改
+    try #expect(try db.from(User).where(|u| => u.cards.any(|c| => c.code == "321")).set(.{ .age = 21 as i32 }) == 1);
+    try #expect((try db.find(User, "u2")).!.age == 21);
+    // element(i)：第 i 张（从 0 数）的列，条件、排序、选出来的一起用
+    const d = try db.from(User)
+        .where(|u| => u.cards.order_by_desc(|c| => c.code).select(|c| => c.kind).at(1) == "储蓄卡")
+        .order_by(|u| => u.cards.order_by_desc(|c| => c.code).select(|c| => c.code).at(1))
+        .select(|u| => .{ .kind = u.cards.order_by_desc(|c| => c.code).select(|c| => c.kind).at(1),
+            .code = u.cards.order_by_desc(|c| => c.code).select(|c| => c.code).at(1),
+            .top = u.cards.where(|c| => c.kind == "储蓄卡")
+                .order_by(|c| => c.code)
+                .skip(1)
+                .take(3)
+                .max(|c| => c.code) }).to_list();
+    try #expect(d.len == 1 and d[0].kind.! == "储蓄卡" and d[0].code.! == "456" and d[0].top.! == "456");
+    // test111：每家银行卡最多的那几个用户——分组、窗口、当子查询
+    const per = db.from(Card).group_by(|c| => .{ .bank_id = c.bank_id, .uid = c.uid }).select(|g| => .{
+        .uid = g.key.uid, .rn = win.row_number(win.over().partition_by(g.key.bank_id).order_by_desc(g.count()))
+    });
+    const best = per.where(|x| => x.rn == 1).select(|x| => x.uid);
+    const users = try db.from(User).where(|u| => u.id in best).order_by(|u| => u.id).to_list();
+    try #expect(users.len >= 1 and users[0].id == "u1");
+}
+
+fn run_all(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = D.session(Banks, a, &conn, .{});
+    try seed(&db);
+    try cards(&db);
+    try having(&db);
+    try first(&db);
+    try few(&db);
+    try counts(&db);
+    try nested(&db, a);
+    try grouped(&db);
+    try through(&db);
+    try combined(&db);
+}
+
+test "Java M8BankTest、SubJoinTest：卡 → 用户、银行；关系上判断、数数、取前几张、第一张；每个用户带着卡和银行；聚合里再走一步" for d in dbs {
+    switch (d) {
+        .sqlite => try run_all(Sqlite),
+        .postgres => try run_all(Postgres),
+        .mysql => try run_all(Mysql),
+    }
+}
