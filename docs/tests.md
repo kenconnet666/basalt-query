@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 155 |
+| 待移植 | 153 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 144 |
+| 已移植 | 146 |
 
 ## 按区域
 
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 49 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 49 |  |
+| 核心 | 已移植 | 51 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 47 |  |
 | 租户 | 已移植 | 3 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 3 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -545,8 +545,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: fillMany / fillOne / 按键拼成数组或一行，嵌套的 toList 照常；一批键只查一次 | 待移植 |  |  |
-| sqlite: fillMany / fillOne / 查询来自另一个库；include 里也能用；不能带 limit | 待移植 |  |  |
+| sqlite: fillMany / fillOne / 按键拼成数组或一行，嵌套的 toList 照常；一批键只查一次 | 已移植 | sqlite/schema_test.bsl 按键填充 | db.from(Post).select(…).fill_many(.user_id, users, .id) 给 [][]Row（和父行对齐）、fill_one 给 []?Row；分开写：先读父行再填，不嵌在 select 里 |
+| sqlite: fillMany / fillOne / 查询来自另一个库；include 里也能用；不能带 limit | 已移植 | sqlite/schema_test.bsl 按键填充 | 查询是哪个会话的都行（不要求声明关系）；带 take 报 fill_with_take |
 
 ### `packages/test/test/filter-by.test.ts`（核心）
 

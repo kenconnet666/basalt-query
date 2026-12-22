@@ -581,6 +581,54 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.with_q(self.q.where_keys(self.s.a, keys));
                         }
 
+                        /// 按键填充一对多（对照 easy-query 的 fillMany）：收齐 parents 的 pkey，这条查询按 key IN (…) 读一次，按 key 分给每个父行——
+                        /// 结果和 parents 一一对齐（没有的是空切片），子行的次序照查询的 order_by。不要求声明关系，查询可以是别的库的会话；
+                        /// 查询的行要带着 key 这个字段（select 了投影的要选上它），不能带 take（分到每个父行以前就截了）
+                        pub fn fill_many(self: Bound(Q), comptime key: Field(Q.Target), parents: []const $P, comptime pkey: Field(P)) ![][]Q.Row {
+                            const k = #tag_name(key);
+                            const rows = try self.fill_rows(k, parents, #tag_name(pkey));
+                            const out = mem.alloc(self.s.a, []Q.Row, parents.len);
+                            var lists = mem.alloc(self.s.a, List(Q.Row), rows.index.len());
+                            for *l in lists { l.* = List(Q.Row).init(self.s.a); }
+                            for r in rows.rows {
+                                if (key_base(#field(r, k))) |rk| {
+                                    if (rows.index.get(rk)) |i| lists[i].push(r);
+                                }
+                            }
+                            for p, i in parents, [0..) {
+                                const at = if (key_base(#field(p, #tag_name(pkey)))) |pk| rows.index.get(pk) else null;
+                                out[i] = if (at) |j| lists[j].items else &.{};
+                            }
+                            return out;
+                        }
+
+                        /// 按键填充一对一 / 多对一（fillOne）：同 fill_many，每个父行一行或 null（有几行取第一行）
+                        pub fn fill_one(self: Bound(Q), comptime key: Field(Q.Target), parents: []const $P, comptime pkey: Field(P)) ![]?Q.Row {
+                            const many = try self.fill_many(key, parents, pkey);
+                            const out = mem.alloc(self.s.a, ?Q.Row, parents.len);
+                            for m, i in many, [0..) { out[i] = if (m.len > 0) m[0] else null; }
+                            return out;
+                        }
+
+                        // fill_many 的读：父行的键去重（顺带记下每个键的序号），按 IN 读一次
+                        fn fill_rows(self: Bound(Q), comptime k: []const u8, parents: []const $P, comptime pk: []const u8) !FillRows(Q.Row, KeyBase(FieldType(P, pk))) {
+                            if (!#has_field(Q.Row, k)) #compile_error("fill_many / fill_one: the query's rows need the key field '" ++ k ++ "' (select it in the projection)");
+                            if (self.q.tree.limit != null) return error.fill_with_take;
+                            const K = KeyBase(FieldType(P, pk));
+                            var index: HashMap(K, usize) = .{};
+                            var vals = List(sql.Value).init(self.s.a);
+                            defer vals.deinit(); // where_in 拷了一份
+                            for p in parents {
+                                const v = key_base(#field(p, pk)) ?? continue;
+                                if (index.contains(v)) continue;
+                                index.put(self.s.a, v, index.len());
+                                vals.push(value_of(v));
+                            }
+                            if (vals.items.len == 0) return .{ .rows = &.{}, .index };
+                            const rows = try self.with_q(self.q.where_in(self.s.a, k, vals.items)).to_list();
+                            return .{ .rows, .index };
+                        }
+
                         /// 某个节点的全部下级（对照 easy-query 的 descendantsOf，递归 CTE）：含它自己；之后照常 where、select、to_tree
                         pub fn descendants_of(self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), at: $K) Bound(Q) {
                             return self.with_q(self.q.descendants_of(#tag_name(key), #tag_name(parent), at, true));
@@ -1372,4 +1420,18 @@ pub fn RowStream(Rows: type, Row: type) type {
 // 实体有没有逻辑删除的列（@SoftDelete / col.….soft_delete()）
 fn has_soft_delete(E: type) bool {
     return MetaOf(E).get().soft_delete >= 0;
+}
+
+// fill_many 读到的子行和父行键的序号
+fn FillRows(Row: type, K: type) type {
+    return struct { rows: []Row, index: HashMap(K, usize) };
+}
+
+// 键的类型去掉一层可选（?i64 的父键和 i64 的子键对得上）
+fn KeyBase(T: type) type {
+    return if (#type_kind(T) == .optional) #elem(T) else T;
+}
+
+fn key_base(v: $T) ?KeyBase(T) {
+    return v;
 }

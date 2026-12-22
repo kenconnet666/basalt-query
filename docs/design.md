@@ -100,6 +100,8 @@ var db = sqlite.session(App, a, &conn);   // 会话从关系图开：db.from(Use
   编译器翻链式查询时从数据源类型的 `Schema` 声明拿图，按 `Schema.graph.<实体>.<关系>.target` 找目标类型（图是编译期的常量，取字段在检查时折掉）。
   `query.NoSchema`（空的图）时照旧读手写结构体上的 `pub const relations`（下面的旧写法，测试换完以后去掉）。
 
+- **按键填充**（对照 fillMany / fillOne）：不声明关系也能把子行挂到父行上——`const posts = try db.from(Post).order_by(|p| => p.id).fill_many(.user_id, users, .id);` 给 `[][]Post`（和 `users` 一一对齐），
+  `fill_one` 给 `[]?Row`；父行的键去重后按 `IN` 读一次，查询可以是别的库的会话；查询的行要带着那个键字段，不能带 take。没有嵌进 select（结果是分开的数组，显式、不藏一次查询）。
 - **一定有目标**（对照 relation options 的 required）：`query.one(Company, .{ .from = .company_id, .required = true })`——INNER JOIN（没有目标的行被滤掉），点出来的列不可空。
 - **固定的条件**（对照 relation filters）：`.shown = query.many(Post, .{ .to = .user_id, .where = published_post })`，`fn published_post(p: Post) bool { return p.published; }`——
   一对多的 any / count / 嵌套投影只算满足的，多对一的条件进 JOIN 的 ON（不满足时导航是 null，主表的行还在）。

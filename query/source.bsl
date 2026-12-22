@@ -43,6 +43,7 @@ pub fn Query(G: type, R: type, E: type) type {
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
         nmetas: usize,
         keys: ?[]const []const Value = null, // where_key / where_keys：按主键筛（各主键的各列的值），plan 时并进 WHERE
+        key_field: []const u8 = "", // 空：keys 是主键的值；不空：keys 是根实体这个字段的一组值（fill_many 的 IN）
         tree_of: ?TreeOf = null, // descendants_of / ancestors_of：plan 时并进一个递归 CTE 的条件
 
         /// UNION ALL：后面接上另一条查询的结果（两条查询选的行类型一样；成员里不能有 orderby / take / skip，要排序、分页在外面再套一层查询）
@@ -144,6 +145,16 @@ pub fn Query(G: type, R: type, E: type) type {
             const rows = mem.alloc(a, []const Value, keys.len);
             for k, i in keys, [0..) { rows[i] = key_values(E, a, k); }
             q.keys = rows;
+            return q;
+        }
+
+        /// 根实体的 field 在这组值里（fill_many / fill_one 按父行的键读子行用）；空的一行都不匹配
+        pub fn where_in(self: Query(G, R, E), a: mem.Allocator, comptime field: []const u8, values: []const Value) Query(G, R, E) {
+            var q = self;
+            const rows = mem.alloc(a, []const Value, values.len);
+            for v, i in values, [0..) { rows[i] = mem.dupe(a, Value, &.{v}); }
+            q.keys = rows;
+            q.key_field = field;
             return q;
         }
 
@@ -262,7 +273,7 @@ pub fn Query(G: type, R: type, E: type) type {
         fn aggregate(self: Query(G, R, E), R2: type, kind: Agg) Query(G, R2, E) {
             var t = self.tree;
             t.agg = kind;
-            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub, .lock = self.lock, .dedupe = self.dedupe, .unions = self.unions, .union_all_flags = self.union_all_flags, .nunions = self.nunions, .subqs = self.subqs, .nsubqs = self.nsubqs, .join_subs = self.join_subs, .keys = self.keys }; // 带着 UNION 的成员：聚合在 plan 时报不支持，不悄悄丢掉
+            return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub, .lock = self.lock, .dedupe = self.dedupe, .unions = self.unions, .union_all_flags = self.union_all_flags, .nunions = self.nunions, .subqs = self.subqs, .nsubqs = self.nsubqs, .join_subs = self.join_subs, .keys = self.keys, .key_field = self.key_field }; // 带着 UNION 的成员：聚合在 plan 时报不支持，不悄悄丢掉
         }
 
         // ---- 查询值当数据源：from t in (from p in posts select .{ … }) where … select …（编译器看到 Entity 和 run_query 就当 SQL 源）
@@ -306,8 +317,10 @@ pub fn Query(G: type, R: type, E: type) type {
             sel.bound = self.params;
             if (sel.where) |w| sel.where = fold_params(a, w, self.params); // 空值过滤：只看参数的条件按这次的值折掉
             if (self.tree_of) |tf| sel.where = and_cond(a, sel.where, try tree_cond(a, self.metas[0](), sel.from.alias, tf));
-            if (self.keys) |rows| { // where_key / where_keys：根表的主键
-                const kc = keys_cond(a, sel.from.alias, try pk_columns(a, self.metas[0]()), rows);
+            if (self.keys) |rows| { // where_key / where_keys：根表的主键；where_in：根表的那个字段
+                const m = self.metas[0]();
+                const cols = if (self.key_field.len == 0) try pk_columns(a, m) else mem.dupe(a, []const u8, &.{(m.field(self.key_field) ?? return error.unknown_field).column});
+                const kc = keys_cond(a, sel.from.alias, cols, rows);
                 sel.where = if (sel.where) |w| bin(a, .and_, w, kc) else kc;
             }
             if (sel.having) |h| sel.having = fold_params(a, h, self.params);

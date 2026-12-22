@@ -629,3 +629,21 @@ test "required 的关系（对照 relation options）：INNER JOIN，没有目�
     try #expect(rows.len == 1 and rows[0].name == "ada" and rows[0].co == "acme"); // co 是 []const u8（不是 ?）
     try #expect(try db.from(User).where(|u| => u.company.name == "acme").count() == 1);
 }
+
+test "按键填充（对照 fillMany / fillOne）：不声明关系，一批键只查一次，结果和父行对齐" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    _ = try db.insert(User).values(&.{.{ .id = 0, .name = "cid", .company_id = 9 }}).execute(); // 没有帖子、公司不存在
+    const users = try db.from(User).order_by(|u| => u.id).to_list();
+    const posts = try db.from(Post).order_by(|p| => p.id).select(|p| => .{ .user_id = p.user_id, .title = p.title }).fill_many(.user_id, users, .id);
+    try #expect(posts.len == 3 and posts[0].len == 2 and posts[0][1].title == "a2" and posts[1].len == 1 and posts[2].len == 0);
+    const cos = try db.from(Company).fill_one(.id, users, .company_id); // ?i64 的父键对 i64 的子键；null 的父键不查
+    try #expect(cos[0].!.name == "acme" and cos[1] == null and cos[2] == null);
+    const none = try db.from(Post).fill_many(.user_id, users[0..0], .id); // 没有父行：不查库
+    try #expect(none.len == 0);
+}
