@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 106 |
+| 待移植 | 103 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 20 |
-| 已移植 | 191 |
+| 已移植 | 194 |
 
 ## 按区域
 
@@ -38,14 +38,14 @@
 | 方言：HANA | 暂缓 | 9 | 以后做 HANA 方言时移植 |
 | 方言：MariaDB | 暂缓 | 2 | MariaDB 走 query.mysql 的变体，做到时移植 |
 | 方言：MySQL | 待移植 | 1 | MySQL 的 GROUP BY 序号写法 |
-| 方言：MySQL（SQL 文本） | 已移植 | 1 |  |
-| 方言：MySQL（SQL 文本） | 待移植 | 18 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：MySQL（SQL 文本） | 已移植 | 2 | 写法不同、效果一样：各家都用 主键 IN (SELECT k FROM (… ORDER BY … LIMIT n) x)（MySQL 不许 IN 子查询里有 LIMIT、不许直接读正在改的表，套一层派生表） |
+| 方言：MySQL（SQL 文本） | 待移植 | 17 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：MySQL（真库） | 待移植 | 4 | 真 MySQL；连不上就跳过 |
 | 方言：Oracle | 暂缓 | 6 | 以后做 Oracle 方言时移植 |
 | 方言：PG 兼容库 | 暂缓 | 4 | 人大金仓、openGauss 这类走 PG 方言的变体，以后再说 |
 | 方言：PostgreSQL | 待移植 | 4 | PG 专属函数 |
-| 方言：PostgreSQL（SQL 文本） | 已移植 | 1 |  |
-| 方言：PostgreSQL（SQL 文本） | 待移植 | 9 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：PostgreSQL（SQL 文本） | 已移植 | 2 | 主键 IN 派生表 |
+| 方言：PostgreSQL（SQL 文本） | 待移植 | 8 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：PostgreSQL（真库） | 待移植 | 4 | 真 PostgreSQL；连不上就跳过 |
 | 方言：SQL Server | 暂缓 | 9 | 以后做 SQL Server 方言时移植 |
 | 方言：SQLite（SQL 文本） | 不适合 | 3 | code-first 建表（我们不做，迁移手写 SQL） |
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 5 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 75 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 22 |  |
+| 核心 | 已移植 | 76 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 21 |  |
 | 租户 | 已移植 | 5 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 1 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -195,7 +195,7 @@
 | mysql: query forms / renders REGEXP_LIKE, COLLATE, FOR SHARE and optimizer hints; rejects DISTINCT ON and FOR NO KEY UPDATE | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: generated columns and index kinds / renders generated columns and multi-valued (expression) indexes; rejects GIN and partial indexes | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: batched writes / splits a bulk insert by the server max_allowed_packet | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: batched writes / writes orderBy().limit(n) on a delete as ORDER BY … LIMIT | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| mysql: batched writes / writes orderBy().limit(n) on a delete as ORDER BY … LIMIT | 已移植 | mysql / sqlite / postgres 的 exec_test.bsl 按条件删带 order_by / take | 写法不同、效果一样：各家都用 主键 IN (SELECT k FROM (… ORDER BY … LIMIT n) x)（MySQL 不许 IN 子查询里有 LIMIT、不许直接读正在改的表，套一层派生表） |
 | mysql: code-first DDL / renders CREATE TABLE with MySQL types and AUTO_INCREMENT | 已移植 | mysql 的 exec_test.bsl 按实体建表；query/ddl.bsl |  |
 | mysql: code-first DDL / stores uuids as BINARY(16) and binds them as 16 bytes; unsigned columns get UNSIGNED; native enums are ENUM(…) | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: code-first DDL / asks for an explicit dbType when the kind has no database type | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
@@ -281,7 +281,7 @@
 | postgres: JSON edits and jsonSome / renders jsonb_set with a JSONB parameter and jsonb_to_recordset for array elements | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | postgres: query forms / renders DISTINCT ON with its keys leading the ORDER BY, ILIKE, ~*, COLLATE and the lock strengths | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | postgres: generated columns and index kinds / renders GENERATED ALWAYS AS … STORED, USING gin, partial and expression indexes | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| postgres: batched writes / rewrites orderBy().limit(n) on a delete into a primary-key IN subquery | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| postgres: batched writes / rewrites orderBy().limit(n) on a delete into a primary-key IN subquery | 已移植 | postgres 的 exec_test.bsl 按条件删带 order_by / take | 主键 IN 派生表 |
 | postgres: code-first DDL / renders array columns as element type plus [] and array conditions with ANY, @> and && | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | postgres: code-first DDL / stores uuids in the UUID type, ignores unsigned and creates native enum types first | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | postgres: code-first DDL / renders CREATE TABLE with PG types and an identity column | 已移植 | postgres 的 exec_test.bsl 按实体建表；query/ddl.bsl |  |
@@ -540,7 +540,7 @@
 | sqlite: embed (value objects) / 读出来是嵌套对象；查询里 s.address.city 是一列 | 已移植 | sqlite/exec_test.bsl 值对象（@Embed） |  |
 | sqlite: embed (value objects) / 更新时值对象可以只给其中几项；entity(row) 整行更新 | 已移植 | sqlite/schema_test.bsl 值对象 | .set(.{ .addr = .{ .city = "z" } }) 只改给的那几列 |
 | sqlite: embed (value objects) / returning、列表请求的筛选排序认值对象的路径；save 照常 | 待移植 |  |  |
-| sqlite: embed (value objects) / 主键不能放进值对象；整行带值对象时不能当派生表 | 待移植 |  |  |
+| sqlite: embed (value objects) / 主键不能放进值对象；整行带值对象时不能当派生表 | 已移植 | query/meta.bsl（编译错误）；SubPlan.derived | 值对象里有 @Pk / pk() 是编译错误；整行带值对象（展开成几列）当派生表报 derived_columns_mismatch，table() 报 table_columns_mismatch |
 
 ### `packages/test/test/fill.test.ts`（核心）
 
