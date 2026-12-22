@@ -64,6 +64,9 @@ pub const Default = struct { by: *const fn () i64 };
 /// 库里的默认值（建表时 DEFAULT (sql)，比如 CURRENT_TIMESTAMP）：插入语句不写这一列时库里填
 pub const DbDefault = struct { sql: []const u8 };
 
+/// 改过列名（code-first 同步：库里还是旧名字的列改成新名字，数据留着）
+pub const RenamedFrom = struct { from: []const u8 };
+
 /// 列的注释（建表时：MySQL 写在列上，PostgreSQL 另一条 COMMENT ON，SQLite 没有）
 pub const Comment = struct { text: []const u8 };
 

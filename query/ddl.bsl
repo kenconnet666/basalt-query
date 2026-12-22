@@ -10,7 +10,7 @@
 注释（列的 `.comment("…")`、表的 `query.table(…).comment("…")`）：MySQL 写在列上和表后，PostgreSQL 另外几条 COMMENT ON，SQLite 没有。
 外键：`db.create_tables(.{ .foreign_keys = true })` 按 Schema 列的先后建全部的表，多对一（我这边的 from → 对方的键）和
 一对多（对方的 to → 我这边的键）的关系写成 FOREIGN KEY … REFERENCES；被引用的表要列在前面（编译错误提示），`db.drop_tables()` 倒着删。
-还没做：同步（比对库里的表再改）。
+同步（比对库里的表再改）见 query/sync.bsl。
 *//
 
 import std.core.mem;
@@ -156,7 +156,7 @@ pub fn drop_tables_stmts(G: type, a: mem.Allocator, d: Dialect) []const Rendered
 }
 
 // 实体 E 的外键：它自己的多对一（from → 目标的 to / 主键），和别的实体的一对多指向它的（它这边的 to → 那个实体的 from / 主键）；同样的列只一条
-fn foreign_keys_of(G: type, E: type, a: mem.Allocator, d: Dialect) ![]const []const u8 {
+pub fn foreign_keys_of(G: type, E: type, a: mem.Allocator, d: Dialect) ![]const []const u8 {
     var out = List([]const u8).init(a);
     var seen = List([]const u8).init(a);
     defer seen.deinit();
@@ -301,6 +301,43 @@ fn type_of_column(out: *List(u8), a: mem.Allocator, d: Dialect, ct: ColType, c: 
     } else {
         out.append_slice(d.type_name(ct));
     }
+}
+
+/// 一列的定义（ALTER TABLE … ADD COLUMN 用）：列名 类型 [NOT NULL] [UNIQUE] [DEFAULT (…)] [COMMENT '…']
+pub fn column_def(E: type, comptime name: []const u8, a: mem.Allocator, d: Dialect) []const u8 {
+    const meta = MetaOf(E).get();
+    var out = List(u8).init(a);
+    for f in #fields(E) {
+        if (f.name == name) {
+            const fm = meta.field(f.name).!;
+            const col_attr: Column = if (#attr(f, Column)) |c| c else .{};
+            out.append_slice(quote_ident(a, d, fm.column));
+            out.push(' ');
+            type_of_column(&out, a, d, comptime col_type(f.type, if (#attr(f, Column)) |c| c else Column{}, #attr(f, Encrypted) != null), col_attr, false);
+            if (#type_kind(f.type) != .optional) out.append_slice(" NOT NULL");
+            if (col_attr.unique) out.append_slice(" UNIQUE");
+            if (#attr(f, DbDefault)) |dd| {
+                out.append_slice(" DEFAULT (");
+                out.append_slice(dd.sql);
+                out.push(')');
+            }
+            if (#attr(f, Comment)) |cm| {
+                if (d.comments == .on_column) {
+                    out.append_slice(" COMMENT ");
+                    out.append_slice(sql_text(a, cm.text));
+                }
+            }
+        }
+    }
+    return out.to_owned_slice();
+}
+
+/// 实体一列在这个方言里的类型名（code-first 同步比类型用）
+pub fn column_type_name(E: type, comptime name: []const u8, d: Dialect) []const u8 {
+    for f in #fields(E) {
+        if (f.name == name) return d.type_name(comptime col_type(f.type, if (#attr(f, Column)) |c| c else Column{}, #attr(f, Encrypted) != null));
+    }
+    return "";
 }
 
 /// DROP TABLE IF EXISTS

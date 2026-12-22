@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 99 |
+| 待移植 | 97 |
 | 重写 | 32 |
 | 暂缓 | 82 |
 | 不适合 | 20 |
-| 已移植 | 197 |
+| 已移植 | 199 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 92 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 94 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 31 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 29 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -369,8 +369,8 @@
 | ${name}: code-first DDL / creates a table from the entity definition and round-trips every column type | 已移植 | 三个库的 exec_test.bsl 按实体建表（code-first）：各种类型的列往返 |  |
 | ${name}: generated columns and index kinds / computes generated columns in the database, refuses to write them, and builds expression / partial indexes where supported | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: generated columns and index kinds / stores uuids and enums in the native types, finds and filters by them, and syncs to an empty plan | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: code-first sync / creates tables with comments, indexes and foreign keys, then finds nothing left to do | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: code-first sync / renames, adds and indexes columns of an existing table and lists what it will not change | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: code-first sync / creates tables with comments, indexes and foreign keys, then finds nothing left to do | 已移植 | 三个库的 code-first 同步（sqlite/schema_test、pg / mysql 的 exec_test） | db.sync_tables(.{ .foreign_keys = true }) 建表（带索引、注释、外键），再 plan_sync 是空的；索引、外键、注释还不比（只在建表时写）；反向生成（pull）不做 |
+| ${name}: code-first sync / renames, adds and indexes columns of an existing table and lists what it will not change | 已移植 | 三个库的 code-first 同步（sqlite/schema_test、pg / mysql 的 exec_test） | .renamed_from("旧名") 是 RENAME COLUMN、可空或有 db_default 的新列 ADD COLUMN；类型（按大类比）、可空、库里多的列列进 differences；给已有的表补索引还没做 |
 | ${name}: table sharding / routes inserts by the sharding key and prunes the tables a query reads | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: table sharding / prunes month tables by range and updates or deletes table by table | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: dialect parity (null-safe equality, dateTrunc, row locks, rollup, table mapping) / compares null-safely | 已移植 | 三个库的 exec_test.bsl 空值也能比的相等：query.nulls.same | 同一批用例在各方言的真库上跑（suite.ts） |

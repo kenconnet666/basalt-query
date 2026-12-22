@@ -1912,6 +1912,38 @@ test "外键：create_tables(.{ .foreign_keys = true })、引用不存在的行�
     try db.drop_tables(); // 先删帖子再删用户、公司
 }
 
+const SyA1 = query.Entity(query.table("sy_sync_a").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
+const SyA2 = query.Entity(query.table("sy_sync_a").fields(.{ .id = col.bigint().pk(), .title = col.text().renamed_from("name"), .note = col.text().nullable() }));
+const SyA3 = query.Entity(query.table("sy_sync_a").fields(.{ .id = col.bigint().pk(), .title = col.bigint() }));
+const SyS1 = query.Schema(.{SyA1}, .{});
+const SyS2 = query.Schema(.{SyA2}, .{});
+const SyS3 = query.Schema(.{SyA3}, .{});
+
+test "code-first 同步：建表、再比没事；改名 RENAME、可空的新列 ADD；类型变了、库里多的列只列出来" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const v1 = session(SyS1, a, &conn);
+    v1.drop_table(SyA1) catch {};
+    const created = try v1.sync_tables(.{});
+    try #expect(created.statements.len == 1 and created.differences.len == 0);
+    const again = try v1.plan_sync(.{});
+    try #expect(again.statements.len == 0 and again.differences.len == 0);
+    _ = try v1.insert(SyA1).values(&.{.{ .id = 1, .name = "kept" }}).execute();
+    const v2 = session(SyS2, a, &conn);
+    const p2 = try v2.sync_tables(.{});
+    try #expect(p2.statements.len == 2 and p2.differences.len == 0);
+    try #expect((try v2.find(SyA2, 1)).!.title == "kept");
+    const p2b = try v2.plan_sync(.{});
+    try #expect(p2b.statements.len == 0 and p2b.differences.len == 0);
+    const v3 = session(SyS3, a, &conn);
+    const p3 = try v3.plan_sync(.{});
+    try #expect(p3.statements.len == 0 and p3.differences.len == 2);
+    try v1.drop_table(SyA1);
+}
+
 // 这个文件的实体之间的关系
 pub const App = query.Schema(.{ DdNote, MfNum, TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, Kinds, Customer }, .{
     .TpDept = .{ .subs = query.many_on(TpDept, tp_under), .parent = query.one_on(TpDept, tp_parent) },

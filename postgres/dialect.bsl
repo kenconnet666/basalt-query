@@ -52,6 +52,7 @@ fn func_name(f: Func) ?[]const u8 {
 pub const postgres_dialect = Dialect{
     .name = "postgres",
     .comments = .statement,
+    .columns_sql = "select column_name, is_nullable, data_type from information_schema.columns where table_schema = current_schema() and table_name = ? order by ordinal_position",
     .placeholder = .dollar_n,
     .quote_open = '"',
     .quote_close = '"',

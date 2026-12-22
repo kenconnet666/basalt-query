@@ -85,8 +85,16 @@ pub fn ColT(T: type) type {
         on_update_by: ?*const fn () i64 = null,
         db_default_sql: ?[]const u8 = null,
         comment_text: ?[]const u8 = null,
+        renamed_from_name: ?[]const u8 = null,
 
         pub const Value = T;
+
+        /// 改过列名：code-first 同步时库里叫 old 的列改成新的名字（数据留着）
+        pub fn renamed_from(self: ColT(T), old: []const u8) ColT(T) {
+            var c = self;
+            c.renamed_from_name = old;
+            return c;
+        }
 
         /// 库里的默认值：建表时 DEFAULT (sql)（CURRENT_TIMESTAMP、0、'draft' 这样的 SQL）
         pub fn db_default(self: ColT(T), sql_text: []const u8) ColT(T) {
@@ -121,7 +129,7 @@ pub fn ColT(T: type) type {
             return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store, .len = self.len, .is_unique = self.is_unique,
                 .is_embed = self.is_embed, .embed_prefix = self.embed_prefix, .generated_sql = self.generated_sql, .enc_key = self.enc_key, .enc_det = self.enc_det,
                 .is_version = self.is_version, .is_soft_delete = self.is_soft_delete, .is_insert_only = self.is_insert_only, .default_by = self.default_by, .on_update_by = self.on_update_by,
-                .db_default_sql = self.db_default_sql, .comment_text = self.comment_text };
+                .db_default_sql = self.db_default_sql, .comment_text = self.comment_text, .renamed_from_name = self.renamed_from_name };
         }
 
         /// 列名（不按表的命名规则算）
@@ -255,6 +263,7 @@ pub fn Entity(comptime spec: $S) type {
             if (c.on_update_by) |u| at = #attr_set(.{OnUpdate{ .by = u }}, at);
             if (c.db_default_sql) |d| at = #attr_set(.{DbDefault{ .sql = d }}, at);
             if (c.comment_text) |t| at = #attr_set(.{Comment{ .text = t }}, at);
+            if (c.renamed_from_name) |o| at = #attr_set(.{RenamedFrom{ .from = o }}, at);
             fs[i].attrs = at;
         }
     }

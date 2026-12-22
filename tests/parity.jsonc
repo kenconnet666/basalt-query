@@ -209,5 +209,7 @@
   "packages/test/test/guards.test.ts::$onDelete：逻辑删除时一并写入删除人": {"status": "ported", "ours": "sqlite/exec_test.bsl 拦截器（Audit.delete_as）", "note": "拦截器的 delete_as(set) 在逻辑删除时补列（deleted_by）"},
   "packages/test/test/guards.test.ts::加密列上的 like：可分段的策略加密后匹配，不可分段的报错": {"status": "defer", "ours": "", "note": "列加密的匹配策略（可分段加密）跟列加密那组一起做"},
   "packages/mysql/test/sql.test.ts::renders every statement in order": {"status": "ported", "ours": "mysql 的 exec_test.bsl 建表的默认值和注释、外键", "note": "注释写在列上和表后（COMMENT '…' / COMMENT = '…'）、DEFAULT (…)、create_tables 的 FOREIGN KEY；索引另一条 CREATE INDEX"},
-  "packages/pg/test/sql.test.ts::renders every statement in order": {"status": "ported", "ours": "postgres 的 exec_test.bsl 建表的默认值和注释、外键", "note": "CREATE TABLE 以后另外的 COMMENT ON TABLE / COLUMN；外键在表定义里"}
+  "packages/pg/test/sql.test.ts::renders every statement in order": {"status": "ported", "ours": "postgres 的 exec_test.bsl 建表的默认值和注释、外键", "note": "CREATE TABLE 以后另外的 COMMENT ON TABLE / COLUMN；外键在表定义里"},
+  "packages/test/src/suite.ts::creates tables with comments, indexes and foreign keys, then finds nothing left to do": {"status": "ported", "ours": "三个库的 code-first 同步（sqlite/schema_test、pg / mysql 的 exec_test）", "note": "db.sync_tables(.{ .foreign_keys = true }) 建表（带索引、注释、外键），再 plan_sync 是空的；索引、外键、注释还不比（只在建表时写）；反向生成（pull）不做"},
+  "packages/test/src/suite.ts::renames, adds and indexes columns of an existing table and lists what it will not change": {"status": "ported", "ours": "三个库的 code-first 同步（sqlite/schema_test、pg / mysql 的 exec_test）", "note": ".renamed_from(\"旧名\") 是 RENAME COLUMN、可空或有 db_default 的新列 ADD COLUMN；类型（按大类比）、可空、库里多的列列进 differences；给已有的表补索引还没做"}
 }

@@ -33,6 +33,8 @@ import .crypt.{DataKey, ColXform, Decrypting, EncCol};
 import .model.attrs.{Auto};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
 import .ddl.{create_table_stmts, drop_table_stmt, create_tables_stmts, drop_tables_stmts};
+import .sync.{SyncPlan, SyncOptions, DbCol};
+import .sync;
 
 pub fn Adapter(C: type, comptime d: Dialect) type {
     return struct {
@@ -122,6 +124,30 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 pub fn create_tables(self: *const Session, opts: CreateTables) !void {
                     for st in try create_tables_stmts(Sch, self.a, d, opts.foreign_keys) { _ = try run_rendered(self.conn, st); }
                 }
+
+                /// code-first 同步的计划（只算不跑）：没有的表、列，改过名的列；不自动改的差异列在 differences。见 query.sync
+                pub fn plan_sync(self: *const Session, opts: SyncOptions) !SyncPlan {
+                    return sync.plan_sync(Sch, self.a, d, opts, ColumnReader{ .s = self });
+                }
+
+                /// 按 plan_sync 的计划改库（跑 statements），返回这份计划
+                pub fn sync_tables(self: *const Session, opts: SyncOptions) !SyncPlan {
+                    const plan = try self.plan_sync(opts);
+                    for st in plan.statements { _ = try run_rendered(self.conn, st); }
+                    return plan;
+                }
+
+                // plan_sync 读库里一张表的列（方言的 columns_sql）
+                const ColumnReader = struct {
+                    s: *const Session,
+                    pub fn columns(self: ColumnReader, table: []const u8) ![]const DbCol {
+                        const Row = struct { name: []const u8, nullable: []const u8, type_name: []const u8 };
+                        const rows = try self.s.sql_query(d.columns_sql, .{table}, Row);
+                        const out = mem.alloc(self.s.a, DbCol, rows.len);
+                        for r, i in rows, [0..) { out[i] = .{ .name = r.name, .nullable = r.nullable == "YES", .type_name = r.type_name }; }
+                        return out;
+                    }
+                };
 
                 /// 删 Schema 里的全部表（倒着删，先删引用别人的）
                 pub fn drop_tables(self: *const Session) !void {

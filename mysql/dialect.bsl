@@ -52,6 +52,7 @@ fn func_name(f: Func) ?[]const u8 {
 pub const mysql_dialect = Dialect{
     .name = "mysql",
     .comments = .on_column,
+    .columns_sql = "select column_name, is_nullable, column_type from information_schema.columns where table_schema = database() and table_name = ? order by ordinal_position",
     .placeholder = .question,
     .quote_open = '`',
     .quote_close = '`',

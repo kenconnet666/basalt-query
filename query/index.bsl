@@ -12,6 +12,7 @@ pub import .model.attrs.{Table, View, Generated, Index, Pk, Auto, Column, Store,
 pub import .crypt.{DataKey};
 pub import .table_request.{TableRequest, TableOptions, TablePage, parse_table_request, parse_search_request, SearchOptions, query_pairs, parse_sort, max_page_size};
 pub import .table_request;
+pub import .sync.{SyncPlan, SyncOptions, DbCol};
 pub import .win;
 pub import .dates;
 pub import .nulls;

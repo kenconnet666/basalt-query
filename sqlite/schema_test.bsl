@@ -1074,3 +1074,36 @@ test "外键：create_tables(.{ .foreign_keys = true }) 按 Schema 的先后建�
     if (db.insert(FkPost).values(&.{.{ .id = 1, .user_id = 9, .title = "x" }}).execute()) |_| try #expect(false) else |_| {} // 没有 9 号用户
     try db.drop_tables();
 }
+
+// code-first 同步：同一张表的三个版本
+const SyncA1 = query.Entity(query.table("sc_sync_a").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
+const SyncA2 = query.Entity(query.table("sc_sync_a").fields(.{ .id = col.bigint().pk(), .title = col.text().renamed_from("name"), .note = col.text().nullable() }));
+const SyncA3 = query.Entity(query.table("sc_sync_a").fields(.{ .id = col.bigint().pk(), .title = col.bigint() }));
+const SyncS1 = query.Schema(.{SyncA1}, .{});
+const SyncS2 = query.Schema(.{SyncA2}, .{});
+const SyncS3 = query.Schema(.{SyncA3}, .{});
+
+test "code-first 同步（对照 planSync / syncTables）：没有的表建出来、再比没事可做；改名的列 RENAME、新的可空列 ADD；类型变了、库里多的列只列出来" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const v1 = session(SyncS1, a, &conn);
+    const created = try v1.sync_tables(.{});
+    try #expect(created.statements.len == 1 and created.differences.len == 0);
+    const again = try v1.plan_sync(.{});
+    try #expect(again.statements.len == 0 and again.differences.len == 0);
+    _ = try v1.insert(SyncA1).values(&.{.{ .id = 1, .name = "kept" }}).execute();
+    const v2 = session(SyncS2, a, &conn);
+    const p2 = try v2.sync_tables(.{});
+    try #expect(p2.statements.len == 2 and p2.differences.len == 0 and p2.statements[0].sql.contains("RENAME COLUMN") and p2.statements[1].sql.contains("ADD COLUMN"));
+    const row = (try v2.find(SyncA2, 1)).!;
+    try #expect(row.title == "kept" and row.note == null); // 数据留着
+    const p2b = try v2.plan_sync(.{});
+    try #expect(p2b.statements.len == 0 and p2b.differences.len == 0);
+    const v3 = session(SyncS3, a, &conn);
+    const p3 = try v3.plan_sync(.{});
+    try #expect(p3.statements.len == 0 and p3.differences.len == 2);
+    try #expect(p3.differences[0].contains("sc_sync_a.title: type is") and p3.differences[1].contains("note: in the database but not in the entity"));
+}
