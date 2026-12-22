@@ -155,5 +155,6 @@
   "packages/test/test/relation-options.test.ts::required：INNER JOIN，没有目标的行被过滤，列的类型不可空": {"status": "ported", "ours": "sqlite/schema_test.bsl required 的关系", "note": "query.one(Company, .{ .from = .company_id, .required = true })"},
   "packages/test/test/relation-options.test.ts::关系上的拦截器开关：已删除的机构也能显示": {"status": "ported", "ours": "三个库的 exec_test.bsl 软删除的读侧", "note": "关系的 .skip = &.{\"softDelete\"}（旧写法 skip_interceptors）"},
   "packages/test/test/fill.test.ts::按键拼成数组或一行，嵌套的 toList 照常；一批键只查一次": {"status": "ported", "ours": "sqlite/schema_test.bsl 按键填充", "note": "db.from(Post).select(…).fill_many(.user_id, users, .id) 给 [][]Row（和父行对齐）、fill_one 给 []?Row；分开写：先读父行再填，不嵌在 select 里"},
-  "packages/test/test/fill.test.ts::查询来自另一个库；include 里也能用；不能带 limit": {"status": "ported", "ours": "sqlite/schema_test.bsl 按键填充", "note": "查询是哪个会话的都行（不要求声明关系）；带 take 报 fill_with_take"}
+  "packages/test/test/fill.test.ts::查询来自另一个库；include 里也能用；不能带 limit": {"status": "ported", "ours": "sqlite/schema_test.bsl 按键填充", "note": "查询是哪个会话的都行（不要求声明关系）；带 take 报 fill_with_take"},
+  "packages/test/test/relation-options.test.ts::关联键是空串、全空白的行不去查子项": {"status": "ported", "ours": "sqlite/schema_test.bsl 关系选项：按非主键的列关联的嵌套投影", "note": "关系的 from 不是主键时子查询连回父表按主键分组，ON 里滤掉 TRIM 以后是空串的编号（空串的子行不会挂到空串的父行上）；参数是父行的主键，不是编号"}
 }

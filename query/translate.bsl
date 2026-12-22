@@ -853,7 +853,20 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
         items.push(.{ .expr = try t.expr(n) });
     }
     const fk = if (m2m) col_of(mid_alias, column_of(mid, r.through_from[0])) else col_of(alias, column_of(target, r.to[0]));
-    items.push(.{ .expr = fk });
+    // 关系的 from 不是父表的主键（按编号这类列关联）：连回父表，按父表的主键分组（父行的键还是主键）；
+    // 文本的关联键是空串、全空白的不算（对照 easy-query 的关系选项：这样的父行没有子行）
+    var parent_join: ?Join = null;
+    var key = fk;
+    if (r.from.len == 1 and root.pk.len == 1 and r.from[0] != root.pk[0]) {
+        const pa = alias_name(a, t.next_alias);
+        t.next_alias += 1;
+        const fcol = col_of(pa, column_of(root, r.from[0]));
+        var on = bin(a, .eq, fcol, fk);
+        if ((root.field(r.from[0]) ?? return error.unknown_member).text) on = bin(a, .and_, on, bin(a, .ne, call(a, .trim, &.{fcol}), .{ .lit = .{ .text = "" } }));
+        parent_join = .{ .kind = .inner, .table = .{ .name = root.table, .alias = pa }, .on = on };
+        key = col_of(pa, column_of(root, root.pk[0]));
+    }
+    items.push(.{ .expr = key });
     if (nested_children(tree, term.var_)) { // 子行下面还有一层：再选子行自己的主键（解码成 Keyed2 的 own，孙行按它拼回）
         if (target.pk.len != 1) return error.nested_needs_single_pk;
         items.push(.{ .expr = col_of(alias, column_of(target, target.pk[0])) });
@@ -862,7 +875,7 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for k, i in keys, [0..) {
         key_exprs[i] = .{ .value = k };
     }
-    var where: Expr = in_list(a, fk, key_exprs, false);
+    var where: Expr = in_list(a, key, key_exprs, false);
     for n in term.wheres {
         where = bin(a, .and_, where, try t.expr(n));
     }
@@ -880,10 +893,11 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
         const on = bin(a, .eq, col_of(alias, column_of(target, if (r.to.len > 0) r.to[0] else target.pk[0])), col_of(mid_alias, column_of(mid, r.through_to[0])));
         all_joins.push(.{ .kind = .inner, .table = .{ .name = target.table, .alias = alias }, .on = on });
     }
+    if (parent_join) |pj| all_joins.push(pj);
     for j in t.joins.items {
         all_joins.push(j);
     }
-    if (term.limit != 0) return per_parent_limit(a, try t.expr(term.limit - 1), items.items, fk, .{ .name = mid.table, .alias = mid_alias }, all_joins.to_owned_slice(), where, order.to_owned_slice());
+    if (term.limit != 0) return per_parent_limit(a, try t.expr(term.limit - 1), items.items, key, .{ .name = mid.table, .alias = mid_alias }, all_joins.to_owned_slice(), where, order.to_owned_slice());
     return .{
         .items = items.to_owned_slice(),
         .from = .{ .name = mid.table, .alias = mid_alias },

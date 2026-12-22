@@ -12,7 +12,7 @@ import .model.attrs.{Table, Pk, Column, SoftDelete, Version, Embed};
 import .model.relations.{Kind, Relation};
 import .model.schema.{NoSchema, in_graph};
 
-pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool, enc_key: []const u8 = "", json: bool = false, enc_det: bool = false, bytes: bool = false }; // enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本；bytes：.store = .bytes，二进制
+pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool, enc_key: []const u8 = "", json: bool = false, enc_det: bool = false, bytes: bool = false, text: bool = false }; // text：值是文本（[]const u8、?[]const u8）；enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本；bytes：.store = .bytes，二进制
 
 pub const RelMeta = struct {
     name: []const u8,
@@ -252,7 +252,7 @@ fn build_fields(E: type, comptime n: usize) [n]FieldMeta {
             const enc_key: []const u8 = if (#attr(f, Encrypted)) |e| e.key else "";
             if (enc_key.len != 0 and f.type != []const u8 and f.type != ?[]const u8) #compile_error("@Encrypted goes on a text field ([]const u8 or ?[]const u8)");
             const enc_det = if (#attr(f, Encrypted)) |e| e.deterministic else false;
-            fs[i] = .{ .name = f.name, .column = column, .nullable = #type_kind(f.type) == .optional, .enc_key, .json, .enc_det, .bytes };
+            fs[i] = .{ .name = f.name, .column = column, .nullable = #type_kind(f.type) == .optional, .enc_key, .json, .enc_det, .bytes, .text = f.type == []const u8 or f.type == ?[]const u8 };
             i += 1;
         }
     }

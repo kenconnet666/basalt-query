@@ -34,7 +34,7 @@ pub const UserRole = query.Entity(query.table("sc_user_roles").fields(.{
     .role_id = col.bigint().pk(),
 }));
 
-pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept }, .{
+pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept, KStaff, KBadge }, .{
     .Company = .{
         .users = query.many(User, .{ .to = .company_id }),
         .posts = query.path(Post, query.via(.users, .posts)), // 直达：公司的人写的帖子
@@ -52,6 +52,7 @@ pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept }, .{
         .must_company = query.one(Company, .{ .from = .company_id, .required = true }), // 一定有：INNER JOIN、点出来的不可空
     },
     .Role = .{ .users = query.many_to_many(User, .{ .through = UserRole, .through_from = .role_id, .through_to = .user_id }) },
+    .KStaff = .{ .badges = query.many(KBadge, .{ .from = .code, .to = .staff_code }) },
     .PDept = .{
         .subs = query.many_on(PDept, under), // 任意条件：路径以我的路径开头的（不含自己）
         .parent = query.one_on(PDept, parent_of), // 上一级：我的路径以它的开头、长度少一段
@@ -646,4 +647,43 @@ test "按键填充（对照 fillMany / fillOne）：不声明关系，一批键�
     try #expect(cos[0].!.name == "acme" and cos[1] == null and cos[2] == null);
     const none = try db.from(Post).fill_many(.user_id, users[0..0], .id); // 没有父行：不查库
     try #expect(none.len == 0);
+}
+
+// 按文本的编号关联：编号是空串、全空白的不去查子项
+pub const KStaff = query.Entity(query.table("sc_kstaff").fields(.{ .id = col.bigint().pk(), .name = col.text(), .code = col.text() }));
+pub const KBadge = query.Entity(query.table("sc_kbadges").fields(.{ .id = col.bigint().pk(), .staff_code = col.text(), .label = col.text() }));
+
+const StmtSpy = struct {
+    count: usize = 0,
+    last_sql: []const u8 = "",
+    pub fn name(self: *StmtSpy) []const u8 {
+        _ = self;
+        return "stmt_spy";
+    }
+    pub fn on_execute(self: *StmtSpy, ev: *const query.ExecEvent) void {
+        self.count += 1;
+        self.last_sql = ev.sql;
+    }
+};
+
+test "关系选项：按非主键的列关联的嵌套投影；关联键是空串、全空白的行没有子项（空串的子行不挂到空串的父行上）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    var spy = StmtSpy{};
+    const ics = [_]query.Interceptor{&spy as query.Interceptor};
+    const db = session(App, a, &conn, .{ .interceptors = ics[0..] });
+    try db.create_table(KStaff);
+    try db.create_table(KBadge);
+    _ = try db.insert(KStaff).values(&.{ .{ .id = 1, .name = "a", .code = "S1" }, .{ .id = 2, .name = "b", .code = "" }, .{ .id = 3, .name = "c", .code = "  " }, .{ .id = 4, .name = "d", .code = "S1" } }).execute();
+    _ = try db.insert(KBadge).values(&.{ .{ .id = 1, .staff_code = "S1", .label = "gold" }, .{ .id = 2, .staff_code = "", .label = "blank" } }).execute();
+    spy.count = 0;
+    const rows = try db.from(KStaff).order_by(|s| => s.id).select(|s| => .{ .name = s.name, .badges = s.badges.select(|b| => b.label) }).to_list();
+    try #expect(rows[0].badges.items.len == 1 and rows[0].badges.items[0] == "gold" and rows[1].badges.items.len == 0 and rows[2].badges.items.len == 0);
+    try #expect(rows[3].badges.items.len == 1 and spy.count == 2 and spy.last_sql.contains("trim(")); // 编号重复的父行各自拿到；连回父表时滤掉空白的编号
+    spy.count = 0;
+    const blank = try db.from(KStaff).where(|s| => s.id == 2 or s.id == 3).select(|s| => .{ .name = s.name, .badges = s.badges.select(|b| => b.label) }).to_list();
+    try #expect(blank.len == 2 and blank[0].badges.items.len == 0 and blank[1].badges.items.len == 0 and spy.count == 2);
 }

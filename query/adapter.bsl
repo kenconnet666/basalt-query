@@ -1217,7 +1217,28 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         pub const Ops = struct {
             pub const dialect = d;
 
-            pub fn rows(a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type) ![]sql.Keyed(Row, Key) {
+            /// report 不是 null（会话上的读）时报给拦截器的 on_execute，和普通的读一样
+            pub fn rows(a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, report: ?*const Active) ![]sql.Keyed(Row, Key) {
+                const t0 = time.Instant.now();
+                const out = keyed_rows(a, conn, r, Row, Key) catch |e| return failed_read(report, r, t0, e);
+                if (report) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .rows = out.len, .elapsed_ns = time.Instant.now().since(t0).ns });
+                return out;
+            }
+
+            /// 同 rows，外键后面再读一列子行自己的主键（两层的嵌套投影）
+            pub fn rows2(a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, Own: type, report: ?*const Active) ![]sql.Keyed2(Row, Key, Own) {
+                const t0 = time.Instant.now();
+                const out = keyed_rows2(a, conn, r, Row, Key, Own) catch |e| return failed_read(report, r, t0, e);
+                if (report) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .rows = out.len, .elapsed_ns = time.Instant.now().since(t0).ns });
+                return out;
+            }
+
+            fn failed_read(report: ?*const Active, r: Rendered, t0: time.Instant, e: anyerror) anyerror {
+                if (report) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .elapsed_ns = time.Instant.now().since(t0).ns, .failed = e });
+                return e;
+            }
+
+            fn keyed_rows(a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type) ![]sql.Keyed(Row, Key) {
                 var cur = try conn.cursor(r.sql, r.params);
                 defer cur.deinit();
                 var out = List(sql.Keyed(Row, Key)).init(a);
@@ -1227,8 +1248,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 return out.to_owned_slice();
             }
 
-            /// 同 rows，外键后面再读一列子行自己的主键（两层的嵌套投影）
-            pub fn rows2(a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, Own: type) ![]sql.Keyed2(Row, Key, Own) {
+            fn keyed_rows2(a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, Own: type) ![]sql.Keyed2(Row, Key, Own) {
                 var cur = try conn.cursor(r.sql, r.params);
                 defer cur.deinit();
                 var out = List(sql.Keyed2(Row, Key, Own)).init(a);
@@ -1259,7 +1279,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         fn fetch_in(a: mem.Allocator, conn: *C, q: $Q, s: ?Reads, keys: []const DataKey) ![]Q.Row {
             var sel = try q.plan(a);
             const ic = try active(a, s, sel.toggle);
-            if (Q.has_nested) return fetch_nested(Ops, a, conn, q, ic);
+            if (Q.has_nested) return fetch_nested(Ops, a, conn, q, ic, if (s != null) ic else null);
             sel.ic = ic;
             sel.keys = keys; // 确定性加密的列当条件时，值按会话的密钥加密
             return read_sel(a, conn, sel, Q.Row, keys, if (s != null) ic else null);

@@ -3,7 +3,7 @@
 （where 外键 IN (所有父键)），子行按外键拼回各自的父行的 Nested 字段里——两条查询，不是 N+1。
 各数据库的适配包给一个 Ops（编译期的）：
     Ops.dialect                                 方言
-    Ops.rows(a, conn, rendered, Row, Key)       跑一条查询，每行解码成 Row 再带上后面的键列（sql.Keyed(Row, Key)）
+    Ops.rows(a, conn, rendered, Row, Key, report)  跑一条查询，每行解码成 Row 再带上后面的键列（sql.Keyed(Row, Key)）
 *//
 
 import std.core.mem;
@@ -21,43 +21,53 @@ pub fn own_key(a: mem.Allocator, T: type, v: T) T {
     return v;
 }
 
-pub fn fetch_nested(Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Active) ![]Q.Row {
+pub fn fetch_nested(Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Active, report: ?*const Active) ![]Q.Row {
     var sel = try q.plan(a);
     sel.ic = ic;
-    const main = try Ops.rows(a, conn, try select(a, Ops.dialect, sel), Q.Row, Q.Key);
+    const main = try Ops.rows(a, conn, try select(a, Ops.dialect, sel), Q.Row, Q.Key, report);
     const out = mem.alloc(a, Q.Row, main.len);
     const own = mem.alloc(a, Q.Key, main.len);
     for m, i in main, [0..) {
         out[i] = m.row;
         own[i] = m.key;
     }
-    try attach(Ops, a, conn, q, ic, Q.Row, Q.Key, out, own, 0);
+    try attach(Ops, a, conn, q, ic, report, Q.Row, Q.Key, out, own, 0);
     return out;
 }
 
 // 给 rows（它们自己的键是 own，范围变量号是 owner：主查询 0）填上 Row 里的每个嵌套投影：一项一条子查询（外键 IN (own…)），
 // 子行下面还有一层时子查询多选子行自己的主键，先给子行填好（递归）再按外键分到父行
-fn attach(Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Active, Row: type, Key: type, rows: []Row, own: []const Key, owner: i64) !void {
+fn attach(Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Active, report: ?*const Active, Row: type, Key: type, rows: []Row, own: []const Key, owner: i64) !void {
     if (rows.len == 0) return;
-    const keys = mem.alloc(a, Value, rows.len);
     var parent_of = HashMap(Key, usize){}; // 父键 → 父行的下标
     defer parent_of.deinit(a);
+    var nkeys: usize = 0;
+    const keys = mem.alloc(a, Value, rows.len); // 去重；NULL、空串和全空白的键不去查子行（对照 easy-query 的关系选项）
     for k, i in own, [0..) {
-        keys[i] = value_of(k);
+        const v = value_of(k);
+        if (blank_key(v) or parent_of.contains(k)) continue;
+        keys[nkeys] = v;
+        nkeys += 1;
         parent_of.put(a, k, i);
     }
     for f in #fields(Row) {
         if (#has_decl(f.type, "is_nested")) {
             const ti = q.nested_index(f.name, owner) ?? return error.nested_unmapped;
             const Item = ItemOf(f.type);
-            var csel = try q.plan_nested(a, ti, keys);
+            if (nkeys == 0) { // 一个能查的键都没有：不发子查询
+                for i in [0..rows.len) {
+                    #field(rows[i], f.name) = .{ .items = &.{} };
+                }
+                continue;
+            }
+            var csel = try q.plan_nested(a, ti, keys[0..nkeys]);
             csel.ic = ic;
             const r = try select(a, Ops.dialect, csel);
             var items: []Item = &.{};
             var fks: []Key = &.{};
             if (comptime has_nested_field(Item)) { // 子行下面还有一层（编译期分开：一列的子行不实例化递归的那份）
                 const Own = PkType(EntityOf(f.type));
-                const child = try Ops.rows2(a, conn, r, Item, Key, Own);
+                const child = try Ops.rows2(a, conn, r, Item, Key, Own, report);
                 items = mem.alloc(a, Item, child.len);
                 fks = mem.alloc(a, Key, child.len);
                 const child_own = mem.alloc(a, Own, child.len);
@@ -66,9 +76,9 @@ fn attach(Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Active, Row: 
                     fks[i] = c.key;
                     child_own[i] = c.own;
                 }
-                try attach(Ops, a, conn, q, ic, Item, Own, items, child_own, q.tree.nested[ti].var_);
+                try attach(Ops, a, conn, q, ic, report, Item, Own, items, child_own, q.tree.nested[ti].var_);
             } else {
-                const child = try Ops.rows(a, conn, r, Item, Key);
+                const child = try Ops.rows(a, conn, r, Item, Key, report);
                 items = mem.alloc(a, Item, child.len);
                 fks = mem.alloc(a, Key, child.len);
                 for c, i in child, [0..) {
@@ -100,4 +110,14 @@ fn attach(Ops: type, a: mem.Allocator, conn: $C, q: $Q, ic: *const Active, Row: 
             }
         }
     }
+}
+
+// 关联键是 NULL、空串、全是空白：没有子行，不放进 IN
+fn blank_key(v: Value) bool {
+    if (v == .null_) return true;
+    if (v != .text) return false;
+    for c in v.text {
+        if (c != ' ' and c != '\t' and c != '\n' and c != '\r') return false;
+    }
+    return true;
 }
