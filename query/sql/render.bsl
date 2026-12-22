@@ -41,6 +41,7 @@ const Printer = struct {
     numbered: List(Numbered), // 已经编了号的参数：同一个参数再出现时用同一个号（分组键在 SELECT、HAVING、ORDER BY 里再写一遍，数据库才认出是同一个式子）
     inlined: List(ParamRef), // 分组键里用到的参数：占位符没有编号的方言写成字面量（Dialect.group_params_inline）
     recording: bool = false, // 正在找分组键里用到哪些参数：写出来的不要
+    computing: bool = false, // 正在写比较、算式的两边
     failed: ?[]const u8 = null,
     why: anyerror = error.unsupported, // failed 时报的错误
 
@@ -174,6 +175,9 @@ const Printer = struct {
     fn param(self: *Printer, v: Value) void {
         self.params.push(v);
         const n = self.params.items.len;
+        const cast = v == .dec and self.computing and self.d.text_decimals;
+        if (cast) self.put("CAST(");
+        defer if (cast) self.put(" AS NUMERIC)");
         switch (self.d.placeholder) {
             .question => self.put("?"),
             .dollar_n => self.put(fmt.alloc_print(self.a, $"${n}")),
@@ -481,6 +485,8 @@ const Printer = struct {
                     self.put(if (b.op == .and_) " AND " else " OR ");
                     self.operand(b.rhs, b.op);
                 } else {
+                    const was = mem.replace(&self.computing, true);
+                    defer self.computing = was;
                     self.expr(b.lhs);
                     self.put(switch (b.op) {
                         .eq => " = ",
@@ -548,6 +554,8 @@ const Printer = struct {
                 self.put(")");
             },
             .in_list => |l| {
+                const was = mem.replace(&self.computing, true);
+                defer self.computing = was;
                 if (l.sel) |sub| {
                     self.expr(l.expr);
                     self.put(if (l.negate) " NOT IN (" else " IN (");

@@ -35,7 +35,9 @@ import .nested.{fetch_nested};
 import ..sql.plan.{Expr, read_col, SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
 import ..sql.translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
-import .source.{Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, GroupSrcs, LeftQuery, SubPlan, appended};
+import .source.{
+    Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, GroupSrcs, Levels, LeftQuery, SubPlan, appended
+};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol, json_only};
@@ -1159,6 +1161,22 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), at: $K
                         ) Bound(Q) {
                             return self.with_q(self.q.ancestors_of(#tag_name(key), #tag_name(parent), at, true));
+                        }
+
+                        /// 前面的条件挑出来的那些行，连着它们的全部下级（对照 easy-query 的 asTreeCTE）：
+                        /// `db.from(Dept).where(|d| => d.name == "研发").with_descendants(.id, .parent_id, .{ .levels = 2 }).to_list()`。
+                        /// 条件只管从哪些行出发；数据里可能成环时写 levels
+                        pub fn with_descendants(
+                            self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), how: Levels
+                        ) Bound(Q) {
+                            return self.with_q(self.q.with_tree(#tag_name(key), #tag_name(parent), true, how.levels));
+                        }
+
+                        /// 同上，往上：它们和全部上级
+                        pub fn with_ancestors(
+                            self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), how: Levels
+                        ) Bound(Q) {
+                            return self.with_q(self.q.with_tree(#tag_name(key), #tag_name(parent), false, how.levels));
                         }
 
                         pub fn take(self: Bound(Q), n: u64) Bound(Q) {

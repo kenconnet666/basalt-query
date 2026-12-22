@@ -7,9 +7,9 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 120 | 509 | 0 | 102 | 0 | 731 |
-| 需要转化 | 316 | 1016 | 0 | 133 | 0 | 1465 |
-| 不合适 | 0 | 0 | 0 | 0 | 208 | 208 |
+| 可移植 | 133 | 495 | 0 | 102 | 0 | 730 |
+| 需要转化 | 332 | 1000 | 0 | 133 | 0 | 1465 |
+| 不合适 | 0 | 0 | 0 | 0 | 209 | 209 |
 
 ## 缺的写法（按卡住的用例数）
 
@@ -20,8 +20,8 @@
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 98 | 243 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
-| 分组与 having（`query.group`） | 83 | 21 | 62 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 103 | 237 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 分组与 having（`query.group`） | 83 | 30 | 53 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 5 | 17 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
 | 显式 join（含 merge 写法）（`query.join`） | 104 | 25 | 78 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
 | union / union all（`query.union`） | 18 | 15 | 3 | 0 | union_all / union_distinct；exec_test |
@@ -35,7 +35,7 @@
 | 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 0 | 66 | 0 | u.posts.group_join().count()；schema_test groupJoin |
 | 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 0 | 36 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
 | 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 39 | 79 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
-| 树（toTreeList / asTreeCTE）（`tree`） | 25 | 0 | 25 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
+| 树（toTreeList / asTreeCTE）（`tree`） | 25 | 8 | 17 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
 | 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
 | 字符串聚合（joining）（`func.joining`） | 29 | 0 | 27 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
 | 日期函数（`func.date`） | 101 | 19 | 81 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
@@ -54,7 +54,7 @@
 | 写哪些列、批量执行（`write.strategy`） | 26 | 9 | 10 | 0 | only(…) / update_only / changes 写明改哪些列；null 的列插入时让库里的默认值生效 |
 | upsert（`write.upsert`） | 13 | 4 | 9 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
 | 聚合根保存（savable）（`save.aggregate`） | 40 | 0 | 40 | 0 | db.save(E, parent, .rel, children, .{}) / db.remove；三个库的 save。没有追踪上下文：按库里的现状比 |
-| 追踪与差异更新（`tracking`） | 62 | 24 | 38 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
+| 追踪与差异更新（`tracking`） | 62 | 31 | 31 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
 | 逻辑删除（`logicDelete`） | 10 | 0 | 10 | 0 | soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧 |
 | 乐观锁版本（`version`） | 13 | 0 | 13 | 0 | version()、按条件改时条件里带版本、ignore_version；exec_test @Version、schema_test 按条件改带版本 |
 | 拦截器（`interceptor`） | 3 | 0 | 3 | 0 | query.Interceptor、use_interceptor / no_interceptor；exec_test 拦截器两条、schema_test 租户 |
@@ -605,12 +605,12 @@
 | QueryTest4.java#testSQLFunc6 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test4 |  |
 | QueryTest4.java#testSQLFunc10 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test4 | `` SELECT CONCAT(t.`stars`,t.`id`) AS `title` FROM `t_topic` t WHERE t.`id` = ? ORD… `` |
 | QueryTest5.java#test1 | 可移植 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接 | `` SELECT * FROM (select 1) t `` |
-| QueryTest7.java#forEachTest1 | 可移植 | 待核对 |  |  |
-| QueryTest7.java#testBank1 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NOT NULL… `` |
-| QueryTest7.java#testBank2 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NULL OR … `` |
-| QueryTest7.java#testEmpty1 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NOT NULL… `` |
-| QueryTest7.java#testEmpty2 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NULL OR … `` |
-| QueryTest7.java#testQuery9 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NULL OR … `` |
+| QueryTest7.java#forEachTest1 | 不合适 | 不移植 | 实体上不进库的字段（alias）：basalt 的实体只有列，别的放自己的结构体 |  |
+| QueryTest7.java#testBank1 | 可移植 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NOT NULL… `` |
+| QueryTest7.java#testBank2 | 可移植 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NULL OR … `` |
+| QueryTest7.java#testEmpty1 | 可移植 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NOT NULL… `` |
+| QueryTest7.java#testEmpty2 | 可移植 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NULL OR … `` |
+| QueryTest7.java#testQuery9 | 可移植 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NULL OR … `` |
 | QueryTest9.java#selectCount1 | 需要转化 | 待核对 |  | `` SELECT COUNT(*) FROM `t_topic` WHERE `id` = ? `` |
 | QueryTest9.java#testDsl4 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NULL OR … `` |
 | QueryTest9.java#testQuery7 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`create_time`,t.`update_time`,t.`create_by`,t.`update_by`,t.`del… `` |
@@ -779,15 +779,15 @@
 | QueryTest28.java#testQueryAggregate2 | 可移植 | 待核对 |  | `` SELECT COUNT(*) AS `value1`,AVG(t.`stars`) AS `value2` FROM `t_topic` t WHERE t.… `` |
 | QueryTest3.java#query122 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest3：多表 | `` SELECT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = ? AND t.`… `` |
 | QueryTest3.java#query123 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：连接以后分组、右连接 | `` SELECT DISTINCT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = … `` |
-| QueryTest7.java#testQuery10 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
-| QueryTest7.java#testQuery11 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
-| QueryTest7.java#testQuery12 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
-| QueryTest7.java#testQuery13 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
-| QueryTest7.java#testQuery14 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
-| QueryTest7.java#testQuery15 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
-| QueryTest7.java#testQuery16 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
-| QueryTest7.java#testQuery17 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
-| QueryTest7.java#testQuery18 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
+| QueryTest7.java#testQuery10 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
+| QueryTest7.java#testQuery11 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
+| QueryTest7.java#testQuery12 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
+| QueryTest7.java#testQuery13 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
+| QueryTest7.java#testQuery14 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
+| QueryTest7.java#testQuery15 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
+| QueryTest7.java#testQuery16 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
+| QueryTest7.java#testQuery17 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
+| QueryTest7.java#testQuery18 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT t1.`id`,SUM(t1.`score`) AS `score` FROM `t_topic` t INNER JOIN `t_blog` t… `` |
 | QueryTest9.java#havingQueryTest1 | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `id`,COUNT(t.`id`) AS `star`,MAX(t.`id`) AS `title` FROM `t_blo… `` |
 | mysql8/M8BankTest.java#testExtraFilter3 | 可移植 | 待核对 |  | `` SELECT t.`name` AS `value1`,t3.`value2` AS `value2` FROM `t_bank` t LEFT JOIN (S… `` |
 | mysql8/M8BankTest.java#testUserAutoSubQueryToGroupJoin3_1 | 可移植 | 待核对 |  | `` SELECT t.`name` AS `value1`,COUNT((CASE WHEN t2.`__any2__` = ? THEN ? ELSE NULL … `` |
@@ -1494,14 +1494,14 @@
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
 | QueryTest11.java#testCTE1 | 可移植 | 待核对 |  | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
-| QueryTest7.java#testCTE1 | 可移植 | 待核对 |  | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
-| QueryTest7.java#testCTE1_1 | 可移植 | 待核对 |  | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
-| QueryTest7.java#testCTE2 | 可移植 | 待核对 |  | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
-| QueryTest7.java#testCTE3 | 可移植 | 待核对 |  | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
-| QueryTest7.java#testCTE4 | 可移植 | 待核对 |  | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
-| QueryTest7.java#testCTE5 | 可移植 | 待核对 |  | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
-| QueryTest7.java#testCTE6 | 可移植 | 待核对 |  | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
-| QueryTest7.java#testCTE7 | 可移植 | 待核对 |  | `` WITH RECURSIVE `abc` AS ( (SELECT 0 AS `xyz`,t1.`id`,t1.`stars`,t1.`title`,t1.`c… `` |
+| QueryTest7.java#testCTE1 | 可移植 | 已核对 | tests/exec_test.bsl 挂成树、全部下级 / 上级；with_descendants / with_ancestors(.id, .parent_id, .{ .levels = n })；每行在第几层不带出来，挂成树以后自然知道 | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
+| QueryTest7.java#testCTE1_1 | 可移植 | 已核对 | tests/exec_test.bsl 挂成树、全部下级 / 上级；with_descendants / with_ancestors(.id, .parent_id, .{ .levels = n })；每行在第几层不带出来，挂成树以后自然知道 | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
+| QueryTest7.java#testCTE2 | 可移植 | 已核对 | tests/exec_test.bsl 挂成树、全部下级 / 上级；with_descendants / with_ancestors(.id, .parent_id, .{ .levels = n })；每行在第几层不带出来，挂成树以后自然知道 | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
+| QueryTest7.java#testCTE3 | 可移植 | 已核对 | tests/exec_test.bsl 挂成树、全部下级 / 上级；with_descendants / with_ancestors(.id, .parent_id, .{ .levels = n })；每行在第几层不带出来，挂成树以后自然知道 | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
+| QueryTest7.java#testCTE4 | 可移植 | 已核对 | tests/exec_test.bsl 挂成树、全部下级 / 上级；with_descendants / with_ancestors(.id, .parent_id, .{ .levels = n })；每行在第几层不带出来，挂成树以后自然知道 | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
+| QueryTest7.java#testCTE5 | 可移植 | 已核对 | tests/exec_test.bsl 挂成树、全部下级 / 上级；with_descendants / with_ancestors(.id, .parent_id, .{ .levels = n })；每行在第几层不带出来，挂成树以后自然知道 | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
+| QueryTest7.java#testCTE6 | 可移植 | 已核对 | tests/exec_test.bsl 挂成树、全部下级 / 上级；with_descendants / with_ancestors(.id, .parent_id, .{ .levels = n })；每行在第几层不带出来，挂成树以后自然知道 | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`stars`,t1.… `` |
+| QueryTest7.java#testCTE7 | 可移植 | 已核对 | tests/exec_test.bsl 挂成树、全部下级 / 上级；with_descendants / with_ancestors(.id, .parent_id, .{ .levels = n })；每行在第几层不带出来，挂成树以后自然知道 | `` WITH RECURSIVE `abc` AS ( (SELECT 0 AS `xyz`,t1.`id`,t1.`stars`,t1.`title`,t1.`c… `` |
 | mysql8/MySQL8Test2.java#cteViewTree1 | 可移植 | 待核对 |  |  |
 | mysql8/MySQL8Test2.java#cteViewTree2 | 需要转化 | 待核对 |  |  |
 | mysql8/MySQL8Test3.java#testTree | 可移植 | 待核对 |  | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `cte_deep`,t1.`id`,t1.`parent_id`… `` |
@@ -2364,13 +2364,13 @@
 | QueryTest6.java#joinTest5 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
 | QueryTest6.java#joinTest6 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
 | QueryTest6.java#joinTest7 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
-| QueryTest7.java#joinTest1 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
-| QueryTest7.java#joinTest2 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
-| QueryTest7.java#joinTest3 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
-| QueryTest7.java#joinTest4 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
-| QueryTest7.java#joinTest5 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
-| QueryTest7.java#joinTest6 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
-| QueryTest7.java#joinTest7 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
+| QueryTest7.java#joinTest1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7；分组前的排序是编译错误（SQL 里没有意义） | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
+| QueryTest7.java#joinTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7；分组前的排序是编译错误（SQL 里没有意义） | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
+| QueryTest7.java#joinTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7；分组前的排序是编译错误（SQL 里没有意义） | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
+| QueryTest7.java#joinTest4 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7；分组前的排序是编译错误（SQL 里没有意义） | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
+| QueryTest7.java#joinTest5 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7；分组前的排序是编译错误（SQL 里没有意义） | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
+| QueryTest7.java#joinTest6 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7；分组前的排序是编译错误（SQL 里没有意义） | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
+| QueryTest7.java#joinTest7 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7；分组前的排序是编译错误（SQL 里没有意义） | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
 | RelationTest.java#testOneToOne | 需要转化 | 待核对 |  | `` SELECT `id`,`name` FROM `school_class` `` |
 | TrackTest.java#track1 | 需要转化 | 待核对 |  |  |
 | TrackTest.java#track2 | 需要转化 | 待核对 |  |  |

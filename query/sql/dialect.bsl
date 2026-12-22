@@ -42,6 +42,8 @@ pub const Dialect = struct {
     caps: Caps,
     /// 中性函数在这个方言里的名字；null 是没有（渲染报错）
     func_name: *const fn (Func) ?[]const u8,
+    /// 十进制的参数是按文本绑的（SQLite）：和算出来的值（合计、乘法）比、算的时候要先 CAST 成数，不然是数和文字比，恒为假
+    text_decimals: bool = false,
     /// LIMIT / OFFSET 要不要在没有 LIMIT 时补一个很大的数（SQLite、MySQL 的 OFFSET 前面必须有 LIMIT）
     offset_needs_limit: bool,
     /// LIKE 的转义字符（反斜杠）在 SQL 里怎么写：MySQL 的字符串里反斜杠本身是转义（默认的 sql_mode），要写两个

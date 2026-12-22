@@ -230,6 +230,23 @@ pub fn Query(G: type, R: type, E: type) type {
             return q;
         }
 
+        /// 前面的条件挑出来的那些行，连着它们的全部下级（down 是 false 时是上级）；levels：最多几层。条件只管从哪些行出发
+        pub fn with_tree(
+            self: Query(G, R, E), comptime key: []const u8, comptime parent: []const u8, down: bool, levels: ?u32
+        ) Query(G, R, E) {
+            var q = self;
+            q.late.tree_of = .{
+                .key = key,
+                .parent = parent,
+                .at = .null_,
+                .down,
+                .self_too = true,
+                .whole = true,
+                .levels
+            };
+            return q;
+        }
+
         /// 最多 n 行（LIMIT）
         pub fn take(self: Query(G, R, E), n: u64) Query(G, R, E) {
             var q = self;
@@ -953,7 +970,10 @@ const Late = struct {
         if (sel.where) |w| sel.where = fold_params(a, w, params); // 空值过滤：只看参数的条件按这次的值折掉
         if (sel.having) |h| sel.having = fold_params(a, h, params);
         self.place(a, &sel);
-        if (self.tree_of) |tf| sel.where = and_cond(a, sel.where, try tree_cond(a, meta(), sel.from, tf));
+        if (self.tree_of) |tf| {
+            const cond = try tree_cond(a, meta(), &sel, tf);
+            sel.where = if (tf.whole) cond else and_cond(a, sel.where, cond);
+        }
         if (self.keys) |rows| {
             const m = meta();
             const cols = if (self.key_field.len == 0) try pk_columns(a, m)
@@ -1078,11 +1098,23 @@ pub fn field_names(T: type) []const []const u8 {
     return out;
 }
 
+/// with_descendants / with_ancestors 的选项
+pub const Levels = struct { levels: ?u32 = null }; // 最多走几层，1 是直接的下级 / 上级
+
 /// descendants_of / ancestors_of 的说法
-pub const TreeOf = struct { key: []const u8, parent: []const u8, at: Value, down: bool, self_too: bool };
+pub const TreeOf = struct {
+    key: []const u8,
+    parent: []const u8,
+    at: Value, // 从哪个节点起；whole 时不用
+    down: bool,
+    self_too: bool,
+    whole: bool = false, // 从查询自己的条件挑出来的那些行起
+    levels: ?u32 = null // 最多走几层
+};
 
 // 根表的 key IN (WITH RECURSIVE eq_tree(k, p) AS (从 at 那一行起，往下按 parent = k、往上按 key = p 一层层连) SELECT k FROM eq_tree)
-fn tree_cond(a: mem.Allocator, m: *const Meta, root: TableRef, tf: TreeOf) !Expr {
+fn tree_cond(a: mem.Allocator, m: *const Meta, base: *const Select, tf: TreeOf) !Expr {
+    const root = base.from;
     const alias = root.alias;
     const kc = (m.field(tf.key) ?? return error.no_such_field).column;
     const pc = (m.field(tf.parent) ?? return error.no_such_field).column;
@@ -1090,18 +1122,38 @@ fn tree_cond(a: mem.Allocator, m: *const Meta, root: TableRef, tf: TreeOf) !Expr
     const self_ref = TableRef{ .name = "eq_tree", .alias = "eq_t2", .cte = def };
     const link = if (tf.down) bin(a, .eq, col_of("eq_t1", pc), col_of("eq_t2", "k"))
         else bin(a, .eq, col_of("eq_t1", kc), col_of("eq_t2", "p"));
+    const zero: Expr = .{ .lit = .{ .int = 0 } };
+    const one: Expr = .{ .lit = .{ .int = 1 } };
+    // 起点：一个节点，或者查询自己的条件（连着它用到的连接、参数）挑出来的行
+    var start = Select{
+        .items = &.{},
+        .from = .{ .name = m.table, .of = m, .alias = "eq_t0", .at = root.at },
+        .where = bin(a, .eq, col_of("eq_t0", kc), .{ .value = tf.at })
+    };
+    var from_alias: []const u8 = "eq_t0";
+    if (tf.whole) {
+        start = base.*;
+        start.order = &.{};
+        start.limit = null;
+        start.offset = null;
+        from_alias = root.alias;
+    }
+    const deep = tf.levels != null;
+    start.items = mem.dupe(a, SelectItem, &.{
+        .{ .expr = col_of(from_alias, kc) }, .{ .expr = col_of(from_alias, pc) }, .{ .expr = zero }
+    })[0..if (deep) 3 else 2];
     def.* = .{
         .name = "eq_tree",
-        .names = &.{ "k", "p" },
-        .sel = .{
-            .items = mem.dupe(a, SelectItem, &.{ .{ .expr = col_of("eq_t0", kc) }, .{ .expr = col_of("eq_t0", pc) } }),
-            .from = .{ .name = m.table, .of = m, .alias = "eq_t0", .at = root.at },
-            .where = bin(a, .eq, col_of("eq_t0", kc), .{ .value = tf.at })
-        },
+        .names = if (deep) &.{ "k", "p", "d" } else &.{ "k", "p" },
+        .sel = start,
         .step = .{
-            .items = mem.dupe(a, SelectItem, &.{ .{ .expr = col_of("eq_t1", kc) }, .{ .expr = col_of("eq_t1", pc) } }),
+            .items = mem.dupe(a, SelectItem, &.{
+                .{ .expr = col_of("eq_t1", kc) }, .{ .expr = col_of("eq_t1", pc) },
+                .{ .expr = bin(a, .add, col_of("eq_t2", "d"), one) }
+            })[0..if (deep) 3 else 2],
             .from = .{ .name = m.table, .of = m, .alias = "eq_t1", .at = root.at },
-            .joins = mem.dupe(a, Join, &.{.{ .kind = .inner, .table = self_ref, .on = link }})
+            .joins = mem.dupe(a, Join, &.{.{ .kind = .inner, .table = self_ref, .on = link }}),
+            .where = if (tf.levels) |n| bin(a, .lt, col_of("eq_t2", "d"), .{ .lit = .{ .int = n as i64 } }) else null
         },
     };
     const sub = mem.create(a, Select);

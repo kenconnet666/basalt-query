@@ -1454,6 +1454,51 @@ fn query_test_rest(db: *const $S, a: mem.Allocator) !void {
     }
 }
 
+// QueryTest7：空、空白的判断，循环拼条件，一条里把各种比法用一遍，组上的各种聚合当条件
+fn query_test7(db: *const $S) !void {
+    const blogs = db.from(Blog);
+    // testEmpty1、testEmpty2、testBank1、testBank2
+    try #expect(try blogs.where(|b| => b.url != null and b.url != "").count() == 100
+        and try blogs.where(|b| => b.url == null or b.url == "").count() == 0
+        and try blogs.where(|b| => b.url != null and (b.url ?? "").trim() != "").count() == 100
+        and try blogs.where(|b| => b.url == null or (b.url ?? "").trim() == "").count() == 0);
+    // testQuery9：几个词都要有（标题或主键里）——给的词不定时，每个词一截
+    const words = [_]?[]const u8{ "1", "标题", null };
+    const some = db.from(Topic)
+        .where(|t| => (words[0] == null or t.id.contains(words[0].!) or t.title.contains(words[0].!))
+            and (words[1] == null or t.id.contains(words[1].!) or t.title.contains(words[1].!))
+            and (words[2] == null or t.id.contains(words[2].!) or t.title.contains(words[2].!)));
+    try #expect(try some.count() == 19);
+    // joinTest1 … 7：一条里把各种比法用一遍
+    const all = db.from(Topic)
+        .join(db.from(Topic), |t, b| => t.id == b.id)
+        .join(db.from(Topic), |t, b, c| => t.id == c.id)
+        .where(|t, b, c| => t.id == "1" and t.id != "2" and t.id >= "1" and t.id > "0" and t.id <= "1" and t.id < "2")
+        .where(|t, b, c| => t.id.contains("1") and !t.id.contains("3") and t.id.starts_with("1") and t.id.ends_with("1")
+            and !t.id.starts_with("3") and !t.id.ends_with("3") and t.create_time > begin)
+        .group_by(|t, b, c| => t.id) // 分组前排序没有意义，是编译错误（原件照写不误）
+        .where(|g| => g.count() >= 1)
+        .select(|g| => .{ .id = g.key, .stars = g.count() });
+    const got = try all.to_list();
+    try #expect(got.len == 1 and got[0].id == "1" and got[0].stars == 1);
+    // testQuery10 … testQuery18：组上的条件
+    const least: d128 = 1;
+    const by_id = db.from(Topic)
+        .join(db.from(Blog), |t, b| => t.id == b.id)
+        .where(|t, b| => b.title != "")
+        .group_by(|t, b| => b.id)
+        .where(|g| => g.count() >= 1
+            and g.sum(|t, b| => b.score) > least
+            and g.min(|t, b| => b.id) >= "1"
+            and g.max(|t, b| => b.id) >= "1"
+            and g.count_distinct(|t, b| => b.id) >= 1 and g.avg(|t, b| => b.score) >= 1.0)
+        .select(|g| => .{ .id = g.key, .score = g.sum(|t, b| => b.score) });
+    try #expect(try by_id.count() == 99); // 只有 "0" 比 "1" 小
+    const limit: d128 = 60; // 算出来的值和十进制的参数比（SQLite 的参数是按文本绑的，以前恒为假）
+    try #expect(try blogs.where(|b| => b.order * 2 > limit).count() == 74
+        and try blogs.where(|b| => b.order + b.score in .{ limit, limit + 1.2 }).count() == 2);
+}
+
 // 一个库上建一次数据、依次跑完（几条测试并行跑会抢同一批表）
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -1483,6 +1528,7 @@ fn run_all(D: type) !void {
     try query_test3(&db, a);
     try query_test4(&db, a);
     try query_test_rest(&db, a);
+    try query_test7(&db);
     try updates(&db, a);
     try updates_matching(&db, a);
     try deletes(&db, a);

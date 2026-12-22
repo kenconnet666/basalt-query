@@ -430,6 +430,7 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
 接上别的查询：`.union_all(q2)` / `.union_distinct(q2)`（接了以后写的 take / skip / page / count 管整条）、`.cte("名字")`（起了名字的查询当数据源、join 进来）。
 
 其他：`db.save(P, parent, .rel, children, .{})` / `db.save_children(P, key, .rel, children, .{})`（只给父行的主键、不动父行；关联列不是主键时从库里那行取）/ `db.remove(E, key, &.{.rel})`（聚合；字段名、关系名都是枚举：`query.Field(E)`、`query.RelName(App, E)`，写错是编译错误）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
+`.where(…).with_descendants(.id, .parent_id, .{ .levels = n })` / `with_ancestors`（前面的条件挑出来的行连着整棵子树，条件只管从哪些行出发）、
 `db.from(E).of_sql(text, args)`（一段原生 SQL 当表：接着 where、连接、分页、当子查询；软删除这些照样加在外面；不能写）、
 `db.create_table(E)` / `db.drop_table(E)`、`db.begin(.{})`（事务：`tx.session` 是带着事务的会话）。
 

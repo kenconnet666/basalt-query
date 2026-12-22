@@ -2804,6 +2804,21 @@ fn case_37(D: type) !void {
         .ancestors_of(.id, .parent_id, 3 as i64)
         .to_list();
     try #expect(above.len == 3 and above[0] == "root");
+    // 从一批行出发（asTreeCTE）：条件只管从哪里起；限几层；往上；接着排序、分页、数、当子查询
+    const from_a = orm.from(TmMenu)
+        .where(|m| => m.name == "a" or m.name == "b")
+        .order_by(|m| => m.id)
+        .select(|m| => m.name);
+    const tree = try from_a.with_descendants(.id, .parent_id, .{}).to_list();
+    try #expect(tree.len == 3 and tree[0] == "a" and tree[1] == "a1" and tree[2] == "b");
+    const root = orm.from(TmMenu).where(|m| => m.parent_id == null).order_by(|m| => m.id);
+    try #expect((try root.with_descendants(.id, .parent_id, .{ .levels = 1 }).to_list()).len == 3
+        and (try root.with_descendants(.id, .parent_id, .{ .levels = 0 }).to_list()).len == 1
+        and try root.with_descendants(.id, .parent_id, .{}).count() == 4
+        and (try root.with_descendants(.id, .parent_id, .{}).skip(1).take(2).to_list())[1].id == 3);
+    const up = orm.from(TmMenu).where(|m| => m.name == "a1").order_by(|m| => m.id).select(|m| => m.id);
+    try #expect((try up.with_ancestors(.id, .parent_id, .{}).to_list()).len == 3
+        and (try up.with_ancestors(.id, .parent_id, .{ .levels = 1 }).to_list())[0] == 2);
 }
 
 test "挂成树、全部下级 / 上级（递归 CTE）" for d in dbs {
