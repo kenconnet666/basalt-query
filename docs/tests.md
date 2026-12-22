@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 140 |
+| 待移植 | 137 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 159 |
+| 已移植 | 162 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 88 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 91 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 35 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 32 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -409,14 +409,14 @@
 | ${name}: function library (official func/*) / window value functions: firstValue / lastValue / nthValue | 已移植 | 三个库的 exec_test.bsl 窗口函数 | win.first_value / last_value / nth_value(v, n, over) |
 | ${name}: explicit joins / inner joins two tables and selects from both | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 显式 join（内连接） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / left joins and keeps rows without a match | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl left join | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / returns whole rows grouped by entity name when nothing is selected | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / returns whole rows grouped by entity name when nothing is selected | 已移植 | sqlite/schema_test.bsl 显式 join | 不按实体名分组：select(|u, p| => .{ .user = u, .post = p })，left join 那边是 ?Post（没匹配上是 null） |
 | ${name}: explicit joins / right joins: keeps every row of the new table, earlier tables become nullable | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl right join | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / joins a subquery as a derived table (official sub-query/join-sub-query) | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 查询值当数据源、join 进来的派生表 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / cross joins: every pair, conditions in where | 已移植 | sqlite/exec_test.bsl cross_join | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / joins three tables, filters on joined tables and pages | 已移植 | 三个库的 exec_test.bsl LINQ：join 和 left join 组合（三张表） | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / uses navigations of a joined table | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / uses navigations of a joined table | 已移植 | sqlite/schema_test.bsl 显式 join | p.author.name 在 where / select 里 |
 | ${name}: explicit joins / groups and aggregates across joined tables | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl join 以后 group | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: explicit joins / joins the same entity twice only when columns are named by select | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: explicit joins / joins the same entity twice only when columns are named by select | 已移植 | sqlite/schema_test.bsl 显式 join | 自连接；join 的条件是一个相等，别的条件写 where；没写 select 时选第一个范围变量（不会两份同名的列） |
 | ${name}: explicit joins / rejects joins after select and joins without a condition | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: native SQL and execution hooks / runs db.sql with bound values, expanded arrays and quoted identifiers | 已移植 | sqlite/schema_test.bsl 原生 SQL | db.sql_query(text, args, Row) / sql_exec：值是参数、切片展开、query.Ident 加引号 |
 | ${name}: native SQL and execution hooks / rejects undefined values and empty arrays instead of sending a broken statement | 已移植 | sqlite/schema_test.bsl 原生 SQL | 空的列表报 empty_list、个数对不上报 placeholder_count；没有 undefined（类型检查） |

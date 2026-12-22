@@ -777,3 +777,20 @@ test "数学函数（对照 math functions）：查询里的 #sqrt / #floor / #c
     try #expect(near(r.ln, #log(10.5)) and near(r.log2, 3) and near(r.log10, #log10(105.0)) and near(r.exp, 1) and near(r.atan2, 0.7853981633974483));
     try #expect(try db.from(MNum).where(|m| => #floor(m.x) == 10).count() == 1);
 }
+
+test "显式 join：left join 带出两边的整行（没匹配上的是 null）、连进来的表上的导航、自连接" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    _ = try db.insert(User).values(&.{.{ .id = 0, .name = "cid", .company_id = 1 }}).execute();
+    const rows = try db.from(User).left_join(db.from(Post), |u, p| => u.id == p.user_id).order_by(|u, p| => u.id).then_by(|u, p| => p.id).select(|u, p| => .{ .user = u, .post = p }).to_list();
+    try #expect(rows.len == 4 and rows[0].user.name == "ada" and rows[0].post.!.title == "a1" and rows[3].user.name == "cid" and rows[3].post == null);
+    const owned = try db.from(User).join(db.from(Post), |u, p| => u.id == p.user_id).where(|u, p| => p.author.name == "ada").select(|u, p| => .{ .title = p.title, .owner = p.author.name }).to_list();
+    try #expect(owned.len == 2 and owned[0].owner.! == "ada");
+    const pairs = try db.from(User).join(db.from(User), |x, y| => x.company_id == y.company_id).where(|x, y| => x.id != y.id).order_by(|x, y| => x.id).select(|x, y| => .{ .a = x.name, .b = y.name }).to_list();
+    try #expect(pairs.len == 2 and pairs[0].a == "ada" and pairs[0].b == "cid" and pairs[1].a == "cid");
+}
