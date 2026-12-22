@@ -43,13 +43,18 @@
 - 编译器：返回编译期类型的函数在运行时调时自动在编译期算（原来 invalid IR）、内联用户函数认 if / 内建 / as、出口方法加了 fill_many / fill_one / table、
   关系条件的两参数形式、条件计数、分组后不写 select。
 - code-first 同步（query/sync.bsl：`db.plan_sync` / `sync_tables`，三个库测过，全量过了以后推的）。
+- 交接以后又移植了两条（不在 Schema 里的实体、CTE / in 子查询的参数先后），清单 201 条已移植、95 条待移植。
 
 ## 接下来（按价值排）
 
+0. 交接时停在一条没跑完的测试（已撤回，没提交）：sqlite/schema_test.bsl 加“聚合整条查询时不带排序（spy 看 SQL 里没有 ORDER BY）、
+   按条件改 / 删的条件经过导航（`db.from(Post).where(|p| => p.author.name == "bob").set(.{ .title = x })`、`… .author.company.name … .delete()`）”，
+   过了就在 parity.jsonc 记上 sqlite.sql.test.ts 的 `drops ordering when aggregating the whole query`、`joins navigations in writes through a self-join on the primary key`，
+   顺手记 `rejects comparing with null`（和 null 比是编译错误 / IS NULL）、`refuses unconditional writes unless all() is called`（exec_test 第 541 行已测）。
 1. 同步补上索引、外键、注释的比对；插入时让库里的默认值生效（`?T` 是 null 不写这一列，SQLite 要按行分组）。
 2. 绑了会话的查询值接着写链（`const q = db.from(Post).where(…); q.where(…)`）：给 Bound 加 `run_query` 以后嵌套投影的链被当成派生表的源，
    要先弄清编译器在哪一步把查询值当了链的根（plan.md 记着）；现在的写法是 `query.Source(E)` 上的链存起来再 `db.query(…)`。
-3. tests.md 里剩下的待移植（约 97 条）：方言的 SQL 文本对照、PG / MySQL 专属函数（jsonb 的键、全文检索）、多态实体、col.array、
+3. tests.md 里剩下的待移植（约 95 条）：方言的 SQL 文本对照、PG / MySQL 专属函数（jsonb 的键、全文检索）、多态实体、col.array、
    ad-hoc 实体、表提示、值对象在列表请求里的路径、窗口和 JSON 的共用套件几条。列加密、分库分表是暂缓的组。
 4. **等用户定的**：查询里截取 / 拼接的写法（`++` 还是别的）。不依赖它的先做；计算属性的 label、`text` 模板那几条等它。
 
