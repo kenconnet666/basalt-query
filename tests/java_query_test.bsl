@@ -8,7 +8,7 @@ import std.core.fmt;
 import std.core.time.{DateTime};
 import query;
 import query.{col};
-import query.text;
+import query.{text, dates};
 
 const Blog = query.Entity(query.table("jt_blog").fields(.{
     .id = col.text().length(32).pk(),
@@ -251,6 +251,62 @@ fn functions(db: *const $S, a: mem.Allocator) !void {
     try #expect(texts.len == 2 and texts[0].ids.!.len == 3 and texts[0].ids.!.contains("3") and texts[1].even.! == "2");
 }
 
+// DateTimeFunctionsTest：同一个值在库里算和在内存里算一样，100 行逐行比
+fn date_parts(db: *const $S, a: mem.Allocator) !void {
+    const later = DateTime{ .year = 2025, .month = 1, .day = 1, .hour = 0, .minute = 0, .second = 0 };
+    const rows = try db.from(Blog).select(|b| => .{
+        .at = b.create_time,
+        .one = dates.format(a, b.create_time, "yyyy年MM-01 HH:mm分ss秒"),
+        .two = dates.format(a, b.create_time, "yyyy-MM-dd HH:mm:ss"),
+        .three = dates.format(a, b.create_time, "yyyy/MM-/01 HH时mm分ss秒"),
+        .nth = b.create_time.day_of_year(),
+        .week = b.create_time.weekday(),
+        .year = b.create_time.year,
+        .month = b.create_time.month,
+        .day = b.create_time.day,
+        .hour = b.create_time.hour,
+        .minute = b.create_time.minute,
+        .second = b.create_time.second,
+        .secs = b.create_time.seconds_until(later),
+        .next = b.create_time.add_months(1).add_days(3),
+        .gone = b.deleted,
+        .here = !b.deleted,
+    }).to_list();
+    // 没有那一天时取月底，往前往后、按日期和按时刻都一样
+    const edge = (try db.from(Blog).where(|b| => b.id == "30").select(|b| => .{ .at = b.create_time, .fwd = b.create_time.add_months(1), .back = b.create_time.add_months(-2), .year = b.create_time.add_years(1) }).to_list())[0];
+    try #expect(edge.fwd.to_unix() == edge.at.add_months(1).to_unix() and edge.back.to_unix() == edge.at.add_months(-2).to_unix() and edge.year.to_unix() == edge.at.add_years(1).to_unix());
+    try #expect(rows.len == 100);
+    for r in rows {
+        const t = r.at;
+        try #expect(r.one == try t.to_text(a, "yyyy年MM-01 HH:mm分ss秒") and r.two == try t.to_text(a, "yyyy-MM-dd HH:mm:ss") and r.three == try t.to_text(a, "yyyy/MM-/01 HH时mm分ss秒"));
+        try #expect(r.nth == t.day_of_year() and r.week == t.weekday() and r.secs == t.seconds_until(later) and r.next.to_unix() == t.add_months(1).add_days(3).to_unix());
+        try #expect(r.year == t.year and r.month == t.month and r.day == t.day and r.hour == t.hour and r.minute == t.minute and r.second == t.second);
+        try #expect(!r.gone and r.here);
+    }
+}
+
+// GeneralFunctionsTest：空值的默认、相等当一个值、带条件的个数 / 最大、去重、插入时有了就算了
+fn general(db: *const $S) !void {
+    try #expect(try db.from(Blog).where(|b| => (b.content ?? "none") == "content7").count() == 1);
+    const seven = (try db.from(Blog).where(|b| => b.id == "7").select(|b| => .{ .is = b.id == "7", .not = b.id == "8", .publish = b.publish_time == null }).to_list())[0];
+    try #expect(seven.is and !seven.not and seven.publish);
+    const all = (try db.from(Blog).where(|b| => b.url.contains("easy-query")).group_by(|b| => b.deleted).select(|g| => .{
+        .n = g.count(),
+        .titles = g.count_distinct(|b| => b.title),
+        .scores = g.count_distinct(|b| => b.score),
+        .others = g.count(|b| => b.title != "title3"),
+        .max = g.max(|b| => b.id),
+        .min = g.min(|b| => b.id),
+        .best = g.max(|b| => if (b.title != "title99") b.star else null),
+    }).to_list())[0];
+    try #expect(all.n == 100 and all.titles == 100 and all.scores == 1 and all.others == 99 and all.max.! == "99" and all.min.! == "0" and all.best.! == 98);
+    const old = try db.find_or_error(Topic, "30");
+    var clash = old;
+    clash.stars = 1;
+    _ = try db.insert(Topic).value(clash).on_conflict(.{ .ignore = true }).execute();
+    try #expect((try db.find_or_error(Topic, "30")).stars == old.stars and try db.from(Topic).count() == 100);
+}
+
 // UpdateTest：按条件改、值是表达式、只改变了的、只写空的 / 不空的、改到的行数、批量。最后跑（会改数据）
 fn updates(db: *const $S, a: mem.Allocator) !void {
     // updateTest1、updateTest2
@@ -319,6 +375,8 @@ fn run_all(D: type) !void {
     try subqueries(&db);
     try joined_totals(&db);
     try functions(&db, a);
+    try date_parts(&db, a);
+    try general(&db);
     try updates(&db, a);
 }
 

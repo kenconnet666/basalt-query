@@ -77,9 +77,9 @@ fn sqlite_func_sql(f: Func) ?[]const u8 {
         .minute => "CAST(strftime('%M', $1) AS INTEGER)",
         .second => "CAST(strftime('%S', $1) AS INTEGER)",
         .add_days => "date($1, ($2) || ' days')",
-        .add_months => "date($1, ($2) || ' months')", // 月底：SQLite 往后溢出（1-31 加一个月是 3-03），PG / MySQL 取月底
+        .add_months => "date($1, ($2) || ' months', 'floor')", // floor（3.46 起）：没有那一天时取月底，和 PG、MySQL、内存里一样（不写是往后溢出：1-31 加一个月是 3-03）
         .ts_add_seconds => "strftime('%Y-%m-%dT%H:%M:%SZ', $1, ($2) || ' seconds')", // 写成库里存的样子（ISO、Z）
-        .ts_add_months => "strftime('%Y-%m-%dT%H:%M:%SZ', $1, ($2) || ' months')",
+        .ts_add_months => "strftime('%Y-%m-%dT%H:%M:%SZ', $1, ($2) || ' months', 'floor')",
         .ts_seconds_between => "(CAST(strftime('%s', $2) AS INTEGER) - CAST(strftime('%s', $1) AS INTEGER))",
         .day_of_year => "CAST(strftime('%j', $1) AS INTEGER)",
         .weekday => "((CAST(strftime('%w', $1) AS INTEGER) + 6) % 7)", // 星期一是 0

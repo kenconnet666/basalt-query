@@ -7,8 +7,8 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 56 | 574 | 0 | 102 | 0 | 732 |
-| 需要转化 | 106 | 1253 | 0 | 133 | 0 | 1492 |
+| 可移植 | 73 | 557 | 0 | 102 | 0 | 732 |
+| 需要转化 | 107 | 1252 | 0 | 133 | 0 | 1492 |
 | 不合适 | 0 | 0 | 0 | 0 | 180 | 180 |
 
 ## 缺的写法（按卡住的用例数）
@@ -20,7 +20,7 @@
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 53 | 288 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 56 | 285 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
 | 分组与 having（`query.group`） | 83 | 9 | 74 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 3 | 19 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
 | 显式 join（含 merge 写法）（`query.join`） | 104 | 6 | 98 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
@@ -29,7 +29,7 @@
 | 流式读取（`query.stream`） | 8 | 0 | 7 | 0 | stream()；exec_test 执行钩子 |
 | 无实体的 Map 查询、toMap（`query.map`） | 11 | 0 | 11 | 0 | to_map(.id)；没有实体的查用 db.sql_query(text, 参数, 行类型)：行是结构体，不是按名字取的 Map |
 | 复用查询（cloneQueryable）（`query.reuse`） | 2 | 0 | 1 | 0 | 查询是值，直接复用；schema_test 复用查询不串状态、存下来的会话查询接着写链 |
-| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 12 | 114 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
+| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 18 | 108 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
 | include 带出导航（`nav.include`） | 37 | 5 | 32 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
 | 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 0 | 55 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
 | 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 0 | 66 | 0 | u.posts.group_join().count()；schema_test groupJoin |
@@ -38,11 +38,11 @@
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 0 | 25 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
 | 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
 | 字符串聚合（joining）（`func.joining`） | 29 | 0 | 27 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
-| 日期函数（`func.date`） | 101 | 1 | 99 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
+| 日期函数（`func.date`） | 101 | 5 | 95 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
 | 字符串函数（`func.string`） | 135 | 28 | 91 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
 | 数学函数（`func.math`） | 4 | 0 | 4 | 0 | #sqrt / #floor …；schema_test 数学函数 |
 | JSON 函数（`func.json`） | 18 | 0 | 18 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
-| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 0 | 52 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
+| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 4 | 48 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
 | 窗口函数与分区（`window`） | 45 | 0 | 45 | 0 | query.win；三个库的 窗口函数 |
 | CASE WHEN（`expr.case`） | 27 | 0 | 27 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
 | 原生 SQL（`sql.native`） | 56 | 3 | 53 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
@@ -52,7 +52,7 @@
 | 删除（`write.delete`） | 25 | 0 | 16 | 0 | delete(E).entity、from(…).delete()、hard；exec_test 写入、schema_test 护栏 |
 | 更新 / 删除里用导航（`write.join`） | 10 | 0 | 10 | 0 | 条件里的导航放进主键 IN 的子查询；schema_test 按条件改、删的条件经过导航 |
 | 写哪些列、批量执行（`write.strategy`） | 26 | 4 | 22 | 0 | only(…) / update_only / changes 写明改哪些列；null 的列插入时让库里的默认值生效 |
-| upsert（`write.upsert`） | 13 | 0 | 13 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
+| upsert（`write.upsert`） | 13 | 1 | 12 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
 | 聚合根保存（savable）（`save.aggregate`） | 40 | 0 | 40 | 0 | db.save(E, parent, .rel, children, .{}) / db.remove；三个库的 save。没有追踪上下文：按库里的现状比 |
 | 追踪与差异更新（`tracking`） | 62 | 4 | 58 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
 | 逻辑删除（`logicDelete`） | 10 | 0 | 10 | 0 | soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧 |
@@ -357,9 +357,9 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| DateTimeFunctionsTest.java#dateTimePropMySQL | 可移植 | 待核对 |  | `` SELECT t.`create_time` AS `value1`,YEAR(t.`create_time`) AS `value2`,MONTH(t.`cr… `` |
-| DateTimeFunctionsTest.java#dateTimeProp2MySQL | 可移植 | 待核对 |  | `` SELECT t.`create_time` AS `value1`,YEAR(t.`create_time`) AS `value2`,MONTH(t.`cr… `` |
-| DateTimeFunctionsTest.java#booleanMySQL | 可移植 | 待核对 |  | `` SELECT t.`deleted` AS `value1`,(NOT (t.`deleted`)) AS `value2` FROM `t_blog` t W… `` |
+| DateTimeFunctionsTest.java#dateTimePropMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest | `` SELECT t.`create_time` AS `value1`,YEAR(t.`create_time`) AS `value2`,MONTH(t.`cr… `` |
+| DateTimeFunctionsTest.java#dateTimeProp2MySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest | `` SELECT t.`create_time` AS `value1`,YEAR(t.`create_time`) AS `value2`,MONTH(t.`cr… `` |
+| DateTimeFunctionsTest.java#booleanMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest | `` SELECT t.`deleted` AS `value1`,(NOT (t.`deleted`)) AS `value2` FROM `t_blog` t W… `` |
 | DirectRelationTest.java#test3 | 可移植 | 待核对 |  | `` SELECT t.`c1`,t.`c2`,t.`c3`,t.`c4`,t.`c5` FROM `direct1` t LEFT JOIN `direct2` t… `` |
 | DirectRelationTest.java#testJoin1 | 可移植 | 待核对 |  | `` SELECT t3.`c18` AS `value1` FROM `direct1` t LEFT JOIN `direct2` t1 ON t1.`c7` =… `` |
 | GeneralFunctionsTest.java#likeSQLite | 需要转化 | 待核对 |  | `` SELECT \ `` |
@@ -1014,16 +1014,16 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| GeneralFunctionsTest.java#countMySQL | 可移植 | 待核对 |  | `` SELECT COUNT(t.`id`) AS `value1`,COUNT(DISTINCT t.`id`) AS `value2` FROM `doc_ba… `` |
+| GeneralFunctionsTest.java#countMySQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest | `` SELECT COUNT(t.`id`) AS `value1`,COUNT(DISTINCT t.`id`) AS `value2` FROM `doc_ba… `` |
 | GeneralFunctionsTest.java#countMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT COUNT(t.[id]) AS [value1],COUNT(DISTINCT t.[id]) AS [value2] FROM [doc_ba… `` |
-| GeneralFunctionsTest.java#countPGSQL | 可移植 | 待核对 |  | `` SELECT COUNT(t.\ `` |
+| GeneralFunctionsTest.java#countPGSQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest | `` SELECT COUNT(t.\ `` |
 | GeneralFunctionsTest.java#countORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT COUNT(t.\ `` |
-| GeneralFunctionsTest.java#maxMinMySQL | 可移植 | 待核对 |  | `` SELECT MAX(t.`id`) AS `value1`,MIN(t.`id`) AS `value2` FROM `doc_bank_card` t `` |
+| GeneralFunctionsTest.java#maxMinMySQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest | `` SELECT MAX(t.`id`) AS `value1`,MIN(t.`id`) AS `value2` FROM `doc_bank_card` t `` |
 | GeneralFunctionsTest.java#maxMinMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT MAX(t.[id]) AS [value1],MIN(t.[id]) AS [value2] FROM [doc_bank_card] t `` |
-| GeneralFunctionsTest.java#maxMinPGSQL | 可移植 | 待核对 |  | `` SELECT MAX(t.\ `` |
+| GeneralFunctionsTest.java#maxMinPGSQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest | `` SELECT MAX(t.\ `` |
 | GeneralFunctionsTest.java#maxMinORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT MAX(t.\ `` |
-| GeneralFunctionsTest.java#countFilterMySQL | 可移植 | 待核对 |  | `` SELECT COUNT(t.`id`) AS `value1`,COUNT(DISTINCT t.`title`) AS `value2`,COUNT((CA… `` |
-| GeneralFunctionsTest.java#minMaxFilterMySQL | 可移植 | 待核对 |  | `` SELECT MAX(t.`score`) AS `value1`,MAX((CASE WHEN t.`title` <> ? THEN t.`score` E… `` |
+| GeneralFunctionsTest.java#countFilterMySQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest；g.count(\|b\| => 条件) | `` SELECT COUNT(t.`id`) AS `value1`,COUNT(DISTINCT t.`title`) AS `value2`,COUNT((CA… `` |
+| GeneralFunctionsTest.java#minMaxFilterMySQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest；if (…) x else null | `` SELECT MAX(t.`score`) AS `value1`,MAX((CASE WHEN t.`title` <> ? THEN t.`score` E… `` |
 | NumberFunctionsTest.java#avgMySQL | 可移植 | 待核对 |  | `` SELECT AVG(t.`score`) AS `value1`,AVG(DISTINCT t.`score`) AS `value2`,AVG(DISTIN… `` |
 | NumberFunctionsTest.java#avgMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT AVG(t.[score]) AS [value1],AVG(DISTINCT t.[score]) AS [value2],AVG(DISTIN… `` |
 | NumberFunctionsTest.java#avgPGSQL | 可移植 | 待核对 |  | `` SELECT AVG(t.\ `` |
@@ -1566,10 +1566,10 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| DateTimeFunctionsTest.java#formatMySQL | 可移植 | 待核对 |  | `` SELECT t.`create_time` AS `value1`,DATE_FORMAT(t.`create_time`,'%Y年%m-01 %H:%i分%… `` |
-| DateTimeFunctionsTest.java#dayOfYearMySQL | 可移植 | 待核对 |  | `` SELECT t.`create_time` AS `value1`,DAYOFYEAR(t.`create_time`) AS `value2` FROM `… `` |
-| DateTimeFunctionsTest.java#dayOfWeekSunDayIsEndDayMySQL | 可移植 | 待核对 |  | `` SELECT t.`create_time` AS `value1`,(WEEKDAY(t.`create_time`)+1) AS `value2` FROM… `` |
-| DateTimeFunctionsTest.java#durationMySQL | 可移植 | 待核对 |  | `` SELECT t.`create_time` AS `value1`,timestampdiff(DAY, t.`create_time`, ?) AS `va… `` |
+| DateTimeFunctionsTest.java#formatMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest | `` SELECT t.`create_time` AS `value1`,DATE_FORMAT(t.`create_time`,'%Y年%m-01 %H:%i分%… `` |
+| DateTimeFunctionsTest.java#dayOfYearMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest | `` SELECT t.`create_time` AS `value1`,DAYOFYEAR(t.`create_time`) AS `value2` FROM `… `` |
+| DateTimeFunctionsTest.java#dayOfWeekSunDayIsEndDayMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest；weekday：周一是 1 | `` SELECT t.`create_time` AS `value1`,(WEEKDAY(t.`create_time`)+1) AS `value2` FROM… `` |
+| DateTimeFunctionsTest.java#durationMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest；seconds_until，天、小时、分钟由它除出来 | `` SELECT t.`create_time` AS `value1`,timestampdiff(DAY, t.`create_time`, ?) AS `va… `` |
 | DateTimeFunctionsTest.java#testConstant | 需要转化 | 待核对 |  | `` SELECT NOW() AS `value1`,UTC_TIMESTAMP() AS `value2` FROM `t_blog` t WHERE t.`de… `` |
 | GenericTest2.java#sqlFormat | 可移植 | 待核对 |  | `` SELECT IFNULL(t2.`__sum2__`,0) AS `value1`,IFNULL(t2.`__sum3__`,0) AS `value2` F… `` |
 | MyTest1.java#testDraft4 | 可移植 | 待核对 |  | `` SELECT date_add(t.`create_time`, interval (?) month) AS `value1` FROM `t_blog` t… `` |
@@ -1844,13 +1844,13 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| GeneralFunctionsTest.java#nullOrDefaultMySQL | 可移植 | 待核对 |  | `` SELECT `id`,`uid`,`code`,`type`,`bank_id` FROM `doc_bank_card` WHERE IFNULL(`cod… `` |
+| GeneralFunctionsTest.java#nullOrDefaultMySQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest | `` SELECT `id`,`uid`,`code`,`type`,`bank_id` FROM `doc_bank_card` WHERE IFNULL(`cod… `` |
 | GeneralFunctionsTest.java#nullOrDefaultMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT [id],[uid],[code],[type],[bank_id] FROM [doc_bank_card] WHERE ISNULL([cod… `` |
-| GeneralFunctionsTest.java#nullOrDefaultPGSQL | 可移植 | 待核对 |  | `` SELECT \ `` |
+| GeneralFunctionsTest.java#nullOrDefaultPGSQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest | `` SELECT \ `` |
 | GeneralFunctionsTest.java#nullOrDefaultORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT \ `` |
-| GeneralFunctionsTest.java#equalsWithMySQL | 可移植 | 待核对 |  | `` SELECT (CASE t.`id` WHEN ? THEN 1 ELSE 0 END) AS `value1` FROM `doc_bank_card` t… `` |
+| GeneralFunctionsTest.java#equalsWithMySQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest；== 当一个值选出来 | `` SELECT (CASE t.`id` WHEN ? THEN 1 ELSE 0 END) AS `value1` FROM `doc_bank_card` t… `` |
 | GeneralFunctionsTest.java#equalsWithMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (CASE t.[id] WHEN ? THEN 1 ELSE 0 END) AS [value1] FROM [doc_bank_card] t… `` |
-| GeneralFunctionsTest.java#equalsWithPGSQL | 可移植 | 待核对 |  | `` SELECT (CASE t.\ `` |
+| GeneralFunctionsTest.java#equalsWithPGSQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest；== 当一个值选出来 | `` SELECT (CASE t.\ `` |
 | GeneralFunctionsTest.java#equalsWithORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT (CASE t.\ `` |
 | QueryTest.java#query16_1_1 | 需要转化 | 待核对 |  | `` SELECT COUNT(1) FROM (SELECT IFNULL(t1.`id`,?) AS `id`,SUM(t1.`score`) AS `score… `` |
 | QueryTest.java#query16_1_3 | 需要转化 | 待核对 |  | `` SELECT COUNT(1) FROM (SELECT IFNULL(t1.`id`,?) AS `id`,SUM(t1.`score`) AS `score… `` |
@@ -2277,7 +2277,7 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| GeneralFunctionsTest.java#MySQLInsertIgnore2UpdateKey | 需要转化 | 待核对 |  | `` INSERT INTO `doc_bank_card` (`id`,`code`,`type`) VALUES (?,?,?) ON DUPLICATE KEY… `` |
+| GeneralFunctionsTest.java#MySQLInsertIgnore2UpdateKey | 需要转化 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest；on_conflict(.{ .ignore = true }) | `` INSERT INTO `doc_bank_card` (`id`,`code`,`type`) VALUES (?,?,?) ON DUPLICATE KEY… `` |
 | GeneralFunctionsTest.java#MySQLInsertIgnore2UpdateKey2 | 需要转化 | 待核对 |  |  |
 | InsertOrUpdateTest.java#test1 | 需要转化 | 待核对 |  | `` MERGE INTO [t_user] t1 USING (SELECT ? AS [column1],? AS [column2],? AS [column3… `` |
 | InsertTest.java#insertDuplicateKeyUpdate1 | 需要转化 | 待核对 |  | `` INSERT INTO `t_topic_auto` (`stars`,`title`,`create_time`) VALUES (?,?,?) ON DUP… `` |
