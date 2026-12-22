@@ -8,7 +8,7 @@
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
 | 可移植 | 34 | 620 | 0 | 78 | 0 | 732 |
-| 需要转化 | 69 | 1311 | 0 | 112 | 0 | 1492 |
+| 需要转化 | 85 | 1295 | 0 | 112 | 0 | 1492 |
 | 不合适 | 0 | 0 | 0 | 0 | 180 | 180 |
 
 ## 缺的写法（按卡住的用例数）
@@ -48,13 +48,13 @@
 | 原生 SQL（`sql.native`） | 56 | 3 | 53 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
 | 行锁（`lock`） | 28 | 0 | 28 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
 | 插入（`write.insert`） | 51 | 0 | 51 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
-| 更新（`write.update`） | 59 | 0 | 51 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
+| 更新（`write.update`） | 59 | 9 | 42 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
 | 删除（`write.delete`） | 25 | 0 | 16 | 0 | delete(E).entity、from(…).delete()、hard；exec_test 写入、schema_test 护栏 |
 | 更新 / 删除里用导航（`write.join`） | 10 | 0 | 10 | 0 | 条件里的导航放进主键 IN 的子查询；schema_test 按条件改、删的条件经过导航 |
-| 写哪些列、批量执行（`write.strategy`） | 26 | 0 | 26 | 0 | only(…) / update_only / changes 写明改哪些列；null 的列插入时让库里的默认值生效 |
+| 写哪些列、批量执行（`write.strategy`） | 26 | 4 | 22 | 0 | only(…) / update_only / changes 写明改哪些列；null 的列插入时让库里的默认值生效 |
 | upsert（`write.upsert`） | 13 | 0 | 13 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
 | 聚合根保存（savable）（`save.aggregate`） | 40 | 0 | 40 | 0 | db.save(E, parent, .rel, children, .{}) / db.remove；三个库的 save。没有追踪上下文：按库里的现状比 |
-| 追踪与差异更新（`tracking`） | 62 | 1 | 61 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
+| 追踪与差异更新（`tracking`） | 62 | 4 | 58 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
 | 逻辑删除（`logicDelete`） | 10 | 0 | 10 | 0 | soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧 |
 | 乐观锁版本（`version`） | 13 | 0 | 13 | 0 | version()、按条件改时条件里带版本、ignore_version；exec_test @Version、schema_test 按条件改带版本 |
 | 拦截器（`interceptor`） | 3 | 0 | 3 | 0 | query.Interceptor、use_interceptor / no_interceptor；exec_test 拦截器两条、schema_test 租户 |
@@ -2161,14 +2161,14 @@
 | TestUpdateFlatAndPredicate.java#testExpressionKey6 | 不合适 | 不移植 | Java 版的内部对象（表达式上下文、服务容器、反射），不是 ORM 的行为 |  |
 | TestUpdateFlatAndPredicate.java#testExpressionKey7 | 不合适 | 不移植 | Java 版的内部对象（表达式上下文、服务容器、反射），不是 ORM 的行为 |  |
 | TestUpdateFlatAndPredicate.java#testExpressionKey8 | 不合适 | 不移植 | Java 版的内部对象（表达式上下文、服务容器、反射），不是 ORM 的行为 |  |
-| UpdateTest.java#updateTest1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ? WHERE `id` = ? AND `title` = ? `` |
-| UpdateTest.java#updateTest2 | 需要转化 | 待核对 |  |  |
-| UpdateTest.java#updateTest3 | 需要转化 | 待核对 |  |  |
-| UpdateTest.java#updateTest4 | 需要转化 | 待核对 |  |  |
-| UpdateTest.java#updateTest10 | 需要转化 | 待核对 |  |  |
+| UpdateTest.java#updateTest1 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest | `` UPDATE `t_topic` SET `stars` = ? WHERE `id` = ? AND `title` = ? `` |
+| UpdateTest.java#updateTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest |  |
+| UpdateTest.java#updateTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest |  |
+| UpdateTest.java#updateTest4 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest |  |
+| UpdateTest.java#updateTest10 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；expect_rows，报 unexpected_rows |  |
 | UpdateTest.java#updateTest11 | 需要转化 | 待核对 |  | `` UPDATE `t_topic_type` SET `stars` = ? WHERE `topic_type` = ? `` |
 | UpdateTest.java#updateTest11_1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic_type` SET `stars` = ? WHERE `topic_type` = ? `` |
-| UpdateTest.java#updateTest12 | 需要转化 | 待核对 |  |  |
+| UpdateTest.java#updateTest12 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；whereColumns 写成条件 |  |
 | UpdateTest.java#updateTest12_1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? AND `stars` = … `` |
 | UpdateTest.java#updateTest12_2 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? AND `stars` = … `` |
 | UpdateTest.java#updateTest18_1 | 需要转化 | 待核对 |  | `` UPDATE `xxxxx` SET `stars` = ifnull(`stars`,0)+? WHERE `id` = ? `` |
@@ -2181,10 +2181,10 @@
 | UpdateTest.java#updateTest29 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ?,`create_time` = ? WHERE `id` = ? `` |
 | UpdateTest.java#updateTest29_1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ?,`create_time` = ? WHERE `id` = ? `` |
 | UpdateTest.java#updateSet1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ?,`stars` = CAST(`title` AS SIGNED),`title` = ?,`… `` |
-| UpdateTest.java#updateSetFuncTest1 | 需要转化 | 待核对 |  | `` UPDATE `a123123` SET `title` = CONCAT(SUBSTR(`title`,2,10),`id`) WHERE `id` = ? `` |
+| UpdateTest.java#updateSetFuncTest1 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；切片、fmt.alloc_print 拼接 | `` UPDATE `a123123` SET `title` = CONCAT(SUBSTR(`title`,2,10),`id`) WHERE `id` = ? `` |
 | UpdateTest.java#updateSetFuncTest1_1 | 需要转化 | 待核对 |  | `` UPDATE `a123123` SET `title` = CONCAT(`id`,SUBSTR(`title`,2,10)) WHERE `id` = ? `` |
-| UpdateTest.java#updateSetFuncTest2 | 需要转化 | 待核对 |  | `` UPDATE `a123123` SET `title` = CONCAT(SUBSTR(`title`,2,10),?) WHERE `id` = ? `` |
-| UpdateTest.java#updateSetFuncTest3 | 需要转化 | 待核对 |  | `` UPDATE `a123123` SET `title` = CONCAT(SUBSTR(`title`,2,10),LOWER(`id`)) WHERE `i… `` |
+| UpdateTest.java#updateSetFuncTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest | `` UPDATE `a123123` SET `title` = CONCAT(SUBSTR(`title`,2,10),?) WHERE `id` = ? `` |
+| UpdateTest.java#updateSetFuncTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；to_upper_ascii | `` UPDATE `a123123` SET `title` = CONCAT(SUBSTR(`title`,2,10),LOWER(`id`)) WHERE `i… `` |
 | UpdateTest.java#testUpdateIdNull1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = CONCAT(SUBSTR(`title`,2,10),LOWER(`id`)) WHERE `i… `` |
 | UpdateTest.java#updateEntityWhere | 需要转化 | 待核对 |  | `` UPDATE `t_blog` SET `create_time` = ?,`update_time` = ?,`create_by` = ?,`update_… `` |
 | UpdateTest1.java#updateNoSet | 需要转化 | 待核对 |  |  |
@@ -2260,14 +2260,14 @@
 | InsertTest.java#mapInsertTest3 | 需要转化 | 待核对 |  | `` INSERT INTO `aaaaa` (`id`,`name`,`name1`,`name2`) VALUES (?,?,?,?) `` |
 | InsertTest.java#testIncrement | 需要转化 | 待核对 |  |  |
 | InsertTest1.java#tesInsertMapKey2 | 需要转化 | 待核对 |  | `` INSERT INTO \ `` |
-| UpdateTest.java#updateTest8 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
-| UpdateTest.java#updateTest9 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ?,`create_time` = ? WHERE `id` = ? `` |
+| UpdateTest.java#updateTest8 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；set / only_null | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
+| UpdateTest.java#updateTest9 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；not_null | `` UPDATE `t_topic` SET `stars` = ?,`create_time` = ? WHERE `id` = ? `` |
 | UpdateTest.java#mapUpdateTest2 | 需要转化 | 待核对 |  | `` UPDATE `aaa` SET `name` = ? WHERE `id` = ? `` |
 | UpdateTest.java#mapUpdateTest3 | 需要转化 | 待核对 |  | `` UPDATE `aaa` SET `name` = ?,`name1` = ? WHERE `id` = ? `` |
 | UpdateTest.java#mapUpdateTest4 | 需要转化 | 待核对 |  |  |
 | UpdateTest.java#mapUpdateTest5 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ? WHERE `id` = ? `` |
-| UpdateTest.java#updateTestBatch | 需要转化 | 待核对 |  |  |
-| UpdateTest.java#updateTestBatch1 | 需要转化 | 待核对 |  |  |
+| UpdateTest.java#updateTestBatch | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest |  |
+| UpdateTest.java#updateTestBatch1 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest |  |
 | UpdateTest.java#updateTestBatch2 | 需要转化 | 待核对 |  |  |
 | UpdateTest.java#testColumnConfigure1 | 需要转化 | 待核对 |  | `` INSERT INTO `xxxxx` (`id`,`stars`,`title`,`create_time`) VALUES (?,ifnull(`stars… `` |
 | UpdateTest.java#mapUpdateTest511 | 需要转化 | 待核对 |  |  |
@@ -2377,9 +2377,9 @@
 | TrackTest.java#track3 | 需要转化 | 待核对 |  |  |
 | TrackTest.java#track4 | 需要转化 | 待核对 |  |  |
 | TrackTest.java#track5 | 需要转化 | 待核对 |  |  |
-| UpdateTest.java#updateTest5 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
-| UpdateTest.java#updateTest6 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
-| UpdateTest.java#updateTest7 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
+| UpdateTest.java#updateTest5 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；没有追踪：changes(before, after) 写明两份 | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
+| UpdateTest.java#updateTest6 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；同上 | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
+| UpdateTest.java#updateTest7 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；同上 | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
 | UpdateTest.java#updateTest17 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? AND `title` IS NULL `` |
 | UpdateTest.java#updateTest17_1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? AND `title` IS NULL `` |
 | UpdateTest.java#updateTest17_2 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? AND `stars` IS NULL AND `create_… `` |

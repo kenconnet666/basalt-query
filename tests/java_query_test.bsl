@@ -211,6 +211,57 @@ fn joined_totals(db: *const $S) !void {
     try #expect((try db.from(Topic).left_join(db.from(Blog), |t, b| => t.id == b.id).where(|t, b| => t.id == "3").skip(1).take(2).to_list()).len == 0);
 }
 
+// UpdateTest：按条件改、值是表达式、只改变了的、只写空的 / 不空的、改到的行数、批量。最后跑（会改数据）
+fn updates(db: *const $S, a: mem.Allocator) !void {
+    // updateTest1、updateTest2
+    try #expect(try db.from(Topic).where(|t| => t.id == "2").set(.{ .stars = 12 as i32 }) == 1 and (try db.find_or_error(Topic, "2")).stars == 12);
+    try #expect(try db.from(Topic).where(|t| => t.id == "2" and t.title == "2c").set(.{ .stars = 13 as i32 }) == 0 and try db.from(Topic).where(|t| => t.id == "2x").set(.{ .stars = 12 as i32 }) == 0);
+    // updateTest3：列改成另一列的文字；updateTest4：在原来的值上加减
+    try #expect(try db.from(Topic).where(|t| => t.id == "3").select(|t| => .{ .title = fmt.alloc_print(a, $"{t.stars}") }).update() == 1);
+    try #expect((try db.find_or_error(Topic, "3")).title.! == "103");
+    _ = try db.from(Topic).where(|t| => t.id == "5").set(.{ .stars = 2 as i32 });
+    _ = try db.from(Topic).where(|t| => t.id == "5").select(|t| => .{ .stars = t.stars + 1 }).update();
+    const by: i32 = 2;
+    _ = try db.from(Topic).where(|t| => t.id == "5").select(|t| => .{ .stars = t.stars - by }).update();
+    try #expect((try db.find_or_error(Topic, "5")).stars == 1);
+    // updateTest5 … updateTest7（追踪）：写明改之前和之后，只改变了的列；没变的不发语句
+    const before = try db.find_or_error(Topic, "7");
+    var after = before;
+    after.title = "test123";
+    try #expect(try (try db.update(Topic).changes(before, after)).execute() == 1 and (try db.find_or_error(Topic, "7")).title.! == "test123");
+    try #expect(try (try db.update(Topic).changes(after, after)).execute() == 0);
+    // updateTest8、updateTest9：只写空的、只写不空的
+    const no_title: ?[]const u8 = null;
+    try #expect(try db.from(Topic).where(|t| => t.id == "9").set(.{ .title = no_title }) == 1);
+    var nine = try db.find_or_error(Topic, "9");
+    try #expect(nine.title == null);
+    _ = try db.from(Topic).where(|t| => t.id == "9").set(.{ .title = "kept" });
+    nine.stars = 77;
+    try #expect(try db.update(Topic).entity(nine).not_null().execute() == 1);
+    const kept = try db.find_or_error(Topic, "9");
+    try #expect(kept.stars == 77 and kept.title.! == "kept"); // 空的列没有写
+    nine.stars = 78;
+    try #expect(try db.update(Topic).entity(nine).only_null().execute() == 1);
+    const cleared = try db.find_or_error(Topic, "9");
+    try #expect(cleared.title == null and cleared.stars == 77);
+    // updateTest10：改到的行数不对就报错
+    if (db.from(Topic).where(|t| => t.id == "nope").expect_rows(1).set(.{ .stars = 12 as i32 })) |_| try #expect(false) else |e| try #expect(e == error.unexpected_rows);
+    // updateTest12：只写一列，再带上别的条件
+    const old = try db.find_or_error(Topic, "15");
+    try #expect(try db.from(Topic).where(|t| => t.id == old.id and t.stars == old.stars).set(.{ .create_time = begin }) == 1);
+    try #expect(try db.from(Topic).where(|t| => t.id == old.id and t.stars == 0).set(.{ .create_time = begin }) == 0);
+    // updateTestBatch：一批都不在的行，一行也没改；updateTestBatch1：只写一列
+    var many: [100]Topic = undefined;
+    for *t, i in &many, [0..) { t.* = .{ .id = fmt.alloc_print(a, $"1234567890x{i}"), .stars = 1, .title = "x", .create_time = begin }; }
+    try #expect(try db.update(Topic).entities(&many).execute() == 0 and try db.update(Topic).entities(&many).only(&.{ .stars }).execute() == 0);
+    // updateSetFuncTest1 … 3：值里套函数
+    _ = try db.from(Blog).where(|b| => b.id == "20").select(|b| => .{ .title = fmt.alloc_print(a, $"{b.title[1..4]}{b.id.to_upper_ascii(a)}-x") }).update();
+    try #expect((try db.find_or_error(Blog, "20")).title == "itl20-x");
+    // updateEntityWhere：逻辑删除了的不改
+    _ = try db.from(Blog).where(|b| => b.id == "21").delete();
+    try #expect(try db.from(Blog).where(|b| => b.id == "21").set(.{ .status = 9 as i32 }) == 0);
+}
+
 // 一个库上建一次数据、依次跑完（几条测试并行跑会抢同一批表）
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -227,6 +278,7 @@ fn run_all(D: type) !void {
     try unions(&db);
     try subqueries(&db);
     try joined_totals(&db);
+    try updates(&db, a);
 }
 
 test "Java QueryTest：按主键和范围、每一列都读得对、原生 SQL；连接、连派生表、连接后分组、分页、EXISTS；聚合没有行时是 null" for d in dbs {
