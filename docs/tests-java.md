@@ -7,8 +7,8 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 34 | 620 | 0 | 78 | 0 | 732 |
-| 需要转化 | 85 | 1295 | 0 | 112 | 0 | 1492 |
+| 可移植 | 48 | 606 | 0 | 78 | 0 | 732 |
+| 需要转化 | 92 | 1288 | 0 | 112 | 0 | 1492 |
 | 不合适 | 0 | 0 | 0 | 0 | 180 | 180 |
 
 ## 缺的写法（按卡住的用例数）
@@ -20,7 +20,7 @@
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 42 | 310 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 45 | 307 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
 | 分组与 having（`query.group`） | 83 | 9 | 74 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 3 | 19 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
 | 显式 join（含 merge 写法）（`query.join`） | 104 | 6 | 98 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
@@ -29,17 +29,17 @@
 | 流式读取（`query.stream`） | 8 | 0 | 7 | 0 | stream()；exec_test 执行钩子 |
 | 无实体的 Map 查询、toMap（`query.map`） | 11 | 0 | 11 | 0 | to_map(.id)；没有实体的查用 db.sql_query(text, 参数, 行类型)：行是结构体，不是按名字取的 Map |
 | 复用查询（cloneQueryable）（`query.reuse`） | 2 | 0 | 2 | 0 | 查询是值，直接复用；schema_test 复用查询不串状态、存下来的会话查询接着写链 |
-| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 4 | 131 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
-| include 带出导航（`nav.include`） | 37 | 0 | 37 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
+| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 12 | 123 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
+| include 带出导航（`nav.include`） | 37 | 5 | 32 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
 | 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 0 | 55 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
 | 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 0 | 67 | 0 | u.posts.group_join().count()；schema_test groupJoin |
 | 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 0 | 36 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
 | 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 0 | 118 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 0 | 25 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
-| 按键填充（fillMany / fillOne）（`fill`） | 4 | 0 | 4 | 0 | fill_many / fill_one；schema_test 按键填充 |
+| 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
 | 字符串聚合（joining）（`func.joining`） | 29 | 0 | 29 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
 | 日期函数（`func.date`） | 101 | 1 | 100 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
-| 字符串函数（`func.string`） | 135 | 12 | 123 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
+| 字符串函数（`func.string`） | 135 | 14 | 121 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
 | 数学函数（`func.math`） | 4 | 0 | 4 | 0 | #sqrt / #floor …；schema_test 数学函数 |
 | JSON 函数（`func.json`） | 18 | 0 | 18 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
 | 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 0 | 56 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
@@ -630,9 +630,9 @@
 | Relation2Test.java#test7 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT SUM(CAST(t1… `` |
 | Relation2Test.java#test9 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT SUM(CAST(t1… `` |
 | Relation2Test.java#test9_1 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT SUM(CAST(t1… `` |
-| RelationTest.java#schoolTest2 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`class_id`,t.`name` FROM `school_student` t LEFT JOIN `school_cl… `` |
-| RelationTest.java#testSub | 可移植 | 待核对 |  | `` SELECT t1.`id`,t1.`name` FROM `school_student` t LEFT JOIN `school_class` t1 ON … `` |
-| RelationTest.java#testSub1 | 可移植 | 待核对 |  | `` SELECT t1.`name` FROM `school_student` t LEFT JOIN `school_class` t1 ON t1.`id` … `` |
+| RelationTest.java#schoolTest2 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`class_id`,t.`name` FROM `school_student` t LEFT JOIN `school_cl… `` |
+| RelationTest.java#testSub | 可移植 | 已核对 | tests/java_relation_test.bsl 选导航到的行 | `` SELECT t1.`id`,t1.`name` FROM `school_student` t LEFT JOIN `school_class` t1 ON … `` |
+| RelationTest.java#testSub1 | 可移植 | 已核对 | tests/java_relation_test.bsl 选导航到的行 | `` SELECT t1.`name` FROM `school_student` t LEFT JOIN `school_class` t1 ON t1.`id` … `` |
 | RelationTest.java#testSub2 | 可移植 | 待核对 |  | `` SELECT t2.`id`,t2.`class_id`,t2.`name` FROM `school_student` t LEFT JOIN `school… `` |
 | SubJoinTest.java#testSubJoinSumBigDecimal | 需要转化 | 待核对 |  | `` SELECT IFNULL((SELECT SUM(t2.`age`) FROM `sub_join_book` t1 LEFT JOIN `sub_join_… `` |
 | SubJoinTest.java#testSubJoinSumBigDecimal2 | 需要转化 | 待核对 |  | `` SELECT IFNULL((SELECT SUM(t2.`age`) FROM `sub_join_book` t1 LEFT JOIN `sub_join_… `` |
@@ -1094,14 +1094,14 @@
 | Relation2Test.java#test8 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT AVG(CAST(t1… `` |
 | Relation2Test.java#test10 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE (SELECT MAX(t1.`name`) FRO… `` |
 | Relation2Test.java#test10_1 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE (SELECT MAX(t1.`name`) FRO… `` |
-| RelationTest.java#schoolTest1 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
-| RelationTest.java#schoolTest3 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
-| RelationTest.java#schoolTest4 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
-| RelationTest.java#schoolTest5 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
-| RelationTest.java#schoolTest6 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
-| RelationTest.java#schoolTest7 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE (SELECT COUNT(*) FROM `school… `` |
-| RelationTest.java#schoolTest8 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE NOT (EXISTS(SELECT 1 FROM `sc… `` |
-| RelationTest.java#schoolTest8_1 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
+| RelationTest.java#schoolTest1 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
+| RelationTest.java#schoolTest3 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
+| RelationTest.java#schoolTest4 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
+| RelationTest.java#schoolTest5 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
+| RelationTest.java#schoolTest6 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系；多对多 | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
+| RelationTest.java#schoolTest7 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE (SELECT COUNT(*) FROM `school… `` |
+| RelationTest.java#schoolTest8 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE NOT (EXISTS(SELECT 1 FROM `sc… `` |
+| RelationTest.java#schoolTest8_1 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
 | SubJoinTest.java#testSubJoinSum | 可移植 | 待核对 |  | `` SELECT IFNULL((SELECT SUM(t2.`age`) FROM `sub_join_book` t1 LEFT JOIN `sub_join_… `` |
 | SubJoinTest.java#testSubJoinSum2 | 需要转化 | 待核对 |  | `` SELECT IFNULL((SELECT SUM(t2.`age`) FROM `sub_join_book` t1 LEFT JOIN `sub_join_… `` |
 | SubJoinTest.java#testSubJoinSumDistinct | 可移植 | 待核对 |  | `` SELECT IFNULL((SELECT SUM(DISTINCT t2.`age`) FROM `sub_join_book` t1 LEFT JOIN `… `` |
@@ -1161,11 +1161,11 @@
 | QueryTest2.java#query26 | 需要转化 | 待核对 |  |  |
 | QueryTest28.java#testInterceptor3 | 需要转化 | 待核对 |  | `` SELECT `id`,`name` FROM `m8_interceptor` `` |
 | RelationNullValueTest.java#one2oneTest | 需要转化 | 待核对 |  |  |
-| RelationTest.java#provinceTest | 需要转化 | 待核对 |  |  |
-| RelationTest.java#provinceTest6 | 需要转化 | 待核对 |  |  |
-| RelationTest.java#provinceTest7 | 需要转化 | 待核对 |  |  |
-| RelationTest.java#provinceTest1 | 需要转化 | 待核对 |  |  |
-| RelationTest.java#provinceTest5 | 需要转化 | 待核对 |  |  |
+| RelationTest.java#provinceTest | 需要转化 | 已核对 | tests/java_relation_test.bsl include 一层两层 |  |
+| RelationTest.java#provinceTest6 | 需要转化 | 已核对 | tests/java_relation_test.bsl include 一层两层 |  |
+| RelationTest.java#provinceTest7 | 需要转化 | 已核对 | tests/java_relation_test.bsl include 一层两层 |  |
+| RelationTest.java#provinceTest1 | 需要转化 | 已核对 | tests/java_relation_test.bsl include 一层两层 |  |
+| RelationTest.java#provinceTest5 | 需要转化 | 已核对 | tests/java_relation_test.bsl include 一层两层 |  |
 | RelationTest.java#provinceTest61 | 需要转化 | 待核对 |  |  |
 | mysql8/M8CommentTest.java#testPartitionBy | 需要转化 | 待核对 |  | `` SELECT `id`,`parent_id`,`content`,`username`,`time` FROM `comment` `` |
 | mysql8/M8IncludeLimitTest.java#testIncludeLimit | 需要转化 | 待核对 |  |  |
@@ -1523,9 +1523,9 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| RelationTest.java#provinceVoTest | 需要转化 | 待核对 |  |  |
-| RelationTest.java#provinceTest2 | 可移植 | 待核对 |  |  |
-| RelationTest.java#provinceTest3 | 可移植 | 待核对 |  |  |
+| RelationTest.java#provinceVoTest | 需要转化 | 已核对 | tests/java_relation_test.bsl 按键填充、分组；g.count(\|c\| => 条件) |  |
+| RelationTest.java#provinceTest2 | 可移植 | 已核对 | tests/java_relation_test.bsl 按键填充、分组 |  |
+| RelationTest.java#provinceTest3 | 可移植 | 已核对 | tests/java_relation_test.bsl 按键填充、分组 |  |
 | RelationTest.java#provinceTest4 | 可移植 | 待核对 |  | `` SELECT `code`,`name` FROM `t_province` `` |
 
 ### 字符串聚合（joining）（`func.joining`）
@@ -1769,8 +1769,8 @@
 | QueryTest3.java#query118 | 需要转化 | 待核对 |  |  |
 | QueryTest3.java#query119 | 需要转化 | 待核对 |  |  |
 | QueryTest3.java#query120 | 需要转化 | 待核对 |  |  |
-| RelationTest.java#testSub3 | 可移植 | 待核对 |  | `` SELECT LOWER(t1.`name`) FROM `school_student` t LEFT JOIN `school_class` t1 ON t… `` |
-| RelationTest.java#testSub4 | 需要转化 | 待核对 |  | `` SELECT LOWER(t1.`name`) FROM `school_student` t LEFT JOIN `school_class` t1 ON t… `` |
+| RelationTest.java#testSub3 | 可移植 | 已核对 | tests/java_relation_test.bsl 选导航到的行；可空的导航列上调方法，没有关联的行是 null | `` SELECT LOWER(t1.`name`) FROM `school_student` t LEFT JOIN `school_class` t1 ON t… `` |
+| RelationTest.java#testSub4 | 需要转化 | 已核对 | tests/java_relation_test.bsl 选导航到的行 | `` SELECT LOWER(t1.`name`) FROM `school_student` t LEFT JOIN `school_class` t1 ON t… `` |
 | SkipTest.java#test11 | 可移植 | 待核对 |  |  |
 | StringFunctionsTest.java#concatMySQL | 需要转化 | 待核对 |  | `` SELECT CONCAT(?,t.`code`,?,t.`type`) FROM `doc_bank_card` t WHERE CONCAT(t.`code… `` |
 | StringFunctionsTest.java#concatMSSQL | 需要转化 | 待核对 |  | `` SELECT CONCAT(?,t.[code],?,t.[type]) FROM [doc_bank_card] t WHERE CONCAT(t.[code… `` |
