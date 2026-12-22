@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 128 |
+| 待移植 | 124 |
 | 重写 | 32 |
 | 暂缓 | 81 |
-| 不适合 | 18 |
-| 已移植 | 171 |
+| 不适合 | 19 |
+| 已移植 | 174 |
 
 ## 按区域
 
@@ -61,7 +61,8 @@
 | 租户 | 已移植 | 5 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 1 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
-| 类型：Uuid | 待移植 | 4 |  |
+| 类型：Uuid | 不适合 | 1 | 反向生成实体（eqts pull）不做 |
+| 类型：Uuid | 已移植 | 3 | 列的类型是 std.core.bytes.Uuid（16 个字节，文本统一小写）：大写 / 不带横线的文本、16 个字节都认，别的报 bad_value；写入时值本来就是 Uuid，没有格式不对的 |
 | 缓存 | 暂缓 | 17 | 缓存层还没规划；做的时候移植 |
 | 缓存：Redis | 暂缓 | 4 | 缓存层（Redis / 内存）还没规划；做的时候移植 |
 | 观测 | 重写 | 4 | 执行事件、慢查询回调；写法按 basalt 的钩子重写 |
@@ -894,10 +895,10 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| col.uuid / 读出：文字转小写，16 个字节（MySQL 的 BINARY(16)）转成标准写法；写入时检查格式 | 待移植 |  |  |
-| col.uuid / uuidv7：版本与变体位正确，连续生成的严格递增 | 待移植 |  |  |
-| col.uuid / unsigned 只能用在数值列上 | 待移植 |  |  |
-| col.uuid / eqts pull：uuid、uniqueidentifier 生成 col.uuid()，带 unsigned 的整数加 .unsigned()，MySQL 的 enum 生成原生枚举 | 待移植 |  |  |
+| col.uuid / 读出：文字转小写，16 个字节（MySQL 的 BINARY(16)）转成标准写法；写入时检查格式 | 已移植 | basalt-sql-drive sql/row.bsl 的 parse_text | 列的类型是 std.core.bytes.Uuid（16 个字节，文本统一小写）：大写 / 不带横线的文本、16 个字节都认，别的报 bad_value；写入时值本来就是 Uuid，没有格式不对的 |
+| col.uuid / uuidv7：版本与变体位正确，连续生成的严格递增 | 已移植 | basalt 的 std/core/bytes/uuid.bsl、std.crypto.UuidV7 | Uuid.v7_after（RFC 9562 的方法 2：同一毫秒、时钟回拨时 74 位计数加 1）；crypto.UuidV7{}.next(ms) |
+| col.uuid / unsigned 只能用在数值列上 | 已移植 | 类型 | 没有 .unsigned()：无符号就是 u32 / u64 这些类型，文本列上写不出来 |
+| col.uuid / eqts pull：uuid、uniqueidentifier 生成 col.uuid()，带 unsigned 的整数加 .unsigned()，MySQL 的 enum 生成原生枚举 | 不适合 |  | 反向生成实体（eqts pull）不做 |
 
 ### `packages/test/test/validators.test.ts`（校验）
 
