@@ -16,6 +16,7 @@ import std.core.collections.{List, HashMap};
 import sql;
 import ..sql.dialect.{Dialect};
 import ..sql.render.{Rendered, select, quote_ident};
+import ..sql.tables.{TableAt, TableMap};
 import ..sql.render;
 import ..model.meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf, key_values};
 import ..model.entity.{Field, tag_names};
@@ -27,7 +28,7 @@ import .nested.{fetch_nested};
 import ..sql.plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
 import ..sql.translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
-import .source.{Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, SubPlan, appended};
+import .source.{Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, SubPlan, appended};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
@@ -66,6 +67,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 interceptors: []const Interceptor = &.{},
                 keys: []const DataKey = &.{},
                 toggle: Toggle = .{},
+                tables: []const TableMap = &.{}, // 换的表名、schema（with_table / in_schema / table_link）
                 hooks: ?*TxHooks = null, // 在事务里：WriteEvent.after_commit 登记到这里
                 max_rows: u64 = 0, // 护栏（SessionOptions 的说明）
                 writes_off: bool = false, // read_only()：写报 read_only_session
@@ -92,6 +94,31 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return s;
                 }
 
+                /// 这个会话之后实体 E 换成另一张结构一样的表（对照 easy-query 的 asTable / asSchema / asTableLink）：查询、导航、子查询、写入、建表都换。
+                /// `db.with_table(Blog, .{ .name = "t_blog_2024" })`、`.{ .schema = "hot" }`；只换一处引用的写在源上（from(Blog).as_table(…)）
+                pub fn with_table(self: Session, E: type, at: TableAt) Session {
+                    return self.mapped(.{ .table = MetaOf(E).get().table, .at });
+                }
+
+                /// 每张表都在另一个 schema（MySQL 是另一个库、SQLite 是 ATTACH 进来的库）：按租户分库、归档库
+                pub fn in_schema(self: Session, schema: []const u8) Session {
+                    return self.mapped(.{ .at = .{ .schema } });
+                }
+
+                /// 每张表的名字后面加 @链接（Oracle 的 db link）
+                pub fn table_link(self: Session, link: []const u8) Session {
+                    return self.mapped(.{ .at = .{ .link } });
+                }
+
+                fn mapped(self: Session, m: TableMap) Session {
+                    const all = mem.alloc(self.a, TableMap, self.tables.len + 1);
+                    for t, i in self.tables, [0..) { all[i] = t; }
+                    all[self.tables.len] = m;
+                    var s = self;
+                    s.tables = all;
+                    return s;
+                }
+
                 /// 只读的会话（对照 easy-query 的 readonly）：照常查询、开事务，写（insert / update / delete / 按条件写 / sql_exec）报 read_only_session
                 pub fn read_only(self: *const Session) Session {
                     var s = self.*;
@@ -102,7 +129,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 /// 换一张关系图（对照 easy-query 的 mount）：同一个连接、事务、拦截器和密钥，关系按 G2 找——
                 /// 在事务里 `tx.session.with_schema(query.Merge(Accounts, Content))` 写的也在这个事务里
                 pub fn with_schema(self: *const Session, G2: type) SessionOf(G2) {
-                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .hooks = self.hooks, .max_rows = self.max_rows, .hard_delete = self.hard_delete, .writes_off = self.writes_off };
+                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .tables = self.tables, .hooks = self.hooks, .max_rows = self.max_rows, .hard_delete = self.hard_delete, .writes_off = self.writes_off };
                 }
 
                 /// 链式查询的起点（同 easy-query-ts 的 db.queryable(E)）：`db.from(User).where(|u| => …).order_by(|u| => …).select(|u| => …).to_list()`；
@@ -118,17 +145,17 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 按实体建表（query/ddl/ddl.bsl：列的类型按字段的类型、可空的字段可以是 NULL、@Pk @Auto 是自增主键、索引、值对象）
                 pub fn create_table(self: *const Session, E: type) !void {
-                    for st in try create_table_stmts(E, self.a, d) { _ = try run_rendered(self.conn, st); }
+                    for st in try create_table_stmts(E, self.a, d, self.tables) { _ = try run_rendered(self.conn, st); }
                 }
 
                 /// 建 Schema 里的全部表（按列的先后）；foreign_keys 时多对一 / 一对多的关系写成外键（被引用的表要列在前面）
                 pub fn create_tables(self: *const Session, opts: CreateTables) !void {
-                    for st in try create_tables_stmts(Sch, self.a, d, opts.foreign_keys) { _ = try run_rendered(self.conn, st); }
+                    for st in try create_tables_stmts(Sch, self.a, d, opts.foreign_keys, self.tables) { _ = try run_rendered(self.conn, st); }
                 }
 
                 /// code-first 同步的计划（只算不跑）：没有的表、列，改过名的列；不自动改的差异列在 differences。见 query.sync
                 pub fn plan_sync(self: *const Session, opts: SyncOptions) !SyncPlan {
-                    return sync.plan_sync(Sch, self.a, d, opts, TableReader{ .s = self });
+                    return sync.plan_sync(Sch, self.a, d, opts, TableReader{ .s = self }, self.tables);
                 }
 
                 /// 按 plan_sync 的计划改库（跑 statements），返回这份计划
@@ -165,12 +192,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 删 Schema 里的全部表（倒着删，先删引用别人的）
                 pub fn drop_tables(self: *const Session) !void {
-                    for st in drop_tables_stmts(Sch, self.a, d) { _ = try run_rendered(self.conn, st); }
+                    for st in drop_tables_stmts(Sch, self.a, d, self.tables) { _ = try run_rendered(self.conn, st); }
                 }
 
                 /// 删表（DROP TABLE IF EXISTS）
                 pub fn drop_table(self: *const Session, E: type) !void {
-                    _ = try run_rendered(self.conn, drop_table_stmt(E, self.a, d));
+                    _ = try run_rendered(self.conn, drop_table_stmt(E, self.a, d, self.tables));
                 }
 
                 /// 原生 SQL 的查询：text 里的 ? 依次换成 args（值是参数、切片展开、query.Ident 是加引号的标识符），结果解码成 Row
@@ -197,7 +224,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 fn active(self: *const Session, a: mem.Allocator, t: Toggle) !*const Active {
                     const x = mem.create(a, Active);
-                    x.* = .{ .list = self.interceptors, .toggle = self.toggle.then(t) };
+                    x.* = .{ .list = self.interceptors, .toggle = self.toggle.then(t), .tables = self.tables };
                     try x.check();
                     return x;
                 }
@@ -514,7 +541,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 读的出口要的：会话上的拦截器和开关
                 fn reads(self: *const Session) Reads {
-                    return .{ .interceptors = self.interceptors, .toggle = self.toggle, .keys = self.keys };
+                    return .{ .interceptors = self.interceptors, .toggle = self.toggle, .keys = self.keys, .tables = self.tables };
                 }
 
                 /// 会话上的一条查询（Session.query 给的）：会话的一份拷贝和查询本身，按值传，所以能连着写 `db.query(q).to_list()`。
@@ -543,6 +570,27 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return .{ .s = self.s, .src = self.src.skipping(name) };
                         }
 
+                        pub fn own_table(self: From(S)) TableAt {
+                            return self.src.own_table();
+                        }
+
+                        /// 只这一处引用换表名、schema、@链接、加提示：说明在 Src（query/run/source.bsl）
+                        pub fn as_table(self: From(S), name: []const u8) From(S) {
+                            return .{ .s = self.s, .src = self.src.as_table(name) };
+                        }
+
+                        pub fn in_schema(self: From(S), schema: []const u8) From(S) {
+                            return .{ .s = self.s, .src = self.src.in_schema(schema) };
+                        }
+
+                        pub fn table_link(self: From(S), link: []const u8) From(S) {
+                            return .{ .s = self.s, .src = self.src.table_link(link) };
+                        }
+
+                        pub fn table_hint(self: From(S), comptime hint: []const u8) From(S) {
+                            return .{ .s = self.s, .src = self.src.table_hint(hint) };
+                        }
+
                         pub fn left(self: From(S)) From(Src(S.Schema, S.Base, true, S.skips)) {
                             return .{ .s = self.s, .src = self.src.left() };
                         }
@@ -559,6 +607,27 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.src.nav_req_of(f);
                         }
 
+                        // posts.sum(|p| => …) 这些直接用在别的查询里：只为推类型，见 Src 的同名方法
+                        pub fn sum_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
+                            return self.src.sum_of(f);
+                        }
+
+                        pub fn min_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
+                            return self.src.min_of(f);
+                        }
+
+                        pub fn max_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
+                            return self.src.max_of(f);
+                        }
+
+                        pub fn avg_of(self: From(S), f: Fn(Entity) $R) ?f64 {
+                            return self.src.avg_of(f);
+                        }
+
+                        pub fn join_text_of(self: From(S), f: Fn(Entity) $R) ?[]const u8 {
+                            return self.src.join_text_of(f);
+                        }
+
                         pub fn nest(self: From(S), f: Fn(Entity) $R) Nested(R, S.Base) {
                             return self.src.nest(f);
                         }
@@ -571,16 +640,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.src.param(v);
                         }
 
-                        pub fn run_query(self: From(S), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(S.Schema, R, S.Base)) {
-                            return .{ .s = self.s, .q = self.src.run_query(tree, params, f, subs) };
+                        pub fn run_query(self: From(S), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}, frees: []const TableAt = &.{}) Bound(Query(S.Schema, R, S.Base)) {
+                            return .{ .s = self.s, .q = self.src.run_query(tree, params, f, subs, frees) };
                         }
 
-                        pub fn run_join(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(S.Schema, R, S.Base)) {
-                            return .{ .s = self.s, .q = self.src.run_join(tree, params, o1, f, subs) };
+                        pub fn run_join(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}, frees: []const TableAt = &.{}) Bound(Query(S.Schema, R, S.Base)) {
+                            return .{ .s = self.s, .q = self.src.run_join(tree, params, o1, f, subs, frees) };
                         }
 
-                        pub fn run_join3(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(S.Schema, R, S.Base)) {
-                            return .{ .s = self.s, .q = self.src.run_join3(tree, params, o1, o2, f, subs) };
+                        pub fn run_join3(self: From(S), comptime tree: Tree, params: []const Value, o1: $O1, o2: $O2, f: Fn(Entity, O1.Entity, O2.Entity) $R, subs: []const SubPlan = &.{}, frees: []const TableAt = &.{}) Bound(Query(S.Schema, R, S.Base)) {
+                            return .{ .s = self.s, .q = self.src.run_join3(tree, params, o1, o2, f, subs, frees) };
                         }
                     };
                 }
@@ -660,8 +729,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return .{ .s = self.s, .src = self.q.grouped_by(f) };
                         }
 
-                        pub fn run_query(self: Bound(Q), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}) Bound(Query(Q.Schema, R, Q.Row)) {
-                            return .{ .s = self.s, .q = self.q.run_query(tree, params, f, subs) };
+                        pub fn run_query(self: Bound(Q), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}, frees: []const TableAt = &.{}) Bound(Query(Q.Schema, R, Q.Row)) {
+                            return .{ .s = self.s, .q = self.q.run_query(tree, params, f, subs, frees) };
                         }
 
                         // ---- 运行时的修饰（转给查询值；子句由编译器拼好了，这些接在后面）
@@ -744,6 +813,20 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         pub fn skip(self: Bound(Q), n: u64) Bound(Q) {
                             return self.with_q(self.q.skip(n));
+                        }
+
+                        /// UNION ALL / UNION：后面接上另一条查询的结果（两条选的行类型一样；成员里不能有排序、分页；接了以后写的 take / skip / page 管整条）
+                        pub fn union_all(self: Bound(Q), other: $Q2) Bound(Q) {
+                            return self.with_q(self.q.union_all(other));
+                        }
+
+                        pub fn union_distinct(self: Bound(Q), other: $Q2) Bound(Q) {
+                            return self.with_q(self.q.union_distinct(other));
+                        }
+
+                        /// 起个名字（WITH 名字 AS (…)）：返回的能当数据源、join 进来，见 Query.cte
+                        pub fn cte(self: Bound(Q), name: []const u8) !Cte(Q.Row) {
+                            return self.q.cte(self.s.a, name);
                         }
 
                         /// SELECT DISTINCT
@@ -1311,17 +1394,18 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     pub fn lock(self: *Tx, E: type, key: KeyOf(E)) !bool {
                         if (self.closed) return error.tx_closed;
                         const meta = MetaOf(E).get();
+                        const ic = Active{ .tables = self.session.tables }; // 只要换的表名，不经拦截器
                         const where = keys_cond(self.a, "", try pk_columns(self.a, meta), mem.dupe(self.a, []const Value, &.{key_values(E, self.a, key)}));
                         switch (d.row_lock) {
                             .for_update => {
-                                const r = try select(self.a, d, .{ .items = &.{.{ .expr = int_lit(1) }}, .from = .{ .name = meta.table }, .where = where });
+                                const r = try select(self.a, d, .{ .items = &.{.{ .expr = int_lit(1) }}, .from = .{ .name = meta.table }, .where = where, .ic = &ic });
                                 const rows = try all_rendered(self.a, self.session.conn, .{ .sql = fmt.alloc_print(self.a, $"{r.sql} FOR UPDATE"), .params = r.params }, i64);
                                 return rows.len > 0;
                             },
                             .write_back => {
                                 const pk = (try pk_columns(self.a, meta))[0]; // 拿锁的写：主键写回它自己
                                 const assigns = [_]Assign{.{ .column = pk, .value = col_ref(pk) }};
-                                const r = try render.update(self.a, d, .{ .table = .{ .name = meta.table }, .sets = assigns[0..], .where = where });
+                                const r = try render.update(self.a, d, .{ .table = .{ .name = meta.table }, .sets = assigns[0..], .where = where, .ic = &ic });
                                 return (try run_rendered(self.session.conn, r)).affected > 0;
                             },
                         }
@@ -1335,7 +1419,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         }
 
         // 读的出口要的会话的部分（拦截器、开关、数据密钥）：不随关系图变，辅助函数不必跟着泛型
-        const Reads = struct { interceptors: []const Interceptor, toggle: Toggle, keys: []const DataKey };
+        const Reads = struct { interceptors: []const Interceptor, toggle: Toggle, keys: []const DataKey, tables: []const TableMap };
 
         /// 会话的选项
         /// 会话的选项。护栏（对照 easy-query 的 maxRows / hardDelete）：max_rows 不是 0 时没写 take 的 to_list 超了报 too_many_rows
@@ -1420,9 +1504,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 if (Q.has_nested) #compile_error("stream: a query with a nested projection is read with fetch");
             }
             var sel = try q.plan(a);
-            const ic = mem.create(a, Active);
-            ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(sel.toggle) } else .{ .toggle = sel.toggle };
-            try ic.check();
+            const ic = try active(a, s, sel.toggle);
             sel.ic = ic;
             sel.keys = keys; // 确定性加密的列当条件时，值按会话的密钥加密
             const r = try select(a, d, sel);
@@ -1444,7 +1526,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         // 会话上的拦截器叠上这条查询自己的开关
         fn active(a: mem.Allocator, s: ?Reads, t: Toggle) !*Active {
             const ic = mem.create(a, Active);
-            ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(t) } else .{ .toggle = t };
+            ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(t), .tables = x.tables } else .{ .toggle = t };
             try ic.check();
             return ic;
         }

@@ -10,6 +10,7 @@ import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
 import ..model.attrs.{SqlFn};
+import .tables.{TableAt};
 import .plan.{Call, GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, like_param, like_expr, exists, subquery, in_list};
 import ..model.meta.{Meta, RelMeta, FieldMeta};
 import ..run.crypt.{EncCol};
@@ -64,7 +65,7 @@ pub const Node = struct {
 pub const RelFilter = struct { owner: []const u8, rel: []const u8, var_: u32, cond: u32, owner_var: u32 = 0 }; // owner_var：many_on / one_on 的主人那一行的变量（0 是没有）
 
 /// 范围变量（lambda 的参数 u）：第 0 个是开头的源，后面的是 join
-pub const Var = struct { name: []const u8, meta: *const fn () *const Meta, skip: []const []const u8 = &.{} }; // skip：这张表上关掉的拦截器
+pub const Var = struct { name: []const u8, meta: *const fn () *const Meta, skip: []const []const u8 = &.{}, at: ?*const TableAt = null }; // skip：这张表上关掉的拦截器；at：换成的表（嵌套投影连回父表时用）
 
 pub const OrderTerm = struct { node: u32, desc: bool = false };
 
@@ -123,6 +124,9 @@ pub const ScalarTerm = struct {
     offset: u64 = 0, // at(i) 的 i（字面量）
 };
 
+/// 子查询直接读的源（posts.any(|p| => p.user_id == u.id)，不靠关系）：exists / count / rel_agg 节点的 s、标量子查询的 rel 是空的时候，a / owner 是这里的下标
+pub const Free = struct { meta: *const fn () *const Meta, skip: []const []const u8 = &.{} };
+
 pub const Tree = struct {
     nodes: []const Node,
     vars: []const Var = &.{}, // 字面量里不写：run_query 用数据源的实体填
@@ -130,6 +134,7 @@ pub const Tree = struct {
     nested: []const NestedTerm = &.{},
     rel_filters: []const RelFilter = &.{}, // 用到的关系上固定的条件（编译器内联好的）
     windows: []const WindowTerm = &.{}, // query.win 的窗口函数（window 节点按下标指过来）
+    frees: []const Free = &.{},
     scalars: []const ScalarTerm = &.{}, // 标量子查询（scalar_sub 节点按下标指过来）
     /// group_by(|o| => 键)：键的节点号 + 1（0 是没分组）；分组以后的 where 是 having，order_by / select 里的 g.key、g.count() 等是 group_key / agg 节点
     group: u32 = 0,
@@ -321,7 +326,7 @@ const Tr = struct {
     // 一对多关系的 any / count：相关子查询（EXISTS (select 1 …) / (select count(*) …)），关联条件是 目标.to = 基.from（from 空就是基的主键）
     fn sub(self: *Tr, n: u32, count: bool) !Expr {
         const node = self.tree.nodes[n];
-        if (try self.place(node.a) == .json) { // JSON 数组上只有 any / count
+        if (node.s.len != 0 and try self.place(node.a) == .json) { // JSON 数组上只有 any / count
             if (node.kind == .rel_agg) return error.unsupported_navigation;
             return self.json_sub(n, (try self.place(node.a)).json, count);
         }
@@ -341,6 +346,7 @@ const Tr = struct {
     // 一对多 / 多对多关系上的相关子查询（any、count、聚合、标量子查询共用）：内层的变量绑到目标表，外键等于父键，再加条件、拦截器的条件；
     // 条件里的导航连的表放进子查询自己的 FROM
     fn related(self: *Tr, rd: Related) !Expr {
+        if (rd.rel.len == 0) return self.over_free(rd);
         const base = switch (try self.place(rd.owner)) {
             .entity => |e| e,
             else => return error.not_an_entity,
@@ -388,11 +394,42 @@ const Tr = struct {
                 i += 1;
             }
         }
+        const fixed = try self.filter_cond(base, r.name, .{ .alias = alias, .meta = target }); // 关系上固定的条件
+        const from_table: TableRef = if (r.kind == .many_to_many) .{ .name = r.through.!().table, .alias = mid_alias } else .{ .name = target.table, .alias = alias };
+        return self.sub_select(rd, .{ .target = target, .alias = alias, .from = from_table, .mid = mid_join, .link = cond, .fixed = fixed, .skip = r.skip_interceptors, .joins_at = joins_at, .seen_at = seen_at });
+    }
+
+    // 不靠关系的子查询：读 Tree.frees 里的那张表，和外层的行怎么对上全在条件里
+    fn over_free(self: *Tr, rd: Related) !Expr {
+        const f = self.tree.frees[rd.owner];
+        const target = f.meta();
+        const alias = alias_name(self.a, self.next_alias);
+        self.next_alias += 1;
+        self.bound.push(.{ .var_ = rd.var_, .ent = .{ .alias = alias, .meta = target } });
+        return self.sub_select(rd, .{ .target = target, .alias = alias, .from = .{ .name = target.table, .alias = alias, .slot = #trunc(u8, rd.owner + 1) }, .skip = f.skip, .joins_at = self.joins.items.len, .seen_at = self.seen.items.len });
+    }
+
+    // 子查询读哪张表、怎么连上外层
+    const Reads = struct {
+        target: *const Meta,
+        alias: []const u8, // 目标表的别名
+        from: TableRef,
+        mid: ?Join = null, // 多对多：from 是中间表，这是连上目标表的那个连接
+        link: ?Expr = null, // 和外层的行对上的条件
+        fixed: ?Expr = null, // 关系上固定的条件
+        skip: []const []const u8 = &.{},
+        joins_at: usize, // 进来以前连了几张表、走过几个导航：子查询里多出来的归它自己
+        seen_at: usize,
+    };
+
+    // 拼出子查询；内层的变量（bound 的最后一个）在这里出栈
+    fn sub_select(self: *Tr, rd: Related, rs: Reads) !Expr {
+        var cond = rs.link;
         for w in rd.conds {
             const extra = try self.expr(w);
             cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
         }
-        cond = and_live(self.a, cond, try self.filter_cond(base, r.name, .{ .alias = alias, .meta = target })); // 关系上固定的条件
+        cond = and_live(self.a, cond, rs.fixed);
         const item: Expr = switch (rd.kind) {
             .exists => int_lit(1),
             .count => .count_star,
@@ -403,21 +440,20 @@ const Tr = struct {
         for o in rd.orders {
             order.push(.{ .expr = try self.expr(o.node), .desc = o.desc });
         }
-        cond = and_live(self.a, cond, hook_skipping(self.a, target, alias, r.skip_interceptors)); // 拦截器的条件（@SoftDelete 的“没删”、tenant……）：多对多时目标是 alias 那张表
-        const nav_joins = self.joins.items[joins_at..]; // 条件里的导航连的表
+        cond = and_live(self.a, cond, hook_skipping(self.a, rs.target, rs.alias, rs.skip)); // 拦截器的条件（@SoftDelete 的“没删”、tenant……）：多对多时目标是 alias 那张表
+        const nav_joins = self.joins.items[rs.joins_at..]; // 条件里的导航连的表
         var all_joins = List(Join).init(self.a);
-        if (mid_join) |j| all_joins.push(j);
+        if (rs.mid) |j| all_joins.push(j);
         for j in nav_joins {
             all_joins.push(j);
         }
-        const from_table: TableRef = if (r.kind == .many_to_many) .{ .name = r.through.!().table, .alias = mid_alias } else .{ .name = target.table, .alias = alias };
-        var sel = Select{ .items = mem.dupe(self.a, SelectItem, &.{.{ .expr = item }}), .from = from_table, .joins = all_joins.to_owned_slice(), .where = cond, .order = order.to_owned_slice() };
+        var sel = Select{ .items = mem.dupe(self.a, SelectItem, &.{.{ .expr = item }}), .from = rs.from, .joins = all_joins.to_owned_slice(), .where = cond, .order = order.to_owned_slice() };
         if (rd.kind == .scalar) {
             sel.limit = 1;
             if (rd.offset != 0) sel.offset = rd.offset;
         }
-        self.joins.items = self.joins.items[0..joins_at];
-        self.seen.items = self.seen.items[0..seen_at];
+        self.joins.items = self.joins.items[0..rs.joins_at];
+        self.seen.items = self.seen.items[0..rs.seen_at];
         self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
         return if (rd.kind == .exists) exists(self.a, sel, false) else subquery(self.a, sel);
     }
@@ -762,7 +798,7 @@ pub fn apply_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool, nest
     return s;
 }
 
-/// distinct_rows() 以后、分组以后再聚合：那条查询当派生表，外面聚合——SELECT COUNT(*) / SUM(x.c0) … FROM (SELECT [DISTINCT] … AS c0, …) x
+/// distinct_rows()、UNION、分组以后再聚合：那条查询当派生表，外面聚合——SELECT COUNT(*) / SUM(x.c0) … FROM (SELECT [DISTINCT] … AS c0, …) x
 /// （分组的：group_by(…).count() 是有几组，不是每组一行）
 pub fn derived_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool) !Select {
     if (no_select and agg != .count) return error.aggregate_needs_a_value;
@@ -780,7 +816,27 @@ pub fn derived_agg(a: mem.Allocator, base: Select, agg: Agg, no_select: bool) !S
     if (agg != .count) {
         e = call(a, agg_func(agg), &.{col_of("x", "c0")});
     }
-    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = e }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs };
+    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = e }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs, .slots = base.slots };
+}
+
+/// 整条 UNION 只取一段：LIMIT 写在成员上没有意义，把 UNION 包成派生表在外面截——SELECT x.c0 AS c0, … FROM (… UNION …) x LIMIT n
+pub fn limited_union(a: mem.Allocator, base: Select) Select {
+    var inner = base;
+    inner.limit = null;
+    inner.offset = null;
+    const named = mem.alloc(a, SelectItem, base.items.len);
+    const items = mem.alloc(a, SelectItem, base.items.len);
+    for it, i in base.items, [0..) {
+        const c = fmt.alloc_print(a, $"c{i}");
+        named[i] = .{ .expr = it.expr, .alias = c };
+        items[i] = it;
+        items[i].expr = col_of("x", c);
+        items[i].alias = c;
+    }
+    inner.items = named;
+    const p = mem.create(a, Select);
+    p.* = inner;
+    return .{ .items, .from = .{ .name = "", .alias = "x", .sub = p }, .limit = base.limit, .offset = base.offset, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs, .slots = base.slots };
 }
 
 /// 分页的总行数：SELECT COUNT(*)，不要排序、分页、锁；分组、去重、UNION 的先包成派生表再数（列起名 c0、c1…：派生表里不能有重名的列）
@@ -801,7 +857,7 @@ pub fn count_rows(a: mem.Allocator, base: Select) Select {
     inner.items = items;
     const p = mem.create(a, Select);
     p.* = inner;
-    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = .count_star }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs };
+    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = .count_star }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs, .slots = base.slots };
 }
 
 /// 有没有行（对照 easy-query 的 any）：SELECT COUNT(*) > 0 FROM (原来的查询只要 1 行) x——碰到第一行就停，不数全部；
@@ -822,7 +878,7 @@ pub fn any_rows(a: mem.Allocator, base: Select) Select {
     }
     const p = mem.create(a, Select);
     p.* = inner;
-    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = bin(a, .gt, .count_star, int_lit(0)) }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs };
+    return .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = bin(a, .gt, .count_star, int_lit(0)) }}), .from = .{ .name = "", .alias = "x", .sub = p }, .bound = base.bound, .ic = base.ic, .toggle = base.toggle, .subs = base.subs, .slots = base.slots };
 }
 
 /// 参数留占位（Expr.param）的翻译：编译期跑，结果是常量的 Plan；运行时把 Select.bound 填上参数的值再渲染
@@ -973,7 +1029,7 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
         const fcol = col_of(pa, column_of(root, r.from[0]));
         var on = bin(a, .eq, fcol, fk);
         if ((root.field(r.from[0]) ?? return error.unknown_member).text) on = bin(a, .and_, on, bin(a, .ne, call(a, .trim, &.{fcol}), .{ .lit = .{ .text = "" } }));
-        parent_join = .{ .kind = .inner, .table = .{ .name = root.table, .alias = pa }, .on = on };
+        parent_join = .{ .kind = .inner, .table = .{ .name = root.table, .alias = pa, .at = if (owner.n < tree.vars.len as i64) tree.vars[owner.n as usize].at else null }, .on = on };
         key = col_of(pa, column_of(root, root.pk[0]));
     }
     items.push(.{ .expr = key });
@@ -1225,6 +1281,10 @@ pub fn check_tree(tree: *const Tree) u8 {
             if (term.var_ < 8) bound[term.var_ as usize] = r.target();
         }
         for term in tree.scalars {
+            if (term.rel.len == 0) {
+                if (term.var_ < 8) bound[term.var_ as usize] = tree.frees[term.owner].meta();
+                continue;
+            }
             const owner = resolve(tree, &bound, &jb, term.owner);
             if (owner.code == 6) continue;
             if (owner.code != 0) return owner.code;
@@ -1235,6 +1295,10 @@ pub fn check_tree(tree: *const Tree) u8 {
         }
         for node in tree.nodes {
             if (node.kind != .exists and node.kind != .count and node.kind != .rel_agg) continue;
+            if (node.s.len == 0) {
+                if (node.n < 8) bound[node.n as usize] = tree.frees[node.a].meta();
+                continue;
+            }
             const owner = resolve(tree, &bound, &jb, node.a);
             if (owner.code == 6) continue;
             if (owner.code != 0) return owner.code;

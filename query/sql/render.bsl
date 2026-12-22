@@ -7,10 +7,12 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin, call, CteDef, like_pattern};
+import std.core.time.{DatePattern};
+import .plan.{SetOp, Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin, call, CteDef, like_pattern};
 import ..run.crypt.{DataKey, find_key, seal_det};
 import ..run.intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
+import .tables.{TableAt, table_at, push_table, push_ident, valid_link, table_sql};
 import sql.{value_of};
 import sql.{Many};
 import ..model.attrs.{SqlFn};
@@ -25,8 +27,9 @@ const Printer = struct {
     bound: []const Value = &.{}, // Expr.param(i) 的值（Select.bound）
     ic: ?*const Active = null, // 生效的拦截器（Expr.hook 按它展开；没有时只有内置的 softDelete）
     toggle: Toggle = .{}, // 没有会话（ic 是 null）时这条查询自己的开关（with_deleted）
-    stmt_kind: ?StatementKind = null,
-    subs: []const Select = &.{}, // x in 子查询 的子查询（顶层 SELECT 的 Select.subs） // update / delete 语句：占位按这种语句展开（update_where 的条件是从查询翻来的）
+    stmt_kind: ?StatementKind = null, // update / delete 语句：占位按这种语句展开（按条件改的条件是从查询翻来的）
+    subs: []const Select = &.{}, // x in 子查询 的子查询（Select.subs）
+    slots: []const TableAt = &.{}, // 子查询直接读的源换成的表（Select.slots）
     keys: []const DataKey = &.{}, // 会话上的数据密钥（Expr.seal 用）
     failed: ?[]const u8 = null,
 
@@ -35,12 +38,33 @@ const Printer = struct {
     }
 
     fn ident(self: *Printer, name: []const u8) void {
-        self.out.push(self.d.quote_open);
-        for ch in name {
-            if (ch == self.d.quote_close) self.out.push(ch); // 引号字符翻倍
-            self.out.push(ch);
+        push_ident(&self.out, self.d, name);
+    }
+
+    // 实体的表：会话上换的、这一处引用自己换的都算上
+    fn entity_table(self: *Printer, r: TableRef) TableAt {
+        var t = if (self.ic) |ic| ic.table(r.name) else table_at(&.{}, r.name);
+        if (r.at) |x| t = t.over(x.*);
+        if (r.slot != 0 and r.slot <= self.slots.len) t = t.over(self.slots[r.slot - 1]);
+        if (!valid_link(t.link)) self.fail("a table link may only have letters, digits, '_', '$', '#' and '.'");
+        push_table(&self.out, self.d, t);
+        return t;
+    }
+
+    // UPDATE / DELETE 的那张表："t" AS t0 提示
+    fn target_table(self: *Printer, t: TableRef) void {
+        const at = self.entity_table(t);
+        if (t.alias.len != 0) {
+            self.put(" AS ");
+            self.put(t.alias);
         }
-        self.out.push(self.d.quote_close);
+        self.hint(at);
+    }
+
+    fn hint(self: *Printer, t: TableAt) void {
+        if (t.hint.len == 0) return;
+        self.put(" ");
+        self.put(t.hint);
     }
 
     fn param(self: *Printer, v: Value) void {
@@ -64,6 +88,56 @@ const Printer = struct {
             .many => |m| m,
             else => null,
         };
+    }
+
+    // 字符串字面量：单引号翻倍；反斜杠是转义的方言里反斜杠也翻倍
+    fn text(self: *Printer, t: []const u8) void {
+        self.out.push('\'');
+        for ch in t {
+            if (ch == '\'' or (ch == '\\' and self.d.backslash_escapes)) self.out.push(ch);
+            self.out.push(ch);
+        }
+        self.out.push('\'');
+    }
+
+    // 日期按格式写成文字（dates.format）：格式一段段换成方言的写法——to_char(x, 'YYYY"年"MM')、strftime('%Y年%m', x)、DATE_FORMAT(x, '%Y年%m')
+    fn date_text(self: *Printer, x: Expr, pattern: Expr) void {
+        const style = self.d.date_text;
+        if (pattern != .value or pattern.value != .text) return self.fail("a date format is a string literal");
+        var out = List(u8).init(self.a);
+        defer out.deinit();
+        var it = DatePattern{ .rest = pattern.value.text };
+        while (it.next() catch return self.fail("not a date format")) |p| {
+            const pg = style == .to_char;
+            switch (p) {
+                .year => out.append_slice(if (pg) "YYYY" else "%Y"),
+                .month => out.append_slice(if (pg) "MM" else "%m"),
+                .day => out.append_slice(if (pg) "DD" else "%d"),
+                .hour => out.append_slice(if (pg) "HH24" else "%H"),
+                .minute => out.append_slice(if (pg) "MI" else if (style == .strftime) "%M" else "%i"),
+                .second => out.append_slice(if (pg) "SS" else if (style == .strftime) "%S" else "%s"),
+                .text => |t| {
+                    if (pg) out.push('"');
+                    for ch in t {
+                        if (pg and (ch == '"' or ch == '\\')) out.push('\\');
+                        if (!pg and ch == '%') out.push('%');
+                        out.push(ch);
+                    }
+                    if (pg) out.push('"');
+                },
+            }
+        }
+        self.put(switch (style) { .to_char => "to_char(", .strftime => "strftime(", .date_format => "DATE_FORMAT(" });
+        if (style == .strftime) {
+            self.text(out.items);
+            self.put(", ");
+            self.expr(x);
+        } else {
+            self.expr(x);
+            self.put(", ");
+            self.text(out.items);
+        }
+        self.put(")");
     }
 
     fn fail(self: *Printer, what: []const u8) void {
@@ -132,19 +206,56 @@ const Printer = struct {
             self.put(t.alias);
             return;
         }
-        if (t.sub) |sub| { // 派生表：里面的 param(i) 取它自己的参数（当数据源的内层查询有自己的一份）
-            const saved = self.bound;
-            if (!sub.outer_params) self.bound = sub.bound;
+        var at = TableAt{};
+        if (t.sub) |sub| {
             self.put("(");
-            self.select_body(sub.*, false);
+            if (sub.outer_params) self.select_body(sub.*, false) else self.own_select(sub.*);
             self.put(")");
-            self.bound = saved;
-        } else {
+        } else if (t.cte != null) {
             self.ident(t.name);
+        } else {
+            at = self.entity_table(t);
         }
         if (t.alias.len != 0) {
             self.put(" ");
             self.put(t.alias);
+        }
+        self.hint(at);
+    }
+
+    // 一条有自己的参数、IN 子查询、拦截器开关的查询（派生表、CTE、UNION 的成员、IN 的子查询）：写它的时候换成它那一份，连着它的 UNION
+    fn own_select(self: *Printer, sel: Select) void {
+        const bound = self.bound;
+        const subs = self.subs;
+        const slots = self.slots;
+        const ic = self.ic;
+        const toggle = self.toggle;
+        self.bound = sel.bound;
+        self.subs = sel.subs;
+        self.slots = sel.slots;
+        if (!sel.toggle.empty()) { // 开关叠在外面的上面
+            self.toggle = toggle.then(sel.toggle);
+            if (ic) |x| {
+                const own = mem.create(self.a, Active);
+                own.* = x.*;
+                own.toggle = x.toggle.then(sel.toggle);
+                own.check() catch self.fail("this query toggles an interceptor the session doesn't have");
+                self.ic = own;
+            }
+        }
+        self.select_body(sel, false);
+        self.unions(sel.unions);
+        self.bound = bound;
+        self.subs = subs;
+        self.slots = slots;
+        self.ic = ic;
+        self.toggle = toggle;
+    }
+
+    fn unions(self: *Printer, us: []const SetOp) void {
+        for u in us {
+            self.put(if (u.all) " UNION ALL " else " UNION ");
+            self.own_select(u.sel.*);
         }
     }
 
@@ -168,19 +279,7 @@ const Printer = struct {
                     if (!t.contains(".") and !t.contains("e") and !t.contains("E") and !t.contains("n") and !t.contains("i")) self.put(".0");
                 },
                 .boolean => |x| self.put(if (x) "TRUE" else "FALSE"),
-                .text => |t| { // 编译期定的文字（join_text 的分隔符：MySQL 的 SEPARATOR 不收占位符）：单引号、里面的单引号翻倍
-                    self.put("'");
-                    var start: usize = 0;
-                    for ch, i in t, [0..) {
-                        if (ch == '\'') {
-                            self.put(t[start .. i + 1]);
-                            self.put("'");
-                            start = i + 1;
-                        }
-                    }
-                    self.put(t[start..]);
-                    self.put("'");
-                },
+                .text => |t| self.text(t), // 编译期定的文字（join_text 的分隔符：MySQL 的 SEPARATOR 不收占位符）
                 else => self.param(v),
             },
             .param => |i| {
@@ -239,6 +338,7 @@ const Printer = struct {
                     self.put(")");
                     return;
                 }
+                if (c.func == .date_text and c.native == null) return self.date_text(c.args[0], c.args[1]);
                 if (c.native) |n| { // @SqlFn 的函数；外面加括号：模板里可以是算式
                     self.put("(");
                     self.native(n, c.args);
@@ -375,16 +475,13 @@ const Printer = struct {
             .json_get => |j| self.json_get(j),
             .in_sub => |s| {
                 if (s.idx >= self.subs.len) {
-                    self.fail("a subquery in 'in' is only supported in a SELECT");
+                    self.fail("this statement doesn't carry its 'in' subqueries");
                     return;
                 }
                 const sub = self.subs[s.idx];
                 self.expr(s.expr);
                 self.put(if (s.negate) " NOT IN (" else " IN (");
-                const saved = self.bound;
-                self.bound = sub.bound; // 子查询里的 param(i) 取它自己的参数
-                self.select_body(sub, false);
-                self.bound = saved;
+                self.own_select(sub);
                 self.put(")");
             },
             .case_on => |c| {
@@ -678,7 +775,6 @@ const Printer = struct {
             if (c.step != null) rec = true;
         }
         self.put(if (rec) "WITH RECURSIVE " else "WITH ");
-        const saved = self.bound;
         for c, i in all.items, [0..) {
             if (i != 0) self.put(", ");
             self.ident(c.name);
@@ -688,16 +784,13 @@ const Printer = struct {
                 self.ident(n);
             }
             self.put(") AS (");
-            self.bound = c.sel.bound;
-            self.select_body(c.sel, false);
+            self.own_select(c.sel);
             if (c.step) |st| {
                 self.put(" UNION ALL ");
-                self.bound = st.bound;
-                self.select_body(st, false);
+                self.own_select(st);
             }
             self.put(")");
         }
-        self.bound = saved;
         self.put(" ");
     }
 
@@ -820,7 +913,7 @@ fn collect_table(out: *List(*const CteDef), t: TableRef, self_ref: ?*const CteDe
 }
 
 pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle, .subs = sel.subs, .keys = sel.keys, .stmt_kind = sel.as_kind };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = sel.bound, .ic = sel.ic, .toggle = sel.toggle, .subs = sel.subs, .slots = sel.slots, .keys = sel.keys, .stmt_kind = sel.as_kind };
     p.with_clause(sel);
     p.put(if (sel.distinct_rows) "SELECT DISTINCT " else "SELECT ");
     for it, i in sel.items, [0..) {
@@ -835,13 +928,7 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
         }
     }
     p.from_tail(sel);
-    for u in sel.unions { // UNION 的成员：里面的 param(i) 取成员自己的参数
-        p.put(if (u.all) " UNION ALL " else " UNION ");
-        const saved = p.bound;
-        p.bound = u.sel.bound;
-        p.select_body(u.sel.*, false);
-        p.bound = saved;
-    }
+    p.unions(sel.unions);
     if (sel.lock != .none) {
         if (!d.caps.row_locks) p.fail(fmt.alloc_print(a, $"{d.name} has no row locks (FOR UPDATE)"));
         p.put(switch (sel.lock) {
@@ -912,24 +999,15 @@ pub fn raw(a: mem.Allocator, d: Dialect, text: []const u8, args: $A) !Rendered {
 
 pub fn quote_ident(a: mem.Allocator, d: Dialect, name: []const u8) []const u8 {
     var out = List(u8).init(a);
-    out.push(d.quote_open);
-    for ch in name {
-        if (ch == d.quote_close) out.push(ch);
-        out.push(ch);
-    }
-    out.push(d.quote_close);
+    push_ident(&out, &d, name);
     return out.to_owned_slice();
 }
 
 /// UPDATE "t" AS t0 SET "a" = <表达式>, … [FROM …] [WHERE …]
 pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = u.bound, .ic = u.ic, .stmt_kind = .update };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = u.bound, .subs = u.subs, .slots = u.slots, .ic = u.ic, .stmt_kind = .update };
     p.put("UPDATE ");
-    p.ident(u.table.name);
-    if (u.table.alias.len != 0) {
-        p.put(" AS ");
-        p.put(u.table.alias);
-    }
+    p.target_table(u.table);
     p.put(" SET ");
     for s, i in u.sets, [0..) {
         if (i != 0) p.put(", ");
@@ -948,13 +1026,9 @@ pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
 
 /// DELETE FROM "t" AS t0 [WHERE …]
 pub fn delete(a: mem.Allocator, d: Dialect, x: Delete) !Rendered {
-    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = x.bound, .ic = x.ic, .stmt_kind = .delete };
+    var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .bound = x.bound, .subs = x.subs, .slots = x.slots, .ic = x.ic, .stmt_kind = .delete };
     p.put("DELETE FROM ");
-    p.ident(x.table.name);
-    if (x.table.alias.len != 0) {
-        p.put(" AS ");
-        p.put(x.table.alias);
-    }
+    p.target_table(x.table);
     p.where_clause(x.where);
     return finish(&p);
 }
@@ -970,9 +1044,9 @@ pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
     var at: usize = 0;
     while (at < ins.rows.len) {
         const end = #min(at + rows_per, ins.rows.len);
-        var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a) };
+        var p = Printer{ .a = a, .d = &d, .out = List(u8).init(a), .params = List(Value).init(a), .ic = ins.ic };
         p.put("INSERT INTO ");
-        p.ident(ins.table);
+        _ = p.entity_table(.{ .name = ins.table });
         p.put(" (");
         for c, i in ins.columns, [0..) {
             if (i != 0) p.put(", ");
@@ -1016,7 +1090,7 @@ fn insert_runs(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
             if (first[i] != .db_default) columns.push(c);
         }
         if (columns.items.len == 0) {
-            const one = Rendered{ .sql = fmt.alloc_print(a, $"INSERT INTO {quote_ident(a, d, ins.table)} DEFAULT VALUES"), .params = &.{} };
+            const one = Rendered{ .sql = fmt.alloc_print(a, $"INSERT INTO {table_sql(a, d, if (ins.ic) |ic| ic.table(ins.table) else table_at(&.{}, ins.table))} DEFAULT VALUES"), .params = &.{} };
             for _ in [at..end) { out.push(one); }
         } else {
             const rows = mem.alloc(a, []const Expr, end - at);
@@ -1027,7 +1101,7 @@ fn insert_runs(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
                 }
                 r.* = vals.to_owned_slice();
             }
-            out.append_slice(try insert(a, d, .{ .table = ins.table, .columns = columns.to_owned_slice(), .rows }));
+            out.append_slice(try insert(a, d, .{ .table = ins.table, .columns = columns.to_owned_slice(), .rows, .ic = ins.ic }));
         }
         at = end;
     }

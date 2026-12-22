@@ -7,6 +7,7 @@
 import ..run.intercept.{StatementKind, Active, Toggle};
 import ..run.crypt.{DataKey, EncCol};
 import ..model.attrs.{SqlFn};
+import .tables.{TableAt};
 import std.core.mem;
 import sql;
 import ..model.meta.{Meta};
@@ -20,6 +21,8 @@ pub const TableRef = struct {
     alias: []const u8 = "",
     sub: ?*const Select = null,
     cte: ?*const CteDef = null, // 起了名字的查询（WITH）：表写成 name，定义由顶层的 SELECT 收到 WITH 里
+    at: ?*const TableAt = null, // 只这一处换的表名、schema、提示（盖在会话的对照表上）；派生表、CTE 不用
+    slot: u8 = 0, // 子查询直接读的源（Tree.frees）：换成的表是 Select.slots 的第 slot - 1 个（0 是没有）
     json_array: ?*const JsonGet = null, // JSON 数组的元素当表（每个元素一行，列叫 value）：SQLite json_each、PG jsonb_array_elements、MySQL JSON_TABLE
 };
 
@@ -168,9 +171,10 @@ pub const Hook = struct {
 
 /// 中性的函数名（每个方言自己映射成 SQL，没有的是错误）
 /// 两个值的 least / greatest（查询里的 x.min(y) / x.max(y)）和聚合的 min / max 是不同的函数；octet_length 是字节数（同内存里的 s.len）
+/// date_text（query.dates.format）：第二个参数是格式（编译期的文字），渲染时换成方言的写法
 /// 日期截断（query.dates）：trunc_* 是 Date → Date，ts_trunc_* 是 DateTime → DateTime
 /// 日期的：year … second 取一部分（Date / DateTime 的同名字段），add_days(d, n)、to_days(d)（1970-01-01 起的天数）同 std.core.time.Date 的方法
-pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, day_of_year, weekday, substr, concat, sqrt, floor, ceil, round, exp, ln, log2, log10, sin, cos, tan, asin, acos, atan, power, atan2, trunc_num, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter, ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, count, sum, min, max, avg, count_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal }; // cast_*：查询里的 x as 类型
+pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, day_of_year, weekday, substr, concat, sqrt, floor, ceil, round, exp, ln, log2, log10, sin, cos, tan, asin, acos, atan, power, atan2, trunc_num, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter, ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, date_text, count, sum, min, max, avg, count_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal }; // cast_*：查询里的 x as 类型
 
 pub const Call = struct { func: Func, args: []const Expr, native: ?SqlFn = null }; // native：@SqlFn 的函数，func 不用
 
@@ -212,6 +216,7 @@ pub const Select = struct {
     keys: []const DataKey = &.{}, // 会话上的数据密钥（确定性加密的列当条件时，值要加密）
     subs: []const Select = &.{}, // x in 子查询 用到的子查询（Expr.in_sub 按下标指过来；各带自己的参数）
     bound: []const Value = &.{}, // param(i) 的值：编译期翻好的 Plan 在运行时填上这一项
+    slots: []const TableAt = &.{}, // 子查询直接读的源换成的表（TableRef.slot 指过来）
     ic: ?*const Active = null, // 生效的拦截器（会话在运行时填上；没有时只有内置的 softDelete）
     toggle: Toggle = .{}, // 这条查询自己的开关（no_interceptor / with_deleted），会话叠在它前面
     as_kind: ?StatementKind = null, // 拦截器的条件按哪种语句展开（按条件改之前先读那些行：按 update 展开，读到的就是要改的）
@@ -239,16 +244,16 @@ pub const LockMode = enum { none, update, update_nowait, update_skip_locked, sha
 
 /// 写入：INSERT 一条语句多行（行里每个值是 Expr：参数、函数、默认值……）
 /// rows 里的值可以是 Expr.db_default（用库里的默认值）
-pub const Insert = struct { table: []const u8, columns: []const []const u8, rows: []const []const Expr };
+pub const Insert = struct { table: []const u8, columns: []const []const u8, rows: []const []const Expr, ic: ?*const Active = null }; // ic：会话上换的表名
 
 pub const Assign = struct { column: []const u8, value: Expr };
 
 /// UPDATE … FROM（改的条件要连别的表时）：from 的表和它的连接
 pub const FromClause = struct { table: TableRef, joins: []const Join = &.{} };
 
-pub const Update = struct { table: TableRef, sets: []const Assign, from: ?FromClause = null, where: ?Expr = null, bound: []const Value = &.{}, ic: ?*const Active = null };
+pub const Update = struct { table: TableRef, sets: []const Assign, from: ?FromClause = null, where: ?Expr = null, bound: []const Value = &.{}, subs: []const Select = &.{}, slots: []const TableAt = &.{}, ic: ?*const Active = null };
 
-pub const Delete = struct { table: TableRef, where: ?Expr = null, bound: []const Value = &.{}, ic: ?*const Active = null }; // bound：where 里 Expr.param(i) 的值
+pub const Delete = struct { table: TableRef, where: ?Expr = null, bound: []const Value = &.{}, subs: []const Select = &.{}, slots: []const TableAt = &.{}, ic: ?*const Active = null }; // bound、subs、slots：同 Select 的
 
 // ---------------------------------------------------------------- 构造的小帮手（节点放在分配器里）
 

@@ -91,11 +91,11 @@ pub const SqlFn = struct {
 pub const SqlWindow = struct {};
 
 /// 写在函数上：查询里调它时翻成计划里的函数 func（plan.Func 的成员名），每个方言自己知道怎么写。
-/// 名字里的 $1 … $9 换成那个参数（枚举字面量）的名字；别的参数（至多两个）是它的实参
+/// 名字里的 $1 … $9 换成那个参数（枚举字面量）的名字；别的参数（至多两个）是它的实参，有不用的（分配器）时在 .args 里点名："$2 $3"
 ///
 ///     @SqlCall(.{ .func = "ts_trunc_$2" })
 ///     pub fn trunc(d: DateTime, comptime unit: Unit) DateTime
-pub const SqlCall = struct { func: []const u8 };
+pub const SqlCall = struct { func: []const u8, args: []const u8 = "" };
 
 /// 写在函数上：group_by 的键外面套它时按 mode（plan.GroupMode 的成员名）分组
 pub const SqlGroup = struct { mode: []const u8 };

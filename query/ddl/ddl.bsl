@@ -11,6 +11,7 @@
 外键：`db.create_tables(.{ .foreign_keys = true })` 按 Schema 列的先后建全部的表，多对一（我这边的 from → 对方的键）和
 一对多（对方的 to → 我这边的键）的关系写成 FOREIGN KEY … REFERENCES；被引用的表要列在前面（编译错误提示），`db.drop_tables()` 倒着删。
 同步（比对库里的表再改）见 query/ddl/sync.bsl。
+每个函数最后的 tables 是会话上换的表名（query/sql/tables.bsl）：建到换过的表上，不动原来的。
 *//
 
 import std.core.mem;
@@ -22,19 +23,20 @@ import sql.{is_decimal};
 import ..model.meta.{MetaOf, MetaIn, Meta, EmbedOf, is_embed, FieldType, RelationsOf, rel_of, RelTarget};
 import ..sql.dialect.{Dialect, ColType};
 import ..sql.render.{Rendered, quote_ident};
+import ..sql.tables.{TableAt, TableMap, table_at, table_sql};
 import ..model.attrs.{Table, Pk, Auto, Column, Encrypted, Embed, Generated, Index, DbDefault, Comment};
 
 /// CREATE TABLE（按实体的字段，次序同字段）
-pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
-    return create_table_with(E, a, d, &.{});
+pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect, tables: []const TableMap = &.{}) Rendered {
+    return create_table_with(E, a, d, &.{}, tables);
 }
 
 /// 同 create_table_stmt，表的定义后面再接外键
-pub fn create_table_with(E: type, a: mem.Allocator, d: Dialect, fks: []const ForeignKey) Rendered {
+pub fn create_table_with(E: type, a: mem.Allocator, d: Dialect, fks: []const ForeignKey, tables: []const TableMap = &.{}) Rendered {
     const meta = MetaOf(E).get();
     var out = List(u8).init(a);
     out.append_slice("CREATE TABLE ");
-    out.append_slice(quote_ident(a, d, meta.table));
+    out.append_slice(table_sql(a, d, table_at(tables, meta.table)));
     out.append_slice(" (");
     var pks = List([]const u8).init(a);
     defer pks.deinit();
@@ -115,10 +117,10 @@ fn sql_text(a: mem.Allocator, s: []const u8) []const u8 {
 }
 
 // PostgreSQL 的注释：COMMENT ON TABLE / COLUMN …（建表以后）
-fn comment_stmts(E: type, out: *List(Rendered), a: mem.Allocator, d: Dialect) void {
+fn comment_stmts(E: type, out: *List(Rendered), a: mem.Allocator, d: Dialect, tables: []const TableMap) void {
     if (d.comments != .statement) return;
     const meta = MetaOf(E).get();
-    const tq = quote_ident(a, d, meta.table);
+    const tq = table_sql(a, d, table_at(tables, meta.table));
     if (#attr(E, Table)) |t| {
         if (t.comment.len != 0) out.push(.{ .sql = fmt.alloc_print(a, $"COMMENT ON TABLE {tq} IS {sql_text(a, t.comment)}"), .params = &.{} });
     }
@@ -130,43 +132,43 @@ fn comment_stmts(E: type, out: *List(Rendered), a: mem.Allocator, d: Dialect) vo
 }
 
 /// 建表和它的索引（构建链的 query.table(…).indexes(…)，或者实体上的 `pub const indexes`）：一条 CREATE TABLE、每个索引一条 CREATE INDEX
-pub fn create_table_stmts(E: type, a: mem.Allocator, d: Dialect) ![]const Rendered {
-    return create_table_stmts_with(E, a, d, &.{});
+pub fn create_table_stmts(E: type, a: mem.Allocator, d: Dialect, tables: []const TableMap = &.{}) ![]const Rendered {
+    return create_table_stmts_with(E, a, d, &.{}, tables);
 }
 
 /// Schema G 里的全部表按列的先后建（foreign_keys 时带外键）：被引用的表要列在前面
-pub fn create_tables_stmts(G: type, a: mem.Allocator, d: Dialect, foreign_keys: bool) ![]const Rendered {
+pub fn create_tables_stmts(G: type, a: mem.Allocator, d: Dialect, foreign_keys: bool, tables: []const TableMap = &.{}) ![]const Rendered {
     var out = List(Rendered).init(a);
     for e in #fields(#TypeOf(G.list)) {
         const E = #field(G.list, e.name);
         if (#TypeOf(E) != type) #compile_error("create_tables: a merged schema (query.Merge) isn't supported; create the tables of each part");
-        out.append_slice(try create_table_stmts_with(E, a, d, if (foreign_keys) try foreign_keys_of(G, E, a) else &.{}));
+        out.append_slice(try create_table_stmts_with(E, a, d, if (foreign_keys) try foreign_keys_of(G, E, a, tables) else &.{}, tables));
     }
     return out.to_owned_slice();
 }
 
 /// Schema G 里的全部表倒着删（先删引用别人的）
-pub fn drop_tables_stmts(G: type, a: mem.Allocator, d: Dialect) []const Rendered {
+pub fn drop_tables_stmts(G: type, a: mem.Allocator, d: Dialect, tables: []const TableMap = &.{}) []const Rendered {
     const n = #fields(#TypeOf(G.list)).len;
     const out = mem.alloc(a, Rendered, n);
     for e, i in #fields(#TypeOf(G.list)), [0..) {
-        out[n - 1 - i] = drop_table_stmt(#field(G.list, e.name), a, d);
+        out[n - 1 - i] = drop_table_stmt(#field(G.list, e.name), a, d, tables);
     }
     return out;
 }
 
 /// 一条外键：这张表的列、被引用的表和它的列（都是库里的名字）
-pub const ForeignKey = struct { columns: []const []const u8, table: []const u8, refs: []const []const u8 };
+pub const ForeignKey = struct { columns: []const []const u8, table: TableAt, refs: []const []const u8 };
 
 // 实体 E 的外键：它自己的多对一（from → 目标的 to / 主键），和别的实体的一对多指向它的（它这边的 to → 那个实体的 from / 主键）；同样的列只一条
-pub fn foreign_keys_of(G: type, E: type, a: mem.Allocator) ![]const ForeignKey {
+pub fn foreign_keys_of(G: type, E: type, a: mem.Allocator, tables: []const TableMap = &.{}) ![]const ForeignKey {
     var out = List(ForeignKey).init(a);
     const me = MetaOf(E).get();
     for f in #fields(RelationsOf(G, E)) {
         comptime check_order(G, RelTarget(G, E, f.name), E, f.name, rel_of(G, E, f.name).kind == .belongs_to and rel_of(G, E, f.name).from.len > 0 and !rel_of(G, E, f.name).on);
         if (comptime (rel_of(G, E, f.name).kind == .belongs_to and rel_of(G, E, f.name).from.len > 0 and !rel_of(G, E, f.name).on)) {
             const rm = MetaIn(G, E).get().rel(f.name) ?? return error.unknown_member; // 运行时的关系元数据（from / to 是普通的切片）
-            try push_fk(&out, a, me, rm.from, MetaOf(RelTarget(G, E, f.name)).get(), rm.to);
+            try push_fk(&out, a, me, rm.from, MetaOf(RelTarget(G, E, f.name)).get(), rm.to, tables);
         }
     }
     for o in #fields(#TypeOf(G.list)) {
@@ -175,7 +177,7 @@ pub fn foreign_keys_of(G: type, E: type, a: mem.Allocator) ![]const ForeignKey {
             comptime check_order(G, O, E, f.name, (rel_of(G, O, f.name).kind == .has_many or rel_of(G, O, f.name).kind == .has_one) and rel_of(G, O, f.name).to.len > 0 and !rel_of(G, O, f.name).on and RelTarget(G, O, f.name) == E);
             if (comptime ((rel_of(G, O, f.name).kind == .has_many or rel_of(G, O, f.name).kind == .has_one) and rel_of(G, O, f.name).to.len > 0 and !rel_of(G, O, f.name).on and RelTarget(G, O, f.name) == E)) {
                 const rm = MetaIn(G, O).get().rel(f.name) ?? return error.unknown_member;
-                try push_fk(&out, a, me, rm.to, MetaOf(O).get(), rm.from);
+                try push_fk(&out, a, me, rm.to, MetaOf(O).get(), rm.from, tables);
             }
         }
     }
@@ -183,12 +185,12 @@ pub fn foreign_keys_of(G: type, E: type, a: mem.Allocator) ![]const ForeignKey {
 }
 
 // 同样的列只一条；refs 没写是对方的主键
-fn push_fk(out: *List(ForeignKey), a: mem.Allocator, me: *const Meta, cols: []const []const u8, them: *const Meta, refs: []const []const u8) !void {
+fn push_fk(out: *List(ForeignKey), a: mem.Allocator, me: *const Meta, cols: []const []const u8, them: *const Meta, refs: []const []const u8, tables: []const TableMap) !void {
     const columns = try column_names(a, me, cols);
     for fk in out.items {
         if (same_names(fk.columns, columns)) return;
     }
-    out.push(.{ .columns, .table = them.table, .refs = try column_names(a, them, if (refs.len > 0) refs else them.pk) });
+    out.push(.{ .columns, .table = table_at(tables, them.table), .refs = try column_names(a, them, if (refs.len > 0) refs else them.pk) });
 }
 
 // 字段名 → 列名
@@ -208,7 +210,8 @@ fn same_names(x: []const []const u8, y: []const []const u8) bool {
 
 /// FOREIGN KEY (列…) REFERENCES 表 (列…)
 pub fn foreign_key_clause(a: mem.Allocator, d: Dialect, fk: ForeignKey) []const u8 {
-    return fmt.alloc_print(a, $"FOREIGN KEY ({quoted_list(a, d, fk.columns)}) REFERENCES {quote_ident(a, d, fk.table)} ({quoted_list(a, d, fk.refs)})");
+    const them: TableAt = if (d.attached_schemas) .{ .name = fk.table.name } else fk.table;
+    return fmt.alloc_print(a, $"FOREIGN KEY ({quoted_list(a, d, fk.columns)}) REFERENCES {table_sql(a, d, them)} ({quoted_list(a, d, fk.refs)})");
 }
 
 fn quoted_list(a: mem.Allocator, d: Dialect, names: []const []const u8) []const u8 {
@@ -237,11 +240,11 @@ fn list_index(G: type, T: type) usize {
 }
 
 /// 同 create_table_stmts，表的定义后面再接外键
-pub fn create_table_stmts_with(E: type, a: mem.Allocator, d: Dialect, fks: []const ForeignKey) ![]const Rendered {
+pub fn create_table_stmts_with(E: type, a: mem.Allocator, d: Dialect, fks: []const ForeignKey, tables: []const TableMap = &.{}) ![]const Rendered {
     var out = List(Rendered).init(a);
-    out.push(create_table_with(E, a, d, fks));
-    comment_stmts(E, &out, a, d);
-    for ix in indexes_of(E, a) { out.push(try create_index_stmt(a, d, MetaOf(E).get(), ix)); }
+    out.push(create_table_with(E, a, d, fks, tables));
+    comment_stmts(E, &out, a, d, tables);
+    for ix in indexes_of(E, a) { out.push(try create_index_stmt(a, d, MetaOf(E).get(), ix, tables)); }
     return out.to_owned_slice();
 }
 
@@ -255,15 +258,24 @@ pub fn indexes_of(E: type, a: mem.Allocator) []const Index {
     return out.to_owned_slice();
 }
 
+/// 索引在库里的名字：SQLite、PostgreSQL 的索引名一个 schema 里不能重，表换了名字（分表）索引也跟着换——名字里的原表名换成新的，没有原表名的接在后面
+pub fn index_name(a: mem.Allocator, meta: *const Meta, ix: Index, tables: []const TableMap) []const u8 {
+    const old = table_at(&.{}, meta.table).name;
+    const now = table_at(tables, meta.table).name;
+    if (old == now) return ix.name;
+    return if (ix.name.contains(old)) ix.name.replace(a, old, now) else fmt.alloc_print(a, $"{ix.name}_{now}");
+}
+
 /// CREATE [UNIQUE] INDEX 名字 ON 表 (列… | ((表达式))…) [WHERE 条件]
-pub fn create_index_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, ix: Index) !Rendered {
+pub fn create_index_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, ix: Index, tables: []const TableMap = &.{}) !Rendered {
     if (ix.where != null and !d.partial_index) return error.partial_index_unsupported;
     if ((ix.columns.len == 0) == (ix.expressions.len == 0)) return error.index_needs_columns_or_expressions;
     var out = List(u8).init(a);
     out.append_slice(if (ix.unique) "CREATE UNIQUE INDEX " else "CREATE INDEX ");
-    out.append_slice(quote_ident(a, d, ix.name));
+    const at = table_at(tables, meta.table);
+    out.append_slice(table_sql(a, d, .{ .name = index_name(a, meta, ix, tables), .schema = if (d.attached_schemas) at.schema else "" }));
     out.append_slice(" ON ");
-    out.append_slice(quote_ident(a, d, meta.table));
+    out.append_slice(table_sql(a, d, if (d.attached_schemas) .{ .name = at.name } else at));
     out.append_slice(" (");
     for c, i in ix.columns, [0..) {
         if (i != 0) out.append_slice(", ");
@@ -350,8 +362,8 @@ pub fn column_type_name(E: type, comptime name: []const u8, d: Dialect) []const 
 }
 
 /// DROP TABLE IF EXISTS
-pub fn drop_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
-    return .{ .sql = fmt.alloc_print(a, $"DROP TABLE IF EXISTS {quote_ident(a, d, MetaOf(E).get().table)}"), .params = &.{} };
+pub fn drop_table_stmt(E: type, a: mem.Allocator, d: Dialect, tables: []const TableMap = &.{}) Rendered {
+    return .{ .sql = fmt.alloc_print(a, $"DROP TABLE IF EXISTS {table_sql(a, d, table_at(tables, MetaOf(E).get().table))}"), .params = &.{} };
 }
 
 // 字段的类型 → 列的类型（编译期）

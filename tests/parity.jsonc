@@ -1,5 +1,8 @@
 // 逐条覆盖 tools/tests_inventory.py 按文件名给的默认判定（键是 “文件::用例名”）；状态：todo / ported / rewrite / defer / na，见脚本开头
 {
+  "packages/test/test/adhoc.test.ts::tableHint 跟在最近加入的表的别名后面": { "status": "ported", "ours": "tests/tables_test.bsl 换表名的 SQL", "note": "写在源上：from(E).table_hint(…)、join(源.table_hint(…), …)" },
+  "packages/test/test/adhoc.test.ts::withTableLink 给表名加上 @链接": { "status": "ported", "ours": "tests/tables_test.bsl 换表名的 SQL", "note": "db.table_link / with_table(E, .{ .link = … })；写坏的链接执行时报 unsupported" },
+  "packages/test/test/sqlite.tenant.test.ts::inSchema puts every table (or the listed ones) under another schema": { "status": "ported", "ours": "tests/tables_test.bsl 换 schema、换表名的 SQL" },
   "packages/test/test/sqlite.sql.test.ts::renders conditions, skipping falsy entries": { "status": "ported", "ours": "query/sql/render_test.bsl 条件、排序、分页", "note": "Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事" },
   "packages/test/test/sqlite.sql.test.ts::joins a many-to-one navigation once and renders many-navigations as correlated subqueries": { "status": "ported", "ours": "query/sql/render_test.bsl 导航：LEFT JOIN 和相关子查询", "note": "Plan 层；导航展开（u.company.name → JOIN）在翻译层" },
   "packages/test/test/sqlite.sql.test.ts::treats empty in-lists as constant conditions": { "status": "ported", "ours": "query/sql/render_test.bsl 空的 IN 是常量条件" },

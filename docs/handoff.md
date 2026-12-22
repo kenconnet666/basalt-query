@@ -50,13 +50,13 @@
 原来的第 0 条（聚合不带排序、写入的条件经过导航）、第 1 条（同步比对索引 / 外键 / 注释，库里的默认值）、第 2 条（绑了会话的查询值接着写链）
 和等用户定的文本模板（`$"{u.name}…"`）都做完了。
 
-1. 下面的架构方案 A 等用户定：它决定 Java 的用例写在哪，先定再移植。
-2. 补 Java 清单里缺的写法（[tests-java.md](tests-java.md)，按卡住的条数排）：运行时换表名 / schema、日期按格式写成文字、不靠关系的关联子查询、
-   表名 @链接……补一样就把它卡住的用例移植过来，在 `tests/parity_java.jsonc` 的 `tests` 里逐条记。
-3. [tests.md](tests.md) 里 TS 版剩下的待移植：先 `on_update` 三条和 save 关联非主键列，再多态实体、`col.array`、SQL 文本对照、JSON has / length、
-   表提示、值对象在列表请求里的路径、DISTINCT ON / COLLATE / 锁强度、取消、advisory lock / notify、max_allowed_packet 拆分。
+1. 逐条核对 Java 清单里的“待核对”（[tests-java.md](tests-java.md)）：写法都有了，期望值还没逐条比；用例写在 `tests/`（三个库各跑一遍），在 `tests/parity_java.jsonc` 的 `tests` 里逐条记。
+2. Java 清单里还缺的写法只剩零散的几样：分段加密的模糊匹配、any_value、ntile / cume_dist / percent_rank、INSERT … SELECT、数组列
+   （换表名 / schema / @链接、日期按格式写成文字、不靠关系的子查询 2026-12-22 做了）。
+3. [tests.md](tests.md) 里 TS 版剩下的待移植：先 `on_update` 三条，再多态实体、`col.array`、SQL 文本对照、JSON has / length、
+   值对象在列表请求里的路径、DISTINCT ON / COLLATE / 锁强度、取消、advisory lock / notify、max_allowed_packet 拆分。
 
-## 架构方案（2026-12-21 通读以后写的，A–C 等用户定）
+## 架构方案（2026-12-21 通读以后写的，A–C 都做了）
 
 | | 现状 | 方案 | 代价和取舍 |
 |---|---|---|---|

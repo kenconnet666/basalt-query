@@ -9,9 +9,13 @@
     })
 
 单位是字面量（编译期就知道）：year、quarter、month、week（星期一起）、day，DateTime 还有 hour。
+
+按格式写成文字（对照 easy-query 的 createTime().format("yyyy-MM-dd")）：`dates.format(a, u.created_at, "yyyy年MM月")`——
+内存里是 to_text，SQL 里各方言自己写（SQLite strftime、PG to_char、MySQL DATE_FORMAT）。能写在条件、分组键、排序、select 里。
 *//
 
-import std.core.time.{Date, DateTime};
+import std.core.mem;
+import std.core.time.{Date, DateTime, DatePattern};
 import ..model.attrs.{SqlCall};
 
 pub const Unit = enum { year, quarter, month, week, day, hour };
@@ -45,6 +49,16 @@ pub fn trunc_date(d: Date, comptime unit: Unit) Date {
         .week => Date.from_days(d.to_days() - (d.weekday() as i64)),
         .day, .hour => d,
     };
+}
+
+/// 日期按格式写成文字：yyyy MM dd HH mm ss（补零；Date 没有时分秒），别的 ASCII 字母放在单引号里；格式是字符串字面量，写错的是编译错误
+@SqlCall(.{ .func = "date_text", .args = "$2 $3" })
+pub fn format(a: mem.Allocator, d: $T, comptime pattern: []const u8) []const u8 {
+    comptime {
+        if (T != Date and T != DateTime) #compile_error("dates.format takes a Date or a DateTime");
+        if (!DatePattern.valid(pattern, T == DateTime)) #compile_error("dates.format: '" ++ pattern ++ "' is not a date format (yyyy MM dd HH mm ss; other letters in single quotes; a Date has no time)");
+    }
+    return d.to_text(a, pattern) catch unreachable;
 }
 
 test "截断：年、季度、月、周（星期一起）、日、时" {

@@ -17,6 +17,7 @@ import re
 import sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else 'C:/Users/lionheart/IdeaProjects/easy-query-ts'
+if not os.path.isdir(ROOT): sys.exit(f'{ROOT} is not a directory')  # 不然会把清单写成空的
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # (文件名里的片段, 默认状态, 区域, 原因)；先匹配到的算
@@ -106,6 +107,7 @@ def main():
                 files.append(os.path.join(dp, f))
     files.sort()
     rows = []
+    seen = set()
     for p in files:
         rel = os.path.relpath(p, ROOT).replace('\\', '/')
         text = open(p, encoding='utf-8').read()
@@ -115,8 +117,11 @@ def main():
             ts = [('', '(整个文件，没有 it / test 块)')]
         for grp, t in ts:
             key = f'{rel}::{t}'
+            seen.add(key)
             o = overrides.get(key, {})
             rows.append(dict(file=rel, group=grp, title=t, status=o.get('status', status), area=area, note=o.get('note', why), ours=o.get('ours', '')))
+    if missing := [k for k in overrides if k not in seen]:
+        sys.exit('parity.jsonc 里有找不到的用例：' + '、'.join(missing))
     # 汇总
     by = {s: 0 for s in STATUS_ORDER}
     for r in rows:

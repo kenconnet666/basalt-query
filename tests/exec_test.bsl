@@ -904,6 +904,20 @@ fn case_18(D: type) !void {
     const stamps = query.Source(Stamp){};
     const s = try orm.query(stamps.select(|x| => .{ .m = dates.trunc(x.at, .month), .h = dates.trunc(x.at, .hour) })).to_list();
     try #expect(s.len == 1 and s[0].m.month == 1 and s[0].m.day == 1 and s[0].m.hour == 0 and s[0].h.hour == 3 and s[0].h.minute == 0 and s[0].h.day == 2);
+    // 按格式写成文字（对应 easy-query 的 createTime().format("yyyy-MM-dd")）：和内存里算的一样；条件、分组键、排序里都行
+    const f = try orm.query(stamps.select(|x| => .{
+        .full = dates.format(a, x.at, "yyyy-MM-dd HH:mm:ss"),
+        .cn = dates.format(a, x.at, "yyyy年MM月dd日 HH时mm分ss秒"),
+        .odd = dates.format(a, x.at, "'100%'yyyy''MM\\\"dd'T'HH"),
+    })).to_list();
+    const at = time.DateTime{ .year = 2026, .month = 1, .day = 2, .hour = 3, .minute = 4, .second = 5 };
+    try #expect(f[0].full == "2026-01-02 03:04:05" and f[0].cn == dates.format(a, at, "yyyy年MM月dd日 HH时mm分ss秒") and f[0].odd == dates.format(a, at, "'100%'yyyy''MM\\\"dd'T'HH"));
+    const months = [_][]const u8{ "2026/12", "2027/01" };
+    const by_month = try orm.query(days_q.where(|e| => dates.format(a, e.day, "yyyy/MM") in months[0..]).select(|e| => e.title)).to_list();
+    try #expect(by_month.len == 1 and by_month[0] == "launch");
+    const groups = try orm.query(days_q.group_by(|e| => dates.format(a, e.day, "yyyy")).order_by(|g| => g.key).select(|g| => .{ .year = g.key, .n = g.count() })).to_list();
+    try #expect(groups.len == 2 and groups[0].year == "2026" and groups[1].year == "2027" and groups[1].n == 1);
+    try #expect(try orm.query(days_q.where(|e| => dates.format(a, e.day, "yyyy-MM-dd").starts_with("2027"))).count() == 1);
 }
 
 test "日期截断：query.dates 的 trunc_date / trunc（年、季度、月、周、日、小时）" for d in dbs {

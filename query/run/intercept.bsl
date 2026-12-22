@@ -22,6 +22,7 @@ import std.core.mem;
 import std.core.collections.{List};
 import ..model.meta.{Meta};
 import ..sql.plan.{Expr, Value, col_of, bin};
+import ..sql.tables.{TableMap, TableAt, table_at};
 import .tx.{TxHooks};
 
 /// 条件加在哪种语句上
@@ -311,6 +312,10 @@ pub const Toggle = struct {
         return out;
     }
 
+    pub fn empty(self: *const Toggle) bool {
+        return self.nuse == 0 and self.nskip == 0 and !self.all_off;
+    }
+
     fn uses(self: *const Toggle, name: []const u8) bool {
         for i in [0..self.nuse) { if (self.use[i] == name) return true; }
         return false;
@@ -330,10 +335,16 @@ pub const Toggle = struct {
     }
 };
 
-/// 一条语句里生效的拦截器：会话注册的那些 + 叠加好的开关（内置的 softDelete 也按这份开关）
+/// 一条语句里会话给的：注册的拦截器 + 叠加好的开关（内置的 softDelete 也按这份开关）、换的表名
 pub const Active = struct {
     list: []const Interceptor = &.{},
     toggle: Toggle = .{},
+    tables: []const TableMap = &.{},
+
+    /// 实体的表 table 这时是哪一张
+    pub fn table(self: *const Active, name: []const u8) TableAt {
+        return table_at(self.tables, name);
+    }
 
     pub fn on(self: *const Active, i: Interceptor) bool {
         var x = i;

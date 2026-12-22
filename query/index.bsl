@@ -22,6 +22,7 @@ pub import .ddl.ddl.{create_table_stmt, create_table_stmts, create_tables_stmts,
 pub import .run.intercept.{Interceptor, Filter, Values, Toggle, Active, StatementKind, WriteEvent, ExecEvent, Tenant, Touch, soft_delete_name};
 pub import .model.relations.{Kind, Relation, Options, belongs_to, has_one, has_many};
 pub import .sql.plan.{Value, Hook, LockMode, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col_ref, col_of, int_lit, text_lit, bin, not, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};
+pub import .sql.tables.{TableAt, TableMap};
 pub import .sql.dialect.{Dialect, Caps, Placeholder, ConflictStyle, RowLock, ansi, ansi_begin, isolation_sql, ansi_func_sql, no_func_sql, ColType, GroupingStyle};
 pub import .run.tx.{TxOptions, Isolation, TxHooks};
 pub import .sql.render.{Rendered, Ident, raw, select, insert, update, delete, quote_ident};

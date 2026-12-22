@@ -15,6 +15,7 @@ import re
 import sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else 'C:/Users/lionheart/IdeaProjects/easy-query'
+if not os.path.isdir(ROOT): sys.exit(f'{ROOT} is not a directory')  # 不然会把清单写成空的
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOPS = ('sql-test/src', 'sql-fork-test/src', 'sql-core/src')
 

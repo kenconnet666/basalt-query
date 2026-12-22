@@ -65,6 +65,8 @@ pub const Dialect = struct {
     default_in_values: bool = true,
     /// 已有的表能不能加外键（ALTER TABLE … ADD FOREIGN KEY）：SQLite 只能建表时写
     add_foreign_key: bool = false,
+    /// schema 是 ATTACH 进来的库（SQLite）：建索引时写在索引名前、不写在表前，外键只能指同一个库里的表（不写 schema）
+    attached_schemas: bool = false,
     /// 看查询计划：加在 SELECT 前面的话（null 是不支持）和结果里读哪一列（每行一段文字）
     explain: ?[]const u8 = null,
     explain_col: i32 = 0,
@@ -77,11 +79,17 @@ pub const Dialect = struct {
     begin: *const fn (TxOptions) [3][]const u8 = ansi_begin,
     /// UPDATE 里改 JSON 的一部分怎么写（json_set / jsonb_set / JSON_SET）
     json_style: JsonStyle = .sqlite,
+    /// 日期按格式写成文字用哪个函数（dates.format）：PostgreSQL 的 to_char、SQLite 的 strftime、MySQL 的 DATE_FORMAT
+    date_text: DateTextStyle = .to_char,
+    /// 字符串字面量里反斜杠是不是转义（MySQL 默认的 sql_mode）
+    backslash_escapes: bool = false,
     /// Tx.lock 怎么锁一行：SELECT … FOR UPDATE，或者（SQLite 这类没有行锁的）把主键写回自己的 UPDATE 拿写锁
     row_lock: RowLock = .for_update,
 };
 
 pub const RowLock = enum { for_update, write_back };
+
+pub const DateTextStyle = enum { to_char, strftime, date_format };
 
 pub const JsonStyle = enum { sqlite, postgres, mysql };
 
@@ -199,7 +207,7 @@ fn ansi_func(f: Func) ?[]const u8 {
         .log2 => "log2", // PG 走 func_sql 的模板
         .trunc_num => "trunc",
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
-        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour => null, // 日期截断：func_sql 的模板
+        .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text => null, // 日期截断：func_sql 的模板
     };
 }
 

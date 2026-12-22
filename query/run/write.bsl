@@ -180,7 +180,7 @@ pub fn insert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
     defer vs.deinit();
     for row in rows { vs.push(try insert_values(E, a, meta, row, w, false)); }
     const ir = try insert_rows(a, meta, vs.items);
-    return insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows });
+    return insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows, .ic = w.ic });
 }
 
 /// upsert 的选项（对照 easy-query-ts 的 onConflict().merge() / ignore()、merge 的 onlyIf）
@@ -235,9 +235,10 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
         }
         if (has) updates.push(newer);
     }
-    const stmts = try insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows });
+    const stmts = try insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows, .ic = w.ic });
     const update_cols = updates.to_owned_slice();
-    const table = quote_ident(a, d, meta.table);
+    const act = active_of(w);
+    const table = quote_ident(a, d, act.table(meta.table).name); // 冲突子句里指现有的行：光写表名，各家都认
     var tail = List(u8).init(a);
     switch (d.conflict) {
         .on_conflict => {
@@ -301,7 +302,7 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
 /// 条件里可以有导航（连表放进主键 IN 的子查询里）；分组的不行（error.delete_needs_a_single_table）。sel 是 Query.plan 给的（条件里带着拦截器的占位）
 pub fn delete_where_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, sel: Select, w: WriteCtx = .{}) !Rendered {
     if (sel.group.len != 0) return error.delete_needs_a_single_table;
-    return delete(a, d, .{ .table = sel.from, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
+    return delete(a, d, .{ .table = sel.from, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
 }
 
 /// 按条件删除（db.query(q).delete()）：实体有 @SoftDelete（而且软删除这个拦截器开着）时同按主键删一样改成更新——标记列写成已删除、
@@ -318,7 +319,7 @@ pub fn delete_where_plan(E: type, a: mem.Allocator, d: Dialect, sel: Select, w: 
     }
     act.delete_as(&v);
     const ic = w.ic ?? bare(a, sel);
-    if (v.len() == 0) return .{ .r = try delete(a, d, .{ .table = sel.from, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic }), .soft = false };
+    if (v.len() == 0) return .{ .r = try delete(a, d, .{ .table = sel.from, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic }), .soft = false };
     try finish_values(a, meta, &v, w);
     var sets = List(Assign).init(a);
     sets.append_slice(try assigns_of(a, meta, &v));
@@ -326,7 +327,7 @@ pub fn delete_where_plan(E: type, a: mem.Allocator, d: Dialect, sel: Select, w: 
         const vcol = meta.fields[meta.version as usize].column;
         sets.push(.{ .column = vcol, .value = bin(a, .add, col_of(sel.from.alias, vcol), .{ .lit = .{ .int = 1 } }) });
     }
-    return .{ .r = try update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic }), .soft = true };
+    return .{ .r = try update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic }), .soft = true };
 }
 
 // 按条件删、改的条件：查询带了 order_by / take / skip 时只动排在前面的那几行——
@@ -338,9 +339,9 @@ fn bulk_where(a: mem.Allocator, meta: *const Meta, sel: Select) !?Expr {
     if (meta.pk.len != 1) return error.limited_write_needs_single_pk;
     const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;
     const inner = mem.create(a, Select);
-    inner.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of(sel.from.alias, pk), .alias = "k" }}), .from = sel.from, .joins = sel.joins, .where = sel.where, .order = sel.order, .limit = sel.limit, .offset = sel.offset, .bound = sel.bound };
+    inner.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of(sel.from.alias, pk), .alias = "k" }}), .from = sel.from, .joins = sel.joins, .where = sel.where, .order = sel.order, .limit = sel.limit, .offset = sel.offset, .bound = sel.bound, .subs = sel.subs, .slots = sel.slots };
     const outer = mem.create(a, Select);
-    outer.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of("x", "k"), .alias = "k" }}), .from = .{ .name = "", .alias = "x", .sub = inner }, .bound = sel.bound };
+    outer.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of("x", "k"), .alias = "k" }}), .from = .{ .name = "", .alias = "x", .sub = inner }, .bound = sel.bound, .subs = sel.subs, .slots = sel.slots };
     const l = mem.create(a, InList);
     l.* = .{ .expr = col_of(sel.from.alias, pk), .items = &.{}, .sel = outer };
     return .{ .in_list = l };
@@ -390,7 +391,7 @@ pub fn update_json_stmt(E: type, a: mem.Allocator, d: Dialect, comptime field: [
         e = .{ .json_edit = j };
     }
     const sets = mem.dupe(a, Assign, &.{.{ .column = c, .value = e }});
-    return update(a, d, .{ .table = sel.from, .sets = sets, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
+    return update(a, d, .{ .table = sel.from, .sets = sets, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
 }
 
 /// 按主键只改 fields 这几个字段（对照 easy-query-ts 按策略挑列写）：别的列不动；@Version 的照常加一、带旧版本的条件，@OnUpdate 的照常写；
@@ -502,7 +503,7 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
     const act = active_of(w);
     act.before_update(&v);
     try finish_values(a, meta, &v, w);
-    return update(a, d, .{ .table = sel.from, .sets = try assigns_of(a, meta, &v), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
+    return update(a, d, .{ .table = sel.from, .sets = try assigns_of(a, meta, &v), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
 }
 
 /// 按条件改、值是表达式（对照 easy-query 的 update().set(u => ({ age: u.age.plus(1) }))）：sel 是 `….where(…).select(|u| => .{ .age = u.age + 1 })` 的计划，
@@ -526,7 +527,7 @@ pub fn update_set_stmt(E: type, a: mem.Allocator, d: Dialect, names: []const []c
         if (names.contains(vn)) continue; // select 里写了的为准
         sets.push(.{ .column = (meta.field(vn) ?? return error.no_such_field).column, .value = .{ .value = v.values.items[i] } });
     }
-    return update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
+    return update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
 }
 
 // 没有会话时：只有内置的 softDelete，按这条查询自己的开关

@@ -382,6 +382,24 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     _ = try db.from(User).where(|u| => u.age < 18).delete();                                       // @SoftDelete 的是标记删除；.hard_delete() 真删
     _ = try db.from(User).all().delete();                                                           // 没写 where 要加 all()，不然报 no_where_condition
 
+运行时换表名、schema（对照 easy-query 的 asTable / asSchema / asTableLink，`query/sql/tables.bsl`；自己定的：主要写在会话上——导航、子查询、写入、建表一次全换，
+Java 的每条语句、每个导航各写一遍）：
+
+    const db24 = db.with_table(Post, .{ .name = "t_post_2024" });            // 之后 Post 都是这张表；.schema、.link 同样
+    const archive = db.in_schema("archive");                                  // 每张表都在另一个 schema（MySQL 的库、SQLite ATTACH 的库）
+    _ = try db.from(Post).join(db.from(Post).as_table("t_post_2023"), |n, o| => n.id == o.id).select(|n, o| => .{ n.title, o.title }).to_list();   // 只换一处引用
+    _ = try db.from(Post).table_hint("USE INDEX (idx_time)").where(|p| => p.id > 1).count();                                                        // 跟在别名后面的一段 SQL
+
+实体上写 `query.table("audit.t_log")` 就是固定的 schema。给换过名的表建表时索引名跟着换（名字里的原表名换成新的）。plan_sync、verify 只看当前的 schema。
+只有一个导航要换名、别处不换的，声明成另一个实体。
+
+不靠关系的子查询（对照 easy-query 的 `expression().exists(…)`）：条件、select 里直接用另一个源，和外层的行怎么对上写在 lambda 里——
+`posts.any(|p| => p.author == u.name)`、`posts.all(…)`、`posts.count(…)`、`posts.sum(|p| => p.score)`、`posts.where(…).order_by_desc(…).select(|p| => p.score).first()`
+（`const posts = db.from(Post);`，换过表名、关掉拦截器的也行；一条查询里最多 4 个；分组的查询里还不行）。
+日期写成文字：`dates.format(a, u.created_at, "yyyy年MM月dd日")`，条件、分组键、排序、select 里都行，内存里算出来一样。
+
+接上别的查询：`.union_all(q2)` / `.union_distinct(q2)`（接了以后写的 take / skip / page / count 管整条）、`.cte("名字")`（起了名字的查询当数据源、join 进来）。
+
 其他：`db.save(P, parent, .rel, children, .{})` / `db.save_children(P, key, .rel, children, .{})`（只给父行的主键、不动父行；关联列不是主键时从库里那行取）/ `db.remove(E, key, &.{.rel})`（聚合；字段名、关系名都是枚举：`query.Field(E)`、`query.RelName(App, E)`，写错是编译错误）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
 `db.create_table(E)` / `db.drop_table(E)`、`db.begin(.{})`（事务：`tx.session` 是带着事务的会话）。
 

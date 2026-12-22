@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 64 |
+| 待移植 | 61 |
 | 重写 | 32 |
 | 暂缓 | 82 |
 | 不适合 | 21 |
-| 已移植 | 231 |
+| 已移植 | 234 |
 
 ## 按区域
 
@@ -58,10 +58,9 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 5 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 79 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
-| 核心 | 待移植 | 18 |  |
-| 租户 | 已移植 | 5 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
-| 租户 | 待移植 | 1 |  |
+| 核心 | 已移植 | 81 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
+| 核心 | 待移植 | 16 |  |
+| 租户 | 已移植 | 6 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 不适合 | 1 | 反向生成实体（eqts pull）不做 |
 | 类型：Uuid | 已移植 | 3 | 列的类型是 std.core.bytes.Uuid（16 个字节，文本统一小写）：大写 / 不带横线的文本、16 个字节都认，别的报 bad_value；写入时值本来就是 Uuid，没有格式不对的 |
@@ -434,8 +433,8 @@
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
 | sqlite: ad-hoc entities, table hints, table links / 不在 schema 里的实体也能查、能写，类型由列推出 | 已移植 | sqlite/schema_test.bsl 不在 Schema 里的实体 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
-| sqlite: ad-hoc entities, table hints, table links / tableHint 跟在最近加入的表的别名后面 | 待移植 |  |  |
-| sqlite: ad-hoc entities, table hints, table links / withTableLink 给表名加上 @链接 | 待移植 |  |  |
+| sqlite: ad-hoc entities, table hints, table links / tableHint 跟在最近加入的表的别名后面 | 已移植 | tests/tables_test.bsl 换表名的 SQL | 写在源上：from(E).table_hint(…)、join(源.table_hint(…), …) |
+| sqlite: ad-hoc entities, table hints, table links / withTableLink 给表名加上 @链接 | 已移植 | tests/tables_test.bsl 换表名的 SQL | db.table_link / with_table(E, .{ .link = … })；写坏的链接执行时报 unsupported |
 
 ### `packages/test/test/array.test.ts`（核心）
 
@@ -835,7 +834,7 @@
 | sqlite: tenant() / filters the root, joins and subqueries with the current tenant | 已移植 | 三个库的 exec_test.bsl 拦截器：租户（受保护） | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | sqlite: tenant() / puts the tenant condition of an explicitly joined table into its ON clause | 已移植 | sqlite/schema_test.bsl 租户 | 连进来的表的拦截器条件进它的 ON，根表的在 WHERE |
 | sqlite: tenant() / moves the tenant conditions of earlier tables into the ON of a right join | 已移植 | sqlite/schema_test.bsl 租户 | 根表的条件挪进第一个 right join 的 ON；和 easy-query 不同：右表（保留的那一边）自己的条件放 WHERE（放 ON 滤不掉别的租户的右表行，测试里有反例） |
-| sqlite: tenant() / inSchema puts every table (or the listed ones) under another schema | 待移植 |  |  |
+| sqlite: tenant() / inSchema puts every table (or the listed ones) under another schema | 已移植 | tests/tables_test.bsl 换 schema、换表名的 SQL |  |
 | sqlite: tenant() / evaluates the tenant per statement and fills it on insert | 已移植 | 三个库的 exec_test.bsl 拦截器：租户 | Tenant 的 before_insert 填租户 |
 | sqlite: tenant() / still refuses writes whose only condition is the tenant | 已移植 | 三个库的 exec_test.bsl 按条件写：没写 where 报 no_where_condition | 拦截器加的条件不算 where |
 
