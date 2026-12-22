@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 124 |
+| 待移植 | 122 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 19 |
-| 已移植 | 174 |
+| 已移植 | 176 |
 
 ## 按区域
 
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 58 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 40 |  |
+| 核心 | 已移植 | 60 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 38 |  |
 | 租户 | 已移植 | 5 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 1 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -743,8 +743,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| defineScope / 同一个条件用在不同的实体上；可以连着 apply | 待移植 |  |  |
-| defineScope / 实体缺列、参数不对：类型错误 | 待移植 |  |  |
+| defineScope / 同一个条件用在不同的实体上；可以连着 apply | 已移植 | sqlite/schema_test.bsl 可复用的条件 | 泛型函数 fn named_like(row: $R, prefix: []const u8) bool { return row.name.starts_with(prefix); }，where(|u| => named_like(u, "a")) 内联成 SQL；连着写几个 where |
+| defineScope / 实体缺列、参数不对：类型错误 | 已移植 | 编译期 | 泛型函数按实体实例化：实体没有那一列、参数类型不对、少参数都是编译错误 |
 
 ### `packages/test/test/search.test.ts`（核心）
 

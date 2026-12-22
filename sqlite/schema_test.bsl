@@ -843,3 +843,26 @@ test "租户（对照 tenant()）：连进来的表的租户条件在它的 ON �
     const rows = try db.from(TnOrder).right_join(db.from(TnCustomer), |o, c| => o.customer_id == c.id).select(|o, c| => .{ .order = o.id, .name = c.name }).to_list();
     try #expect(rows.len == 1 and rows[0].name == "mine" and rows[0].order == null); // 别的租户的订单不连上，自己的客户照样在
 }
+
+// 可复用的条件（对照 defineScope）：泛型函数，有这几列的实体都能用；体是一句 return，编译器内联成 SQL
+fn named_like(row: $R, prefix: []const u8) bool {
+    return row.name.starts_with(prefix);
+}
+
+fn has_company(row: $R) bool {
+    return row.company_id != null;
+}
+
+test "可复用的条件（对照 defineScope）：同一个泛型函数用在不同的实体上、连着用" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    const users = try db.from(User).where(|u| => named_like(u, "a")).where(|u| => has_company(u)).select(|u| => u.name).to_list();
+    try #expect(users.len == 1 and users[0] == "ada");
+    const cos = try db.from(Company).where(|c| => named_like(c, "ac")).select(|c| => c.name).to_list();
+    try #expect(cos.len == 1 and cos[0] == "acme");
+}
