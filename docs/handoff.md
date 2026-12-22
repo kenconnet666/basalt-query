@@ -43,20 +43,26 @@
 - 编译器：返回编译期类型的函数在运行时调时自动在编译期算（原来 invalid IR）、内联用户函数认 if / 内建 / as、出口方法加了 fill_many / fill_one / table、
   关系条件的两参数形式、条件计数、分组后不写 select。
 - code-first 同步（query/sync.bsl：`db.plan_sync` / `sync_tables`，三个库测过，全量过了以后推的）。
-- 交接以后又移植了两条（不在 Schema 里的实体、CTE / in 子查询的参数先后），清单 201 条已移植、95 条待移植。
+- Java 版 easy-query 的 2404 条测试分好了类（tests-java.md），我们自己新加的列在 [tests-own.md](tests-own.md)。
 
 ## 接下来（按价值排）
 
-0. 交接时停在一条没跑完的测试（已撤回，没提交）：sqlite/schema_test.bsl 加“聚合整条查询时不带排序（spy 看 SQL 里没有 ORDER BY）、
-   按条件改 / 删的条件经过导航（`db.from(Post).where(|p| => p.author.name == "bob").set(.{ .title = x })`、`… .author.company.name … .delete()`）”，
-   过了就在 parity.jsonc 记上 sqlite.sql.test.ts 的 `drops ordering when aggregating the whole query`、`joins navigations in writes through a self-join on the primary key`，
-   顺手记 `rejects comparing with null`（和 null 比是编译错误 / IS NULL）、`refuses unconditional writes unless all() is called`（exec_test 第 541 行已测）。
-1. 同步补上索引、外键、注释的比对；插入时让库里的默认值生效（`?T` 是 null 不写这一列，SQLite 要按行分组）。
-2. 绑了会话的查询值接着写链（`const q = db.from(Post).where(…); q.where(…)`）：给 Bound 加 `run_query` 以后嵌套投影的链被当成派生表的源，
-   要先弄清编译器在哪一步把查询值当了链的根（plan.md 记着）；现在的写法是 `query.Source(E)` 上的链存起来再 `db.query(…)`。
-3. tests.md 里剩下的待移植（约 95 条）：方言的 SQL 文本对照、PG / MySQL 专属函数（jsonb 的键、全文检索）、多态实体、col.array、
-   ad-hoc 实体、表提示、值对象在列表请求里的路径、窗口和 JSON 的共用套件几条。列加密、分库分表是暂缓的组。
-4. **等用户定的**：查询里截取 / 拼接的写法（`++` 还是别的）。不依赖它的先做；计算属性的 label、`text` 模板那几条等它。
+原来的第 0 条（聚合不带排序、写入的条件经过导航）、第 1 条（同步比对索引 / 外键 / 注释，库里的默认值）、第 2 条（绑了会话的查询值接着写链）
+和等用户定的文本模板（`$"{u.name}…"`）都做完了。
+
+1. 下面的架构方案 A 等用户定：它决定 Java 的用例写在哪，先定再移植。
+2. 补 Java 清单里缺的写法（[tests-java.md](tests-java.md)，按卡住的条数排）：运行时换表名 / schema、日期按格式写成文字、不靠关系的关联子查询、
+   表名 @链接……补一样就把它卡住的用例移植过来，在 `tests/parity_java.jsonc` 的 `tests` 里逐条记。
+3. [tests.md](tests.md) 里 TS 版剩下的待移植：先 `on_update` 三条和 save 关联非主键列，再多态实体、`col.array`、SQL 文本对照、JSON has / length、
+   表提示、值对象在列表请求里的路径、DISTINCT ON / COLLATE / 锁强度、取消、advisory lock / notify、max_allowed_packet 拆分。
+
+## 架构方案（2026-12-21 通读以后写的，A–C 等用户定）
+
+| | 现状 | 方案 | 代价和取舍 |
+|---|---|---|---|
+| A 三个库的测试合成一份 | 三份 `exec_test.bsl` 共 6472 行；PG 和 MySQL 有 45 条同名、相似度 0.82～1.00，25 条三个库都有，差别多在建表语句 | 新包 `tests/`，一条用例写一次，表测试按数据库展开，表用 `create_tables` 建；方言专属的留在各库。原型跑通（3 passed，含编译 22 s） | 失败时要看是哪个库的那一行；同一个文件编三套适配器，改一条要等三套；真库连不上时照旧跳过 |
+| B 编译器不认库里的模块名 | `query_sql.bsl` 四处写死 `query.win` / `query.nulls` / `query.dates` / `query.grouping`，库里搬文件、改名就翻不了 | 像 `@SqlFn` 那样在声明上写属性，编译器只认属性 | 动编译器和库两边，要先推编译器；窗口函数带 `over` 的分区 / 排序，属性要多一种 |
+| C `query/` 分文件夹 | 30 个文件平铺 | `sql/`（plan、dialect、render、translate、ddl）、`fn/`（win、dates、nulls、text、grouping）、`run/`（adapter、decode、nested、tx、sync……），`index.bsl` 转出、公开的名字不变 | 要先做 B；只是搬文件，没有行为变化 |
 
 ## 这一段踩过的坑
 
