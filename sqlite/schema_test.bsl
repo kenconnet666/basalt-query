@@ -1142,3 +1142,68 @@ test "参数的先后（对照 subqueries 的 SQL 文本）：CTE、in 子查询
     const ids = try db.query(later.where(|x| => x.user_id in db.from(Post).where(|p| => p.title == wanted).select(|p| => p.user_id) and x.user_id == uid).select(|x| => x.id)).to_list();
     try #expect(ids.len == 1 and ids[0] == 3);
 }
+
+test "聚合整条查询时不带排序（对照 drops ordering when aggregating the whole query）：排序对聚合没有意义，PostgreSQL 还会报错" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    var spy = StmtSpy{};
+    const ics = [_]query.Interceptor{&spy as query.Interceptor};
+    const db = session(App, a, &conn, .{ .interceptors = ics[0..] });
+    try seed(&db);
+    try #expect((try db.from(Post).order_by(|p| => p.id).select(|p| => p.id).sum()).! == 6);
+    try #expect(spy.last_sql.contains("sum(") and !spy.last_sql.contains("ORDER BY"));
+    try #expect(try db.from(Post).order_by(|p| => p.id).count() == 3 and !spy.last_sql.contains("ORDER BY"));
+}
+
+test "按条件改、删的条件经过导航（对照 joins navigations in writes）：一段、两段多对一" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db); // ada 在公司里，写了 a1、a2；bob 没有公司，写了 b1
+    try #expect(try db.from(Post).where(|p| => p.author.name == "bob").set(.{ .title = "changed" as []const u8 }) == 1);
+    try #expect((try db.find(Post, 3)).!.title == "changed" and (try db.find(Post, 1)).!.title == "a1");
+    const company = (try db.from(Company).order_by(|c| => c.id).select(|c| => c.name).first()).!;
+    try #expect(try db.from(Post).where(|p| => p.author.company.name == company).delete() == 2);
+    const left = try db.from(Post).select(|p| => p.id).to_list();
+    try #expect(left.len == 1 and left[0] == 3);
+}
+
+// 同步补索引、外键、注释：旧版本什么都没有，新版本的子表多一列（带索引）、按标题的索引、引用父表的外键、注释
+const SxCo = query.Entity(query.table("sc_sx_co").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
+const SxItem1 = query.Entity(query.table("sc_sx_item").fields(.{ .id = col.bigint().pk(), .co_id = col.bigint(), .title = col.text().length(40) }));
+const SxItem2 = query.Entity(query.table("sc_sx_item").comment("条目").indexes(&.{
+    .{ .name = "sc_sx_item_title_idx", .columns = &.{"title"} },
+    .{ .name = "sc_sx_item_rank_idx", .columns = &.{"rank_no"} },
+}).fields(.{ .id = col.bigint().pk(), .co_id = col.bigint(), .title = col.text().length(40).comment("标题"), .rank_no = col.int().nullable() }));
+const SxOld = query.Schema(.{ SxCo, SxItem1 }, .{});
+const SxNew = query.Schema(.{ SxCo, SxItem2 }, .{ .SxItem2 = .{ .co = query.one(SxCo, .{ .from = .co_id }) } });
+
+test "code-first 同步：已有的表补上索引（含建在新列上的）、外键；注释对不上只列出来；从头建的再比没事" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const old = session(SxOld, a, &conn);
+    old.drop_tables() catch {};
+    try old.create_tables(.{});
+    const now = session(SxNew, a, &conn);
+    const plan = try now.sync_tables(.{ .foreign_keys = true });
+    // 加列、两个索引；SQLite 不能给已有的表加外键，列进差异
+    try #expect(plan.statements.len == 3 and plan.statements[0].sql.contains("ADD COLUMN") and plan.statements[1].sql.contains("CREATE INDEX"));
+    try #expect(plan.differences.len == 1 and plan.differences[0].contains("FOREIGN KEY (\"co_id\")") and plan.differences[0].contains("rebuild the table"));
+    const again = try now.plan_sync(.{ .foreign_keys = true });
+    try #expect(again.statements.len == 0 and again.differences.len == 1);
+    try #expect((try now.plan_sync(.{})).differences.len == 0); // 不要外键时不比外键
+    try now.drop_tables();
+    _ = try now.sync_tables(.{ .foreign_keys = true });
+    const fresh = try now.plan_sync(.{ .foreign_keys = true });
+    try #expect(fresh.statements.len == 0 and fresh.differences.len == 0);
+    try now.drop_tables();
+}

@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 95 |
+| 待移植 | 92 |
 | 重写 | 32 |
 | 暂缓 | 82 |
 | 不适合 | 20 |
-| 已移植 | 201 |
+| 已移植 | 204 |
 
 ## 按区域
 
@@ -49,8 +49,8 @@
 | 方言：PostgreSQL（真库） | 待移植 | 4 | 真 PostgreSQL；连不上就跳过 |
 | 方言：SQL Server | 暂缓 | 9 | 以后做 SQL Server 方言时移植 |
 | 方言：SQLite（SQL 文本） | 不适合 | 3 | code-first 建表（我们不做，迁移手写 SQL） |
-| 方言：SQLite（SQL 文本） | 已移植 | 8 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
-| 方言：SQLite（SQL 文本） | 待移植 | 8 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：SQLite（SQL 文本） | 已移植 | 11 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
+| 方言：SQLite（SQL 文本） | 待移植 | 5 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：SQLite（真库） | 待移植 | 1 |  |
 | 方言：TDengine | 暂缓 | 5 | 时序库，以后再说 |
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
@@ -814,12 +814,12 @@
 | sqlite: SQL text / rejects comparing with null | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / inserts rows grouped by the columns they set | 已移植 | query/render_test.bsl INSERT 多行 | 分组（按设了哪些列）是翻译层的事；这里是每组一条 Insert 的渲染 |
 | sqlite: SQL text / renders updates with expressions | 已移植 | query/render_test.bsl UPDATE 带表达式 | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: SQL text / refuses unconditional writes unless all() is called | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: SQL text / joins navigations in writes through a self-join on the primary key | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / refuses unconditional writes unless all() is called | 已移植 | sqlite/exec_test.bsl 按条件改、删 | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / joins navigations in writes through a self-join on the primary key | 已移植 | sqlite/schema_test.bsl 按条件改、删的条件经过导航 | 我们按主键 IN (子查询)，不写自连接；结果一样 |
 | sqlite: SQL text / renders explicit joins in call order with their ON conditions | 已移植 | query/render_test.bsl 显式 join 按调用的先后 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / splits big inserts into statements that stay below the bind-parameter limit | 已移植 | query/render_test.bsl 大 INSERT 按参数上限拆 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / reports an over-long in-list before it reaches the database | 已移植 | query/render_test.bsl 太长的 IN 在发出去之前报错 | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: SQL text / drops ordering when aggregating the whole query | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / drops ordering when aggregating the whole query | 已移植 | sqlite/schema_test.bsl 聚合整条查询时不带排序 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: native SQL / binds values, expands arrays and quotes identifiers | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: native SQL / encodes dates and booleans like the builders do | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: code-first DDL / renders CREATE TABLE from the entity definition | 不适合 |  | code-first 建表（我们不做，迁移手写 SQL） |

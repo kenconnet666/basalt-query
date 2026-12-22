@@ -4,11 +4,11 @@ code-first 同步（对照 easy-query 的 planSync / syncTables）：按 Schema 
     const plan = try db.plan_sync(.{});       // .{ statements, differences }：只算不跑
     _ = try db.sync_tables(.{ .foreign_keys = true });   // 跑 statements，返回同一份计划
 
-会做的：库里没有的表建出来（带索引、注释；foreign_keys 时带外键）；没有的列——字段写了 `.renamed_from("旧名")` 而库里有旧名的列就
+会做的：库里没有的表建出来（带索引、注释；foreign_keys 时带外键）；没有的索引（按名字比）和外键（foreign_keys 时，按列和被引用的表比）补上；没有的列——字段写了 `.renamed_from("旧名")` 而库里有旧名的列就
 RENAME COLUMN（数据留着），不然可空或者有库里默认值（db_default）的 ADD COLUMN。
 只列出来、不改的（differences）：NOT NULL 又没有默认值的新列（表里有数据时加不上）、类型对不上（按类型的大类比：整数 / 浮点 / 文本 / 布尔 /
-日期 / 日期时间 / 十进制 / 二进制 / JSON / UUID，各家写法不同不算）、可空对不上、库里有实体里没有的列。删列、改类型由人来做。
-还没做：索引、外键、注释的比对（只在建表时写）。
+日期 / 日期时间 / 十进制 / 二进制 / JSON / UUID，各家写法不同不算）、可空对不上、表和列的注释对不上、库里有实体里没有的列、
+SQLite 上已有的表缺的外键（它只能在建表时写）。删列、改类型由人来做；库里多出来的索引、外键不报（常是 DBA 加的）。
 *//
 
 import std.core.mem;
@@ -17,18 +17,21 @@ import std.core.collections.{List};
 import .dialect.{Dialect};
 import .render.{Rendered, quote_ident};
 import .meta.{MetaOf};
-import .ddl.{create_table_stmts_with, column_def, column_type_name, foreign_keys_of};
-import .model.attrs.{RenamedFrom, Embed, DbDefault};
+import .ddl.{create_table_stmts_with, create_index_stmt, indexes_of, column_def, column_type_name, foreign_keys_of, foreign_key_clause, ForeignKey};
+import .model.attrs.{Table, RenamedFrom, Embed, DbDefault, Comment};
 
-/// 库里一张表的一列：名字、可空、类型（各家的写法原样）
-pub const DbCol = struct { name: []const u8, nullable: bool, type_name: []const u8 };
+/// 库里一张表的一列：名字、可空、类型（各家的写法原样）、注释（没有是空串）
+pub const DbCol = struct { name: []const u8, nullable: bool, type_name: []const u8, comment: []const u8 = "" };
+
+/// 库里外键的一列：同一条外键的列 key 一样、挨着、按先后
+pub const DbFkCol = struct { key: []const u8, column: []const u8, table: []const u8 };
 
 pub const SyncOptions = struct { foreign_keys: bool = false };
 
 /// 同步的计划：要跑的语句、不自动改的差异（一条一句话，给人看）
 pub const SyncPlan = struct { statements: []const Rendered, differences: []const []const u8 };
 
-/// G 里的每个实体：read(表名) 给库里这张表的列（空的是没有这张表）
+/// 比对 G 里的每个实体。reader 按表名读库里的这张表：columns（空的是没有这张表）、comment、indexes（名字）、foreign_keys
 pub fn plan_sync(G: type, a: mem.Allocator, d: Dialect, opts: SyncOptions, reader: $R) !SyncPlan {
     var stmts = List(Rendered).init(a);
     var diffs = List([]const u8).init(a);
@@ -36,17 +39,58 @@ pub fn plan_sync(G: type, a: mem.Allocator, d: Dialect, opts: SyncOptions, reade
         const E = #field(G.list, e.name);
         if (#TypeOf(E) != type) #compile_error("plan_sync: a merged schema (query.Merge) isn't supported; sync each part");
         const cols = try reader.columns(MetaOf(E).get().table);
-        try plan_table(G, E, a, d, opts, cols, &stmts, &diffs);
+        if (cols.len == 0) { // 没有这张表：建
+            stmts.append_slice(try create_table_stmts_with(E, a, d, if (opts.foreign_keys) try foreign_keys_of(G, E, a) else &.{}));
+            continue;
+        }
+        plan_columns(E, a, d, cols, &stmts, &diffs);
+        const table = MetaOf(E).get().table;
+        if (d.comments != .none and table_comment(E) != try reader.comment(table)) diffs.push(fmt.alloc_print(a, $"{table}: table comment differs"));
+        const want = indexes_of(E, a);
+        if (want.len > 0) { // 在列以后：可能建在刚加的列上
+            const have = try reader.indexes(table);
+            for ix in want {
+                if (!contains(have, ix.name)) stmts.push(try create_index_stmt(a, d, MetaOf(E).get(), ix));
+            }
+        }
+        if (opts.foreign_keys) plan_foreign_keys(a, d, table, try foreign_keys_of(G, E, a), try reader.foreign_keys(table), &stmts, &diffs);
     }
     return .{ .statements = stmts.to_owned_slice(), .differences = diffs.to_owned_slice() };
 }
 
-fn plan_table(G: type, E: type, a: mem.Allocator, d: Dialect, opts: SyncOptions, cols: []const DbCol, stmts: *List(Rendered), diffs: *List([]const u8)) !void {
-    const m = MetaOf(E).get();
-    if (cols.len == 0) { // 没有这张表：建
-        stmts.append_slice(try create_table_stmts_with(E, a, d, if (opts.foreign_keys) try foreign_keys_of(G, E, a, d) else &.{}));
-        return;
+fn plan_foreign_keys(a: mem.Allocator, d: Dialect, table: []const u8, want: []const ForeignKey, have: []const DbFkCol, stmts: *List(Rendered), diffs: *List([]const u8)) void {
+    for fk in want {
+        if (has_foreign_key(have, fk)) continue;
+        const clause = foreign_key_clause(a, d, fk);
+        if (d.add_foreign_key) {
+            stmts.push(.{ .sql = fmt.alloc_print(a, $"ALTER TABLE {quote_ident(a, d, table)} ADD {clause}"), .params = &.{} });
+        } else {
+            diffs.push(fmt.alloc_print(a, $"{table}: {clause} is missing; {d.name} can't add a foreign key to an existing table (rebuild the table)"));
+        }
     }
+}
+
+// 库里有没有一条列（按先后）和被引用的表都一样的
+fn has_foreign_key(have: []const DbFkCol, fk: ForeignKey) bool {
+    var i: usize = 0;
+    while (i < have.len) {
+        var n: usize = 1;
+        while (i + n < have.len and have[i + n].key == have[i].key) n += 1;
+        var same = n == fk.columns.len and eq_ci(have[i].table, fk.table);
+        for c, k in have[i .. i + n], [0..) { same = same and eq_ci(c.column, fk.columns[k]); }
+        if (same) return true;
+        i += n;
+    }
+    return false;
+}
+
+fn table_comment(E: type) []const u8 {
+    if (#attr(E, Table)) |t| return t.comment;
+    return "";
+}
+
+fn plan_columns(E: type, a: mem.Allocator, d: Dialect, cols: []const DbCol, stmts: *List(Rendered), diffs: *List([]const u8)) void {
+    const m = MetaOf(E).get();
     const tq = quote_ident(a, d, m.table);
     var used = List([]const u8).init(a); // 实体对上了的库里的列（剩下的是库里多出来的）
     defer used.deinit();
@@ -59,6 +103,8 @@ fn plan_table(G: type, E: type, a: mem.Allocator, d: Dialect, opts: SyncOptions,
             const have = family(c.type_name);
             if (want != have and want != .other and have != .other) diffs.push(fmt.alloc_print(a, $"{m.table}.{fm.column}: type is {c.type_name} in the database, the entity wants {column_type_name(E, f.name, d)}"));
             if (!is_pk(m.pk, f.name) and c.nullable != fm.nullable) diffs.push(fmt.alloc_print(a, $"{m.table}.{fm.column}: {if (c.nullable) "nullable" else "NOT NULL"} in the database, {if (fm.nullable) "nullable" else "NOT NULL"} in the entity"));
+            const comment = if (#attr(f, Comment)) |cm| cm.text else "";
+            if (d.comments != .none and c.comment != comment) diffs.push(fmt.alloc_print(a, $"{m.table}.{fm.column}: comment differs"));
         } else if (renamed(f)) |old| {
             if (find(cols, old)) |c| { // 改过名字：库里还是旧名字
                 used.push(c.name);

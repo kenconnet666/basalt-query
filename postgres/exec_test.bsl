@@ -1944,6 +1944,41 @@ test "code-first 同步：建表、再比没事；改名 RENAME、可空的新�
     try v1.drop_table(SyA1);
 }
 
+// 同步补索引、外键、注释：旧版本什么都没有，新版本的子表多一列（带索引）、按标题的索引、引用父表的外键、注释
+const SxCo = query.Entity(query.table("sx_co").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
+const SxItem1 = query.Entity(query.table("sx_item").fields(.{ .id = col.bigint().pk(), .co_id = col.bigint(), .title = col.text().length(40) }));
+const SxItem2 = query.Entity(query.table("sx_item").comment("条目").indexes(&.{
+    .{ .name = "sx_item_title_idx", .columns = &.{"title"} },
+    .{ .name = "sx_item_rank_idx", .columns = &.{"rank_no"} },
+}).fields(.{ .id = col.bigint().pk(), .co_id = col.bigint(), .title = col.text().length(40).comment("标题"), .rank_no = col.int().nullable() }));
+const SxOld = query.Schema(.{ SxCo, SxItem1 }, .{});
+const SxNew = query.Schema(.{ SxCo, SxItem2 }, .{ .SxItem2 = .{ .co = query.one(SxCo, .{ .from = .co_id }) } });
+
+test "code-first 同步：已有的表补上索引（含建在新列上的）、外键；注释对不上只列出来；从头建的再比没事" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const old = session(SxOld, a, &conn);
+    old.drop_tables() catch {};
+    try old.create_tables(.{});
+    const now = session(SxNew, a, &conn);
+    const plan = try now.sync_tables(.{ .foreign_keys = true });
+    // 加列、两个索引、外键
+    try #expect(plan.statements.len == 4 and plan.statements[0].sql.contains("ADD COLUMN") and plan.statements[1].sql.contains("CREATE INDEX"));
+    try #expect(plan.statements[3].sql.contains("ADD FOREIGN KEY"));
+    try #expect(plan.differences.len == 2 and plan.differences[0].contains("title: comment differs") and plan.differences[1].contains("table comment differs"));
+    const again = try now.plan_sync(.{ .foreign_keys = true });
+    try #expect(again.statements.len == 0 and again.differences.len == 2);
+    try #expect((try now.plan_sync(.{})).differences.len == 2); // 不要外键时不比外键
+    try now.drop_tables();
+    _ = try now.sync_tables(.{ .foreign_keys = true });
+    const fresh = try now.plan_sync(.{ .foreign_keys = true });
+    try #expect(fresh.statements.len == 0 and fresh.differences.len == 0);
+    try now.drop_tables();
+}
+
 // 这个文件的实体之间的关系
 pub const App = query.Schema(.{ DdNote, MfNum, TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, Kinds, Customer }, .{
     .TpDept = .{ .subs = query.many_on(TpDept, tp_under), .parent = query.one_on(TpDept, tp_parent) },

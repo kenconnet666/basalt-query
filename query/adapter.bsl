@@ -33,7 +33,7 @@ import .crypt.{DataKey, ColXform, Decrypting, EncCol};
 import .model.attrs.{Auto};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
 import .ddl.{create_table_stmts, drop_table_stmt, create_tables_stmts, drop_tables_stmts};
-import .sync.{SyncPlan, SyncOptions, DbCol};
+import .sync.{SyncPlan, SyncOptions, DbCol, DbFkCol};
 import .sync;
 
 pub fn Adapter(C: type, comptime d: Dialect) type {
@@ -127,7 +127,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// code-first 同步的计划（只算不跑）：没有的表、列，改过名的列；不自动改的差异列在 differences。见 query.sync
                 pub fn plan_sync(self: *const Session, opts: SyncOptions) !SyncPlan {
-                    return sync.plan_sync(Sch, self.a, d, opts, ColumnReader{ .s = self });
+                    return sync.plan_sync(Sch, self.a, d, opts, TableReader{ .s = self });
                 }
 
                 /// 按 plan_sync 的计划改库（跑 statements），返回这份计划
@@ -137,15 +137,28 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return plan;
                 }
 
-                // plan_sync 读库里一张表的列（方言的 columns_sql）
-                const ColumnReader = struct {
+                // plan_sync 读库里的一张表（方言的 columns_sql、indexes_sql 这几条）
+                const TableReader = struct {
                     s: *const Session,
-                    pub fn columns(self: ColumnReader, table: []const u8) ![]const DbCol {
-                        const Row = struct { name: []const u8, nullable: []const u8, type_name: []const u8 };
+                    pub fn columns(self: TableReader, table: []const u8) ![]const DbCol {
+                        const Row = struct { name: []const u8, nullable: []const u8, type_name: []const u8, comment: ?[]const u8 };
                         const rows = try self.s.sql_query(d.columns_sql, .{table}, Row);
                         const out = mem.alloc(self.s.a, DbCol, rows.len);
-                        for r, i in rows, [0..) { out[i] = .{ .name = r.name, .nullable = r.nullable == "YES", .type_name = r.type_name }; }
+                        for r, i in rows, [0..) { out[i] = .{ .name = r.name, .nullable = r.nullable == "YES", .type_name = r.type_name, .comment = r.comment ?? "" }; }
                         return out;
+                    }
+
+                    pub fn comment(self: TableReader, table: []const u8) ![]const u8 {
+                        const rows = try self.s.sql_query(d.table_comment_sql, .{table}, ?[]const u8);
+                        return if (rows.len > 0) rows[0] ?? "" else "";
+                    }
+
+                    pub fn indexes(self: TableReader, table: []const u8) ![]const []const u8 {
+                        return self.s.sql_query(d.indexes_sql, .{table}, []const u8);
+                    }
+
+                    pub fn foreign_keys(self: TableReader, table: []const u8) ![]const DbFkCol {
+                        return self.s.sql_query(d.foreign_keys_sql, .{table}, DbFkCol);
                     }
                 };
 

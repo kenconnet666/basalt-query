@@ -52,7 +52,11 @@ fn func_name(f: Func) ?[]const u8 {
 pub const mysql_dialect = Dialect{
     .name = "mysql",
     .comments = .on_column,
-    .columns_sql = "select column_name, is_nullable, column_type from information_schema.columns where table_schema = database() and table_name = ? order by ordinal_position",
+    .columns_sql = "select column_name, is_nullable, column_type, column_comment from information_schema.columns where table_schema = database() and table_name = ? order by ordinal_position",
+    .table_comment_sql = "select table_comment from information_schema.tables where table_schema = database() and table_name = ?",
+    .indexes_sql = "select distinct index_name from information_schema.statistics where table_schema = database() and table_name = ?",
+    .foreign_keys_sql = "select constraint_name, column_name, referenced_table_name from information_schema.key_column_usage where table_schema = database() and table_name = ? and referenced_table_name is not null order by constraint_name, ordinal_position",
+    .add_foreign_key = true,
     .placeholder = .question,
     .quote_open = '`',
     .quote_close = '`',

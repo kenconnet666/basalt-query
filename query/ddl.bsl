@@ -29,8 +29,8 @@ pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
     return create_table_with(E, a, d, &.{});
 }
 
-/// 同 create_table_stmt，表的定义后面再接几条约束（外键）
-pub fn create_table_with(E: type, a: mem.Allocator, d: Dialect, extra: []const []const u8) Rendered {
+/// 同 create_table_stmt，表的定义后面再接外键
+pub fn create_table_with(E: type, a: mem.Allocator, d: Dialect, fks: []const ForeignKey) Rendered {
     const meta = MetaOf(E).get();
     var out = List(u8).init(a);
     out.append_slice("CREATE TABLE ");
@@ -88,9 +88,9 @@ pub fn create_table_with(E: type, a: mem.Allocator, d: Dialect, extra: []const [
         }
         out.push(')');
     }
-    for x in extra {
+    for fk in fks {
         out.append_slice(", ");
-        out.append_slice(x);
+        out.append_slice(foreign_key_clause(a, d, fk));
     }
     out.push(')');
     if (#attr(E, Table)) |t| {
@@ -140,7 +140,7 @@ pub fn create_tables_stmts(G: type, a: mem.Allocator, d: Dialect, foreign_keys: 
     for e in #fields(#TypeOf(G.list)) {
         const E = #field(G.list, e.name);
         if (#TypeOf(E) != type) #compile_error("create_tables: a merged schema (query.Merge) isn't supported; create the tables of each part");
-        out.append_slice(try create_table_stmts_with(E, a, d, if (foreign_keys) try foreign_keys_of(G, E, a, d) else &.{}));
+        out.append_slice(try create_table_stmts_with(E, a, d, if (foreign_keys) try foreign_keys_of(G, E, a) else &.{}));
     }
     return out.to_owned_slice();
 }
@@ -155,17 +155,18 @@ pub fn drop_tables_stmts(G: type, a: mem.Allocator, d: Dialect) []const Rendered
     return out;
 }
 
+/// 一条外键：这张表的列、被引用的表和它的列（都是库里的名字）
+pub const ForeignKey = struct { columns: []const []const u8, table: []const u8, refs: []const []const u8 };
+
 // 实体 E 的外键：它自己的多对一（from → 目标的 to / 主键），和别的实体的一对多指向它的（它这边的 to → 那个实体的 from / 主键）；同样的列只一条
-pub fn foreign_keys_of(G: type, E: type, a: mem.Allocator, d: Dialect) ![]const []const u8 {
-    var out = List([]const u8).init(a);
-    var seen = List([]const u8).init(a);
-    defer seen.deinit();
+pub fn foreign_keys_of(G: type, E: type, a: mem.Allocator) ![]const ForeignKey {
+    var out = List(ForeignKey).init(a);
     const me = MetaOf(E).get();
     for f in #fields(RelationsOf(G, E)) {
         comptime check_order(G, RelTarget(G, E, f.name), E, f.name, rel_of(G, E, f.name).kind == .belongs_to and rel_of(G, E, f.name).from.len > 0 and !rel_of(G, E, f.name).on);
         if (comptime (rel_of(G, E, f.name).kind == .belongs_to and rel_of(G, E, f.name).from.len > 0 and !rel_of(G, E, f.name).on)) {
             const rm = MetaIn(G, E).get().rel(f.name) ?? return error.unknown_member; // 运行时的关系元数据（from / to 是普通的切片）
-            try push_fk(&out, &seen, a, d, me, rm.from, MetaOf(RelTarget(G, E, f.name)).get(), rm.to);
+            try push_fk(&out, a, me, rm.from, MetaOf(RelTarget(G, E, f.name)).get(), rm.to);
         }
     }
     for o in #fields(#TypeOf(G.list)) {
@@ -174,41 +175,49 @@ pub fn foreign_keys_of(G: type, E: type, a: mem.Allocator, d: Dialect) ![]const 
             comptime check_order(G, O, E, f.name, (rel_of(G, O, f.name).kind == .has_many or rel_of(G, O, f.name).kind == .has_one) and rel_of(G, O, f.name).to.len > 0 and !rel_of(G, O, f.name).on and RelTarget(G, O, f.name) == E);
             if (comptime ((rel_of(G, O, f.name).kind == .has_many or rel_of(G, O, f.name).kind == .has_one) and rel_of(G, O, f.name).to.len > 0 and !rel_of(G, O, f.name).on and RelTarget(G, O, f.name) == E)) {
                 const rm = MetaIn(G, O).get().rel(f.name) ?? return error.unknown_member;
-                try push_fk(&out, &seen, a, d, me, rm.to, MetaOf(O).get(), rm.from);
+                try push_fk(&out, a, me, rm.to, MetaOf(O).get(), rm.from);
             }
         }
     }
     return out.to_owned_slice();
 }
 
-// FOREIGN KEY (我的列) REFERENCES 对方 (对方的列；没写是主键)
-fn push_fk(out: *List([]const u8), seen: *List([]const u8), a: mem.Allocator, d: Dialect, me: *const Meta, cols: []const []const u8, them: *const Meta, refs: []const []const u8) !void {
-    var key = List(u8).init(a);
-    for c in cols {
-        key.append_slice(c);
-        key.push(',');
+// 同样的列只一条；refs 没写是对方的主键
+fn push_fk(out: *List(ForeignKey), a: mem.Allocator, me: *const Meta, cols: []const []const u8, them: *const Meta, refs: []const []const u8) !void {
+    const columns = try column_names(a, me, cols);
+    for fk in out.items {
+        if (same_names(fk.columns, columns)) return;
     }
-    const sig = key.to_owned_slice();
-    for s in seen.items {
-        if (s == sig) return;
+    out.push(.{ .columns, .table = them.table, .refs = try column_names(a, them, if (refs.len > 0) refs else them.pk) });
+}
+
+// 字段名 → 列名
+fn column_names(a: mem.Allocator, m: *const Meta, names: []const []const u8) ![]const []const u8 {
+    const out = mem.alloc(a, []const u8, names.len);
+    for n, i in names, [0..) { out[i] = (m.field(n) ?? return error.no_such_field).column; }
+    return out;
+}
+
+fn same_names(x: []const []const u8, y: []const []const u8) bool {
+    if (x.len != y.len) return false;
+    for n, i in x, [0..) {
+        if (n != y[i]) return false;
     }
-    seen.push(sig);
-    var x = List(u8).init(a);
-    x.append_slice("FOREIGN KEY (");
-    for c, i in cols, [0..) {
-        if (i != 0) x.append_slice(", ");
-        x.append_slice(quote_ident(a, d, (me.field(c) ?? return error.no_such_field).column));
+    return true;
+}
+
+/// FOREIGN KEY (列…) REFERENCES 表 (列…)
+pub fn foreign_key_clause(a: mem.Allocator, d: Dialect, fk: ForeignKey) []const u8 {
+    return fmt.alloc_print(a, $"FOREIGN KEY ({quoted_list(a, d, fk.columns)}) REFERENCES {quote_ident(a, d, fk.table)} ({quoted_list(a, d, fk.refs)})");
+}
+
+fn quoted_list(a: mem.Allocator, d: Dialect, names: []const []const u8) []const u8 {
+    var out = List(u8).init(a);
+    for n, i in names, [0..) {
+        if (i != 0) out.append_slice(", ");
+        out.append_slice(quote_ident(a, d, n));
     }
-    x.append_slice(") REFERENCES ");
-    x.append_slice(quote_ident(a, d, them.table));
-    x.append_slice(" (");
-    const ks = if (refs.len > 0) refs else them.pk;
-    for k, i in ks, [0..) {
-        if (i != 0) x.append_slice(", ");
-        x.append_slice(quote_ident(a, d, (them.field(k) ?? return error.no_such_field).column));
-    }
-    x.push(')');
-    out.push(x.to_owned_slice());
+    return out.to_owned_slice();
 }
 
 // 被引用的 Ref 要列在 E 前面（自己引用自己可以）；applies 是这个关系真的要建外键（编译期的条件一起传进来，不在分支里调）
@@ -227,21 +236,21 @@ fn list_index(G: type, T: type) usize {
     return at;
 }
 
-/// 同 create_table_stmts，表的定义后面再接几条约束
-pub fn create_table_stmts_with(E: type, a: mem.Allocator, d: Dialect, extra: []const []const u8) ![]const Rendered {
+/// 同 create_table_stmts，表的定义后面再接外键
+pub fn create_table_stmts_with(E: type, a: mem.Allocator, d: Dialect, fks: []const ForeignKey) ![]const Rendered {
     var out = List(Rendered).init(a);
-    out.push(create_table_with(E, a, d, extra));
+    out.push(create_table_with(E, a, d, fks));
     comment_stmts(E, &out, a, d);
-    const meta = MetaOf(E).get();
-    if (#attr(E, Table)) |t| {
-        for ix in t.indexes {
-            out.push(try create_index_stmt(a, d, meta, ix));
-        }
-    }
+    for ix in indexes_of(E, a) { out.push(try create_index_stmt(a, d, MetaOf(E).get(), ix)); }
+    return out.to_owned_slice();
+}
+
+/// 实体的索引：构建链上的（query.table(…).indexes(…)）和实体上的 `pub const indexes`
+pub fn indexes_of(E: type, a: mem.Allocator) []const Index {
+    var out = List(Index).init(a);
+    if (#attr(E, Table)) |t| out.append_slice(t.indexes);
     if (#has_decl(E, "indexes")) {
-        for ix in E.indexes {
-            out.push(try create_index_stmt(a, d, meta, ix));
-        }
+        for ix in E.indexes { out.push(ix); }
     }
     return out.to_owned_slice();
 }

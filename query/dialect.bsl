@@ -53,8 +53,16 @@ pub const Dialect = struct {
     partial_index: bool = true,
     /// 表、列的注释怎么写：none（SQLite 没有）、on_column（MySQL：列上 COMMENT '…'、表后 COMMENT = '…'）、statement（PostgreSQL：另外的 COMMENT ON …）
     comments: CommentStyle = .none,
-    /// code-first 同步读一张表的列：一个参数（表名，写 ?），结果每行 列名、可空（YES / NO）、类型
-    columns_sql: []const u8 = "select name, case when \"notnull\" = 0 then 'YES' else 'NO' end, type from pragma_table_info(?) order by cid",
+    /// code-first 同步读库里的一张表，都是一个参数（表名，写 ?）。列：每行 列名、可空（YES / NO）、类型、注释（没有是空串或 NULL）
+    columns_sql: []const u8 = "select name, case when \"notnull\" = 0 then 'YES' else 'NO' end, type, '' from pragma_table_info(?) order by cid",
+    /// 表的注释：一行一列；空的是这个方言没有
+    table_comment_sql: []const u8 = "",
+    /// 索引的名字：一行一个
+    indexes_sql: []const u8 = "select name from sqlite_master where type = 'index' and tbl_name = ?",
+    /// 外键：每行 外键的编号（同一条的列挨着、按先后）、列、被引用的表
+    foreign_keys_sql: []const u8 = "select cast(id as text), \"from\", \"table\" from pragma_foreign_key_list(?) order by id, seq",
+    /// 已有的表能不能加外键（ALTER TABLE … ADD FOREIGN KEY）：SQLite 只能建表时写
+    add_foreign_key: bool = false,
     /// 看查询计划：加在 SELECT 前面的话（null 是不支持）和结果里读哪一列（每行一段文字）
     explain: ?[]const u8 = null,
     explain_col: i32 = 0,

@@ -52,7 +52,11 @@ fn func_name(f: Func) ?[]const u8 {
 pub const postgres_dialect = Dialect{
     .name = "postgres",
     .comments = .statement,
-    .columns_sql = "select column_name, is_nullable, data_type from information_schema.columns where table_schema = current_schema() and table_name = ? order by ordinal_position",
+    .columns_sql = "select column_name, is_nullable, data_type, col_description(to_regclass(quote_ident(table_name)), ordinal_position) from information_schema.columns where table_schema = current_schema() and table_name = ? order by ordinal_position",
+    .table_comment_sql = "select obj_description(to_regclass(quote_ident(?)), 'pg_class')",
+    .indexes_sql = "select indexname::text from pg_indexes where schemaname = current_schema() and tablename = ?",
+    .foreign_keys_sql = "select c.oid::text, f.attname::text, r.relname::text from pg_constraint c cross join lateral unnest(c.conkey) with ordinality k(num, ord) join pg_attribute f on f.attrelid = c.conrelid and f.attnum = k.num join pg_class r on r.oid = c.confrelid where c.contype = 'f' and c.conrelid = to_regclass(quote_ident(?)) order by c.oid, k.ord",
+    .add_foreign_key = true,
     .placeholder = .dollar_n,
     .quote_open = '"',
     .quote_close = '"',
