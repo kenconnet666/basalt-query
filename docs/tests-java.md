@@ -7,8 +7,8 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 95 | 535 | 0 | 102 | 0 | 732 |
-| 需要转化 | 149 | 1210 | 0 | 133 | 0 | 1492 |
+| 可移植 | 101 | 529 | 0 | 102 | 0 | 732 |
+| 需要转化 | 177 | 1182 | 0 | 133 | 0 | 1492 |
 | 不合适 | 0 | 0 | 0 | 0 | 180 | 180 |
 
 ## 缺的写法（按卡住的用例数）
@@ -20,10 +20,10 @@
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 69 | 272 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
-| 分组与 having（`query.group`） | 83 | 18 | 65 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
-| 分页结果（`query.page`） | 22 | 3 | 19 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
-| 显式 join（含 merge 写法）（`query.join`） | 104 | 16 | 88 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 71 | 270 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 分组与 having（`query.group`） | 83 | 20 | 63 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
+| 分页结果（`query.page`） | 22 | 4 | 18 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
+| 显式 join（含 merge 写法）（`query.join`） | 104 | 17 | 87 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
 | union / union all（`query.union`） | 18 | 12 | 6 | 0 | union_all / union_distinct；exec_test |
 | CTE（`query.cte`） | 11 | 0 | 11 | 0 | q.cte(a, "名字")、query.recursive；exec_test、schema_test 参数的先后 |
 | 流式读取（`query.stream`） | 8 | 0 | 7 | 0 | stream()；exec_test 执行钩子 |
@@ -34,7 +34,7 @@
 | 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 0 | 55 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
 | 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 0 | 66 | 0 | u.posts.group_join().count()；schema_test groupJoin |
 | 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 0 | 36 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
-| 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 1 | 117 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
+| 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 27 | 91 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 0 | 25 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
 | 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
 | 字符串聚合（joining）（`func.joining`） | 29 | 0 | 27 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
@@ -42,7 +42,7 @@
 | 字符串函数（`func.string`） | 135 | 44 | 75 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
 | 数学函数（`func.math`） | 4 | 0 | 4 | 0 | #sqrt / #floor …；schema_test 数学函数 |
 | JSON 函数（`func.json`） | 18 | 0 | 18 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
-| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 6 | 46 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
+| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 7 | 45 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
 | 窗口函数与分区（`window`） | 45 | 0 | 45 | 0 | query.win；三个库的 窗口函数 |
 | CASE WHEN（`expr.case`） | 27 | 1 | 26 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
 | 原生 SQL（`sql.native`） | 56 | 7 | 49 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
@@ -62,7 +62,7 @@
 | 值转换、枚举（`column.converter`） | 4 | 0 | 4 | 0 | 类型里写 DbType / to_db / from_db，枚举列存成员名；exec_test 类型钩子、枚举列 |
 | 建表与迁移（code-first）（`codeFirst`） | 17 | 0 | 17 | 0 | create_tables / plan_sync / sync_tables / drop_tables；schema_test 建表、外键、code-first 同步 |
 | 取 SQL 和参数、内部对象（`sql.context`） | 83 | 0 | 0 | 0 | 测的是 Java 版的内部对象（表达式上下文、服务容器、反射、代理类），不是 ORM 的行为 |
-| 换表名（asTable）（`table.rename`） | 27 | 2 | 25 | 0 | db.with_table(E, .{ .name = … })（会话上全换：查询、导航、写入、建表）、from(E).as_table(…)（一处引用）；tables_test 换表名、换 schema。o -> o + 后缀 自己拼好传进来 |
+| 换表名（asTable）（`table.rename`） | 27 | 3 | 24 | 0 | db.with_table(E, .{ .name = … })（会话上全换：查询、导航、写入、建表）、from(E).as_table(…)（一处引用）；tables_test 换表名、换 schema。o -> o + 后缀 自己拼好传进来 |
 | 换 schema（asSchema）（`table.schema`） | 25 | 0 | 25 | 0 | db.in_schema(…)（全部）、db.with_table(E, .{ .schema = … })、from(E).in_schema(…)；tables_test 换表名、换 schema |
 | 跨库链接（asTableLink）（`table.link`） | 13 | 0 | 13 | 0 | db.table_link(…)、from(E).table_link(…)；tables_test 换表名的 SQL |
 | search 扩展（`search`） | 45 | 0 | 45 | 0 | parse_search_request；schema_test search 的参数约定 |
@@ -529,7 +529,7 @@
 | QueryTest2.java#query13x | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
 | QueryTest2.java#query14x | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
 | QueryTest2.java#query143x | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
-| QueryTest2.java#queryMultiFrom1 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t , `t_topic` t… `` |
+| QueryTest2.java#queryMultiFrom1 | 可移植 | 已核对 | tests/java_query_test.bsl joined_limits：连接以后分组、排序、取几行 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t , `t_topic` t… `` |
 | QueryTest20.java#testFullSingleAllColumns | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest20.java#testFullSingleAllColumns1 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`create_time`,t.`update_time`,t.`create_by`,t.`update_by`,t.`del… `` |
 | QueryTest20.java#testFullSingleAllColumns2 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`create_time`,t.`update_time`,t.`create_by`,t.`update_by`,t.`del… `` |
@@ -604,7 +604,7 @@
 | QueryTest4.java#testSQLFunc5 | 需要转化 | 待核对 |  |  |
 | QueryTest4.java#testSQLFunc6 | 需要转化 | 待核对 |  |  |
 | QueryTest4.java#testSQLFunc10 | 需要转化 | 待核对 |  | `` SELECT CONCAT(t.`stars`,t.`id`) AS `title` FROM `t_topic` t WHERE t.`id` = ? ORD… `` |
-| QueryTest5.java#test1 | 可移植 | 待核对 |  | `` SELECT * FROM (select 1) t `` |
+| QueryTest5.java#test1 | 可移植 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接 | `` SELECT * FROM (select 1) t `` |
 | QueryTest7.java#forEachTest1 | 可移植 | 待核对 |  |  |
 | QueryTest7.java#testBank1 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NOT NULL… `` |
 | QueryTest7.java#testBank2 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE (`id` IS NULL OR … `` |
@@ -748,14 +748,14 @@
 | QueryTest18.java#test1111 | 可移植 | 待核对 |  |  |
 | QueryTest19.java#testUnion1 | 需要转化 | 待核对 |  | `` SELECT '未开始'AS task_status\n `` |
 | QueryTest2.java#query122 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 | `` SELECT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = ? AND t.`… `` |
-| QueryTest2.java#query123 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = … `` |
+| QueryTest2.java#query123 | 需要转化 | 已核对 | tests/java_query_test.bsl joined_limits：连接以后分组、排序、取几行；按没分组的列排要写聚合：min / max（PostgreSQL 不收没聚合的列） | `` SELECT DISTINCT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = … `` |
 | QueryTest2.java#groupTest | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 | `` SELECT t.`id` AS `id`,COUNT(t.`id`) AS `id_count`,SUM(t.`score`) AS `score_sum`,… `` |
 | QueryTest2.java#groupTest1 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 | `` SELECT t.`id` AS `id`,SUM(t.`score`) AS `score`,MAX(t.`publish_time`) AS `publis… `` |
 | QueryTest2.java#groupTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合；g.sum_distinct / g.avg_distinct | `` SELECT t.`id` AS `id`,SUM(DISTINCT t.`score`) AS `score_sum`,COUNT(DISTINCT t.`i… `` |
 | QueryTest2.java#groupTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 | `` SELECT t.`id` AS `id`,SUM(DISTINCT t.`score`),COUNT(DISTINCT t.`order`),AVG(DIST… `` |
 | QueryTest2.java#groupTest4 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 | `` SELECT t.`id` AS `id`,SUM(DISTINCT t.`score`) AS `score`,COUNT(DISTINCT t.`order… `` |
 | QueryTest2.java#query122x | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：分组的聚合 | `` SELECT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = ? AND t.`… `` |
-| QueryTest2.java#query123x | 可移植 | 待核对 |  | `` SELECT DISTINCT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = … `` |
+| QueryTest2.java#query123x | 可移植 | 已核对 | tests/java_query_test.bsl joined_limits：连接以后分组、排序、取几行；按没分组的列排要写聚合：min / max（PostgreSQL 不收没聚合的列） | `` SELECT DISTINCT t.`id` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` = … `` |
 | QueryTest20.java#testFullSingleTable | 需要转化 | 待核对 |  | `` SELECT t1.`value1` AS `value1`,t1.`value2` AS `value2`,t1.`value3` AS `value3` F… `` |
 | QueryTest20.java#testGroupJoin1 | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`,t3.`id_count` AS `value2` FROM `t_blog` t LEFT JOIN (S… `` |
 | QueryTest20.java#testGroup | 需要转化 | 待核对 |  | `` SELECT t.`title` AS `value1`,COUNT(*) AS `value2`,MAX(t.`create_time`) AS `value… `` |
@@ -813,7 +813,7 @@
 | QueryTest18.java#test17 | 可移植 | 待核对 |  | `` SELECT COUNT(*) FROM (SELECT DISTINCT t.`id`,t.`stars`,t.`title`,t.`create_time`… `` |
 | QueryTest18.java#textDistinct2 | 可移植 | 待核对 |  | `` SELECT DISTINCT COUNT(*) FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.`deleted` … `` |
 | QueryTest18.java#testSubCountPage1 | 需要转化 | 待核对 |  | `` SELECT COUNT(*) FROM `easy-query-test`.`t_sys_user` WHERE `phone` <> ? `` |
-| QueryTest2.java#query12x | 可移植 | 待核对 |  |  |
+| QueryTest2.java#query12x | 可移植 | 已核对 | tests/java_query_test.bsl joined_limits：连接以后分组、排序、取几行 |  |
 | QueryTest21.java#searchCountPageTest | 可移植 | 待核对 |  | `` SELECT COUNT(*) FROM `t_topic` WHERE `title` LIKE ? `` |
 | QueryTest23.java#testPageDistinct | 可移植 | 待核对 |  | `` SELECT COUNT(*) FROM (SELECT DISTINCT t.`code` AS `value1`,t1.`name` AS `value2`… `` |
 | QueryTest23.java#testPageDistinct3 | 可移植 | 待核对 |  | `` SELECT COUNT(DISTINCT t1.`name`) FROM `doc_bank_card` t LEFT JOIN `doc_user` t1 … `` |
@@ -879,7 +879,7 @@
 | QueryTest2.java#query124 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t LEFT JOIN `t_… `` |
 | QueryTest2.java#query124_1 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t LEFT JOIN `t_… `` |
 | QueryTest2.java#query125 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 | `` SELECT t.`id`,t1.`title`,t2.`star` FROM `t_topic` t LEFT JOIN `t_blog` t1 ON t1.… `` |
-| QueryTest2.java#query126 | 可移植 | 待核对 |  |  |
+| QueryTest2.java#query126 | 可移植 | 已核对 | tests/java_query_test.bsl joined_limits：连接以后分组、排序、取几行 |  |
 | QueryTest2.java#query113 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
 | QueryTest2.java#query121 | 可移植 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t LEFT JOIN `t_… `` |
 | QueryTest20.java#testJoinMultiOn | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t LEFT JOIN `t_… `` |
@@ -1384,16 +1384,16 @@
 | QueryTest18.java#rangeTest3 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest19.java#testMyFilter | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `title` LIKE ? `` |
 | QueryTest19.java#test1 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t WH… `` |
-| QueryTest2.java#queryTest17 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#queryTest18 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#queryTest18_1 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#queryTest18_2 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#queryTest19 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#queryTest20 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest2.java#dynamicSort | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`title`,t.`content` FROM `t_blog` t WHERE t.`deleted` = ? ORDER … `` |
-| QueryTest2.java#dynamicSort2 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`title`,t.`content` FROM `t_blog` t WHERE t.`deleted` = ? ORDER … `` |
-| QueryTest2.java#dynamicSort3 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`title`,t.`content` FROM `t_blog` t INNER JOIN `t_topic` t1 ON t… `` |
-| QueryTest2.java#dynamicSort4 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`title`,t.`content` FROM `t_blog` t INNER JOIN `t_topic` t1 ON t… `` |
+| QueryTest2.java#queryTest17 | 需要转化 | 已核对 | tests/java_query_test.bsl by_request：按请求对象筛选；条件写成 f.x == null or …，没填的运行时折掉；比查到几行，不比 SQL 文本 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#queryTest18 | 需要转化 | 已核对 | tests/java_query_test.bsl by_request：按请求对象筛选；条件写成 f.x == null or …，没填的运行时折掉；比查到几行，不比 SQL 文本 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#queryTest18_1 | 需要转化 | 已核对 | tests/java_query_test.bsl by_request：按请求对象筛选；条件写成 f.x == null or …，没填的运行时折掉；比查到几行，不比 SQL 文本 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#queryTest18_2 | 需要转化 | 已核对 | tests/java_query_test.bsl by_request：按请求对象筛选；条件写成 f.x == null or …，没填的运行时折掉；比查到几行，不比 SQL 文本 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#queryTest19 | 需要转化 | 已核对 | tests/java_query_test.bsl by_request：按请求对象筛选；整个不要条件就是空的请求 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#queryTest20 | 需要转化 | 已核对 | tests/java_query_test.bsl by_request：按请求对象筛选；条件写成 f.x == null or …，没填的运行时折掉；比查到几行，不比 SQL 文本 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest2.java#dynamicSort | 需要转化 | 已核对 | tests/java_query_test.bsl by_sort：按请求里的列名排序；table(req)：只认结果里有的列，别的报 unknown_column | `` SELECT t.`id`,t.`title`,t.`content` FROM `t_blog` t WHERE t.`deleted` = ? ORDER … `` |
+| QueryTest2.java#dynamicSort2 | 需要转化 | 已核对 | tests/java_query_test.bsl by_sort：按请求里的列名排序；table(req)：只认结果里有的列，别的报 unknown_column | `` SELECT t.`id`,t.`title`,t.`content` FROM `t_blog` t WHERE t.`deleted` = ? ORDER … `` |
+| QueryTest2.java#dynamicSort3 | 需要转化 | 已核对 | tests/java_query_test.bsl by_sort：按请求里的列名排序；table(req)：只认结果里有的列，别的报 unknown_column | `` SELECT t.`id`,t.`title`,t.`content` FROM `t_blog` t INNER JOIN `t_topic` t1 ON t… `` |
+| QueryTest2.java#dynamicSort4 | 需要转化 | 已核对 | tests/java_query_test.bsl by_sort：按请求里的列名排序；table(req)：只认结果里有的列，别的报 unknown_column | `` SELECT t.`id`,t.`title`,t.`content` FROM `t_blog` t INNER JOIN `t_topic` t1 ON t… `` |
 | QueryTest21.java#testOrderBy2 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`uid`,t.`code`,t.`type`,t.`bank_id` FROM `doc_bank_card` t LEFT … `` |
 | QueryTest24.java#testContains2 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest24.java#testContains3 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
@@ -1425,22 +1425,22 @@
 | QueryTest4.java#joinTest5 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
 | QueryTest4.java#joinTest6 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
 | QueryTest4.java#joinTest7 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
-| QueryTest5.java#joinTest1 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
-| QueryTest5.java#joinTest1_1 | 需要转化 | 待核对 |  | `` SELECT SUM(t.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`id… `` |
-| QueryTest5.java#joinTest1_2 | 需要转化 | 待核对 |  | `` SELECT SUM(t.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`id… `` |
-| QueryTest5.java#joinTest1_3 | 需要转化 | 待核对 |  | `` SELECT AVG(t.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`id… `` |
-| QueryTest5.java#joinTest1_4 | 需要转化 | 待核对 |  | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
-| QueryTest5.java#joinTest1_5 | 需要转化 | 待核对 |  | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
-| QueryTest5.java#joinTest1_6 | 需要转化 | 待核对 |  | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
-| QueryTest5.java#joinTest1_7 | 需要转化 | 待核对 |  | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
-| QueryTest5.java#joinTest1_8 | 需要转化 | 待核对 |  | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
-| QueryTest5.java#joinTest1_9 | 需要转化 | 待核对 |  | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
-| QueryTest5.java#joinTest2 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
-| QueryTest5.java#joinTest3 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
-| QueryTest5.java#joinTest4 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
-| QueryTest5.java#joinTest5 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
-| QueryTest5.java#joinTest6 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
-| QueryTest5.java#joinTest7 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
+| QueryTest5.java#joinTest1 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；四到十张表是同一条路（连接的源是一个元组），用十张的核对结果；没给值的条件不写 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
+| QueryTest5.java#joinTest1_1 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；表不在时报数据库的错；聚合的值在存在的表上比；默认值写 ?? | `` SELECT SUM(t.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`id… `` |
+| QueryTest5.java#joinTest1_2 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；表不在时报数据库的错；聚合的值在存在的表上比；默认值写 ?? | `` SELECT SUM(t.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`id… `` |
+| QueryTest5.java#joinTest1_3 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；表不在时报数据库的错；聚合的值在存在的表上比；默认值写 ?? | `` SELECT AVG(t.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`id… `` |
+| QueryTest5.java#joinTest1_4 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；表不在时报数据库的错；聚合的值在存在的表上比；默认值写 ?? | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
+| QueryTest5.java#joinTest1_5 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；表不在时报数据库的错；聚合的值在存在的表上比；默认值写 ?? | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
+| QueryTest5.java#joinTest1_6 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；表不在时报数据库的错；聚合的值在存在的表上比；默认值写 ?? | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
+| QueryTest5.java#joinTest1_7 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；表不在时报数据库的错；聚合的值在存在的表上比；默认值写 ?? | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
+| QueryTest5.java#joinTest1_8 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；表不在时报数据库的错；聚合的值在存在的表上比；默认值写 ?? | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
+| QueryTest5.java#joinTest1_9 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；表不在时报数据库的错；聚合的值在存在的表上比；默认值写 ?? | `` SELECT AVG(t2.`stars`) FROM `t_topic` t LEFT JOIN `t_topic` t1 ON t.`id` = t1.`i… `` |
+| QueryTest5.java#joinTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；四到十张表是同一条路（连接的源是一个元组），用十张的核对结果；没给值的条件不写 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
+| QueryTest5.java#joinTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；四到十张表是同一条路（连接的源是一个元组），用十张的核对结果；没给值的条件不写 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
+| QueryTest5.java#joinTest4 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；四到十张表是同一条路（连接的源是一个元组），用十张的核对结果；没给值的条件不写 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
+| QueryTest5.java#joinTest5 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；四到十张表是同一条路（连接的源是一个元组），用十张的核对结果；没给值的条件不写 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
+| QueryTest5.java#joinTest6 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；四到十张表是同一条路（连接的源是一个元组），用十张的核对结果；没给值的条件不写 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
+| QueryTest5.java#joinTest7 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接；四到十张表是同一条路（连接的源是一个元组），用十张的核对结果；没给值的条件不写 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
 | QueryTestRelationTest.java#test1_1 | 需要转化 | 待核对 |  | `` SELECT (CASE WHEN t1.`name` LIKE ? THEN ? ELSE ? END) AS `value1` FROM `my_com_u… `` |
 | QueryTestRelationTest.java#test2 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`com_id`,t.`user_id`,t.`gw` FROM `my_com_user` t `` |
 | QueryTestRelationTest.java#relationTest0 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`com_id`,t.`user_id`,t.`gw` FROM `my_com_user` t WHERE EXISTS(SE… `` |
@@ -1889,7 +1889,7 @@
 | QueryTest4.java#testSQLFunc2_1 | 需要转化 | 待核对 |  | `` SELECT IFNULL(t.`id`,t.`title`,?) FROM `t_topic` t WHERE t.`id` = ? `` |
 | QueryTest4.java#testSQLFunc12 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE IFNULL(`id`,?) = … `` |
 | QueryTest5.java#groupTest5_2 | 需要转化 | 待核对 |  |  |
-| QueryTest5.java#joinTestx | 需要转化 | 待核对 |  | `` SELECT COUNT(t2.`id`) FROM (SELECT DISTINCT IFNULL(t1.`id`,?) AS `id`,SUM(t1.`sc… `` |
+| QueryTest5.java#joinTestx | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接 | `` SELECT COUNT(t2.`id`) FROM (SELECT DISTINCT IFNULL(t1.`id`,?) AS `id`,SUM(t1.`sc… `` |
 | QueryTest9.java#testQuery6 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `star`,MAX(t.`id`) AS `title` FROM `t_blog` t WHE… `` |
 | mysql8/ManyJoinTest.java#testElement5 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t LEFT JOIN (SELECT t1.… `` |
 | mysql8/ManyJoinTest.java#testElement6 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t LEFT JOIN (SELECT t1.… `` |
@@ -2594,7 +2594,7 @@
 | QueryTest27.java#testAAA45 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`create_time`,t.`username`,t.`phone`,t.`id_card`,t.`address` FRO… `` |
 | QueryTest28.java#testQueryMap2 | 可移植 | 待核对 |  | `` SELECT `id` FROM `t_topic` WHERE `id` = ? `` |
 | QueryTest4.java#queryFirstSingle | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
-| QueryTest5.java#joinTestx1 | 可移植 | 待核对 |  | `` SELECT t.`title`,t.`content`,t.`url`,t.`star`,t.`publish_time`,t.`score`,t.`stat… `` |
+| QueryTest5.java#joinTestx1 | 可移植 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接 | `` SELECT t.`title`,t.`content`,t.`url`,t.`star`,t.`publish_time`,t.`score`,t.`stat… `` |
 | UpdateTest.java#updateTest26 | 需要转化 | 待核对 |  | `` SELECT `id`,`username`,AES_DECRYPT(from_base64(`phone`),?) AS `phone`,`id_card`,… `` |
 | UpdateTest.java#updateTest26_1 | 需要转化 | 待核对 |  | `` SELECT `id`,`username`,AES_DECRYPT(from_base64(`phone`),?) AS `phone`,`id_card`,… `` |
 | UpdateTest.java#mapUpdateTest1 | 需要转化 | 待核对 |  | `` UPDATE `aaa` SET `name` = ? WHERE `id` = ? `` |

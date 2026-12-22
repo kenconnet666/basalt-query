@@ -775,6 +775,160 @@ fn updates(db: *const $S, a: mem.Allocator) !void {
     try #expect(try db.from(Blog).where(|b| => b.id == "21").set(.{ .status = 9 as i32 }) == 0);
 }
 
+// 请求对象（Java 的 BlogQueryRequest）：没填的不限。条件写在一处，哪里要都能用
+const BlogForm = struct {
+    title: ?[]const u8 = null,
+    either: ?[]const u8 = null, // 标题或内容里有（Java 的 MULTI_OR）
+    exact: ?[]const u8 = null, // 主键或内容正好是
+    url: ?[]const u8 = null,
+    star: ?i32 = null,
+    from: ?DateTime = null, // [from, to]
+    to: ?DateTime = null,
+    after: ?DateTime = null, // (after, before)
+    before: ?DateTime = null,
+    least_score: ?d128 = null,
+    most_status: ?i32 = null,
+    over: ?d128 = null,
+    not_top: ?bool = null,
+    status: []const i32 = &.{},
+    not_status: []const i32 = &.{}
+};
+
+fn by_form(db: *const $S, f: BlogForm) !i64 {
+    return db.from(Blog)
+        .where(|b| => (f.title == null or b.title.contains(f.title.!))
+            and (f.either == null or b.title.contains(f.either.!) or b.content.contains(f.either.!))
+            and (f.exact == null or b.id == f.exact.! or b.content == f.exact.!)
+            and (f.url == null or b.url.contains(f.url.!))
+            and (f.star == null or b.star == f.star.!))
+        .where(|b| => (f.from == null or b.create_time >= f.from.!)
+            and (f.to == null or b.create_time <= f.to.!)
+            and (f.after == null or b.create_time > f.after.!)
+            and (f.before == null or b.create_time < f.before.!))
+        .where(|b| => (f.least_score == null or b.score >= f.least_score.!)
+            and (f.most_status == null or b.status <= f.most_status.!)
+            and (f.over == null or b.order > f.over.!)
+            and (f.not_top == null or b.is_top != f.not_top.!)
+            and (f.status.len == 0 or b.status in f.status)
+            and (f.not_status.len == 0 or !(b.status in f.not_status)))
+        .count();
+}
+
+// QueryTest2 的 queryTest17 … queryTest20：按请求对象筛选，每样单独填、再一起填
+fn by_request(db: *const $S) !void {
+    try #expect(try by_form(db, .{}) == 100); // queryTest19：都不填就是不限
+    try #expect(try by_form(db, .{ .title = "title1" }) == 11 and try by_form(db, .{ .url = "com/9" }) == 11);
+    try #expect(try by_form(db, .{ .either = "content5" }) == 11 and try by_form(db, .{ .either = "title5" }) == 11);
+    try #expect(try by_form(db, .{ .exact = "7" }) == 1 and try by_form(db, .{ .exact = "content7" }) == 1);
+    try #expect(try by_form(db, .{ .star = 5 }) == 1);
+    const day = plus_days;
+    try #expect(try by_form(db, .{ .from = day(10), .to = day(12) }) == 3
+        and try by_form(db, .{ .after = day(10), .before = day(12) }) == 1
+        and try by_form(db, .{ .after = day(10), .to = day(12) }) == 2
+        and try by_form(db, .{ .from = day(10), .before = day(12) }) == 2);
+    try #expect(try by_form(db, .{ .least_score = 1.2 }) == 100 and try by_form(db, .{ .least_score = 1.3 }) == 0);
+    try #expect(try by_form(db, .{ .most_status = 0 }) == 34 and try by_form(db, .{ .over = 60 }) == 49);
+    try #expect(try by_form(db, .{ .not_top = true }) == 50);
+    try #expect(try by_form(db, .{ .status = &.{1} }) == 66
+        and try by_form(db, .{ .not_status = &.{ 1, 3 } }) == 34
+        and try by_form(db, .{ .status = &.{ 0, 1 }, .not_status = &.{0} }) == 66);
+    try #expect(try by_form(db, .{
+        .title = "title", .either = "5", .url = "blog", .from = day(50), .to = day(59), .least_score = 1,
+        .most_status = 1,
+        .over = 60, .not_top = false, .status = &.{1}, .not_status = &.{2}
+    }) == 3); // 50～59 里偶数、不是 3 的倍数、大于 50 的：52、56、58
+}
+
+// QueryTest2 的 dynamicSort … dynamicSort4：按请求里的列名排序，列名没给就不排；只认结果里有的列
+fn by_sort(db: *const $S, a: mem.Allocator) !void {
+    const blogs = db.from(Blog).select(|b| => .{ .id = b.id, .title = b.title, .star = b.star, .status = b.status });
+    const top = |pairs: []const [2][]const u8| => query.parse_table_request(a, pairs);
+    const up = try blogs.table(try top(&.{ .{ "sort", "title" }, .{ "pageSize", "3" } }));
+    try #expect(up.total == 100 and up.rows[0].id == "0" and up.rows[1].id == "1" and up.rows[2].id == "10");
+    const down = try blogs.table(try top(&.{ .{ "sort", "-title" }, .{ "pageSize", "2" } }));
+    try #expect(down.rows[0].id == "99" and down.rows[1].id == "98");
+    try #expect((try blogs.table(try top(&.{}))).rows.len == 10);
+    const two = try blogs.table(try top(&.{ .{ "sort", "status,-star" }, .{ "pageSize", "3" } }));
+    try #expect(two.rows[0].star == 99 and two.rows[1].star == 96 and two.rows[2].star == 93);
+    // 连进来的表的列也能排
+    const both = db.from(Blog)
+        .join(db.from(Topic), |b, t| => b.id == t.id)
+        .select(|b, t| => .{ .id = b.id, .is_top = b.is_top, .created = t.create_time });
+    const joined_rows = try both.table(try top(&.{ .{ "sort", "is_top,-created" }, .{ "pageSize", "2" } }));
+    try #expect(joined_rows.rows[0].id == "99" and joined_rows.rows[1].id == "97" and joined_rows.total == 100);
+    if (blogs.table(try top(&.{.{ "sort", "url" }}))) |_| try #expect(false)
+    else |e| try #expect(e == error.unknown_column);
+}
+
+// QueryTest2 的 query123、query123x、query126、query12x、queryMultiFrom1
+fn joined_limits(db: *const $S) !void {
+    const three = [_][]const u8{ "3", "2", "5" };
+    const rows = db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .join(db.from(Blog), |t, b, c| => t.id == c.id)
+        .select(|t, b, c| => .{ .id = t.id, .title = b.title, .star = c.star, .stars = t.stars, .order = c.order });
+    const one = rows.where(|r| => r.id == "3");
+    try #expect((try one.skip(1).take(2).to_list()).len == 0 and (try one.take(1).to_list()).len == 1);
+    // 分组以后按别的表的列排：标准 SQL 里那一列要聚合
+    const some = rows.where(|r| => r.id in three[0..]);
+    const sorted = try some.group_by(|r| => r.id)
+        .order_by(|g| => g.min(|r| => r.order))
+        .select(|g| => g.key)
+        .take(10)
+        .to_list();
+    try #expect(sorted.len == 3 and sorted[0] == "2" and sorted[1] == "3" and sorted[2] == "5");
+    const back = try some.group_by(|r| => r.id)
+        .order_by_desc(|g| => g.max(|r| => r.stars))
+        .select(|g| => g.key)
+        .to_list();
+    try #expect(back[0] == "5" and back[2] == "2" and try some.group_by(|r| => r.id).select(|g| => g.key).count() == 3);
+    const page = try db.from(Topic).where(|t| => t.create_time <= plus_days(200)).order_by(|t| => t.stars).page(1, 20);
+    try #expect(page.total == 100 and page.rows.len == 20 and page.rows[19].stars == 119);
+    try #expect(try db.from(Topic).cross_join(db.from(Topic)).where(|x, y| => x.id == "1").count() == 100);
+}
+
+// QueryTest5 的 joinTest1 … joinTest7（十张到四张表自连接，一长串条件，分组、HAVING）、joinTest1_x、joinTestx、groupTest5_2、test1
+fn ten_tables(db: *const $S) !void {
+    const all = db.from(Topic);
+    const kept = all.left_join(all, |a, b| => a.id == b.id)
+        .left_join(all, |a, b, c| => a.id == c.id)
+        .left_join(all, |a, b, c, d| => a.id == d.id)
+        .left_join(all, |a, b, c, d, e| => a.id == e.id)
+        .left_join(all, |a, b, c, d, e, f| => a.id == f.id)
+        .left_join(all, |a, b, c, d, e, f, g| => a.id == g.id)
+        .left_join(all, |a, b, c, d, e, f, g, h| => a.id == h.id)
+        .left_join(all, |a, b, c, d, e, f, g, h, i| => a.id == i.id)
+        .left_join(all, |a, b, c, d, e, f, g, h, i, j| => a.id == j.id)
+        .where(|a, b, c, d, e, f, g, h, i, j| => a.id >= "1" and a.id <= "19" and a.id != "15"
+            and a.id.contains("1") and !a.id.contains("7") and a.id.starts_with("1") and !a.id.ends_with("8")
+            and a.create_time > begin and j.stars < 200)
+        .select(|a, b, c, d, e, f, g, h, i, j| => .{ .id = a.id, .stars = a.stars, .third = c.stars, .last = j.stars });
+    const rows = try kept.group_by(|r| => r.id)
+        .where(|g| => g.count() >= 1) // 分组以后的 where 是 HAVING
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .id = g.key, .n = g.count(), .stars = g.sum(|r| => r.third),
+            .mean = g.avg(|r| => r.last) })
+        .to_list();
+    const want = [_][]const u8{ "1", "10", "11", "12", "13", "14", "16", "19" };
+    try #expect(rows.len == want.len);
+    for r, i in rows, [0..) { try #expect(r.id == want[i] and r.n == 1); }
+    try #expect(rows[0].stars.! == 101 and rows[7].mean.! == 119);
+    try #expect((try kept.select(|r| => r.stars).sum()).! == 896 and (try kept.select(|r| => r.last).avg()).! == 112);
+    // joinTest1_1 …、joinTestx1：表不在，是数据库报的错
+    if (all.join(all.as_table("jt_missing"), |a, b| => a.id == b.id).count()) |_| try #expect(false) else |_| {}
+    // joinTestx：连接、分组、去重以后再数
+    try #expect(try all.join(db.from(Blog), |t, b| => t.id == b.id)
+        .where(|t, b| => b.title != "")
+        .group_by(|t, b| => b.id)
+        .select(|g| => .{ .id = g.key, .score = g.sum(|t, b| => b.score) })
+        .distinct_rows()
+        .count() == 100);
+    // test1：原生 SQL 一个数
+    const One = struct { n: i64 };
+    const n = try db.sql_query("select 1 as n", .{}, One);
+    try #expect(n.len == 1 and n[0].n == 1);
+}
+
 // 一个库上建一次数据、依次跑完（几条测试并行跑会抢同一批表）
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -797,6 +951,10 @@ fn run_all(D: type) !void {
     try many_tables(&db);
     try conditions(&db, a);
     try group_totals(&db);
+    try by_request(&db);
+    try by_sort(&db, a);
+    try joined_limits(&db);
+    try ten_tables(&db);
     try updates(&db, a);
 }
 
