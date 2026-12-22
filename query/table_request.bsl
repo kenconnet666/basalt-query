@@ -458,3 +458,200 @@ fn day_start(s: []const u8, plus: i64, offset_min: i32) !time.DateTime {
     const d = (time.Date.parse(s) catch return error.bad_value).add_days(plus);
     return time.DateTime.from_unix(d.to_days() * 86400 - (offset_min as i64) * 60);
 }
+
+// ---------------------------------------------------------------- 官方 search 扩展的参数约定
+
+/// parse_search_request 的选项
+pub const SearchOptions = struct {
+    fields: ?[]const []const u8 = null, // 能搜的字段（结果里的名字）；严格模式下别的报 unknown_search_field
+    default_sort: []const []const u8 = &.{}, // 没给 sort 时：&.{ "create_time:desc", "id" }
+    strict: bool = true, // 不认识的字段、比较方式报错
+    page_size: u64 = 20,
+};
+
+/// 官方 search 扩展（Bean Searcher 风格）的参数约定 → 列表请求（条件都进条件树）：
+///     user_name=user_&user_name-op=lml        字段与比较方式（op 默认 eq）
+///     user_id=101&user_id=102&user_id-op=in   多个值；也可以写成 user_id-0、user_id-1 …
+///     create_time-1=2026-01-01&create_time-2=2026-02-01&create_time-op=roc   区间的两端
+///     delete_time=true&delete_time-op=inn     是否非空
+///     sort=create_time:desc&sort=id:ascend    排序；current=2&pageSize=20 分页
+/// 比较方式：eq ne gt ge lt le、in ni、lk nl（包含 / 不包含）、lml nlml（开头是 / 不是）、lmr nlmr（结尾是 / 不是）、
+/// rc ro roc rco（闭、开、左开右闭、左闭右开区间）与 nrc nro nroc nrco（不在区间里）、inn（true 非空 / false 为空）
+pub fn parse_search_request(a: mem.Allocator, pairs: []const [2][]const u8, opts: SearchOptions) !TableRequest {
+    var req = TableRequest{ .page_size = opts.page_size };
+    var sorts = List(Sort).init(a);
+    var fields = List(SearchField).init(a);
+    defer fields.deinit(); // 条件树另外拷出来了
+    for p in pairs {
+        const k = p[0];
+        const v = p[1];
+        if (k == "current" or k == "page") {
+            req.page = positive(v) ?? return error.bad_page;
+        } else if (k == "pageSize" or k == "page_size") {
+            req.page_size = positive(v) ?? return error.bad_page_size;
+            if (req.page_size > max_page_size) return error.page_size_too_large;
+        } else if (k == "sort") {
+            try push_sorts(&sorts, v);
+        } else {
+            // name、name-op、name-0 / name-1 …
+            var name = k;
+            var suffix: []const u8 = "";
+            if (k.last_index_of("-")) |i| {
+                const tail = k[i + 1 ..];
+                if (tail == "op" or (tail.len > 0 and all_digits(tail))) {
+                    name = k[0..i];
+                    suffix = tail;
+                }
+            }
+            if (opts.strict and opts.fields != null and !contains_name(opts.fields.!, name)) return error.unknown_search_field;
+            const fi = find_field(&fields, name);
+            if (suffix == "op") {
+                fields.items[fi].op = v;
+            } else {
+                const at: i64 = if (suffix.len == 0) -1 else (fmt.parse_int(i64, suffix, 10) catch return error.bad_value);
+                fields.items[fi].values.push(.{ .at, .text = v });
+            }
+        }
+    }
+    if (sorts.items.len == 0) {
+        for s in opts.default_sort { try push_sorts(&sorts, s); }
+    }
+    req.sorts = sorts.to_owned_slice();
+    var leaves = List(Cond).init(a);
+    for *f in fields.items {
+        if (try search_leaf(a, f, opts.strict)) |c| leaves.push(c);
+    }
+    if (leaves.items.len > 0) req.cond = .{ .all = leaves.to_owned_slice() };
+    return req;
+}
+
+const SearchValue = struct { at: i64, text: []const u8 };
+const SearchField = struct { name: []const u8, op: []const u8 = "eq", values: List(SearchValue) };
+
+fn find_field(fields: *List(SearchField), name: []const u8) usize {
+    for f, i in fields.items, [0..) {
+        if (f.name == name) return i;
+    }
+    fields.push(.{ .name = name, .values = List(SearchValue).init(fields.a) });
+    return fields.items.len - 1;
+}
+
+fn all_digits(s: []const u8) bool {
+    for c in s {
+        if (c < '0' or c > '9') return false;
+    }
+    return true;
+}
+
+fn contains_name(xs: []const []const u8, x: []const u8) bool {
+    for n in xs {
+        if (n == x) return true;
+    }
+    return false;
+}
+
+// "a:desc,b" 这样的排序项（asc / desc / ascend / descend，别的报 bad_sort）
+fn push_sorts(out: *List(Sort), text: []const u8) !void {
+    var it = text.split(",");
+    while (it.next()) |raw| {
+        const part = raw.trim();
+        if (part.len == 0) continue;
+        const colon = part.index_of(":");
+        const key = if (colon) |i| part[0..i] else part;
+        const dir = if (colon) |i| part[i + 1 ..] else "asc";
+        const desc = dir == "desc" or dir == "descend" or dir == "DESC";
+        if (!desc and dir != "asc" and dir != "ascend" and dir != "ASC") return error.bad_sort;
+        out.push(.{ .key = key, .desc = desc });
+    }
+}
+
+// 一个字段的比较：值按序号排（name 的值在前、name-0、name-1 …），区间的两端是序号 1、2（没有就是 name 的两个值）
+fn search_leaf(a: mem.Allocator, f: *SearchField, strict: bool) !?Cond {
+    const vs = f.values.items;
+    // 按序号排（插入排序：值很少）
+    var i: usize = 1;
+    while (i < vs.len) {
+        var j = i;
+        while (j > 0 and vs[j - 1].at > vs[j].at) {
+            const t = vs[j - 1];
+            vs[j - 1] = vs[j];
+            vs[j] = t;
+            j -= 1;
+        }
+        i += 1;
+    }
+    var first: ?[]const u8 = null;
+    for v in vs {
+        if (v.text.len != 0) {
+            first = v.text;
+            break;
+        }
+    }
+    const op = f.op;
+    if (op == "eq") return simple(f.name, .eq, first);
+    if (op == "ne") return simple(f.name, .ne, first);
+    if (op == "gt") return simple(f.name, .gt, first);
+    if (op == "ge") return simple(f.name, .gte, first);
+    if (op == "lt") return simple(f.name, .lt, first);
+    if (op == "le") return simple(f.name, .lte, first);
+    if (op == "lk") return simple(f.name, .contains, first);
+    if (op == "nl") return simple(f.name, .not_contains, first);
+    if (op == "lml") return simple(f.name, .starts_with, first);
+    if (op == "nlml") return negated(a, simple(f.name, .starts_with, first));
+    if (op == "lmr") return simple(f.name, .ends_with, first);
+    if (op == "nlmr") return negated(a, simple(f.name, .ends_with, first));
+    if (op == "in" or op == "ni") {
+        var list = List(json.Value).init(a);
+        for v in vs {
+            if (v.text.len != 0) list.push(.{ .string = v.text });
+        }
+        if (list.items.len == 0) return null;
+        return .{ .leaf = .{ .field = f.name, .op = if (op == "in") .one_of else .not_in, .value = .{ .array = list.to_owned_slice() } } };
+    }
+    if (op == "rc" or op == "ro" or op == "roc" or op == "rco") return range_leaf(a, f.name, op, vs);
+    if (op == "nrc" or op == "nro" or op == "nroc" or op == "nrco") return negated(a, range_leaf(a, f.name, op[1..], vs));
+    if (op == "inn") {
+        const x = first ?? return null;
+        return .{ .leaf = .{ .field = f.name, .op = if (x == "true" or x == "1") .not_null else .is_null } };
+    }
+    if (strict) return error.unknown_search_op;
+    return null;
+}
+
+// 一个值的比较：没有值（都是空的）给 null，这个字段不加条件
+fn simple(field: []const u8, o: Op, val: ?[]const u8) ?Cond {
+    const x = val ?? return null;
+    return .{ .leaf = .{ .field = field, .op = o, .value = .{ .string = x } } };
+}
+
+fn negated(a: mem.Allocator, c: ?Cond) ?Cond {
+    const x = c ?? return null;
+    const p = mem.create(a, Cond);
+    p.* = x;
+    return .{ .negate = p };
+}
+
+// 区间：rc 闭、ro 开、roc 左开右闭、rco 左闭右开；两端是 name-1 / name-2，或者 name 的两个值；空的一端不限
+fn range_leaf(a: mem.Allocator, field: []const u8, code: []const u8, vs: []const SearchValue) ?Cond {
+    const lo_in = code == "rc" or code == "rco";
+    const hi_in = code == "rc" or code == "roc";
+    var lo: ?[]const u8 = null;
+    var hi: ?[]const u8 = null;
+    var plain = List([]const u8).init(a);
+    defer plain.deinit();
+    for v in vs {
+        if (v.at == 1) lo = v.text else if (v.at == 2) hi = v.text else if (v.at == -1) plain.push(v.text);
+    }
+    if (lo == null and plain.items.len > 0) lo = plain.items[0];
+    if (hi == null and plain.items.len > 1) hi = plain.items[1];
+    var items = List(Cond).init(a);
+    if (lo) |x| {
+        if (x.len != 0) items.push(.{ .leaf = .{ .field = field, .op = if (lo_in) .gte else .gt, .value = .{ .string = x } } });
+    }
+    if (hi) |x| {
+        if (x.len != 0) items.push(.{ .leaf = .{ .field = field, .op = if (hi_in) .lte else .lt, .value = .{ .string = x } } });
+    }
+    if (items.items.len == 0) return null;
+    if (items.items.len == 1) return items.items[0];
+    return .{ .all = items.to_owned_slice() };
+}

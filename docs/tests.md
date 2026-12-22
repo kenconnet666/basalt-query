@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 111 |
+| 待移植 | 108 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 20 |
-| 已移植 | 186 |
+| 已移植 | 189 |
 
 ## 按区域
 
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 5 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 70 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 27 |  |
+| 核心 | 已移植 | 73 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 24 |  |
 | 租户 | 已移植 | 5 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 1 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -750,9 +750,9 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| search: official parameter convention / 比较方式：eq ne gt ge lt le、lk nl、lml nlml、lmr nlmr、in ni | 待移植 |  |  |
-| search: official parameter convention / 区间：rc ro roc rco 与 nrc …；两端用 -1 / -2，缺一端不限 | 待移植 |  |  |
-| search: official parameter convention / inn、排序、分页、默认排序；严格模式拒绝不认识的字段与比较方式 | 待移植 |  |  |
+| search: official parameter convention / 比较方式：eq ne gt ge lt le、lk nl、lml nlml、lmr nlmr、in ni | 已移植 | sqlite/schema_test.bsl search 的参数约定 | query.parse_search_request(a, 键值对, .{ .fields = … })，条件都进条件树，交给 table() |
+| search: official parameter convention / 区间：rc ro roc rco 与 nrc …；两端用 -1 / -2，缺一端不限 | 已移植 | sqlite/schema_test.bsl search 的参数约定 |  |
+| search: official parameter convention / inn、排序、分页、默认排序；严格模式拒绝不认识的字段与比较方式 | 已移植 | sqlite/schema_test.bsl search 的参数约定 | error.unknown_search_field / unknown_search_op；.strict = false 时跳过 |
 
 ### `packages/test/test/sharding.test.ts`（分库分表）
 

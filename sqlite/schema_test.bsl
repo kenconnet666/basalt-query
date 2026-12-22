@@ -956,3 +956,57 @@ test "列表请求的区间：日期时间列上只写了日期按整天算，�
     la.day_offset_minutes = -480; // 洛杉矶（UTC-8）那时还是 1 月 1 日晚上
     try #expect((try evs.table(la)).total == 1);
 }
+
+fn search_ids(db: $D, a: mem.Allocator, pairs: []const [2][]const u8) ![]i64 {
+    const all = mem.alloc(a, [2][]const u8, pairs.len + 1);
+    all[0] = .{ "sort", "id:asc" };
+    for p, i in pairs, [0..) { all[i + 1] = p; }
+    const req = try query.parse_search_request(a, all, .{ .fields = &.{ "id", "title", "user_id", "author" } });
+    const page = try db.from(Post).select(|p| => .{ .id = p.id, .title = p.title, .user_id = p.user_id, .author = p.author.name }).table(req);
+    const out = mem.alloc(a, i64, page.rows.len);
+    for r, i in page.rows, [0..) { out[i] = r.id; }
+    return out;
+}
+
+fn ids_are(got: []const i64, want: []const i64) bool {
+    if (got.len != want.len) return false;
+    for g, i in got, [0..) {
+        if (g != want[i]) return false;
+    }
+    return true;
+}
+
+test "search 的参数约定（对照官方 search 扩展）：eq ne gt ge lt le、lk nl、lml nlml、lmr nlmr、in ni、区间、inn、严格模式" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db); // 帖子：1 a1（ada）、2 a2（ada）、3 b1（bob）
+    try #expect(ids_are(try search_ids(db, a, &.{.{ "author", "bob" }}), &.{3}));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "author", "bob" }, .{ "author-op", "ne" } }), &.{ 1, 2 }));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "id", "1" }, .{ "id-op", "gt" } }), &.{ 2, 3 }));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "id", "2" }, .{ "id-op", "le" } }), &.{ 1, 2 }));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "title", "a" }, .{ "title-op", "lk" } }), &.{ 1, 2 }));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "title", "a" }, .{ "title-op", "nl" } }), &.{3}));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "title", "b" }, .{ "title-op", "lml" } }), &.{3}));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "title", "b" }, .{ "title-op", "nlml" } }), &.{ 1, 2 }));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "title", "2" }, .{ "title-op", "lmr" } }), &.{2}));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "id", "1" }, .{ "id", "3" }, .{ "id-op", "in" } }), &.{ 1, 3 }));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "id", "1" }, .{ "id-1", "3" }, .{ "id-op", "ni" } }), &.{2}));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "id-1", "1" }, .{ "id-2", "3" }, .{ "id-op", "rc" } }), &.{ 1, 2, 3 }));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "id-1", "1" }, .{ "id-2", "3" }, .{ "id-op", "ro" } }), &.{2}));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "id-1", "1" }, .{ "id-2", "3" }, .{ "id-op", "roc" } }), &.{ 2, 3 }));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "id-1", "1" }, .{ "id-2", "3" }, .{ "id-op", "rco" } }), &.{ 1, 2 }));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "id-1", "1" }, .{ "id-2", "2" }, .{ "id-op", "nrc" } }), &.{3}));
+    try #expect(ids_are(try search_ids(db, a, &.{ .{ "id-1", "2" }, .{ "id-op", "rc" } }), &.{ 2, 3 })); // 缺一端不限
+    const users = db.from(User).select(|u| => .{ .name = u.name, .company_id = u.company_id });
+    const no_co = try users.table(try query.parse_search_request(a, &.{ .{ "company_id", "false" }, .{ "company_id-op", "inn" } }, .{}));
+    try #expect(no_co.rows.len == 1 and no_co.rows[0].name == "bob");
+    const paged = try users.table(try query.parse_search_request(a, &.{ .{ "current", "2" }, .{ "pageSize", "1" } }, .{ .default_sort = &.{"name:desc"} }));
+    try #expect(paged.rows.len == 1 and paged.rows[0].name == "ada" and paged.total == 2);
+    if (query.parse_search_request(a, &.{.{ "secret", "1" }}, .{ .fields = &.{"id"} })) |_| try #expect(false) else |e| try #expect(e == error.unknown_search_field);
+    if (query.parse_search_request(a, &.{ .{ "id", "1" }, .{ "id-op", "zz" } }, .{})) |_| try #expect(false) else |e| try #expect(e == error.unknown_search_op);
+    try #expect((try query.parse_search_request(a, &.{ .{ "id", "1" }, .{ "id-op", "zz" } }, .{ .strict = false })).cond == null);
+}
