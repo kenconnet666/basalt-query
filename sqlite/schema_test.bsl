@@ -34,7 +34,7 @@ pub const UserRole = query.Entity(query.table("sc_user_roles").fields(.{
     .role_id = col.bigint().pk(),
 }));
 
-pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept, KStaff, KBadge }, .{
+pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept, KStaff, KBadge, MNum }, .{
     .Company = .{
         .users = query.many(User, .{ .to = .company_id }),
         .posts = query.path(Post, query.via(.users, .posts)), // 直达：公司的人写的帖子
@@ -755,4 +755,25 @@ test "可空的导航、关系上的聚合（带条件的 count）、嵌套的�
     const full = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .user = u, .company = u.company, .posts = u.posts.order_by(|p| => p.id).select(|p| => p) }).to_list();
     try #expect(full[0].user.name == "ada" and full[0].company.!.name == "acme" and full[0].posts.items.len == 2 and full[0].posts.items[1].title == "a2");
     try #expect(full[1].company == null and full[1].posts.items.len == 1);
+}
+
+pub const MNum = query.Entity(query.table("sc_mnums").fields(.{ .id = col.bigint().pk(), .x = col.float() }));
+
+fn near(a: f64, b: f64) bool {
+    return (a - b).abs() < 1e-9;
+}
+
+test "数学函数（对照 math functions）：查询里的 #sqrt / #floor / #ceil / #round / #trunc / #pow / #log / #log2 / #log10 / #exp / #atan2 是同名的 SQL 函数" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try db.create_table(MNum);
+    _ = try db.insert(MNum).values(&.{.{ .id = 1, .x = 10.5 }}).execute();
+    const r = try db.from(MNum).select(|m| => .{ .sqrt = #sqrt(m.x * 4), .floor = #floor(m.x), .ceil = #ceil(m.x), .round = #round(m.x), .trunc = #trunc(-m.x), .pow = #pow(m.x, 2), .ln = #log(m.x), .log2 = #log2(m.x - 2.5), .log10 = #log10(m.x * 10), .exp = #exp(m.x - m.x), .atan2 = #atan2(m.x, m.x) }).single();
+    try #expect(near(r.sqrt, #sqrt(42.0)) and r.floor == 10 and r.ceil == 11 and r.round == 11 and r.trunc == -10 and near(r.pow, 110.25));
+    try #expect(near(r.ln, #log(10.5)) and near(r.log2, 3) and near(r.log10, #log10(105.0)) and near(r.exp, 1) and near(r.atan2, 0.7853981633974483));
+    try #expect(try db.from(MNum).where(|m| => #floor(m.x) == 10).count() == 1);
 }

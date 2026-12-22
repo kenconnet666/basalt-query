@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 142 |
+| 待移植 | 140 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 157 |
+| 已移植 | 159 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 86 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 88 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 37 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 35 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -336,7 +336,7 @@
 | ${name}: JSON edits / filters by the elements of a JSON array with jsonSome | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / runs string functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / runs math functions | 已移植 | 三个库的 exec_test.bsl abs、least / greatest、% | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: functions and CASE / adds days and months and diffs dates | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: functions and CASE / adds days and months and diffs dates | 已移植 | 三个库的 exec_test.bsl 日期函数 | DateTime / Date 的 add_days / add_months / days_until，接着取 .month 这些 |
 | ${name}: functions and CASE / casts and nullIfs | 已移植 | 三个库的 exec_test.bsl x as 类型（cast_int / cast_float / cast_text / cast_decimal） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / builds CASE WHEN with literal and expression branches | 已移植 | 三个库的 exec_test.bsl 查询里的 if (c) a else b 翻成 CASE | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: functions and CASE / uses CASE inside conditions and aggregates | 已移植 | sqlite/schema_test.bsl 分组的条件聚合 | 查询里的 if (c) a else b 就是 CASE |
@@ -401,7 +401,7 @@
 | ${name}: subqueries, derived tables, unions and CTEs / registers CTEs and joins them with real entities, chaining one on another | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: subqueries, derived tables, unions and CTEs / runs recursive CTEs | 已移植 | 三个库的 exec_test.bsl recursive(…) | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: function library (official func/*) / string functions: pad, trim, compare, notStartsWith, text template | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: function library (official func/*) / math functions | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: function library (official func/*) / math functions | 已移植 | 三个库：数学函数（sqlite/schema_test、pg / mysql 的 exec_test） | 查询里的 #sqrt / #floor / #ceil / #round / #trunc / #pow / #log / #log2 / #log10 / #exp / #atan2 / 三角函数是同名的 SQL 函数；#round 远离 0（PG / MySQL 用 sign·floor(abs + 0.5) 模拟）；SQLite 驱动开了 SQLITE_ENABLE_MATH_FUNCTIONS；sign 没有（basalt 没有这个内建） |
 | ${name}: function library (official func/*) / date functions: parts, format, add, diff, now | 已移植 | 三个库的 exec_test.bsl 日期函数 | std.core.time 的方法照写：add_seconds / minutes / hours / days / months / years、seconds_until、days_until、weekday、day_of_year。还没做：按格式成文字（format）、now() |
 | ${name}: function library (official func/*) / greatest / least ignore NULL | 重写 |  | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
 | ${name}: function library (official func/*) / joining: in groups, on navigations and on group joins | 已移植 | 三个库：g.join_text(|p| => p.title, "|")、u.posts.join_text(…) | GROUP_CONCAT / string_agg；分隔符是字符串字面量。还没做：拼的先后（orderBy）、groupJoin 那一种 |

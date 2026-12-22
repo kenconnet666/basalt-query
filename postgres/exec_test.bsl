@@ -1839,8 +1839,29 @@ test "任意条件的关系（many_on / one_on）：路径左匹配的下级、�
     try #expect(rows[0].up == null and rows[1].up.! == "root" and rows[2].up.! == "dev");
 }
 
+const MfNum = query.Entity(query.table("mf_nums").fields(.{ .id = col.bigint().pk(), .x = col.float() }));
+
+fn mf_near(a: f64, b: f64) bool {
+    return (a - b).abs() < 1e-9;
+}
+
+test "数学函数：#sqrt / #floor / #ceil / #round / #trunc / #pow / #log / #log2 / #log10 / #atan2" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const orm = session(App, a, &conn);
+    orm.drop_table(MfNum) catch {};
+    try orm.create_table(MfNum);
+    _ = try orm.insert(MfNum).values(&.{.{ .id = 1, .x = 10.5 }}).execute();
+    const r = try orm.from(MfNum).select(|m| => .{ .sqrt = #sqrt(m.x * 4), .floor = #floor(m.x), .ceil = #ceil(m.x), .round = #round(m.x), .trunc = #trunc(-m.x), .pow = #pow(m.x, 2), .ln = #log(m.x), .log2 = #log2(m.x - 2.5), .log10 = #log10(m.x * 10), .atan2 = #atan2(m.x, m.x) }).single();
+    try #expect(mf_near(r.sqrt, #sqrt(42.0)) and r.floor == 10 and r.ceil == 11 and r.round == 11 and r.trunc == -10 and mf_near(r.pow, 110.25));
+    try #expect(mf_near(r.ln, #log(10.5)) and mf_near(r.log2, 3) and mf_near(r.log10, #log10(105.0)) and mf_near(r.atan2, 0.7853981633974483));
+}
+
 // 这个文件的实体之间的关系
-pub const App = query.Schema(.{ TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, Kinds, Customer }, .{
+pub const App = query.Schema(.{ MfNum, TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, Kinds, Customer }, .{
     .TpDept = .{ .subs = query.many_on(TpDept, tp_under), .parent = query.one_on(TpDept, tp_parent) },
     .JtUser = .{ .posts = query.many(JtPost, .{ .to = .user_id }) },
     .AuthorN = .{ .posts = query.many(PostN, .{ .to = .author_id }) },

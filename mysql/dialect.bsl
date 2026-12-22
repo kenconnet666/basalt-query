@@ -27,6 +27,23 @@ fn func_name(f: Func) ?[]const u8 {
         .join_text => null, // func_sql 的模板：GROUP_CONCAT / string_agg
         .cast_int, .cast_float, .cast_text, .cast_decimal => null, // func_sql 的模板：CAST(x AS 各家的类型名)
         .substr => "substr", // 从 1 数、按字符
+        .sqrt => "sqrt",
+        .floor => "floor",
+        .ceil => "ceil",
+        .round => "round", // 远离 0（同 #round）
+        .exp => "exp",
+        .ln => "ln",
+        .log10 => "log10",
+        .sin => "sin",
+        .cos => "cos",
+        .tan => "tan",
+        .asin => "asin",
+        .acos => "acos",
+        .atan => "atan",
+        .power => "pow",
+        .atan2 => "atan2",
+        .log2 => "log2",
+        .trunc_num => null, // func_sql：TRUNCATE(x, 0)
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .day_of_year, .weekday, .concat, .same => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour => null, // 日期截断：func_sql 的模板
     };
@@ -57,6 +74,8 @@ pub const mysql_dialect = Dialect{
 
 fn mysql_func_sql(f: Func) ?[]const u8 {
     return switch (f) {
+        .trunc_num => "truncate($1, 0)",
+        .round => "(sign($1) * floor(abs($1) + 0.5))", // 远离 0（同 #round）：近似值的 ROUND 看 C 库（多半是五成双）
         .join_text => "GROUP_CONCAT($1 SEPARATOR $2)",
         .year => "YEAR($1)",
         .month => "MONTH($1)",

@@ -166,5 +166,7 @@
   "packages/test/src/suite.ts::reuses builders without leaking state": {"status": "ported", "ours": "sqlite/schema_test.bsl 复用查询", "note": "没绑会话的查询值（query.Source(E) 上的链）能存、接着写，db.query(…) 再跑；绑了会话的 db.from(…) 链能反复跑出口，接着写链还不行"},
   "packages/test/src/suite.ts::uses a subquery in in(...) and as a scalar": {"status": "ported", "ours": "sqlite/schema_test.bsl 复用查询；exec_test 的标量子查询", "note": "x in db.from(Post).select(…)、!(x in …)、子查询里带条件"},
   "packages/test/src/suite.ts::selects nullable navigations, aggregates and nested objects": {"status": "ported", "ours": "sqlite/schema_test.bsl 可空的导航、嵌套的对象", "note": "select 里套匿名结构体；关系上的 count(|p| => 条件)、max"},
-  "packages/test/src/suite.ts::includes navigations on whole rows": {"status": "ported", "ours": "sqlite/schema_test.bsl 整行带上导航", "note": "没有 include：select 里写 .user = u, .company = u.company（整行的多对一）, .posts = u.posts.order_by(…).select(|p| => p)"}
+  "packages/test/src/suite.ts::includes navigations on whole rows": {"status": "ported", "ours": "sqlite/schema_test.bsl 整行带上导航", "note": "没有 include：select 里写 .user = u, .company = u.company（整行的多对一）, .posts = u.posts.order_by(…).select(|p| => p)"},
+  "packages/test/src/suite.ts::math functions": {"status": "ported", "ours": "三个库：数学函数（sqlite/schema_test、pg / mysql 的 exec_test）", "note": "查询里的 #sqrt / #floor / #ceil / #round / #trunc / #pow / #log / #log2 / #log10 / #exp / #atan2 / 三角函数是同名的 SQL 函数；#round 远离 0（PG / MySQL 用 sign·floor(abs + 0.5) 模拟）；SQLite 驱动开了 SQLITE_ENABLE_MATH_FUNCTIONS；sign 没有（basalt 没有这个内建）"},
+  "packages/test/src/suite.ts::adds days and months and diffs dates": {"status": "ported", "ours": "三个库的 exec_test.bsl 日期函数", "note": "DateTime / Date 的 add_days / add_months / days_until，接着取 .month 这些"}
 }
