@@ -63,7 +63,8 @@ pub fn one_on(T: type, cond: $F) Relation {
 
 /// 多对一（`.from`：我这边的外键，对方默认是主键）或一对一（`.to`：对方指向我的外键）
 pub fn one(T: type, o: $O) Relation {
-    if (comptime #has_field(O, "from")) return .{ .kind = .belongs_to, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .skip_interceptors = skips_of(o) };
+    const req = if (comptime #has_field(O, "required")) o.required else false;
+    if (comptime #has_field(O, "from")) return .{ .kind = .belongs_to, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .skip_interceptors = skips_of(o), .required = req };
     if (comptime #has_field(O, "to")) return .{ .kind = .has_one, .target = T, .to = names_of(o, "to"), .skip_interceptors = skips_of(o) };
     #compile_error("query.one needs .from (my foreign key: many-to-one) or .to (its foreign key to me: one-to-one)");
 }

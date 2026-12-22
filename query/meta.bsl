@@ -29,6 +29,7 @@ pub const RelMeta = struct {
     descending: bool = false,
     path: []const []const u8 = &.{}, // path：沿着这几个关系走到目标
     on: bool = false, // many_on / one_on：只按条件连
+    required: bool = false, // INNER JOIN
 };
 
 pub const Meta = struct {
@@ -376,6 +377,7 @@ fn build_rels(G: type, E: type) [comptime rel_count(G, E)]RelMeta {
                 .descending = r.descending,
                 .path = r.path,
                 .on = r.on,
+                .required = r.required,
             };
         }
     }

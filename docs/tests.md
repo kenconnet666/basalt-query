@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 157 |
+| 待移植 | 155 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 142 |
+| 已移植 | 144 |
 
 ## 按区域
 
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 47 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 51 |  |
+| 核心 | 已移植 | 49 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 49 |  |
 | 租户 | 已移植 | 3 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 3 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -715,8 +715,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: relation options / required：INNER JOIN，没有目标的行被过滤，列的类型不可空 | 待移植 |  |  |
-| sqlite: relation options / 关系上的拦截器开关：已删除的机构也能显示 | 待移植 |  |  |
+| sqlite: relation options / required：INNER JOIN，没有目标的行被过滤，列的类型不可空 | 已移植 | sqlite/schema_test.bsl required 的关系 | query.one(Company, .{ .from = .company_id, .required = true }) |
+| sqlite: relation options / 关系上的拦截器开关：已删除的机构也能显示 | 已移植 | 三个库的 exec_test.bsl 软删除的读侧 | 关系的 .skip = &.{"softDelete"}（旧写法 skip_interceptors） |
 | sqlite: relation options / 关联键是空串、全空白的行不去查子项 | 待移植 |  |  |
 
 ### `packages/test/test/relations.test.ts`（核心）

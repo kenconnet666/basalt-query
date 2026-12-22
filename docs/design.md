@@ -100,6 +100,7 @@ var db = sqlite.session(App, a, &conn);   // 会话从关系图开：db.from(Use
   编译器翻链式查询时从数据源类型的 `Schema` 声明拿图，按 `Schema.graph.<实体>.<关系>.target` 找目标类型（图是编译期的常量，取字段在检查时折掉）。
   `query.NoSchema`（空的图）时照旧读手写结构体上的 `pub const relations`（下面的旧写法，测试换完以后去掉）。
 
+- **一定有目标**（对照 relation options 的 required）：`query.one(Company, .{ .from = .company_id, .required = true })`——INNER JOIN（没有目标的行被滤掉），点出来的列不可空。
 - **固定的条件**（对照 relation filters）：`.shown = query.many(Post, .{ .to = .user_id, .where = published_post })`，`fn published_post(p: Post) bool { return p.published; }`——
   一对多的 any / count / 嵌套投影只算满足的，多对一的条件进 JOIN 的 ON（不满足时导航是 null，主表的行还在）。
 - **任意条件**（对照 manyOn / oneOn）：`.subs = query.many_on(Dept, under)`、`.parent = query.one_on(Dept, parent_of)`，条件函数收两行（`fn under(d: Dept, c: Dept) bool { return c.path.starts_with(d.path) and c.id != d.id; }`）；

@@ -280,7 +280,7 @@ const Tr = struct {
             on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
         }
         if (r.kind != .one_of_many) on = and_live(self.a, on, try self.filter_cond(base, r.name, .{ .alias = alias, .meta = target })); // 关系上固定的条件进 ON（不满足时导航是空的，不把主表的行滤掉）；one_of_many 的在取的子查询里
-        self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).! });
+        self.joins.push(.{ .kind = if (r.required) .inner else .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).! });
         self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
         return .{ .alias = alias, .meta = target };
     }

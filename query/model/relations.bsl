@@ -25,6 +25,8 @@ pub const Relation = struct {
     path: []const []const u8 = &.{},
     /// many_on / one_on：没有外键列，两边按条件函数连（编译器内联成 SQL）
     on: bool = false,
+    /// one(…, .{ .required = true })：一定有目标——INNER JOIN（没有目标的行被滤掉），点出来的列不可空
+    required: bool = false,
 };
 
 /// 一个列名或者几个列名（复合外键）：写 "company_id" 或者 .{ "tenant_id", "id" }

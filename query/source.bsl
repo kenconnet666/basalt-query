@@ -795,6 +795,13 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
             return null;
         }
 
+        /// 同 nav_of，一路都是 required 的关系（INNER JOIN）：不可空
+        pub fn nav_req_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) R {
+            _ = self;
+            _ = f;
+            return undefined;
+        }
+
         /// select 里关系上的 join_text 的替身（推类型）：?[]const u8
         pub fn join_text_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) ?[]const u8 {
             _ = self;

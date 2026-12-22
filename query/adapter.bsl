@@ -484,6 +484,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.src.nav_of(f);
                         }
 
+                        pub fn nav_req_of(self: From(S), f: Fn(Entity) $R) R {
+                            return self.src.nav_req_of(f);
+                        }
+
                         pub fn nest(self: From(S), f: Fn(Entity) $R) Nested(R, S.Base) {
                             return self.src.nest(f);
                         }

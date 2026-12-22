@@ -49,6 +49,7 @@ pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept }, .{
         .globex = query.one(Company, .{ .from = .company_id, .where = is_globex }), // 多对一的条件进 JOIN 的 ON
         .latest_shown = query.one_of_many(Post, .{ .to = .user_id, .order_by = .id, .descending = true, .where = published_post }), // 条件在取之前过滤
         .any_post = query.one_of_many(Post, .{ .to = .user_id, .order_by = .user_id }), // 排序一样：按主键升序定下一条
+        .must_company = query.one(Company, .{ .from = .company_id, .required = true }), // 一定有：INNER JOIN、点出来的不可空
     },
     .Role = .{ .users = query.many_to_many(User, .{ .through = UserRole, .through_from = .role_id, .through_to = .user_id }) },
     .PDept = .{
@@ -614,4 +615,17 @@ test "任意条件的关系（对照 manyOn / oneOn）：路径左匹配的全�
     try #expect(rows[0].up == null and rows[1].up.! == "root" and rows[2].up.! == "dev" and rows[3].up == null);
     const with_web = try db.from(PDept).where(|d| => d.subs.any(|c| => c.name == "web")).order_by(|d| => d.id).select(|d| => d.name).to_list();
     try #expect(with_web.len == 2 and with_web[0] == "root" and with_web[1] == "dev");
+}
+
+test "required 的关系（对照 relation options）：INNER JOIN，没有目标的行被滤掉，点出来的列不可空" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    const rows = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .co = u.must_company.name }).to_list();
+    try #expect(rows.len == 1 and rows[0].name == "ada" and rows[0].co == "acme"); // co 是 []const u8（不是 ?）
+    try #expect(try db.from(User).where(|u| => u.company.name == "acme").count() == 1);
 }
