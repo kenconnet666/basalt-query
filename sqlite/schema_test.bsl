@@ -866,3 +866,30 @@ test "可复用的条件（对照 defineScope）：同一个泛型函数用在�
     const cos = try db.from(Company).where(|c| => named_like(c, "ac")).select(|c| => c.name).to_list();
     try #expect(cos.len == 1 and cos[0] == "acme");
 }
+
+// 计算属性（对照 defineComputed）：函数，体是一句 return，查询里像一列一样用（where / order_by / select）；
+// 用到关系（u.posts、u.company）的参数写成 $U：函数体只在查询里内联，不按实体的字段查（实体上没有关系的字段）
+fn post_count(u: $U) i64 {
+    return u.posts.count();
+}
+
+fn stage(u: User) []const u8 {
+    return if (u.company_id == null) "guest" else "staff";
+}
+
+fn company_name(u: $U) ?[]const u8 {
+    return u.company.name;
+}
+
+test "计算属性（对照 computed properties）：关系上的聚合、if、导航写成函数，where / order_by / select 里都能用" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    const rows = try db.from(User).where(|u| => post_count(u) >= 1).order_by_desc(|u| => post_count(u)).select(|u| => .{ .name = u.name, .posts = post_count(u), .stage = stage(u), .company = company_name(u) }).to_list();
+    try #expect(rows.len == 2 and rows[0].name == "ada" and rows[0].posts == 2 and rows[0].stage == "staff" and rows[0].company.! == "acme");
+    try #expect(rows[1].stage == "guest" and rows[1].company == null);
+}

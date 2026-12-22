@@ -186,5 +186,7 @@
   "packages/test/test/uuid.test.ts::unsigned 只能用在数值列上": {"status": "ported", "ours": "类型", "note": "没有 .unsigned()：无符号就是 u32 / u64 这些类型，文本列上写不出来"},
   "packages/test/test/uuid.test.ts::eqts pull：uuid、uniqueidentifier 生成 col.uuid()，带 unsigned 的整数加 .unsigned()，MySQL 的 enum 生成原生枚举": {"status": "na", "ours": "", "note": "反向生成实体（eqts pull）不做"},
   "packages/test/test/scope.test.ts::同一个条件用在不同的实体上；可以连着 apply": {"status": "ported", "ours": "sqlite/schema_test.bsl 可复用的条件", "note": "泛型函数 fn named_like(row: $R, prefix: []const u8) bool { return row.name.starts_with(prefix); }，where(|u| => named_like(u, \"a\")) 内联成 SQL；连着写几个 where"},
-  "packages/test/test/scope.test.ts::实体缺列、参数不对：类型错误": {"status": "ported", "ours": "编译期", "note": "泛型函数按实体实例化：实体没有那一列、参数类型不对、少参数都是编译错误"}
+  "packages/test/test/scope.test.ts::实体缺列、参数不对：类型错误": {"status": "ported", "ours": "编译期", "note": "泛型函数按实体实例化：实体没有那一列、参数类型不对、少参数都是编译错误"},
+  "packages/test/test/computed.test.ts::where、orderBy、select、include、table() 里都能用，类型自动推出": {"status": "ported", "ours": "sqlite/schema_test.bsl 计算属性", "note": "函数（体是一句 return）：关系上的聚合、if（CASE）、导航；用到关系的参数写 $U；拼文字的 label 等查询里拼接的写法定了再补；table() 的筛选见 Queryable.table 那几条"},
+  "packages/test/test/computed.test.ts::名字不能与列、导航重名": {"status": "na", "ours": "", "note": "计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题"}
 }

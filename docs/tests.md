@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 122 |
+| 待移植 | 120 |
 | 重写 | 32 |
 | 暂缓 | 81 |
-| 不适合 | 19 |
-| 已移植 | 176 |
+| 不适合 | 20 |
+| 已移植 | 177 |
 
 ## 按区域
 
@@ -55,9 +55,9 @@
 | 方言：TDengine | 暂缓 | 5 | 时序库，以后再说 |
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
-| 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 60 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 38 |  |
+| 核心 | 不适合 | 5 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
+| 核心 | 已移植 | 61 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 36 |  |
 | 租户 | 已移植 | 5 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 1 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -519,8 +519,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: computed properties / where、orderBy、select、include、table() 里都能用，类型自动推出 | 待移植 |  |  |
-| sqlite: computed properties / 名字不能与列、导航重名 | 待移植 |  |  |
+| sqlite: computed properties / where、orderBy、select、include、table() 里都能用，类型自动推出 | 已移植 | sqlite/schema_test.bsl 计算属性 | 函数（体是一句 return）：关系上的聚合、if（CASE）、导航；用到关系的参数写 $U；拼文字的 label 等查询里拼接的写法定了再补；table() 的筛选见 Queryable.table 那几条 |
+| sqlite: computed properties / 名字不能与列、导航重名 | 不适合 |  | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
 
 ### `packages/test/test/crypto.test.ts`（列加密）
 
