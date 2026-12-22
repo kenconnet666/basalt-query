@@ -1,9 +1,9 @@
 //*
 经 basalt-sql-drive 的 sqlite 跑 ORM：照驱动的统一契约展开 query.Adapter（query/adapter.bsl）。用的时候开一个会话（拿着分配器和连接），读写都经它：
     var db = session(a, &conn);                                   // 拦截器、数据密钥：session(a, &conn, .{ .interceptors = …, .keys = … })
-    const rows = try db.query(from u in users where u.age > 18 select u).to_list();
+    const rows = try db.query(users.where(|u| => u.age > 18)).to_list();
     try db.insert(User).values(&rows).execute();
-    try db.query(from u in users where u.age < 18 select u).set(.{ .status = "minor" });
+    try db.query(users.where(|u| => u.age < 18)).set(.{ .status = "minor" });
 *//
 
 import std.core.mem;

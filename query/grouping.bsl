@@ -3,8 +3,8 @@
 的调用，分组写成 GROUP BY ROLLUP(…) / CUBE(…)。
 
     import query.grouping;
-    from p in posts group p by grouping.rollup(.{ .user = p.user_id, .kind = p.kind }) into g
-        select .{ .user = g.key.user, .kind = g.key.kind, .n = g.count() }
+    posts.group_by(|p| => grouping.rollup(.{ .user = p.user_id, .kind = p.kind }))
+        .select(|g| => .{ .user = g.key.user, .kind = g.key.kind, .n = g.count() })
 
 结果里多出小计、总计的行，那些行上没参与分组的键是 null——所以 g.key 的每一列都是可空的（rollup / cube 的返回类型就是这样）。
 rollup(a, b)：(a, b)、(a)、()；cube(a, b)：(a, b)、(a)、(b)、()。

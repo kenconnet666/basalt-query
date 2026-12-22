@@ -921,7 +921,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return b.delete_rows();
                         }
 
-                        /// 按条件改、值是表达式：`db.query(from u in users where u.name == "alice" select .{ .age = u.age + 1 }).update()`——
+                        /// 按条件改、值是表达式：`db.query(users.where(|u| => u.name == "alice").select(|u| => .{ .age = u.age + 1 })).update()`——
                         /// select 的字段名是要改的字段（实体里要有），值是 SET 的表达式（这张表自己的列、参数、函数）；返回改了几行
                         pub fn update(self: Bound(Q)) !u64 {
                             const E = Q.Target;
@@ -937,7 +937,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.lock_checked(n);
                         }
 
-                        /// 按条件改成给的值：`db.query(from u in users where u.age < 18 select u).set(.{ .status = "minor" })`；返回改了几行
+                        /// 按条件改成给的值：`db.query(users.where(|u| => u.age < 18)).set(.{ .status = "minor" })`；返回改了几行
                         pub fn set(self: Bound(Q), sets: $S) !u64 {
                             const E = Q.Target;
                             const a = self.s.a;

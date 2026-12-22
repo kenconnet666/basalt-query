@@ -4,7 +4,7 @@
 按方言翻：SQLite `a IS b`、PostgreSQL `a IS NOT DISTINCT FROM b`、MySQL `a <=> b`。
 
     import query.nulls;
-    from u in users where nulls.same(u.age, age) select u      // age 是 null 时找 age 为 NULL 的行
+    users.where(|u| => nulls.same(u.age, age))      // age 是 null 时找 age 为 NULL 的行
 
 普通的 `==` 照旧翻成 `=`（能用索引；`x == null` 是 IS NULL）。
 *//

@@ -134,7 +134,7 @@ const User = struct {
 |---|---|---|---|---|
 | `belongs_to(Company, .{ .from = &.{"company_id"} })` | 多对一：我有个外键指向它 | 我这边（`from`） | `to` = 对方的主键 | `?Company`（`company_id` 是 `?i64`）或 `Company`（`company_id: i64`） |
 | `has_one(Profile, .{ .to = &.{"user_id"} })` | 一对一：它有个外键指向我 | 对方（`to`） | `from` = 我的主键 | `?Profile` |
-| `has_many(Post, .{ .to = &.{"user_id"} })` | 一对多 | 对方（`to`） | `from` = 我的主键 | 一串 `Post`（查询里 `from p in u.posts`、`u.posts.count()`） |
+| `has_many(Post, .{ .to = &.{"user_id"} })` | 一对多 | 对方（`to`） | `from` = 我的主键 | 一串 `Post`（查询里 `u.posts.select(…)`、`u.posts.count()`） |
 | `many_to_many(Role, .{ .through = UserRole, .through_from = &.{"user_id"}, .through_to = &.{"role_id"} })` | 多对多，经中间表（它也是个实体，常常是复合主键） | 中间表 | `from` / `to` = 两边的主键 | 一串 `Role` |
 | `query.path(Menu, query.via(.roles, .menus))` | 直达：沿着已有的导航一路走到目标（段段多对一的像多对一一样点列、共用 JOIN；有一对多 / 多对多的段时 any / count / 嵌套投影，经几条路到同一行只算一次） | — | — | 同最后一段 |
 
@@ -150,10 +150,10 @@ const User = struct {
 **导航怎么用**（语言侧，查询的写法见 basalt 仓库 `docs/query.md`）：
 
 ```zig
-from u in users where u.company.name == "acme" select u.name              // belongs_to：LEFT JOIN company（外键可空）；外键不可空时 INNER JOIN
-from u in users where u.posts.any(p => p.amount > 5) select u            // has_many：EXISTS 子查询
-from u in users select .{ .name = u.name, .n = u.posts.count() }         // 聚合：每行一个关联子查询（量大时可改成分组 join）
-from u in users select .{ .name = u.name, .roles = u.roles.orderby(r => r.name).list() }   // 一对多 / 多对多的嵌套结果：第二条查询按 IN 拼装
+users.where(|u| => u.company.name == "acme").select(|u| => u.name)              // belongs_to：LEFT JOIN company（外键可空）；外键不可空时 INNER JOIN
+users.where(|u| => u.posts.any(|p| => p.amount > 5))            // has_many：EXISTS 子查询
+users.select(|u| => .{ .name = u.name, .n = u.posts.count() })         // 聚合：每行一个关联子查询（量大时可改成分组 join）
+users.select(|u| => .{ .name = u.name, .roles = u.roles.order_by(|r| => r.name).select(|r| => r) })   // 一对多 / 多对多的嵌套结果：第二条查询按 IN 拼装
 ```
 
 - 导航结果可空时（`belongs_to` 的外键是 `?i64`）对它取字段按 null 传播（query.md 第 6.3 节：`u.company.name` 是 `?[]const u8`）。
@@ -167,7 +167,7 @@ fn of_tenant(row: $R, id: i64) bool {            // 编译期约束：R 必须�
     comptime { if (!#has_field(R, "tenant_id")) #compile_error("of_tenant needs a tenant_id field"); }
     return row.tenant_id == id;
 }
-from o in orders where of_tenant(o, 7) select o                 // 到处能用：体只是一句 return 的函数，编译器内联翻成 SQL
+orders.where(|o| => of_tenant(o, 7))                 // 到处能用：体只是一句 return 的函数，编译器内联翻成 SQL
 ```
 
 ### 5.3.1 拦截器
@@ -189,15 +189,15 @@ query/intercept.bsl）。拦截器是一个接口，`name` 必须给，其余方
 var tenant = query.Tenant{ .field = "tenant_id", .value = .{ .int = 7 } };   // 内置：读改删加条件、插入填值、更新不改它；受保护
 var audit = Audit{ … };                                                        // 自己的：实现 name、after_write
 const db = query_pg.session(&conn, .{ .interceptors = &.{ &tenant as query.Interceptor, &audit as query.Interceptor }, .keys = keys });
-try db.to_list(a, from o in orders select o);                                      // WHERE t0.tenant_id = 7
-try db.to_list(a, (from o in orders select o).no_interceptor("tenant"));           // 这条语句关掉
+try db.to_list(a, orders.select(|o| => o));                                      // WHERE t0.tenant_id = 7
+try db.to_list(a, orders.select(|o| => o).no_interceptor("tenant"));           // 这条语句关掉
 const admin = db.with_interceptors(query.Toggle.skip_all());                     // 这个会话之后全关（tenant 受保护，还在）
 ```
 
 实现：编译期翻好的 Plan 在每个表引用处留一个占位（`Expr.hook`：实体、别名），渲染时按这条语句生效的拦截器展开成条件——
 没有拦截器时 SQL 和原来一模一样（AND 链里展开成空的直接去掉），编译期翻译照旧只做一次。内置的 `@SoftDelete` 也走这条路，名字是
 `"softDelete"`（`with_deleted()` 关掉它）；删除不加“没删”的条件（已经逻辑删除的行还能真删），按主键的更新加。
-开关会话上一份、语句上一份，语句的叠在会话的上面；查询里只在一张表上关写在数据源上：`join u in users.skipping("softDelete") on …`、`from o in orders.skipping("tenant")`；关系上还可以写 `.skip_interceptors = &.{"softDelete"}`：沿这个关系读目标表
+开关会话上一份、语句上一份，语句的叠在会话的上面；查询里只在一张表上关写在数据源上：`.join(users.skipping("softDelete"), …)`、`orders.skipping("tenant").where(…)`；关系上还可以写 `.skip_interceptors = &.{"softDelete"}`：沿这个关系读目标表
 （导航的 LEFT JOIN、any / count、嵌套投影）时关掉（已删除的机构也能显示）；开关里写了没注册的名字报 `error.unknown_interceptor`（easy-query-ts 在编译期报：
 这里的名字是运行时的字符串，自己定的）。不经会话（`query_pg.to_list(a, &conn, q)` 这些）只有内置的 softDelete。
 upsert 冲突时的更新不带拦截器的条件（各方言的冲突子句没法都带条件）：租户这类隔离的表用主键里带租户列，或者不用 upsert。
@@ -318,7 +318,7 @@ query.sqlite / query.postgres / query.mysql  ──→  query  ──→  sql（
 1. 实体声明就第 5 节这样（结构体 + 属性、三档写法、关系写在实体里）；
 2. 迁移放在 basalt-query 里（子包 `migrate/`），不拆仓库；
 3. 属性里放函数：试过了，可以（第 5.5 节）；
-4. 第一个里程碑两条并行：SQLite 端到端（Plan + SQLite 方言 + `from / where / select / orderby / limit`，对真 SQLite 跑通，再加 PG、MySQL 方言）；语言侧的 `#QueryExpr` / `translate`（在 basalt 仓库）。
+4. 第一个里程碑两条并行：SQLite 端到端（Plan + SQLite 方言 + `where / select / order_by / take`，对真 SQLite 跑通，再加 PG、MySQL 方言）；语言侧的 `#QueryExpr` / `translate`（在 basalt 仓库）。
 
 ## 9. 用法速查（2026-12-21）
 
@@ -389,7 +389,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
 行为属性（实体字段上，三个库都测过）：
 - `@SoftDelete deleted: bool`：`delete` 不真删、改成 `UPDATE … SET deleted = true`（有 `@Version` 的同时把版本加一）；读（根表、join 的 `ON`、导航的 `LEFT JOIN`、`any` / `count` 的子查询、嵌套投影的子查询）都只看没删的；要真删用 `db.delete(E).entity(row).hard()`（按条件的是 `db.query(q).hard_delete()`）。
 - `@Version rev: u32`：`update` 写 `rev = 旧值 + 1`、`WHERE … AND rev = 旧值`；返回的影响行数是 0 就是别人先改过了（乐观锁冲突）；`delete` 同理。
-- 回收站：`(from … select …).with_deleted()`，这条查询的根表和显式 join 的表里已删的也读出来（导航、`any` / `count`、嵌套投影还是只看没删的；这条查询的 Plan 在运行时翻）。
+- 回收站：`….select(…).with_deleted()`，这条查询的根表和显式 join 的表里已删的也读出来（导航、`any` / `count`、嵌套投影还是只看没删的；这条查询的 Plan 在运行时翻）。
 - `@InsertOnly`：`update` 不改这一列。`@Default(.{ .by = f })`：insert 时这一列是 0 就调 `f()`。`@OnUpdate(.{ .by = f })`：`update` 时这一列写 `f()` 的值（`f` 是 `fn () i64`）。
 
 整棵 LINQ 树在**编译期**翻成 Plan（参数留占位，运行时只填参数和 take / skip / 聚合）；字段名、关系名写错是编译错误。

@@ -79,7 +79,7 @@ fn lines(a: mem.Allocator, rows: $S) []const u8 {
     return out.to_owned_slice();
 }
 
-// 按行排序后再比（SQL 对 orderby 键相同的几行不定先后）
+// 按行排序后再比（SQL 对 order_by 键相同的几行不定先后）
 fn sorted_lines(a: mem.Allocator, rows: $S) []const u8 {
     var items = List([]const u8).init(a);
     defer items.deinit();

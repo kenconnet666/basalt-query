@@ -3,12 +3,12 @@
 编译器（selfhost/front/sema/query_sql.bsl）认出这个模块（单元前缀 query.win）的调用，翻成 `函数(值) OVER (PARTITION BY … ORDER BY …)`。
 
     import query.win;
-    from p in posts orderby p.id select .{
+    posts.order_by(|p| => p.id).select(|p| => .{
         .rn = win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.id)),   // 每个用户里按 id 倒序的序号
         .running = win.sum(p.amount, win.over().partition_by(p.user_id).order_by(p.id)), // 累计（有 order_by 时默认的框是到当前行）
         .prev = win.lag(p.title, win.over().order_by(p.id)),                            // 前一行的值（没有是 null）
         .total = win.count(win.over()),                                                  // 全部的行数
-    }
+    })
 
 partition_by / order_by 可以连着写几个（按写的先后）；框写 `.rows(.unbounded_preceding, .current_row)`、`.rows(.{ .preceding = 2 }, .current_row)`、
 `.range(…)`（不写是数据库默认的：有 order_by 时 RANGE 到当前行）。内存里没有“整个结果集”，调到这些函数会停下（只在查询里写）。

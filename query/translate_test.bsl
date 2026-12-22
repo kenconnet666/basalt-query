@@ -20,11 +20,11 @@ const User = struct {
 
 fn user_meta() *const Meta { return MetaOf(User).get(); }
 
-test "where + orderby + 分页；参数运行时取" {
+test "where + order_by + 分页；参数运行时取" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    // from u in users where u.age >= @p0 and u.name.contains("a") orderby u.name desc select u.id, u.name limit 5
+    // users.where(|u| => u.age >= @p0 and u.name.contains("a")).order_by_desc(|u| => u.name).select(u.id, u.name).take(5)
     const nodes = [_]Node{
         .{ .kind = .var_, .n = 0 }, // 0 u
         .{ .kind = .field, .a = 0, .s = "age" }, // 1
@@ -100,7 +100,7 @@ test "has_many 的 any / count：相关子查询" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    // from u in authors where u.posts.any(|p| => p.title == "x") and u.posts.count() > 1 select u.name
+    // authors.where(|u| => u.posts.any(|p| => p.title == "x") and u.posts.count() > 1).select(|u| => u.name)
     const nodes = [_]Node{
         .{ .kind = .var_, .n = 0 }, // 0 u
         .{ .kind = .var_, .n = 1 }, // 1 p
@@ -139,7 +139,7 @@ test "many_to_many 的 any：从中间表出发连目标表的相关子查询" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
-    // from a in articles where a.tags.any(|t| => t.label == "x") select a.title
+    // articles.where(|a| => a.tags.any(|t| => t.label == "x")).select(|a| => a.title)
     const nodes = [_]Node{
         .{ .kind = .var_, .n = 0 }, // 0 a
         .{ .kind = .var_, .n = 1 }, // 1 t

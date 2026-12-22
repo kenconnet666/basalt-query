@@ -1,5 +1,5 @@
 //*
-查询表达式树 → Plan（docs/design.md 第 3 节）：语言把 from … where … select 检查完以后，按平铺的节点数组交给这里（编译期的常量）；
+查询表达式树 → Plan（docs/design.md 第 3 节）：语言把链式的查询检查完以后，按平铺的节点数组交给这里（编译期的常量）；
 这里按实体的元数据（meta.bsl）把 u.name 查成列、u.company.name 按关系展开成 LEFT JOIN，造出 Select。
 参数的值（param 节点）运行时才有，所以 translate 也能在运行时调：节点和变量是常量，只有 params 是现取的。
 
@@ -32,7 +32,7 @@ pub const NodeKind = enum {
     ends_with,
     exists, // 一对多的关系里有没有满足条件的：n = 内层范围变量号，a = 关系的基（实体），s = 关系名，b = 条件的节点号 + 1（0 是没有条件）
     count, // 同上，数一数有几个（标量子查询）
-    group_key, // group … into g 以后的 g.key：就是 GROUP BY 的那个键表达式（Tree.group）
+    group_key, // group_by 以后的 g.key：就是 GROUP BY 的那个键表达式（Tree.group）
     window, // query.win 的窗口函数：n = Tree.windows 里的下标
     in_sub, // x in 子查询：a = 值，n = 子查询的下标（运行时交给 run_query 的），b = 1 是 not in
     in_many, // x in ids（运行时的切片）：a = 值，b = 一串值的参数，n = 1 是 not in
@@ -62,7 +62,7 @@ pub const Node = struct {
 /// 关系上固定的条件（query.many(Post, .{ .to = .user_id, .where = big_post })）：owner 实体的 rel 关系用到时，var_ 绑到目标表，cond 并进条件
 pub const RelFilter = struct { owner: []const u8, rel: []const u8, var_: u32, cond: u32, owner_var: u32 = 0 }; // owner_var：many_on / one_on 的主人那一行的变量（0 是没有）
 
-/// 范围变量（from u in users 的 u）：第 0 个是 from，后面的是 join
+/// 范围变量（lambda 的参数 u）：第 0 个是开头的源，后面的是 join
 pub const Var = struct { name: []const u8, meta: *const fn () *const Meta, skip: []const []const u8 = &.{} }; // skip：这张表上关掉的拦截器
 
 pub const OrderTerm = struct { node: u32, desc: bool = false };
@@ -70,7 +70,7 @@ pub const OrderTerm = struct { node: u32, desc: bool = false };
 /// 显式 join：var_ 是新的范围变量号（第 1 个起），on 是条件的节点号
 pub const JoinTerm = struct { var_: u32, kind: JoinKind = .inner, on: u32 };
 
-/// 嵌套投影（select 里的子查询，`.posts = from p in u.posts select …`）：主查询只多选父键，这一项另发一条按外键 IN (父键…) 的子查询，再拼回 field 这个字段
+/// 嵌套投影（select 里的子查询，`.posts = u.posts.select(|p| => …)`）：主查询只多选父键，这一项另发一条按外键 IN (父键…) 的子查询，再拼回 field 这个字段
 pub const NestedTerm = struct {
     field: []const u8, // 结果行里的字段名
     owner: u32, // 关系的基（实体）的节点号：现在只认第 0 个范围变量
@@ -92,7 +92,7 @@ pub const WindowTerm = struct {
     frame: Frame = .{}, // .rows(…) / .range(…)：编译期就知道的边界
 };
 
-/// 整个查询的聚合（collect count / sum / min / max / avg）：结果只有一行一列；none 是普通查询
+/// 整个查询的聚合（.count() / .sum() / .min() / .max() / .avg()）：结果只有一行一列；none 是普通查询
 pub const Agg = enum { none, count, sum, min, max, avg, any, count_distinct }; // any：有没有行（any_rows，不走 apply_agg）
 
 const RelatedKind = enum { exists, count, agg, scalar };
@@ -112,7 +112,7 @@ const Related = struct {
     grouped: bool = false, // group_join()：顶层的 count / 聚合改成分组的 LEFT JOIN
 };
 
-/// 标量子查询 (from p in u.posts [where …] [orderby …] select 值).first() / .at(i)：scalar_sub 节点按下标指过来
+/// 标量子查询 u.posts.where(…).order_by(…).select(|p| => 值).first() / .at(i)：scalar_sub 节点按下标指过来
 pub const ScalarTerm = struct {
     owner: u32, // 关系的基（实体）的节点号
     rel: []const u8,
@@ -131,7 +131,7 @@ pub const Tree = struct {
     rel_filters: []const RelFilter = &.{}, // 用到的关系上固定的条件（编译器内联好的）
     windows: []const WindowTerm = &.{}, // query.win 的窗口函数（window 节点按下标指过来）
     scalars: []const ScalarTerm = &.{}, // 标量子查询（scalar_sub 节点按下标指过来）
-    /// group … by 键 into g：键的节点号 + 1（0 是没分组）；group 以后的 where 是 having，orderby / select 里的 g.key、g.count() 等是 group_key / agg 节点
+    /// group_by(|o| => 键)：键的节点号 + 1（0 是没分组）；分组以后的 where 是 having，order_by / select 里的 g.key、g.count() 等是 group_key / agg 节点
     group: u32 = 0,
     group_keys: []const u32 = &.{}, // 多列的键（group p by .{ .a = …, .b = … }）：各列的节点号；group_key 节点的 n 是第几列 + 1
     group_mode: GroupMode = .plain, // grouping.rollup / cube
@@ -332,7 +332,7 @@ const Tr = struct {
         return self.related(rd);
     }
 
-    // 标量子查询 (from p in u.posts … select 值).first() / .at(i)：(SELECT 值 FROM 目标 WHERE 外键 = 父键 … ORDER BY … LIMIT 1 OFFSET i)
+    // 标量子查询 u.posts.select(|p| => 值).first() / .at(i)：(SELECT 值 FROM 目标 WHERE 外键 = 父键 … ORDER BY … LIMIT 1 OFFSET i)
     fn scalar_sub(self: *Tr, n: u32) !Expr {
         const term = self.tree.scalars[self.tree.nodes[n].n as usize];
         return self.related(.{ .owner = term.owner, .rel = term.rel, .var_ = term.var_, .kind = .scalar, .value = term.value + 1, .conds = term.wheres, .orders = term.orders, .offset = term.offset });

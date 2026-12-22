@@ -1,5 +1,5 @@
 //*
-嵌套投影的执行（select 里 `.posts = from p in u.posts select …`）：主查询多选了一列父键，这里按它再发一条子查询
+嵌套投影的执行（select 里 `.posts = u.posts.select(|p| => …)`）：主查询多选了一列父键，这里按它再发一条子查询
 （where 外键 IN (所有父键)），子行按外键拼回各自的父行的 Nested 字段里——两条查询，不是 N+1。
 各数据库的适配包给一个 Ops（编译期的）：
     Ops.dialect                                 方言

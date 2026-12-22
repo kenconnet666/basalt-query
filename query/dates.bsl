@@ -3,10 +3,10 @@
 的调用，按方言翻（PG 的 date_trunc、SQLite 的 strftime / date、MySQL 的 DATE_FORMAT / MAKEDATE / WEEKDAY）。
 
     import query.dates;
-    from u in users select .{
+    users.select(|u| => .{
         .month = dates.trunc(u.created_at, .month),     // DateTime：那个月第一天的 00:00:00（偏移不变）
         .week = dates.trunc_date(u.birthday, .week),    // Date：那一周的星期一
-    }
+    })
 
 单位是字面量（编译期就知道）：year、quarter、month、week（星期一起）、day，DateTime 还有 hour。
 *//

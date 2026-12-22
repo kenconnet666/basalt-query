@@ -1,10 +1,10 @@
 //*
 SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost/front/sema/query_sql.bsl）：
     const users = query.Source(User){};
-    const q = from u in users where u.age >= min_age orderby u.name select u.name;   // Query(G, []const u8)
+    const q = users.where(|u| => u.age >= min_age).order_by(|u| => u.name).select(|u| => u.name);   // Query(G, []const u8)
     const rows = try sqlite.to_list(a, &db, q);                                        // [][]const u8
 
-编译器看到数据源类型有 `Entity` 和 `run_query`，就把 where / orderby / select 翻成 Tree 字面量（常量），范围变量以外的表达式用 `param` 转成 Value，
+编译器看到数据源类型有 `Entity` 和 `run_query`，就把 where / order_by / select 翻成 Tree 字面量（常量），范围变量以外的表达式用 `param` 转成 Value，
 最后调 `源.run_query(&树, &参数们, |u| => 选的值)`；结果类型 R 从那个 lambda 来（只用它的类型，不会被调用）。
 *//
 
@@ -38,7 +38,7 @@ pub fn Query(G: type, R: type, E: type) type {
         nunions: u8 = 0,
         subqs: [4]SubPlan = undefined, // x in 子查询 的子查询（run_query 的最后一个参数给；最多 4 个）
         nsubqs: u8 = 0,
-        sub: ?SubPlan = null, // 数据源是另一条查询（from t in (from p in posts select …)）：内层的计划，plan 时当派生表
+        sub: ?SubPlan = null, // 数据源是另一条查询（posts.select(…).where(…)）：内层的计划，plan 时当派生表
         join_subs: [2]?SubPlan = .{ null, null }, // 显式 join 进来的是另一条查询（join s in stats on …）：第 k 个 join 的计划，plan 时当派生表
         params: []const Value,
         metas: [3]MetaFn, // 范围变量的实体元数据：第 0 个是 from 的，后面是显式 join 的
@@ -47,7 +47,7 @@ pub fn Query(G: type, R: type, E: type) type {
         key_field: []const u8 = "", // 空：keys 是主键的值；不空：keys 是根实体这个字段的一组值（fill_many 的 IN）
         tree_of: ?TreeOf = null, // descendants_of / ancestors_of：plan 时并进一个递归 CTE 的条件
 
-        /// UNION ALL：后面接上另一条查询的结果（两条查询选的行类型一样；成员里不能有 orderby / take / skip，要排序、分页在外面再套一层查询）
+        /// UNION ALL：后面接上另一条查询的结果（两条查询选的行类型一样；成员里不能有 order_by / take / skip，要排序、分页在外面再套一层查询）
         pub fn union_all(self: Query(G, R, E), other: $Q2) Query(G, R, E) {
             return self.set_op(other, true);
         }
@@ -223,7 +223,7 @@ pub fn Query(G: type, R: type, E: type) type {
             return t;
         }
 
-        /// 聚合（from … select 值 collect count / sum / min / max / avg）：结果只有一行一列。count 是 i64；sum / min / max 是选的值的类型（没有行时是 null，所以是 ?）；avg 是 ?f64
+        /// 聚合（查询值上的 .count() / .sum() / .min() / .max() / .avg()）：结果只有一行一列。count 是 i64；sum / min / max 是选的值的类型（没有行时是 null，所以是 ?）；avg 是 ?f64
         pub fn count(self: Query(G, R, E)) Query(G, i64, E) {
             return self.aggregate(i64, .count);
         }
@@ -282,7 +282,7 @@ pub fn Query(G: type, R: type, E: type) type {
             return .{ .tree = t, .base = self.base, .params = self.params, .metas = self.metas, .nmetas = self.nmetas, .toggle = self.toggle, .whole_table = self.whole_table, .sub = self.sub, .lock = self.lock, .dedupe = self.dedupe, .unions = self.unions, .union_all_flags = self.union_all_flags, .nunions = self.nunions, .subqs = self.subqs, .nsubqs = self.nsubqs, .join_subs = self.join_subs, .keys = self.keys, .key_field = self.key_field }; // 带着 UNION 的成员：聚合在 plan 时报不支持，不悄悄丢掉
         }
 
-        // ---- 查询值当数据源：from t in (from p in posts select .{ … }) where … select …（编译器看到 Entity 和 run_query 就当 SQL 源）
+        // ---- 查询值当数据源：posts.select(|p| => .{ … }).where(|t| => …).select(…)（编译器看到 Entity 和 run_query 就当 SQL 源）
 
         pub const Entity = R;
         pub const Methods = StrMethods;
@@ -309,7 +309,7 @@ pub fn Query(G: type, R: type, E: type) type {
             return .{};
         }
 
-        /// from t in (查询) group …：分组的源是这条查询（派生表）
+        /// (查询).group_by(…)：分组的源是这条查询（派生表）
         pub fn grouped_by(self: Query(G, R, E), f: Fn(R) $K2) GroupSrc(G, R, K2) {
             _ = f;
             return .{ .sub = self.as_sub() };
@@ -376,7 +376,7 @@ pub fn Query(G: type, R: type, E: type) type {
                 return any_rows(a, whole);
             }
             if (self.tree.agg != .none) {
-                // take / skip 再聚合：SQL 里 LIMIT 在聚合之后，结果和想的不一样（count 还是全部）——不悄悄丢掉，要的话先当源：from x in q.take(n) select … 再聚合
+                // take / skip 再聚合：SQL 里 LIMIT 在聚合之后，结果和想的不一样（count 还是全部）——不悄悄丢掉，要的话先当源：q.take(n).select(…) 再聚合
                 if (self.tree.limit != null or self.tree.offset != null) return error.aggregate_with_limit;
                 if (self.dedupe or sel.group.len > 0) return derived_agg(a, sel, self.tree.agg, self.tree.select.len == 0); // 去重、分组以后再聚合：派生表
                 return apply_agg(a, sel, self.tree.agg, self.tree.select.len == 0, self.tree.nested.len > 0);
@@ -412,7 +412,7 @@ pub fn Query(G: type, R: type, E: type) type {
     };
 }
 
-/// 起了名字的查询（Query.cte / recursive 给的）：当数据源（from s in big）、join 进来（join t in totals on …）时写成名字
+/// 起了名字的查询（Query.cte / recursive 给的）：当数据源（big.where(…)）、join 进来（.join(totals, |u, t| => …)）时写成名字
 pub fn Cte(R: type) type {
     return struct {
         def: *const CteDef,
@@ -455,7 +455,7 @@ pub fn Cte(R: type) type {
 }
 
 /// 递归的 CTE（WITH RECURSIVE，对照 easy-query 的 withRecursive）：锚点 UNION ALL 递归部分，递归部分的源是它自己——
-/// `try query.recursive(a, "seq", from c in companies where c.id == 1 select .{ .n = c.id }, |s| => from x in s where x.n < 5 select .{ .n = x.n + 1 })`
+/// `try query.recursive(a, "seq", companies.where(|c| => c.id == 1).select(|c| => .{ .n = c.id }), |s| => s.where(|x| => x.n < 5).select(|x| => .{ .n = x.n + 1 }))`
 pub fn recursive(a: mem.Allocator, name: []const u8, anchor: $Q, step: Fn(Cte(Q.Row)) $Q2) !Cte(Q.Row) {
     comptime {
         if (Q2.Row != Q.Row) #compile_error("recursive: the recursive part selects the same row type as the anchor");
@@ -500,7 +500,7 @@ pub fn Opt(T: type) type {
     return ?T;
 }
 
-/// 嵌套投影的占位类型（select 里 `.posts = from p in u.posts select …` 在结果行里的字段）：items 是子查询的结果；
+/// 嵌套投影的占位类型（select 里 `.posts = u.posts.select(|p| => …)` 在结果行里的字段）：items 是子查询的结果；
 /// E 是子行的实体（子行下面还有一层时按它的主键拼孙行）
 pub fn Nested(R: type, E: type) type {
     return struct {
@@ -585,7 +585,7 @@ pub fn GroupView(E: type, K: type) type {
 pub fn GroupSrc(G: type, E: type, K: type) type {
     return struct {
         pub const Schema = G;
-        sub: ?SubPlan = null, // 分组的是一条查询 / CTE（from b in big group …）：plan 时当派生表
+        sub: ?SubPlan = null, // 分组的是一条查询 / CTE（big.group_by(…)）：plan 时当派生表
         pub const Entity = GroupView(E, K);
         pub const Methods = StrMethods;
         pub const Base = E; // 分组前的实体（查询的根实体）
@@ -694,7 +694,7 @@ pub const SubPlan = struct {
 
     fn derived(self: SubPlan, a: mem.Allocator, alias: []const u8) !TableRef {
         if (self.cte) |c| return .{ .name = c.name, .alias, .cte = c };
-        if (self.nested_source) return error.nested_derived_needs_cte; // from t in (查询的查询)：先 q.cte(a, "名字")
+        if (self.nested_source) return error.nested_derived_needs_cte; // 查询的查询再查：先 q.cte(a, "名字")
         if (self.agg != .none) return error.aggregate_as_source; // 聚合只剩一行一列，当数据源没有意义
         if (self.nunions != 0) return error.union_as_source; // 还没做：UNION 当派生表
         var inner = self.base;
@@ -877,14 +877,14 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
             return .{};
         }
 
-        /// group o by 键 into g：分组以后的源（lambda 里 g 是 GroupView：g.key、g.count()、g.sum(|x| => …) 的类型从这来；运行时不构造）
+        /// group_by(|o| => 键)：分组以后的源（lambda 里 g 是 GroupView：g.key、g.count()、g.sum(|x| => …) 的类型从这来；运行时不构造）
         pub fn grouped_by(self: Src(G, E, opt, skip), f: Fn(Entity) $K) GroupSrc(G, E, K) {
             _ = self;
             _ = f;
             return .{};
         }
 
-        /// from … join … group by 键 into g：两个范围变量分组（聚合的 lambda 收两个参数）
+        /// join 以后的 group_by：两个范围变量分组（聚合的 lambda 收两个参数）
         pub fn group_join(self: Src(G, E, opt, skip), o1: $O1, f: Fn(Entity, O1.Entity) $K) GroupSrc2(Src(G, E, opt, skip), O1, K) {
             _ = self;
             _ = o1;
@@ -908,7 +908,7 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
             return with_subs(Query(G, R, E), .{ .tree = tree, .base = comptime base_plan(tree, &.{Src(G, E, opt, skip).meta}, &.{skip}), .params = params, .metas = .{ Src(G, E, opt, skip).meta, Src(G, E, opt, skip).meta, Src(G, E, opt, skip).meta }, .nmetas = 1 }, subs);
         }
 
-        /// from … join o in 另一个源 on … equals …：lambda 的两个参数是两个实体（可空的源里是 ?实体）
+        /// join(另一个源, |u, o| => u.x == o.y)：lambda 的两个参数是两个实体（可空的源里是 ?实体）
         pub fn run_join(self: Src(G, E, opt, skip), comptime tree: Tree, params: []const Value, o1: $O1, f: Fn(Entity, O1.Entity) $R, subs: []const SubPlan = &.{}) Query(G, R, E) {
             _ = self;
             _ = o1;

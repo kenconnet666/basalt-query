@@ -297,7 +297,7 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
     return res;
 }
 
-/// 按条件批量删除：条件取一个查询（from … where … select …）的 where（选什么无所谓，只用 where）；查询里有 join 就不行
+/// 按条件批量删除：条件取一个查询的 where（选什么无所谓，只用 where）；查询里有 join 就不行
 /// 条件里可以有导航（连表放进主键 IN 的子查询里）；分组的不行（error.delete_needs_a_single_table）。sel 是 Query.plan 给的（条件里带着拦截器的占位）
 pub fn delete_where_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, sel: Select, w: WriteCtx = .{}) !Rendered {
     if (sel.group.len != 0) return error.delete_needs_a_single_table;
@@ -305,7 +305,7 @@ pub fn delete_where_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, sel: S
 }
 
 /// 按条件删除（db.query(q).delete()）：实体有 @SoftDelete（而且软删除这个拦截器开着）时同按主键删一样改成更新——标记列写成已删除、
-/// @Version 的列加一，拦截器的 delete_as 补的列也写；不然是 DELETE。条件取查询的 where（带 orderby / take 时只动排在前面的）
+/// @Version 的列加一，拦截器的 delete_as 补的列也写；不然是 DELETE。条件取查询的 where（带 order_by / take 时只动排在前面的）
 pub fn delete_where_plan(E: type, a: mem.Allocator, d: Dialect, sel: Select, w: WriteCtx = .{}) !Deleted {
     if (sel.group.len != 0) return error.delete_needs_a_single_table;
     const meta = MetaOf(E).get();
@@ -329,7 +329,7 @@ pub fn delete_where_plan(E: type, a: mem.Allocator, d: Dialect, sel: Select, w: 
     return .{ .r = try update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic }), .soft = true };
 }
 
-// 按条件删、改的条件：查询带了 orderby / take / skip 时只动排在前面的那几行——
+// 按条件删、改的条件：查询带了 order_by / take / skip 时只动排在前面的那几行——
 // `主键 IN (SELECT k FROM (SELECT 主键 AS k … ORDER BY … LIMIT n) x)`：各家都认的写法
 // （PostgreSQL 的 DELETE 没有 LIMIT；MySQL 不许 IN 子查询里有 LIMIT、也不许直接读正在改的表，套一层派生表就行）
 // 条件里有导航（多对一的 LEFT JOIN、显式 join）时同样：连表放进子查询里，外面按主键改（UPDATE / DELETE 本身不带 JOIN，三家写法不一样）
@@ -491,7 +491,7 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
     return update(a, d, .{ .table = sel.from, .sets = try assigns_of(a, meta, &v), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .ic = w.ic ?? bare(a, sel) });
 }
 
-/// 按条件改、值是表达式（对照 easy-query 的 update().set(u => ({ age: u.age.plus(1) }))）：sel 是 `from u in … where … select .{ .age = u.age + 1 }` 的计划，
+/// 按条件改、值是表达式（对照 easy-query 的 update().set(u => ({ age: u.age.plus(1) }))）：sel 是 `….where(…).select(|u| => .{ .age = u.age + 1 })` 的计划，
 /// names 是 select 的字段名（要改的字段），值翻成 SET 的表达式（UPDATE t t0 SET age = t0.age + 1 …）；拦截器补的值（@Version、@OnUpdate、before_update 设的）接在后面。
 /// 加密的列不能这样改（表达式过不了加密）；SET 里只能读这张表自己的列（条件里可以有导航：照 update_where 放进主键 IN 的子查询）
 pub fn update_set_stmt(E: type, a: mem.Allocator, d: Dialect, names: []const []const u8, sel: Select, w: WriteCtx = .{}) !Rendered {

@@ -60,10 +60,10 @@ test "分页和空值" {
     try #expect(rows.len == 2 and rows[0].name == "bob" and rows[0].age == null and rows[1].name == "cy");
 }
 
-// 用 LINQ 写：from … where … orderby … select 在 SQL 数据源上翻成节点树，经 translate / render / SQLite 跑
+// 链式的查询：where、order_by、select 在 SQL 数据源上翻成节点树，经 translate / render / SQLite 跑
 const Person = struct { id: i64, name: []const u8, age: ?i32 };
 
-test "LINQ：from where orderby select，参数取外面的变量" {
+test "查询：where、order_by、select，参数取外面的变量" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
@@ -331,7 +331,7 @@ test "LINQ：嵌套投影（一对多的子列表，两条查询）" {
     try #expect(top2[0].posts.items.len == 2 and top2[0].posts.items[0].title == "a-second");
 }
 
-test "LINQ：聚合 collect count / sum / min / max / avg / first，和一列的结果（select p.name）" {
+test "查询：聚合 count / sum / min / max / avg / first，和一列的结果（select p.name）" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
@@ -360,7 +360,7 @@ test "LINQ：聚合 collect count / sum / min / max / avg / first，和一列的
     try #expect(names.len == 4 and names[0] == "ada" and names[3] == "dee");
 }
 
-test "LINQ：group … into g（GROUP BY、HAVING、g.key、g.count()、g.sum(|x| => …)）" {
+test "查询：group_by（GROUP BY、HAVING、g.key、g.count()、g.sum(|x| => …)）" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();
@@ -528,7 +528,7 @@ test "写入：upsert（没有就插、有就改）和 delete_where（按 LINQ �
     try #expect(changed == 3); // tea（100）、a、b
     const notes = try orm.query(gadgets.order_by(|g| => g.id).select(|g| => .{ .id = g.id, .note = g.note, .price = g.price })).to_list();
     try #expect(notes.len == 4 and notes[0].note.! == "cheap" and notes[0].price.cents == 1 and notes[3].note == null and notes[3].price.cents == 5000);
-    // 带 orderby / take：只动排在前面的几行（最贵的一行删掉；最便宜的两行改备注）
+    // 带 order_by / take：只动排在前面的几行（最贵的一行删掉；最便宜的两行改备注）
     const zero = Money{ .cents = 0 };
     try #expect(try orm.query((gadgets.where(|g| => g.price > zero).order_by_desc(|g| => g.price).select(|g| => g.id)).take(1)).delete() == 1);
     const after = try orm.query(gadgets.order_by(|g| => g.id).select(|g| => g.id)).to_list();
@@ -1261,7 +1261,7 @@ test "空值也能比的相等：query.nulls 的 same（IS / IS NOT DISTINCT FRO
     try #expect((try orm.query(users.where(|u| => u.id in [2..3]).order_by(|u| => u.id).select(|u| => u.id)).to_list()).len == 2);
     const half = try orm.query(users.where(|u| => u.id in [1..3)).order_by(|u| => u.id).select(|u| => u.id)).to_list();
     try #expect(half.len == 2 and half[1] == 2);
-    // UNION ALL / UNION：两条查询的成员各带自己的参数；成员里有 orderby 报错
+    // UNION ALL / UNION：两条查询的成员各带自己的参数；成员里有 order_by 报错
     const first_id: i64 = 1;
     const from_id: i64 = 2;
     const one = users.where(|u| => u.id == first_id).select(|u| => .{ .name = u.name });

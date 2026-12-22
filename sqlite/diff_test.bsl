@@ -69,7 +69,7 @@ fn lines(a: mem.Allocator, rows: $S) []const u8 {
     return out.to_owned_slice();
 }
 
-// 按行排序后再比（SQL 对 orderby 键相同的几行不定先后）
+// 按行排序后再比（SQL 对 order_by 键相同的几行不定先后）
 fn sorted_lines(a: mem.Allocator, rows: $S) []const u8 {
     var items = List([]const u8).init(a);
     defer items.deinit();
@@ -91,7 +91,7 @@ fn sorted_lines(a: mem.Allocator, rows: $S) []const u8 {
     return out.to_owned_slice();
 }
 
-test "差分：where（含 NULL）、orderby 多键、select 取字段" {
+test "差分：where（含 NULL）、order_by 多键、select 取字段" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
     const a = arena.allocator();

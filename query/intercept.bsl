@@ -9,9 +9,9 @@
     var tenant = query.Tenant{ .field = "tenant_id", .value = .{ .int = tid } };
     var dept = Dept{ .dept = 3 };
     const db = query_sqlite.session(&conn, .{ .interceptors = &.{ &tenant as query.Interceptor, &dept as query.Interceptor } });
-    try db.to_list(a, from o in orders select o);                                   // 带上 tenant、dataScope 的条件
+    try db.to_list(a, orders.select(|o| => o));                                   // 带上 tenant、dataScope 的条件
     try db.with_interceptors(query.Toggle.skip_all()).to_list(a, q);                // 全关（受保护的 tenant 还在）
-    try db.to_list(a, (from o in orders select o).no_interceptor("dataScope"));     // 这条语句关掉一个
+    try db.to_list(a, orders.select(|o| => o).no_interceptor("dataScope"));     // 这条语句关掉一个
 
 条件加在主表、显式 join 的 ON、多对一导航的 LEFT JOIN、一对多 / 多对多的子查询（any / count、嵌套投影）上；
 按主键的 update / delete、按条件的 update_where / delete_where 也加（statement.kind 说明是哪种语句）。
