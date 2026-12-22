@@ -100,6 +100,10 @@ var db = sqlite.session(App, a, &conn);   // 会话从关系图开：db.from(Use
   编译器翻链式查询时从数据源类型的 `Schema` 声明拿图，按 `Schema.graph.<实体>.<关系>.target` 找目标类型（图是编译期的常量，取字段在检查时折掉）。
   `query.NoSchema`（空的图）时照旧读手写结构体上的 `pub const relations`（下面的旧写法，测试换完以后去掉）。
 
+- **列表页的请求**（对照 parseTableRequest / Queryable.table）：`const page = try db.from(Order).select(|o| => .{ … }).table(try query.parse_table_request(a, try query.query_pairs(a, 查询串)));`
+  给 `.{ rows, total, page, size }`。表头筛选 `filter.列`（IN，值按列的类型读）、关键字 `search.列`（包含，只认文本列）、`sort`（`-amount,name` 或 `amount desc`）、
+  `condition`（条件树的 JSON：all / any / not、eq … between、in、contains、empty、isNull）、`total`（带了不再数）；列只认结果行的字段（白名单），别的参数 `req.param(…)`。
+  做法：查询的计划当派生表（列名是字段名），外面加条件、排序、分页，另一条 COUNT(*)（`query/table_request.bsl`）。日期时间列上只写日期的区间按整天算，零点按 `day_offset_minutes`。
 - **按键填充**（对照 fillMany / fillOne）：不声明关系也能把子行挂到父行上——`const posts = try db.from(Post).order_by(|p| => p.id).fill_many(.user_id, users, .id);` 给 `[][]Post`（和 `users` 一一对齐），
   `fill_one` 给 `[]?Row`；父行的键去重后按 `IN` 读一次，查询可以是别的库的会话；查询的行要带着那个键字段，不能带 take。没有嵌进 select（结果是分开的数组，显式、不藏一次查询）。
 - **一定有目标**（对照 relation options 的 required）：`query.one(Company, .{ .from = .company_id, .required = true })`——INNER JOIN（没有目标的行被滤掉），点出来的列不可空。

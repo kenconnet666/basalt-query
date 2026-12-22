@@ -188,5 +188,14 @@
   "packages/test/test/scope.test.ts::同一个条件用在不同的实体上；可以连着 apply": {"status": "ported", "ours": "sqlite/schema_test.bsl 可复用的条件", "note": "泛型函数 fn named_like(row: $R, prefix: []const u8) bool { return row.name.starts_with(prefix); }，where(|u| => named_like(u, \"a\")) 内联成 SQL；连着写几个 where"},
   "packages/test/test/scope.test.ts::实体缺列、参数不对：类型错误": {"status": "ported", "ours": "编译期", "note": "泛型函数按实体实例化：实体没有那一列、参数类型不对、少参数都是编译错误"},
   "packages/test/test/computed.test.ts::where、orderBy、select、include、table() 里都能用，类型自动推出": {"status": "ported", "ours": "sqlite/schema_test.bsl 计算属性", "note": "函数（体是一句 return）：关系上的聚合、if（CASE）、导航；用到关系的参数写 $U；拼文字的 label 等查询里拼接的写法定了再补；table() 的筛选见 Queryable.table 那几条"},
-  "packages/test/test/computed.test.ts::名字不能与列、导航重名": {"status": "na", "ours": "", "note": "计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题"}
+  "packages/test/test/computed.test.ts::名字不能与列、导航重名": {"status": "na", "ours": "", "note": "计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题"},
+  "packages/test/test/table.test.ts::读页码、条数、排序、总数、filter.、search.，其余原样留给使用方": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求的解析", "note": "query.parse_table_request(a, try query.query_pairs(a, 查询串))；其余参数 req.param(\"keyword\")"},
+  "packages/test/test/table.test.ts::框架解析好的 query 对象也认；没写页码、条数时 1、10；也认 `amount desc` 的排序写法": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求的解析", "note": "键值对的切片（框架解析好的照样传）"},
+  "packages/test/test/table.test.ts::页码、条数不对或条数超过上限时报错": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求的解析", "note": "error.bad_page / page_size_too_large / condition_not_json"},
+  "packages/test/test/table.test.ts::表头筛选按列的类型读值（数字列的 30）、关键字筛选是包含、排序按结果列；数出总数": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求；pg / mysql 的 exec_test", "note": ""},
+  "packages/test/test/table.test.ts::筛选、排序可以用导航带出的列（company）；带了 total 时不再数行数": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求", "note": ""},
+  "packages/test/test/table.test.ts::只认结果里的列：不在结果里、或不能搜索的列报错，并列出能用哪些": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求", "note": "error.unknown_column / not_searchable / bad_value（错误是错误码，不带列的清单）"},
+  "packages/test/test/table.test.ts::没有 select 时结果列就是实体的列": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求", "note": ""},
+  "packages/test/test/table.test.ts::条件树（FilterBar 的高级筛选）：all / any / not、between、in、contains、empty，字段只认结果列": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求", "note": "condition 的 JSON 读成 query.table_request.Cond"},
+  "packages/test/test/table.test.ts::日期时间列上只写了日期的区间按整天算，时区可以指定；查询栏的区间用 rangeOf": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求的区间", "note": "时区是固定偏移 req.day_offset_minutes（不按时区名）；rangeOf 没单独给（between 的条件树就是）"}
 }

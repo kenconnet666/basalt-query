@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 120 |
+| 待移植 | 111 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 20 |
-| 已移植 | 177 |
+| 已移植 | 186 |
 
 ## 按区域
 
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 5 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 61 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 36 |  |
+| 核心 | 已移植 | 70 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 27 |  |
 | 租户 | 已移植 | 5 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 1 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -847,15 +847,15 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| parseTableRequest / 读页码、条数、排序、总数、filter.、search.，其余原样留给使用方 | 待移植 |  |  |
-| parseTableRequest / 框架解析好的 query 对象也认；没写页码、条数时 1、10；也认 `amount desc` 的排序写法 | 待移植 |  |  |
-| parseTableRequest / 页码、条数不对或条数超过上限时报错 | 待移植 |  |  |
-| sqlite: Queryable.table / 表头筛选按列的类型读值（数字列的 30）、关键字筛选是包含、排序按结果列；数出总数 | 待移植 |  |  |
-| sqlite: Queryable.table / 筛选、排序可以用导航带出的列（company）；带了 total 时不再数行数 | 待移植 |  |  |
-| sqlite: Queryable.table / 只认结果里的列：不在结果里、或不能搜索的列报错，并列出能用哪些 | 待移植 |  |  |
-| sqlite: Queryable.table / 没有 select 时结果列就是实体的列 | 待移植 |  |  |
-| sqlite: Queryable.table / 条件树（FilterBar 的高级筛选）：all / any / not、between、in、contains、empty，字段只认结果列 | 待移植 |  |  |
-| sqlite: Queryable.table / 日期时间列上只写了日期的区间按整天算，时区可以指定；查询栏的区间用 rangeOf | 待移植 |  |  |
+| parseTableRequest / 读页码、条数、排序、总数、filter.、search.，其余原样留给使用方 | 已移植 | sqlite/schema_test.bsl 列表请求的解析 | query.parse_table_request(a, try query.query_pairs(a, 查询串))；其余参数 req.param("keyword") |
+| parseTableRequest / 框架解析好的 query 对象也认；没写页码、条数时 1、10；也认 `amount desc` 的排序写法 | 已移植 | sqlite/schema_test.bsl 列表请求的解析 | 键值对的切片（框架解析好的照样传） |
+| parseTableRequest / 页码、条数不对或条数超过上限时报错 | 已移植 | sqlite/schema_test.bsl 列表请求的解析 | error.bad_page / page_size_too_large / condition_not_json |
+| sqlite: Queryable.table / 表头筛选按列的类型读值（数字列的 30）、关键字筛选是包含、排序按结果列；数出总数 | 已移植 | sqlite/schema_test.bsl 列表请求；pg / mysql 的 exec_test |  |
+| sqlite: Queryable.table / 筛选、排序可以用导航带出的列（company）；带了 total 时不再数行数 | 已移植 | sqlite/schema_test.bsl 列表请求 |  |
+| sqlite: Queryable.table / 只认结果里的列：不在结果里、或不能搜索的列报错，并列出能用哪些 | 已移植 | sqlite/schema_test.bsl 列表请求 | error.unknown_column / not_searchable / bad_value（错误是错误码，不带列的清单） |
+| sqlite: Queryable.table / 没有 select 时结果列就是实体的列 | 已移植 | sqlite/schema_test.bsl 列表请求 |  |
+| sqlite: Queryable.table / 条件树（FilterBar 的高级筛选）：all / any / not、between、in、contains、empty，字段只认结果列 | 已移植 | sqlite/schema_test.bsl 列表请求 | condition 的 JSON 读成 query.table_request.Cond |
+| sqlite: Queryable.table / 日期时间列上只写了日期的区间按整天算，时区可以指定；查询栏的区间用 rangeOf | 已移植 | sqlite/schema_test.bsl 列表请求的区间 | 时区是固定偏移 req.day_offset_minutes（不按时区名）；rangeOf 没单独给（between 的条件树就是） |
 
 ### `packages/test/test/transaction-hooks.test.ts`（核心）
 

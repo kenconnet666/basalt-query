@@ -1801,6 +1801,9 @@ test "拼文字（join_text）：组里、关系上；分隔符带单引号" {
     // groupJoin：同一个关系上的几个聚合共用一个分组的 LEFT JOIN，结果和相关子查询一样
     const gj = try orm.from(JtUser).order_by(|u| => u.id).select(|u| => .{ .n = u.posts.group_join().count(), .big = u.posts.group_join().count(|p| => p.amount > 1), .total = u.posts.group_join().sum(|p| => p.amount) }).to_list();
     try #expect(gj.len == 2 and gj[0].n == 2 and gj[0].big == 1 and gj[0].total.! == 3 and gj[1].n == 1 and gj[1].total.! == 3);
+    // 列表请求（table）：派生表加条件、排序、分页，另数总数
+    const tp = try orm.from(JtPost).select(|p| => .{ .title = p.title, .amount = p.amount }).table(try query.parse_table_request(a, &.{ .{ "filter.amount", "1" }, .{ "filter.amount", "3" }, .{ "sort", "-amount" }, .{ "pageSize", "1" }, .{ "page", "2" } }));
+    try #expect(tp.rows.len == 1 and tp.rows[0].title == "a" and tp.total == 2);
 }
 
 const DtEv = query.Entity(query.table("dt_events").fields(.{ .id = col.bigint().pk().auto(), .at = col.datetime(), .day = col.date() }));

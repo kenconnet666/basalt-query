@@ -2,6 +2,7 @@
 // 会话从关系图开，导航、嵌套投影、多对多、one_of_many、写一对多的子行都按图找关系
 import std.core.testing;
 import std.core.mem;
+import std.core.time;
 import sqlite;
 import query;
 import query.{col};
@@ -34,7 +35,7 @@ pub const UserRole = query.Entity(query.table("sc_user_roles").fields(.{
     .role_id = col.bigint().pk(),
 }));
 
-pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept, KStaff, KBadge, MNum, TnCustomer, TnOrder }, .{
+pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept, KStaff, KBadge, MNum, TnCustomer, TnOrder, TrEv }, .{
     .Company = .{
         .users = query.many(User, .{ .to = .company_id }),
         .posts = query.path(Post, query.via(.users, .posts)), // 直达：公司的人写的帖子
@@ -892,4 +893,66 @@ test "计算属性（对照 computed properties）：关系上的聚合、if、�
     const rows = try db.from(User).where(|u| => post_count(u) >= 1).order_by_desc(|u| => post_count(u)).select(|u| => .{ .name = u.name, .posts = post_count(u), .stage = stage(u), .company = company_name(u) }).to_list();
     try #expect(rows.len == 2 and rows[0].name == "ada" and rows[0].posts == 2 and rows[0].stage == "staff" and rows[0].company.! == "acme");
     try #expect(rows[1].stage == "guest" and rows[1].company == null);
+}
+
+test "列表请求的解析（对照 parseTableRequest）：页码、条数、排序、总数、filter.、search.、其余参数；页码、条数不对报错" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const req = try query.parse_table_request(a, try query.query_pairs(a, "page=2&pageSize=20&sort=-amount,name&total=368&filter.status=draft&filter.status=paid&filter.empty=&search.supplier=%20%E5%90%AF%E8%88%AA%20&keyword=%E6%B3%B5"));
+    try #expect(req.page == 2 and req.page_size == 20 and req.total.! == 368);
+    try #expect(req.sorts.len == 2 and req.sorts[0].key == "amount" and req.sorts[0].desc and req.sorts[1].key == "name" and !req.sorts[1].desc);
+    try #expect(req.filters.len == 1 and req.filters[0].key == "status" and req.filters[0].values.len == 2 and req.filters[0].values[1] == "paid");
+    try #expect(req.searches.len == 1 and req.searches[0].text == "启航" and req.param("keyword").! == "泵");
+    const d = try query.parse_table_request(a, &.{ .{ "sort", "amount desc, id" }, .{ "filter.age", "30" } });
+    try #expect(d.page == 1 and d.page_size == 10 and d.sorts[0].desc and !d.sorts[1].desc);
+    if (query.parse_table_request(a, &.{.{ "page", "0" }})) |_| try #expect(false) else |e| try #expect(e == error.bad_page);
+    if (query.parse_table_request(a, &.{.{ "pageSize", "5000" }})) |_| try #expect(false) else |e| try #expect(e == error.page_size_too_large);
+    if (query.parse_table_request(a, &.{.{ "condition", "{" }})) |_| try #expect(false) else |e| try #expect(e == error.condition_not_json);
+}
+
+test "列表请求（对照 Queryable.table）：表头筛选按列的类型读值、关键字是包含、排序按结果列、数总数；导航带出的列；条件树；只认结果里的列" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    _ = try db.insert(User).values(&.{.{ .id = 0, .name = "cid", .company_id = 1 }}).execute();
+    const pairs = [_][2][]const u8{ .{ "filter.company_id", "1" }, .{ "search.name", "d" }, .{ "sort", "-name" } };
+    const page = try db.from(User).select(|u| => .{ .name = u.name, .company_id = u.company_id, .company = u.company.name }).table(try query.parse_table_request(a, pairs[0..]));
+    try #expect(page.rows.len == 2 and page.rows[0].name == "cid" and page.rows[1].name == "ada" and page.total == 2 and page.size == 10);
+    const by_nav = try db.from(User).select(|u| => .{ .name = u.name, .company = u.company.name }).table(try query.parse_table_request(a, &.{ .{ "filter.company", "acme" }, .{ "sort", "name" }, .{ "total", "99" }, .{ "pageSize", "1" } }));
+    try #expect(by_nav.rows.len == 1 and by_nav.rows[0].name == "ada" and by_nav.total == 99); // 带了 total：不再数
+    const whole = try db.from(User).table(try query.parse_table_request(a, &.{ .{ "sort", "-name" }, .{ "pageSize", "1" } })); // 没有 select：实体的列
+    try #expect(whole.rows[0].name == "cid" and whole.total == 3);
+    const cond = "{\"all\":[{\"any\":[{\"field\":\"company_id\",\"op\":\"gte\",\"value\":1},{\"field\":\"company_id\",\"op\":\"isNull\"}]},{\"not\":{\"field\":\"name\",\"op\":\"contains\",\"value\":\"ob\"}},{\"field\":\"company\",\"op\":\"in\",\"value\":[\"acme\"]}]}";
+    const tree = try db.from(User).select(|u| => .{ .name = u.name, .company_id = u.company_id, .company = u.company.name }).table(try query.parse_table_request(a, &.{ .{ "condition", cond }, .{ "sort", "name" } }));
+    try #expect(tree.rows.len == 2 and tree.rows[0].name == "ada" and tree.rows[1].name == "cid");
+    const people = db.from(User).select(|u| => .{ .name = u.name, .company_id = u.company_id });
+    if (people.table(try query.parse_table_request(a, &.{.{ "sort", "attrs" }}))) |_| try #expect(false) else |e| try #expect(e == error.unknown_column);
+    if (people.table(try query.parse_table_request(a, &.{.{ "search.company_id", "3" }}))) |_| try #expect(false) else |e| try #expect(e == error.not_searchable);
+    if (people.table(try query.parse_table_request(a, &.{.{ "filter.company_id", "x" }}))) |_| try #expect(false) else |e| try #expect(e == error.bad_value);
+}
+
+pub const TrEv = query.Entity(query.table("sc_tr_events").fields(.{ .id = col.bigint().pk(), .at = col.datetime() }));
+
+test "列表请求的区间：日期时间列上只写了日期按整天算，零点按偏移（day_offset_minutes）；缺一端不限" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try db.create_table(TrEv);
+    _ = try db.insert(TrEv).values(&.{.{ .id = 1, .at = try time.DateTime.parse("2026-01-02T03:04:05Z") }}).execute();
+    const evs = db.from(TrEv).select(|e| => .{ .id = e.id, .at = e.at });
+    const day = try query.parse_table_request(a, &.{.{ "condition", "{\"field\":\"at\",\"op\":\"between\",\"value\":[\"2026-01-02\",\"2026-01-02\"]}" }});
+    try #expect((try evs.table(day)).total == 1);
+    const before = try query.parse_table_request(a, &.{.{ "condition", "{\"field\":\"at\",\"op\":\"between\",\"value\":[\"\",\"2026-01-01\"]}" }});
+    try #expect((try evs.table(before)).total == 0);
+    var la = try query.parse_table_request(a, &.{.{ "condition", "{\"field\":\"at\",\"op\":\"between\",\"value\":[\"2026-01-01\",\"2026-01-01\"]}" }});
+    la.day_offset_minutes = -480; // 洛杉矶（UTC-8）那时还是 1 月 1 日晚上
+    try #expect((try evs.table(la)).total == 1);
 }
