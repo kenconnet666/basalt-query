@@ -410,6 +410,14 @@ Java 的每条语句、每个导航各写一遍）：
 值由库里的函数转换的列：`col.text().sql_convert(.{ .mysql = "CONVERT(UNHEX($1) USING utf8mb4)" }, .{ .mysql = "HEX($1)" })`——写入套后一个，读出、条件、排序套前一个；主键、版本、加密的列不行。
 列表请求（`table`）里值对象写路径：`filter.address.city`、`sort=-address.city`。
 
+一列存几种形状（多态，对照 easy-query-ts 的 `entity.union`）：字段的类型写成带标签的联合，照值对象用 `col.embed`——
+
+    const Method = union(enum) { card: struct { card_no: []const u8, holder: ?[]const u8 }, wechat: struct { open_id: []const u8 }, cash };
+    .method = col.embed(Method),        // 列：method（变体的名字）、method_card_card_no、method_card_holder、method_wechat_open_id；写了 .prefix("m_") 是 m_card_no（不能重名）
+
+读出来就是这个联合，直接 `switch`；换成别的变体时原来的列清空。条件写 `p.method == .card`、`p.method.card.card_no == no`，列表请求写 `filter.method=card`。
+库里的标签不是任何一个变体时读报 `error.unknown_variant`。载荷是结构体或者没有；载荷里不能再套值对象。
+
 分组键里能用运行时的参数和文字常量，再在 select / HAVING / ORDER BY 里用同一个键（自己定的，不照 easy-query-ts 写序号：序号只管键原样选出来的）：
 PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，分组键里的参数写成字面量（转义过），HAVING 里的表达式键写成 `MIN(键)`。
 

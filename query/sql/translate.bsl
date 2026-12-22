@@ -158,7 +158,7 @@ const Place = union(enum) {
     embed: EmbedPlace, // 值对象（@Embed 的字段）：接着取它的字段（c.home.city）。整个实体的 select 由编译器展开成它的每个字段；单独选整个值对象是错
 };
 
-const EmbedPlace = struct { alias: []const u8, meta: *const Meta, path: []const u8 };
+const EmbedPlace = struct { alias: []const u8, meta: *const Meta, path: []const u8, tag: ?*const FieldMeta = null }; // tag：多态的标签列（p.method == .card 比的就是它）
 
 const JsonPlace = struct { col: Expr, path: []const []const u8 = &.{} };
 
@@ -207,7 +207,11 @@ const Tr = struct {
                 const base = switch (try self.place(node.a)) {
                     .entity => |e| e,
                     .embed => |em| { // 值对象的一个字段：fields 里叫 路径.字段
-                        const f = em.meta.embedded_field(em.path, node.s) ?? return error.unknown_member;
+                        const f = em.meta.embedded_field(em.path, node.s) ?? {
+                            const path = fmt.alloc_print(self.a, $"{em.path}.{node.s}"); // 多态的一个变体：接着取它的字段
+                            if (!em.meta.embedded(path)) return error.unknown_member;
+                            return .{ .embed = .{ .alias = em.alias, .meta = em.meta, .path = path } };
+                        };
                         return self.field_place(.{ .alias = em.alias, .meta = em.meta }, f);
                     },
                     .column => return error.not_an_entity,
@@ -218,8 +222,8 @@ const Tr = struct {
                         return .{ .json = .{ .col = j.col, .path = path } };
                     },
                 };
+                if (base.meta.embedded(node.s)) return .{ .embed = .{ .alias = base.alias, .meta = base.meta, .path = node.s, .tag = base.meta.field(node.s) } };
                 if (base.meta.field(node.s)) |f| return self.field_place(base, f);
-                if (base.meta.embedded(node.s)) return .{ .embed = .{ .alias = base.alias, .meta = base.meta, .path = node.s } };
                 if (base.meta.rel(node.s)) |r| return .{ .entity = try self.navigate(base, r) };
                 return error.unknown_member;
             },
@@ -681,7 +685,7 @@ const Tr = struct {
             .field => switch (try self.place(n)) {
                 .column => |c| c,
                 .entity => error.not_a_value,
-                .embed => error.embedded_not_a_value, // 整个值对象不是一个值：比较、排序、单独选写它的字段（c.home.city），要整个就选整个实体
+                .embed => |em| if (em.tag) |t| read_col(self.a, em.alias, t) else error.embedded_not_a_value, // 整个值对象不是一个值：比较、排序、单独选写它的字段（c.home.city），要整个就选整个实体
                 .json => |j| self.json_value(j, node.n),
             },
             .int => .{ .lit = .{ .int = node.n } },
@@ -1236,7 +1240,7 @@ fn column_of(m: *const Meta, name: []const u8) []const u8 {
 
 // 一个节点解出来的：meta 有值是个实体（可以接着取字段），meta 空且 code 是 0 是一列；code 不是 0 是出错（6 是还没绑定：下一遍再试）
 // json：是 JSON 列（或它里面的路径），接着取字段不算错；embed 不空：是这个实体（meta）的值对象，接着取它的字段
-const Resolved = struct { meta: ?*const Meta, code: u8, json: bool = false, embed: []const u8 = "" };
+const Resolved = struct { meta: ?*const Meta, code: u8, json: bool = false, embed: []const u8 = "", variant: []const u8 = "", tagged: bool = false }; // variant：多态的值对象里的一个变体；tagged：多态的值对象本身（它的标签能当值用）
 
 // jb：绑到 JSON 数组元素上的内层变量（o.body.items.any(|i| => …) 的 i），它下面的字段不查
 fn resolve(tree: *const Tree, bound: *[8]?*const Meta, jb: *const [8]bool, n: u32) Resolved {
@@ -1257,11 +1261,16 @@ fn resolve(tree: *const Tree, bound: *[8]?*const Meta, jb: *const [8]bool, n: u3
         if (base.json) return .{ .meta = null, .code = 0, .json = true }; // JSON 列里接着取路径：字段名不查（JSON 里有什么编译期不知道）
         const m = base.meta ?? return .{ .meta = null, .code = 2 };
         if (base.embed.len != 0) { // 值对象的字段
+            if (base.variant.len != 0) {
+                const vf = m.variant_field(base.embed, base.variant, node.s) ?? return .{ .meta = null, .code = 1 };
+                return .{ .meta = null, .code = 0, .json = vf.json };
+            }
+            if (base.tagged) return if (m.has_variant(base.embed, node.s)) .{ .meta = m, .code = 0, .embed = base.embed, .variant = node.s } else .{ .meta = null, .code = 1 };
             const f = m.embedded_field(base.embed, node.s) ?? return .{ .meta = null, .code = 1 };
             return .{ .meta = null, .code = 0, .json = f.json };
         }
+        if (m.embedded(node.s)) return .{ .meta = m, .code = 0, .embed = node.s, .tagged = m.field(node.s) != null };
         if (m.field(node.s)) |f| return .{ .meta = null, .code = 0, .json = f.json };
-        if (m.embedded(node.s)) return .{ .meta = m, .code = 0, .embed = node.s };
         if (m.rel(node.s)) |r| {
             if (r.kind == .has_many or r.kind == .many_to_many) return .{ .meta = null, .code = 4 };
             if (r.kind == .path and !path_to_one(m, r)) return .{ .meta = null, .code = 4 };
@@ -1341,7 +1350,7 @@ pub fn check_tree(tree: *const Tree) u8 {
         const r = resolve(tree, &bound, &jb, i as u32);
         if (r.code != 0 and r.code != 4) return r.code; // 4：先走了一对多的关系当字段用——下面单独报
         if (r.code == 4) return 4;
-        if (r.embed.len != 0 and !taken_further(tree, i as u32)) return 5; // 整个值对象当一个值用（比较、单独选）
+        if (r.embed.len != 0 and !(r.tagged and r.variant.len == 0) and !taken_further(tree, i as u32)) return 5; // 整个值对象当一个值用（比较、单独选）
     }
     return 0;
 }

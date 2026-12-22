@@ -322,7 +322,13 @@ pub fn create_index_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, ix: In
 
 // 实体 E 的值对象字段 name 的各列
 fn embed_columns(out: *List(u8), a: mem.Allocator, d: Dialect, meta: *const Meta, E: type, comptime name: []const u8, first: *bool) void {
-    if (comptime is_embed(E, name)) {
+    if (comptime #type_kind(EmbedOf(FieldType(E, name))) == .union_) { // 多态：标签一列，每个变体的字段各一列（都可空）
+        const tag = meta.field(name).!;
+        column_head(out, a, d, tag.column, first);
+        type_of_column(out, a, d, .text, .{}, false);
+        if (!tag.nullable) out.append_slice(" NOT NULL");
+        for v in #fields(EmbedOf(FieldType(E, name))) { variant_columns(out, a, d, meta, v.type, name ++ "." ++ v.name, first); }
+    } else if (comptime is_embed(E, name)) {
         for sf in #fields(EmbedOf(FieldType(E, name))) {
             const fm = meta.field(name ++ "." ++ sf.name).!;
             if (!first.*) out.append_slice(", ");
@@ -335,6 +341,23 @@ fn embed_columns(out: *List(u8), a: mem.Allocator, d: Dialect, meta: *const Meta
             if (c.unique) out.append_slice(" UNIQUE");
         }
     }
+}
+
+fn variant_columns(out: *List(u8), a: mem.Allocator, d: Dialect, meta: *const Meta, P: type, comptime path: []const u8, first: *bool) void {
+    if (comptime #type_kind(P) == .struct_) {
+        for sf in #fields(P) {
+            column_head(out, a, d, meta.field(path ++ "." ++ sf.name).!.column, first);
+            const c: Column = if (#attr(sf, Column)) |x| x else .{};
+            type_of_column(out, a, d, comptime col_type(sf.type, if (#attr(sf, Column)) |x| x else Column{}, false), c, false);
+        }
+    }
+}
+
+fn column_head(out: *List(u8), a: mem.Allocator, d: Dialect, column: []const u8, first: *bool) void {
+    if (!first.*) out.append_slice(", ");
+    first.* = false;
+    out.append_slice(quote_ident(a, d, column));
+    out.push(' ');
 }
 
 // 一列的类型名：文本列写了 length 是 VARCHAR(n)，当键 / 唯一的文本用方言的 text_key（MySQL 的 TEXT 不能当键），别的照方言的类型名

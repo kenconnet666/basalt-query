@@ -56,6 +56,21 @@ pub const Meta = struct {
         return null;
     }
 
+    /// 多态的值对象（带标签的联合）path 的变体 variant 的字段 name（fields 里叫 path.variant.name；不拼字符串）
+    pub fn variant_field(self: *const Meta, path: []const u8, variant: []const u8, name: []const u8) ?*const FieldMeta {
+        for *f in self.fields {
+            if (f.name.len != path.len + variant.len + name.len + 2 or !under(f.name, path, variant)) continue;
+            if (f.name[path.len + variant.len + 2 ..] == name) return f;
+        }
+        return null;
+    }
+
+    /// 多态的值对象 path 有没有这个变体（没有字段的变体查不出来：它没有列）
+    pub fn has_variant(self: *const Meta, path: []const u8, variant: []const u8) bool {
+        for *f in self.fields { if (under(f.name, path, variant)) return true; }
+        return false;
+    }
+
     /// name 是值对象（@Embed 的字段）：fields 里有 name.子字段
     pub fn embedded(self: *const Meta, name: []const u8) bool {
         for *f in self.fields {
@@ -135,7 +150,13 @@ fn attr_field_index(E: type, A: type) i32 {
     return r;
 }
 
-/// 值对象字段的结构体（?Address 的 Address）
+// name 是 path.variant.什么
+fn under(name: []const u8, path: []const u8, variant: []const u8) bool {
+    const n = path.len + variant.len + 1;
+    return name.len > n and name[path.len] == '.' and name[n] == '.' and name[0..path.len] == path and name[path.len + 1 .. n] == variant;
+}
+
+/// 值对象字段的结构体（?Address 的 Address）；多态的是带标签的联合（一列标签，再是每个变体的字段各一列）
 pub fn EmbedOf(T: type) type {
     return if (#type_kind(T) == .optional) #elem(T) else T;
 }
@@ -162,8 +183,23 @@ pub fn is_embed(E: type, name: []const u8) bool {
 pub fn embed_width(T: type) usize {
     if (comptime #type_kind(EmbedOf(T)) == .struct_) {
         return #fields(EmbedOf(T)).len;
+    } else if (comptime #type_kind(EmbedOf(T)) == .union_) {
+        comptime var n: usize = 1;
+        comptime {
+            for v in #fields(EmbedOf(T)) { n += payload_width(v.type); }
+        }
+        return n;
     } else {
         return 1;
+    }
+}
+
+/// 多态的一个变体占几列：载荷是结构体时是它的字段数，没有载荷的 0
+pub fn payload_width(P: type) usize {
+    if (comptime #type_kind(P) == .struct_) {
+        return #fields(P).len;
+    } else {
+        return 0;
     }
 }
 
@@ -214,6 +250,60 @@ fn embed_leaves(E: type, T: type, comptime name: []const u8) Leaves {
                 out.n += 1;
             }
         }
+    } else if (comptime #type_kind(EmbedOf(T)) == .union_) {
+        comptime {
+            if (embed_width(T) > 64) #compile_error("embed(): a tagged union has at most 63 fields in all its variants");
+            var tag_column: []const u8 = name;
+            for pf in #fields(E) {
+                if (pf.name == name) {
+                    if (#attr(pf, Column)) |c| {
+                        if (c.name.len != 0) tag_column = c.name;
+                    }
+                }
+            }
+            out.fields[0] = .{ .name = name, .column = tag_column, .nullable = #type_kind(T) == .optional, .text = true };
+            out.n = 1;
+            for v in #fields(EmbedOf(T)) { // 列是 字段_变体_子字段；写了 .prefix(p) 是 p + 子字段（几个变体的子字段不能重名）
+                if (v.type != void and #type_kind(v.type) != .struct_) #compile_error("embed(): the payload of a variant is a struct (or none)");
+                const own = variant_leaves(E, v.type, name, v.name);
+                for lf in own.fields[0..own.n] {
+                    for old in out.fields[0..out.n] { if (old.column == lf.column) #compile_error("embed(): two variants have a field that maps to the column '" ++ lf.column ++ "'; leave out .prefix(…) or rename one with @Column"); }
+                    out.fields[out.n] = lf;
+                    out.n += 1;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// 一个变体的各列：表里都可空（别的变体的行没有它们）
+fn variant_leaves(E: type, P: type, comptime name: []const u8, comptime variant: []const u8) Leaves {
+    comptime var out: Leaves = undefined;
+    out.n = 0;
+    if (comptime #type_kind(P) == .struct_) {
+        comptime {
+            var prefix: []const u8 = name ++ "_" ++ variant ++ "_";
+            for pf in #fields(E) {
+                if (pf.name == name) {
+                    if (#attr(pf, Embed)) |em| {
+                        if (em.prefix) |p| prefix = p;
+                    }
+                }
+            }
+            for sf in #fields(P) {
+                var col: []const u8 = sf.name;
+                var json = false;
+                var bytes = false;
+                if (#attr(sf, Column)) |c| {
+                    if (c.name.len != 0) col = c.name;
+                    json = c.store == .json;
+                    bytes = c.store == .bytes;
+                }
+                out.fields[out.n] = .{ .name = name ++ "." ++ variant ++ "." ++ sf.name, .column = prefix ++ col, .nullable = true, .json, .bytes };
+                out.n += 1;
+            }
+        }
     }
     return out;
 }
@@ -233,7 +323,7 @@ fn build_fields(E: type, comptime n: usize) [n]FieldMeta {
         for f in #fields(E) {
             if (#attr(f, Embed)) |em| { // 值对象：每个子字段一列，名字是 字段.子字段，列是前缀（默认 字段_）+ 子字段的列
                 _ = em;
-                if (#type_kind(EmbedOf(f.type)) != .struct_) #compile_error("@Embed goes on a struct field (a value object)");
+                if (#type_kind(EmbedOf(f.type)) != .struct_ and #type_kind(EmbedOf(f.type)) != .union_) #compile_error("embed() takes a struct (a value object) or a tagged union");
                 const leaves = embed_leaves(E, f.type, f.name);
                 for lf in leaves.fields[0..leaves.n] {
                     fs[i] = lf;

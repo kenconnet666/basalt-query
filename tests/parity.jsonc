@@ -1,5 +1,8 @@
 // 逐条覆盖 tools/tests_inventory.py 按文件名给的默认判定（键是 “文件::用例名”）；状态：todo / ported / rewrite / defer / na，见脚本开头
 {
+  "packages/test/test/union.test.ts::建表：判别列与各子类型的列（表里都可空）": { "status": "ported", "ours": "tests/variants_test.bsl 建表", "note": "字段是带标签的联合：col.embed(Method)；列名默认带变体的名字" },
+  "packages/test/test/union.test.ts::插入先选子类型；读出的行按判别列收窄": { "status": "ported", "ours": "tests/variants_test.bsl 多态的值对象", "note": "读出来直接 switch，写错变体的字段是编译错误；variant('card') 写 where(|p| => p.method == .card)" },
+  "packages/test/test/union.test.ts::校验器按子类型检查": { "status": "ported", "ours": "tests/variants_test.bsl 多态的值对象", "note": "类型就是联合：缺字段、写别的变体的字段编译不过；库里认不得的标签报 unknown_variant" },
   "packages/test/test/array.test.ts::解码数组字面量：引号、反斜杠、逗号、NULL 与 \"NULL\" 文字": { "status": "ported", "ours": "query/run/arrays.bsl 数组的文本", "note": "" },
   "packages/test/test/array.test.ts::元素经过元素列的 codec：读出的日期时间文字、写入的 Date": { "status": "ported", "ours": "postgres/exec_test.bsl 数组列", "note": "真库上往返" },
   "packages/test/test/array.test.ts::不是 PG 的方言建表时报不支持": { "status": "ported", "ours": "tests/sql_test.bsl 数组列的文本", "note": "" },

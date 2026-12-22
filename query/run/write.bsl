@@ -59,13 +59,43 @@ fn set_field(E: type, v: *Values, comptime name: []const u8, a: mem.Allocator, x
 
 // 对任何类型都成立（见 meta.embed_width）：不是结构体的照一列写
 fn set_embed(v: *Values, comptime name: []const u8, a: mem.Allocator, x: $T) void {
-    if (comptime #type_kind(EmbedOf(T)) != .struct_) {
+    if (comptime #type_kind(EmbedOf(T)) == .union_) {
+        set_variants(v, name, a, x);
+    } else if (comptime #type_kind(EmbedOf(T)) != .struct_) {
         v.set(name, value_of(x));
     } else if (comptime #type_kind(T) == .optional) {
         if (x) |y| return set_embed(v, name, a, y);
         for sf in #fields(EmbedOf(T)) { v.set(name ++ "." ++ sf.name, .null_); }
     } else {
         for sf in #fields(T) { v.set(name ++ "." ++ sf.name, field_value(T, sf.name, a, #field(x, sf.name))); }
+    }
+}
+
+// 多态的值对象：标签列写变体的名字，这个变体的各列写载荷，别的变体的各列写 NULL；null 的全是 NULL
+fn set_variants(v: *Values, comptime name: []const u8, a: mem.Allocator, x: $T) void {
+    if (comptime #type_kind(T) == .optional) {
+        if (x) |y| return set_variants(v, name, a, y);
+        v.set(name, .null_);
+        for f in #fields(EmbedOf(T)) { clear_variant(v, f.type, name, f.name); }
+    } else if (comptime #type_kind(T) == .union_) {
+        v.set(name, .{ .text = #tag_name(x) });
+        for f in #fields(T) {
+            if (#tag_name(x) == f.name) {
+                if (comptime #type_kind(f.type) == .struct_) set_payload(v, name, f.name, a, #field(x, f.name));
+            } else {
+                clear_variant(v, f.type, name, f.name);
+            }
+        }
+    }
+}
+
+fn set_payload(v: *Values, comptime name: []const u8, comptime variant: []const u8, a: mem.Allocator, x: $P) void {
+    for sf in #fields(P) { v.set(name ++ "." ++ variant ++ "." ++ sf.name, field_value(P, sf.name, a, #field(x, sf.name))); }
+}
+
+fn clear_variant(v: *Values, P: type, comptime name: []const u8, comptime variant: []const u8) void {
+    if (comptime #type_kind(P) == .struct_) {
+        for sf in #fields(P) { v.set(name ++ "." ++ variant ++ "." ++ sf.name, .null_); }
     }
 }
 
@@ -605,6 +635,14 @@ fn deep_eq(T: type, x: T, y: T) bool {
         .struct_ => {
             for f in #fields(T) {
                 if (!deep_eq(f.type, #field(x, f.name), #field(y, f.name))) return false;
+            }
+            return true;
+        },
+        .union_ => {
+            if (#tag_name(x) != #tag_name(y)) return false;
+            for f in #fields(T) {
+                if (#tag_name(x) != f.name) continue;
+                if (comptime f.type == void) return true else return deep_eq(f.type, #field(x, f.name), #field(y, f.name));
             }
             return true;
         },

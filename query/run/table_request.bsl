@@ -256,9 +256,22 @@ fn push_columns(Row: type, T: type, comptime name: []const u8, names: *List([]co
     if (comptime !is_embed(Row, name)) {
         names.push(name);
         kinds.push(kind_of(T));
+    } else if (comptime #type_kind(EmbedOf(T)) == .union_) { // 多态：标签（filter.method=card），再是 method.card.card_no
+        names.push(name);
+        kinds.push(.text);
+        for v in #fields(EmbedOf(T)) { push_variant(v.type, name ++ "." ++ v.name, names, kinds); }
     } else {
         for sf in #fields(EmbedOf(T)) {
             names.push(name ++ "." ++ sf.name);
+            kinds.push(kind_of(sf.type));
+        }
+    }
+}
+
+fn push_variant(P: type, comptime path: []const u8, names: *List([]const u8), kinds: *List(Kind)) void {
+    if (comptime #type_kind(P) == .struct_) {
+        for sf in #fields(P) {
+            names.push(path ++ "." ++ sf.name);
             kinds.push(kind_of(sf.type));
         }
     }
