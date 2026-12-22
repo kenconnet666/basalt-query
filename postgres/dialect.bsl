@@ -60,7 +60,7 @@ pub const postgres_dialect = Dialect{
     .placeholder = .dollar_n,
     .quote_open = '"',
     .quote_close = '"',
-    .caps = .{ .full_join = true, .right_join = true, .returning = true, .window = true, .row_locks = true, .key_locks = true, .distinct_on = true },
+    .caps = .{ .full_join = true, .right_join = true, .returning = true, .window = true, .row_locks = true, .key_locks = true, .distinct_on = true, .arrays = true },
     .index_using = .before_columns,
     .quote_collation = true,
     .func_name = func_name,

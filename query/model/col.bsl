@@ -68,6 +68,11 @@ pub fn of(T: type) ColT(T) {
 }
 
 /// 按存法给（.text / .int / .json / .bytes）
+/// 数组列（只有 PostgreSQL；别的库建表报 array_columns_unsupported）：字段是 []const T，条件用 query.postgres.pg 的 has / has_all / has_any / array_len
+pub fn array(T: type) ColT([]const T) {
+    return .{ .store = .array };
+}
+
 pub fn stored(T: type, s: Store) ColT(T) {
     return .{ .store = s };
 }

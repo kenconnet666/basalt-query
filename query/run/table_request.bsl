@@ -346,7 +346,7 @@ pub fn plan_table(a: mem.Allocator, inner0: Select, names: []const []const u8, k
     sub.* = inner;
     const outer_items = mem.alloc(a, SelectItem, names.len);
     for n, i in names, [0..) {
-        outer_items[i] = .{ .expr = col_of("x", n), .enc = inner.items[i].enc, .json = inner.items[i].json };
+        outer_items[i] = .{ .expr = col_of("x", n), .enc = inner.items[i].enc, .json = inner.items[i].json, .array = inner.items[i].array };
     }
     var where: ?Expr = null;
     for f in req.filters {

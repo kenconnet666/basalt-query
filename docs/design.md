@@ -403,6 +403,7 @@ Java 的每条语句、每个导航各写一遍）：
 
 只有某个库有的写法（别的库执行时报 `error.unsupported`，不悄悄忽略；优化器提示除外：不认的库当注释）：
 - PostgreSQL 的 `DISTINCT ON`：`.order_by_desc(|p| => p.id).select(…).distinct_on(&.{.user_id})` 是每个人最新的一条，键自动排在 ORDER BY 最前面；`.for_no_key_update()` / `.for_key_share()`。
+- PostgreSQL 的数组列 `col.array([]const u8)`（字段是 `[]const []const u8`，元素可以是 `?i32`、日期、UUID、十进制……，只有一维）：条件用 `pg.has(r.tags, x)`、`pg.has_all(r.tags, xs)`、`pg.has_any(…)`、`pg.array_len(…)`；别的库建表报 `array_columns_unsupported`（存 JSON 用 `col.json`）。
 - 排序规则 `text.collate(p.title, "C")`（名字各家不同，字符串字面量）；提示 `.optimizer_hint("MAX_EXECUTION_TIME(1000)")`。
 - 索引的种类 `.{ .name = "ix", .columns = &.{"attrs"}, .using = "gin" }`；列的类型照写 `col.text().db_type("CITEXT")`。
 

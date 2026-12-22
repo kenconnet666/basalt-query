@@ -7,8 +7,8 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 0 | 653 | 1 | 78 | 0 | 732 |
-| 需要转化 | 0 | 1371 | 9 | 112 | 0 | 1492 |
+| 可移植 | 0 | 654 | 0 | 78 | 0 | 732 |
+| 需要转化 | 0 | 1372 | 8 | 112 | 0 | 1492 |
 | 不合适 | 0 | 0 | 0 | 0 | 180 | 180 |
 
 ## 缺的写法（按卡住的用例数）
@@ -16,7 +16,6 @@
 | 缺什么 | 用例数 |
 |---|---|
 | 加密列的模糊匹配（分段加密） | 8 |
-| 数组列（col.array） | 2 |
 
 ## 按能力
 
@@ -77,7 +76,7 @@
 | ClickHouse 方言（`dialect.clickhouse`） | 4 | 0 | 0 | 0 | 这个方言还没做 |
 | HANA 方言（`dialect.hana`） | 21 | 0 | 0 | 0 | 这个方言还没做 |
 | H2 方言（`dialect.h2`） | 74 | 0 | 0 | 0 | H2 只能跑在 JVM 里，我们没有驱动；测到的能力在别的用例里都有 |
-| PostgreSQL 专属（`dialect.pg`） | 7 | 0 | 5 | 2 | query.postgres.pg；postgres/exec_test |
+| PostgreSQL 专属（`dialect.pg`） | 7 | 0 | 7 | 0 | query.postgres.pg；postgres/exec_test |
 | MySQL 专属（`dialect.mysql`） | 7 | 0 | 7 | 0 | query.mysql.my；mysql/exec_test |
 
 ## API 的对应
@@ -312,9 +311,9 @@
 | `asTable` | db.with_table / from(E).as_table |
 | `asSchema` | db.in_schema / from(E).in_schema |
 | `asTableLink` | db.table_link / from(E).table_link |
-| `hasAll` | 缺：数组列（col.array） |
-| `hasAny` | 缺：数组列（col.array） |
-| `array` | 缺：数组列（col.array） |
+| `hasAll` | col.array(T)；pg.has / has_all / has_any / array_len；postgres/exec_test 数组列 |
+| `hasAny` | col.array(T)；pg.has / has_all / has_any / array_len；postgres/exec_test 数组列 |
+| `array` | col.array(T)；pg.has / has_all / has_any / array_len；postgres/exec_test 数组列 |
 | `against` | my.search / pg.search |
 | `match` | my.search / pg.search |
 | `fulltext` | my.search / pg.search |
@@ -3025,12 +3024,12 @@
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
 | fork/dialect/PgSQLM4SqlTest.java#jsonbEdit | 需要转化 | 待核对 |  | `` UPDATE \ `` |
-| fork/dialect/PgSQLM4SqlTest.java#arrayAndFullText | 可移植 | 缺写法 | 数组列（col.array） |  |
+| fork/dialect/PgSQLM4SqlTest.java#arrayAndFullText | 可移植 | 待核对 |  |  |
 | fork/live/PgSQLDialectEntryLiveTest.java#containsAndContainedBy | 可移植 | 待核对 |  |  |
 | fork/live/PgSQLDialectEntryLiveTest.java#keyExistence | 可移植 | 待核对 |  |  |
 | fork/live/PgSQLDialectEntryLiveTest.java#insideImplicitSubquery | 可移植 | 待核对 |  |  |
 | fork/live/PgSQLM4LiveTest.java#jsonbEditRoundTrip | 需要转化 | 待核对 |  | `` CREATE TABLE \ `` |
-| fork/live/PgSQLM4LiveTest.java#arrayPredicatesAndFullText | 需要转化 | 缺写法 | 数组列（col.array） | `` CREATE TABLE \ `` |
+| fork/live/PgSQLM4LiveTest.java#arrayPredicatesAndFullText | 需要转化 | 待核对 |  | `` CREATE TABLE \ `` |
 
 ### MySQL 专属（`dialect.mysql`）
 

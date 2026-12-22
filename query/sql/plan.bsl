@@ -195,7 +195,7 @@ pub const JoinKind = enum { inner, left, right, full };
 
 pub const Join = struct { kind: JoinKind, table: TableRef, on: Expr };
 
-pub const SelectItem = struct { expr: Expr, alias: []const u8 = "", enc: ?EncCol = null, json: bool = false }; // enc：@Encrypted 的列（读出后解密）；json：JSON 列（读出后解析成字段的类型）
+pub const SelectItem = struct { expr: Expr, alias: []const u8 = "", enc: ?EncCol = null, json: bool = false, array: bool = false }; // array：数组列（读出后拆开）；enc：@Encrypted 的列（读出后解密）；json：JSON 列（读出后解析成字段的类型）
 
 pub const Order = struct { expr: Expr, desc: bool = false };
 

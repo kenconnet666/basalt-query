@@ -2,6 +2,7 @@
 import std.core.testing;
 import std.core.mem;
 import std.core.time;
+import std.core.bytes.{Uuid};
 import std.io;
 import postgres;
 import query;
@@ -418,3 +419,55 @@ pub const App = query.Schema(.{ PgDoc, DdNote, MfNum, TpDept, JtUser, JtPost, Au
     .MmRole = .{ .users = query.many_to_many(MmUser, .{ .through = MmUserRole, .through_from = .role_id, .through_to = .user_id }) },
     .MmMember = .{ .notes = query.many(MmNote, .{ .from = query.keys(.tenant_id, .id), .to = query.keys(.tenant_id, .member_id) }) },
 });
+
+const ArArticle = query.Entity(query.table("ar_articles").fields(.{
+    .id = col.bigint().pk(),
+    .tags = col.array([]const u8),
+    .scores = col.array(?i32),
+    .days = col.array(time.Date),
+    .stamps = col.array(time.DateTime),
+    .bigs = col.array(i64),
+    .prices = col.array(d64),
+    .flags = col.array(bool),
+    .refs = col.array(Uuid).nullable(),
+}));
+const ArApp = query.Schema(.{ArArticle}, .{});
+
+// 对应 easy-query-ts 的 arrays.ts、array.test.ts
+test "数组列：各种元素往返、NULL 和引号、has / has_all / has_any / array_len、改、同步没有差异" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = session(ArApp, a, &conn);
+    db.drop_tables() catch {};
+    try db.create_tables(.{});
+    const day = time.Date{ .year = 2026, .month = 12, .day = 31 };
+    const stamp = time.DateTime{ .year = 2026, .month = 3, .day = 4, .hour = 5, .minute = 6, .second = 7 };
+    const ref = try Uuid.parse("0192f3a4-1b2c-7d8e-9f01-23456789abcd");
+    _ = try db.insert(ArArticle).values(&.{
+        .{ .id = 1, .tags = &.{ "orm", "a \"quoted\", tag", "NULL", "back\\slash", "" }, .scores = &.{ 3, null, 5 }, .days = &.{ .{ .year = 2026, .month = 1, .day = 2 }, day }, .stamps = &.{stamp}, .bigs = &.{9007199254740993}, .prices = &.{ 12.50, 0.01 }, .flags = &.{ true, false }, .refs = &.{ref} },
+        .{ .id = 2, .tags = &.{}, .scores = &.{}, .days = &.{}, .stamps = &.{}, .bigs = &.{}, .prices = &.{}, .flags = &.{}, .refs = null },
+    }).execute();
+    const rows = try db.from(ArArticle).order_by(|r| => r.id).to_list();
+    const one = rows[0];
+    try #expect(one.tags.len == 5 and one.tags[1] == "a \"quoted\", tag" and one.tags[2] == "NULL" and one.tags[3] == "back\\slash" and one.tags[4] == "");
+    try #expect(one.scores.len == 3 and one.scores[0].! == 3 and one.scores[1] == null and one.scores[2].! == 5);
+    try #expect(one.days[1] == day and one.stamps[0].to_unix() == stamp.to_unix() and one.bigs[0] == 9007199254740993 and one.prices[0] == 12.5 and one.flags[0] and !one.flags[1] and one.refs.![0] == ref);
+    try #expect(rows[1].tags.len == 0 and rows[1].refs == null);
+    // 条件：参数是一个值、一串值
+    const want = [_][]const u8{ "orm", "NULL" };
+    const some = [_][]const u8{ "x", "NULL" };
+    const word: []const u8 = "orm";
+    try #expect(try db.from(ArArticle).where(|r| => pg.has(r.tags, word)).count() == 1 and try db.from(ArArticle).where(|r| => pg.has(r.days, day)).count() == 1);
+    try #expect(try db.from(ArArticle).where(|r| => pg.has_all(r.tags, want[0..])).count() == 1 and try db.from(ArArticle).where(|r| => pg.has_all(r.tags, some[0..])).count() == 0);
+    try #expect(try db.from(ArArticle).where(|r| => pg.has_any(r.tags, some[0..])).count() == 1);
+    const lens = try db.from(ArArticle).order_by(|r| => r.id).select(|r| => .{ .n = pg.array_len(r.scores), .tags = r.tags }).to_list();
+    try #expect(lens[0].n == 3 and lens[1].n == 0 and lens[0].tags[0] == "orm");
+    const changed = [_][]const u8{"changed"};
+    try #expect(try db.from(ArArticle).where(|r| => r.id == 2).set(.{ .tags = changed[0..] }) == 1);
+    try #expect((try db.find_or_error(ArArticle, 2)).tags[0] == "changed");
+    const plan = try db.plan_sync(.{});
+    try #expect(plan.statements.len == 0 and plan.differences.len == 0);
+}

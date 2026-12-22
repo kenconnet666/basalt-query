@@ -86,6 +86,18 @@ test "建表的文本：索引的种类（PG 在列前、MySQL 在列后、SQLit
     try #expect((try query.create_table_stmts(SqTag, a, mysql_dialect))[1].sql == "CREATE INDEX `t_gtags_sku` ON `t_gtags` (`sku`) USING hash");
 }
 
+const SqTagged = query.Entity(query.table("t_tagged").fields(.{ .id = col.bigint().pk(), .tags = col.array([]const u8), .scores = col.array(?i32).nullable() }));
+
+test "数组列的文本：元素的类型加 []；别的库建表报不支持" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const pg = try query.create_table_stmts(SqTagged, a, postgres_dialect);
+    try #expect(pg[0].sql.contains("\"tags\" TEXT[] NOT NULL") and pg[0].sql.contains("\"scores\" INTEGER[]"));
+    if (query.create_table_stmts(SqTagged, a, sqlite_dialect)) |_| try #expect(false) else |e| try #expect(e == error.array_columns_unsupported);
+    if (query.create_table_stmts(SqTagged, a, mysql_dialect)) |_| try #expect(false) else |e| try #expect(e == error.array_columns_unsupported);
+}
+
 test "多行插入按一条语句的字节数拆（max_allowed_packet）" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();

@@ -24,6 +24,7 @@ import std.core.collections.{RawList};
 import .crypt.{DataKey, EncCol, find_key, seal, seal_det};
 import ..sql.translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
+import .arrays.{array_text};
 import .source.{field_names};
 import ..sql.dialect.{Dialect};
 import ..model.meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
@@ -39,6 +40,9 @@ fn field_value(E: type, comptime name: []const u8, a: mem.Allocator, x: $T) Valu
     const st = comptime store_of(E, name);
     if (comptime is_embed(E, name)) {
         unreachable;
+    } else if (st == .array) {
+        const v = if (#type_kind(T) == .optional) (x ?? return .null_) else x;
+        return .{ .text = array_text(a, v) };
     } else if (st == .json or st == .bytes) {
         const v = if (#type_kind(T) == .optional) (x ?? return .null_) else x;
         return if (st == .json) .{ .text = json_text(a, v) } else .{ .bytes = v };
@@ -852,7 +856,7 @@ pub fn pk_columns(a: mem.Allocator, meta: *const Meta) ![]const []const u8 {
 pub fn entity_items(a: mem.Allocator, meta: *const Meta) []const SelectItem {
     var items = List(SelectItem).init(a);
     for *f in meta.fields {
-        items.push(.{ .expr = read_col(a, "", f), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null, .json = f.json });
+        items.push(.{ .expr = read_col(a, "", f), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null, .json = f.json, .array = f.array });
     }
     return items.to_owned_slice();
 }

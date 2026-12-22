@@ -5,6 +5,7 @@ ORM 自己会写的列：default、on_update、version / version_by——按主�
 import std.core.testing;
 import std.core.mem;
 import std.core.time.{DateTime};
+import std.core.bytes.{Uuid};
 import query;
 import query.{col};
 
@@ -196,5 +197,41 @@ test "列表请求：按值对象的路径筛、排（address.city）" for d in 
         .sqlite => try embed_case(Sqlite),
         .postgres => try embed_case(Postgres),
         .mysql => try embed_case(Mysql),
+    }
+}
+
+const TkLevel = enum { low, mid, high };
+const TkToken = query.Entity(query.table("tk_tokens").fields(.{ .id = col.uuid().pk(), .owner = col.uuid().nullable(), .hits = col.of(u32), .level = col.of(TkLevel) }));
+const TkApp = query.Schema(.{TkToken}, .{});
+
+// 对应 easy-query-ts 的 suite：stores uuids and enums …（枚举我们存成员名，不建库里的枚举类型）
+fn token_case(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = D.session(TkApp, a, &conn, .{});
+    db.drop_tables() catch {};
+    try db.create_tables(.{});
+    const id = try Uuid.parse("0192f3a4-1b2c-7d8e-9f01-23456789abcd");
+    const owner = try Uuid.parse("0192F3A4-1B2C-7D8E-9F01-23456789ABCE"); // 大写写的，读回来一样
+    _ = try db.insert(TkToken).values(&.{ .{ .id, .owner, .hits = 4000000000, .level = .high }, .{ .id = owner, .owner = null, .hits = 0, .level = .low } }).execute();
+    const rows = try db.from(TkToken).order_by_desc(|t| => t.hits).to_list();
+    try #expect(rows.len == 2 and rows[0].id == id and rows[0].owner.! == owner and rows[0].hits == 4000000000 and rows[0].level == .high and rows[1].owner == null);
+    try #expect((try db.find_or_error(TkToken, id)).owner.! == owner);
+    try #expect(try db.from(TkToken).where(|t| => t.owner == owner).count() == 1);
+    try #expect(try db.from(TkToken).where(|t| => t.level == TkLevel.low).count() == 1);
+    const ids = [_]Uuid{ id, owner };
+    try #expect(try db.from(TkToken).where(|t| => t.id in ids[0..]).count() == 2);
+    const plan = try db.plan_sync(.{});
+    try #expect(plan.statements.len == 0 and plan.differences.len == 0);
+}
+
+test "UUID 和枚举：写入、按主键读、当条件（== 和 in）、同步没有差异" for d in dbs {
+    switch (d) {
+        .sqlite => try token_case(Sqlite),
+        .postgres => try token_case(Postgres),
+        .mysql => try token_case(Mysql),
     }
 }

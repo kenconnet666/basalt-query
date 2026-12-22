@@ -242,11 +242,21 @@ fn list_index(G: type, T: type) usize {
 
 /// 同 create_table_stmts，表的定义后面再接外键
 pub fn create_table_stmts_with(E: type, a: mem.Allocator, d: Dialect, fks: []const ForeignKey, tables: []const TableMap = &.{}) ![]const Rendered {
+    if (!d.caps.arrays and has_array(E)) return error.array_columns_unsupported;
     var out = List(Rendered).init(a);
     out.push(create_table_with(E, a, d, fks, tables));
     comment_stmts(E, &out, a, d, tables);
     for ix in indexes_of(E, a) { out.push(try create_index_stmt(a, d, MetaOf(E).get(), ix, tables)); }
     return out.to_owned_slice();
+}
+
+fn has_array(E: type) bool {
+    for f in #fields(E) {
+        if (#attr(f, Column)) |c| {
+            if (c.store == .array) return true;
+        }
+    }
+    return false;
 }
 
 /// 实体的索引：构建链上的（query.table(…).indexes(…)）和实体上的 `pub const indexes`
@@ -329,6 +339,7 @@ fn embed_columns(out: *List(u8), a: mem.Allocator, d: Dialect, meta: *const Meta
 
 // 一列的类型名：文本列写了 length 是 VARCHAR(n)，当键 / 唯一的文本用方言的 text_key（MySQL 的 TEXT 不能当键），别的照方言的类型名
 fn type_of_column(out: *List(u8), a: mem.Allocator, d: Dialect, ct: ColType, c: Column, is_key: bool) void {
+    defer if (c.store == .array and c.db_type.len == 0) out.append_slice("[]"); // 元素的类型后面加 []
     if (c.db_type.len != 0) {
         out.append_slice(c.db_type);
     } else if (ct == .text and c.length != 0) {
@@ -394,6 +405,7 @@ fn col_type(T: type, c: Column, encrypted: bool) ColType {
         .text => return .text,
         .int => return .bigint,
         .bytes => return .bytes,
+        .array => return if (#type_kind(T) == .slice) col_type(#elem(T), .{}, false) else .text,
         .default => {},
     }
     if (T == bool) return .bool_;

@@ -4,6 +4,7 @@
 不写是 "default"。同一个值每次加密结果不同：加密的列不能当条件、排序、联接用（翻译时报 encrypted_column_in_sql）。
 *//
 
+import .arrays.{parse_array};
 import std.core.mem;
 import std.core.base64;
 import std.core.json;
@@ -85,8 +86,21 @@ fn json_only(T: type) bool {
     return false;
 }
 
+// 数组列：T 是 []const E 或 ?[]const E（别的类型走不到，那一支编译期剪掉）
+fn array_of(T: type, a: mem.Allocator, raw: ?[]const u8) !T {
+    const U = if (#type_kind(T) == .optional) #elem(T) else T;
+    if (comptime #type_kind(U) != .slice) {
+        return error.not_a_json_column;
+    } else if (comptime #type_kind(T) == .optional) {
+        const text = raw ?? return null;
+        return try parse_array(#elem(U), a, text);
+    } else {
+        return try parse_array(#elem(U), a, raw ?? return error.unexpected_null);
+    }
+}
+
 /// 读出来的一列要怎么转：解密（@Encrypted）、按 JSON 解析成字段的类型（@Column(.{ .store = .json })）
-pub const ColXform = struct { enc: ?EncCol = null, json: bool = false };
+pub const ColXform = struct { enc: ?EncCol = null, json: bool = false, array: bool = false }; // array：数组列的文本拆成元素
 
 pub fn Decrypting(R: type) type {
     return struct {
@@ -100,8 +114,9 @@ pub fn Decrypting(R: type) type {
             const enc: ?EncCol = if (k < self.cols.len) self.cols[k].enc else null;
             if (comptime json_only(T)) {
                 // 驱动读不了的结构体、切片（没有 parse 的；Date、Uuid 这些驱动自己按文本解析）：JSON 列，读文本再解析（别的类型的这一支编译期剪掉）
-                if (k >= self.cols.len or !self.cols[k].json) return error.not_a_json_column;
+                if (k >= self.cols.len or !(self.cols[k].json or self.cols[k].array)) return error.not_a_json_column;
                 const raw = try self.inner.column(?[]const u8, i);
+                if (self.cols[k].array) return array_of(T, self.a, raw);
                 if (#type_kind(T) == .optional) {
                     const text = raw ?? return null;
                     return try json.parse(#elem(T), self.a, text, .{});

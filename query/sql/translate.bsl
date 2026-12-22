@@ -187,6 +187,7 @@ const Tr = struct {
     groups: [8]GroupJoin = undefined, // group_join() 的分组 LEFT JOIN（同一行的同一个关系一个）
     ngroups: usize = 0,
     bytes_hit: bool = false, // 刚翻译的那一边是二进制列（== / != 的另一边的值按二进制送）
+    array_seen: bool = false, // 碰到数组列（直接选出来的读出后拆开）
     json_seen: bool = false, // 直接选出来的是 JSON 列（读出后解析）
 
     fn place(self: *Tr, n: u32) !Place {
@@ -229,6 +230,7 @@ const Tr = struct {
     // 实体（或值对象）的一个字段所在的位置
     fn field_place(self: *Tr, base: Entity, f: *const FieldMeta) !Place {
         if (f.bytes) self.bytes_hit = true;
+        if (f.array) self.array_seen = true;
         if (f.json) return .{ .json = .{ .col = col_of(base.alias, f.column) } }; // JSON 列：后面可能接着取路径；取值时再看
         if (f.enc_key.len != 0) { // 加密的列：每次密文不同，当条件、排序、联接、算式都没意义
             if (!self.allow_enc and f.enc_det and self.det_ok) { // 确定性的：== / != 和值比
@@ -946,15 +948,16 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     var items = List(SelectItem).init(a);
     if (tree.select.len == 0) {
         for *f in root.fields {
-            items.push(.{ .expr = read_col(a, "t0", f), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, root, f) } else null, .json = f.json });
+            items.push(.{ .expr = read_col(a, "t0", f), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, root, f) } else null, .json = f.json, .array = f.array });
         }
     } else {
         for n in tree.select {
             t.allow_enc = tree.nodes[n].kind == .field; // 只有直接选一列时可以是加密的列
             t.enc_seen = null;
             t.json_seen = false;
+            t.array_seen = false;
             const e = try t.expr(n);
-            items.push(.{ .expr = e, .enc = t.enc_seen, .json = t.json_seen });
+            items.push(.{ .expr = e, .enc = t.enc_seen, .json = t.json_seen, .array = t.array_seen and e == .col });
             t.allow_enc = false;
         }
     }

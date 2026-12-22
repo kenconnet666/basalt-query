@@ -1,5 +1,11 @@
 // 逐条覆盖 tools/tests_inventory.py 按文件名给的默认判定（键是 “文件::用例名”）；状态：todo / ported / rewrite / defer / na，见脚本开头
 {
+  "packages/test/test/array.test.ts::解码数组字面量：引号、反斜杠、逗号、NULL 与 \"NULL\" 文字": { "status": "ported", "ours": "query/run/arrays.bsl 数组的文本", "note": "" },
+  "packages/test/test/array.test.ts::元素经过元素列的 codec：读出的日期时间文字、写入的 Date": { "status": "ported", "ours": "postgres/exec_test.bsl 数组列", "note": "真库上往返" },
+  "packages/test/test/array.test.ts::不是 PG 的方言建表时报不支持": { "status": "ported", "ours": "tests/sql_test.bsl 数组列的文本", "note": "" },
+  "packages/pg/test/sql.test.ts::renders array columns as element type plus [] and array conditions with ANY, @> and &&": { "status": "ported", "ours": "postgres/exec_test.bsl 数组列", "note": "pg.has / has_all / has_any / array_len" },
+  "packages/test/src/suite.ts::stores uuids and enums in the native types, finds and filters by them, and syncs to an empty plan": { "status": "ported", "ours": "tests/columns_test.bsl UUID 和枚举", "note": "枚举存成员名" },
+  "packages/pg/test/live.test.ts::jsonb, arrays and full-text search": { "status": "ported", "ours": "postgres/exec_test.bsl PostgreSQL 专属函数、数组列", "note": "" },
   "packages/test/test/sql-convert.test.ts::写入经 write 转换，读出、条件、排序都用 read 转换后的值": { "status": "ported", "ours": "tests/columns_test.bsl 库里转换的列", "note": "col.….sql_convert(read, write)；按条件改、批量、upsert、列表请求都套" },
   "packages/test/test/sql-convert.test.ts::upsert 认得转换过的列；RETURNING 拿不到转换后的值，returnEntity 改为插入后查回": { "status": "ported", "ours": "tests/columns_test.bsl 库里转换的列", "note": "return_entity 本来就是插入后按主键查回" },
   "packages/test/test/embed.test.ts::returning、列表请求的筛选排序认值对象的路径；save 照常": { "status": "ported", "ours": "tests/columns_test.bsl 列表请求：按值对象的路径", "note": "" },

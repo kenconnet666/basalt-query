@@ -17,6 +17,7 @@ pub const Caps = struct {
     row_locks: bool = false, // SELECT … FOR UPDATE [NOWAIT | SKIP LOCKED]
     key_locks: bool = false, // FOR NO KEY UPDATE、FOR KEY SHARE
     distinct_on: bool = false, // SELECT DISTINCT ON (…)
+    arrays: bool = false, // 数组列
 };
 
 /// upsert 的语法：SQLite / PostgreSQL 是 `ON CONFLICT (主键) DO UPDATE SET c = excluded.c`；MySQL 是 `AS new ON DUPLICATE KEY UPDATE c = new.c`

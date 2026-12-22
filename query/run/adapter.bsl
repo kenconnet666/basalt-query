@@ -253,7 +253,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const meta = MetaOf(E).get();
                     const items = mem.alloc(a, SelectItem, meta.fields.len);
                     for f, i in meta.fields, [0..) {
-                        items[i] = .{ .expr = read_col(a, sel.from.alias, &f), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, &f) } else null, .json = f.json };
+                        items[i] = .{ .expr = read_col(a, sel.from.alias, &f), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, &f) } else null, .json = f.json, .array = f.array };
                     }
                     var rsel = sel;
                     rsel.items = items;
@@ -1554,7 +1554,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             sel.keys = keys; // 确定性加密的列当条件时，值按会话的密钥加密
             const r = try select(a, d, sel);
             const cols = mem.alloc(a, ColXform, sel.items.len);
-            for it, i in sel.items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json }; }
+            for it, i in sel.items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json, .array = it.array }; }
             const t0 = time.Instant.now();
             return .{ .a, .cur = try conn.cursor(r.sql, r.params), .cols, .keys, .single_json = sel.items.len == 1 and sel.items[0].json, .report = if (s != null) ic else null, .r, .t0 };
         }
@@ -1627,7 +1627,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         fn all_decrypted(a: mem.Allocator, conn: *C, r: Rendered, Row: type, items: []const SelectItem, keys: []const DataKey) ![]Row {
             // 一律经包装的游标读：加密的列解密、JSON 列解析（直接交给驱动的话，结构体类型的列在编译期就过不去）
             const cols = mem.alloc(a, ColXform, items.len);
-            for it, i in items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json }; }
+            for it, i in items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json, .array = it.array }; }
             var cur = try conn.cursor(r.sql, r.params);
             defer cur.deinit();
             var dr = Decrypting(C.Rows){ .inner = &cur, .a = a, .cols, .keys };

@@ -1,6 +1,6 @@
 # 我们自己新加的测试
 
-由 `tools/java_inventory.py` 生成，不要手改：两份移植清单（[tests.md](tests.md)、[tests-java.md](tests-java.md)）没有指到的测试，46 条（一共 115 条）。
+由 `tools/java_inventory.py` 生成，不要手改：两份移植清单（[tests.md](tests.md)、[tests-java.md](tests-java.md)）没有指到的测试，46 条（一共 116 条）。
 一个测试照着几条 easy-query 的用例写时，名字里写“对照 …”，不算在这里。
 
 ## `sqlite/diff_test.bsl`（2 / 3）
@@ -26,25 +26,25 @@
 - 迁移：按版本跑、重跑不重复、改了历史报错
 - 迁移：出错的文件整个回滚、没有历史记录
 
-## `sqlite/schema_test.bsl`（6 / 50）
+## `sqlite/schema_test.bsl`（5 / 50）
 
 - 主键：find 收单列 / 复合主键，where_key / where_keys（IN、复合主键是 OR、空的不匹配）
 - 护栏：max_rows（没写 take 的读超了报错）、hard_delete = .forbid（没有逻辑删除的要显式 hard）
 - 按条件写：排序 + take 分批改、删；expect_rows 对不上报错并回滚
 - 建表：库里的默认值（db_default）、注释（SQLite 没有注释，不写）
 - 外键：create_tables(.{ .foreign_keys = true }) 按 Schema 的先后建表，多对一、一对多写成 FOREIGN KEY；drop_tables 倒着删
-- code-first 同步：已有的表补上索引（含建在新列上的）、外键；注释对不上只列出来；从头建的再比没事
 
 ## `postgres/dialect_test.bsl`（2 / 2）
 
 - postgres：引号和占位符
 - postgres：函数映射
 
-## `postgres/exec_test.bsl`（3 / 4）
+## `postgres/exec_test.bsl`（4 / 5）
 
 - 端到端：建表、插入、LINQ 查（参数 $1 $2）
 - 连接池：真 PostgreSQL 连接借出去用、还回来再用
 - 写入：insert_one 返回新主键（RETURNING）、update / delete 返回影响的行数、读回来对
+- 数组列：各种元素往返、NULL 和引号、has / has_all / has_any / array_len、改、同步没有差异
 
 ## `postgres/migrator_test.bsl`（2 / 2）
 

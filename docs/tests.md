@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 17 |
+| 待移植 | 11 |
 | 重写 | 32 |
 | 暂缓 | 87 |
 | 不适合 | 26 |
-| 已移植 | 268 |
+| 已移植 | 274 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 119 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 120 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 4 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 3 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -49,10 +49,10 @@
 | 方言：PostgreSQL | 不适合 | 1 | 没有收一组键的写法，不会有空的 |
 | 方言：PostgreSQL | 已移植 | 3 | pg.has_key(x, "a") or pg.has_key(x, "c") |
 | 方言：PostgreSQL（SQL 文本） | 不适合 | 1 | UUID 用原生类型（建表的用例）；枚举存成员名，不建库里的枚举类型：加成员要 ALTER TYPE |
-| 方言：PostgreSQL（SQL 文本） | 已移植 | 8 |  |
-| 方言：PostgreSQL（SQL 文本） | 待移植 | 1 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：PostgreSQL（SQL 文本） | 已移植 | 9 |  |
 | 方言：PostgreSQL（真库） | 不适合 | 1 | 没有连接串时的占位；我们连不上就跳过 |
-| 方言：PostgreSQL（真库） | 待移植 | 3 | 真 PostgreSQL；连不上就跳过 |
+| 方言：PostgreSQL（真库） | 已移植 | 1 |  |
+| 方言：PostgreSQL（真库） | 待移植 | 2 | 真 PostgreSQL；连不上就跳过 |
 | 方言：SQL Server | 暂缓 | 9 | 以后做 SQL Server 方言时移植 |
 | 方言：SQLite（SQL 文本） | 不适合 | 3 | code-first 建表（我们不做，迁移手写 SQL） |
 | 方言：SQLite（SQL 文本） | 已移植 | 16 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
@@ -61,8 +61,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 6 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 89 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
-| 核心 | 待移植 | 7 |  |
+| 核心 | 已移植 | 92 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
+| 核心 | 待移植 | 4 | 逗号分隔列要 inCsv 这类函数；many_on 的嵌套投影（没有外键列）还没做 |
 | 租户 | 已移植 | 6 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 不适合 | 1 | 反向生成实体（eqts pull）不做 |
@@ -255,7 +255,7 @@
 | postgres (live) / skipped: set EQTS_PG_URLS to run | 不适合 |  | 没有连接串时的占位；我们连不上就跳过 |
 | postgres ${new URL(url).port}: advisory locks and notifications / serializes by lock name until the transaction ends; notify reaches listeners after commit | 待移植 |  | 真 PostgreSQL；连不上就跳过 |
 | postgres ${new URL(url).port}: server-side cancellation / stops the statement on the server when the timeout fires or the signal aborts, also inside a transaction | 待移植 |  | 真 PostgreSQL；连不上就跳过 |
-| postgres ${new URL(url).port}: Pg.* functions / jsonb, arrays and full-text search | 待移植 |  | 真 PostgreSQL；连不上就跳过 |
+| postgres ${new URL(url).port}: Pg.* functions / jsonb, arrays and full-text search | 已移植 | postgres/exec_test.bsl PostgreSQL 专属函数、数组列 |  |
 
 ### `packages/pg/test/neon.check.ts`（类型检查）
 
@@ -286,7 +286,7 @@
 | postgres: query forms / renders DISTINCT ON with its keys leading the ORDER BY, ILIKE, ~*, COLLATE and the lock strengths | 已移植 | tests/sql_test.bsl PostgreSQL 的文本、真库上 | ILIKE 用 text.starts_with_nocase |
 | postgres: generated columns and index kinds / renders GENERATED ALWAYS AS … STORED, USING gin, partial and expression indexes | 已移植 | tests/sql_test.bsl 建表的文本 |  |
 | postgres: batched writes / rewrites orderBy().limit(n) on a delete into a primary-key IN subquery | 已移植 | postgres 的 exec_test.bsl 按条件删带 order_by / take | 主键 IN 派生表 |
-| postgres: code-first DDL / renders array columns as element type plus [] and array conditions with ANY, @> and && | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| postgres: code-first DDL / renders array columns as element type plus [] and array conditions with ANY, @> and && | 已移植 | postgres/exec_test.bsl 数组列 | pg.has / has_all / has_any / array_len |
 | postgres: code-first DDL / stores uuids in the UUID type, ignores unsigned and creates native enum types first | 不适合 |  | UUID 用原生类型（建表的用例）；枚举存成员名，不建库里的枚举类型：加成员要 ALTER TYPE |
 | postgres: code-first DDL / renders CREATE TABLE with PG types and an identity column | 已移植 | postgres 的 exec_test.bsl 按实体建表；query/ddl/ddl.bsl |  |
 | postgres: create statements with comments, indexes and foreign keys / renders every statement in order | 已移植 | postgres 的 exec_test.bsl 建表的默认值和注释、外键 | CREATE TABLE 以后另外的 COMMENT ON TABLE / COLUMN；外键在表定义里 |
@@ -372,7 +372,7 @@
 | ${name}: save, returnEntity, batch updates and write hooks / notifies afterWrite interceptors after every write | 已移植 | 三个库的 exec_test.bsl 拦截器：after_write | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: code-first DDL / creates a table from the entity definition and round-trips every column type | 已移植 | 三个库的 exec_test.bsl 按实体建表（code-first）：各种类型的列往返 |  |
 | ${name}: generated columns and index kinds / computes generated columns in the database, refuses to write them, and builds expression / partial indexes where supported | 已移植 | tests/exec_test.bsl 生成列 |  |
-| ${name}: generated columns and index kinds / stores uuids and enums in the native types, finds and filters by them, and syncs to an empty plan | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: generated columns and index kinds / stores uuids and enums in the native types, finds and filters by them, and syncs to an empty plan | 已移植 | tests/columns_test.bsl UUID 和枚举 | 枚举存成员名 |
 | ${name}: code-first sync / creates tables with comments, indexes and foreign keys, then finds nothing left to do | 已移植 | 三个库的 code-first 同步（sqlite/schema_test、pg / mysql 的 exec_test） | db.sync_tables(.{ .foreign_keys = true }) 建表（带索引、注释、外键），再 plan_sync 是空的；索引、外键、注释还不比（只在建表时写）；反向生成（pull）不做 |
 | ${name}: code-first sync / renames, adds and indexes columns of an existing table and lists what it will not change | 已移植 | 三个库的 code-first 同步（sqlite/schema_test、pg / mysql 的 exec_test） | .renamed_from("旧名") 是 RENAME COLUMN、可空或有 db_default 的新列 ADD COLUMN；类型（按大类比）、可空、库里多的列列进 differences；给已有的表补索引还没做 |
 | ${name}: table sharding / routes inserts by the sharding key and prunes the tables a query reads | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -443,9 +443,9 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| col.array / 解码数组字面量：引号、反斜杠、逗号、NULL 与 "NULL" 文字 | 待移植 |  |  |
-| col.array / 元素经过元素列的 codec：读出的日期时间文字、写入的 Date | 待移植 |  |  |
-| col.array / 不是 PG 的方言建表时报不支持 | 待移植 |  |  |
+| col.array / 解码数组字面量：引号、反斜杠、逗号、NULL 与 "NULL" 文字 | 已移植 | query/run/arrays.bsl 数组的文本 |  |
+| col.array / 元素经过元素列的 codec：读出的日期时间文字、写入的 Date | 已移植 | postgres/exec_test.bsl 数组列 | 真库上往返 |
+| col.array / 不是 PG 的方言建表时报不支持 | 已移植 | tests/sql_test.bsl 数组列的文本 |  |
 
 ### `packages/test/test/brand.check.ts`（类型检查）
 

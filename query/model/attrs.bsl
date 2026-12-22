@@ -28,7 +28,7 @@ pub const Column = struct {
     db_type: []const u8 = "", // 建表时的类型照写（POINT、VARCHAR(20) CHARACTER SET ascii）；空的按字段的类型定
 };
 
-pub const Store = enum { default, text, int, json, bytes };
+pub const Store = enum { default, text, int, json, bytes, array }; // array：PostgreSQL 的数组列（col.array(T)）
 
 /// 值对象：字段是嵌套的结构体，展开成多列，列名带这个前缀（不写：字段名 + "_"）
 pub const Embed = struct { prefix: ?[]const u8 = null };

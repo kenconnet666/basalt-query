@@ -12,6 +12,7 @@ import .plan.{SetOp, Value, Expr, Select, TableRef, BinOp, Join, Insert, Update,
 import ..run.crypt.{DataKey, find_key, seal_det};
 import ..run.intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
+import ..run.arrays.{many_text};
 import .tables.{TableAt, table_at, push_table, push_ident, valid_link, table_sql};
 import sql.{value_of};
 import sql.{Many};
@@ -100,6 +101,10 @@ const Printer = struct {
     // 运行时的参数
     fn bound_param(self: *Printer, i: u32, v: Value) void {
         if (v == .null_) return self.put("NULL");
+        if (v == .many) { // 一串值当一个参数（IN 里的在别处展开）：数组
+            if (!self.d.caps.arrays) return self.fail("this dialect has no arrays");
+            return self.param(.{ .text = many_text(self.a, v.many) });
+        }
         const ref = ParamRef{ .of = self.bound.ptr, .i };
         if (self.recording) self.inlined.push(ref);
         for x in self.inlined.items {

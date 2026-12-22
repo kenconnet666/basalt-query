@@ -50,6 +50,37 @@ pub fn path_match(doc: $T, path: []const u8) bool {
     #panic("only in a query");
 }
 
+/// 数组列里有 x：`x = ANY(列)`
+@SqlFn(.{ .postgres = "$2 = ANY($1)" })
+pub fn has(xs: $A, x: $E) bool {
+    _ = xs;
+    _ = x;
+    #panic("only in a query");
+}
+
+/// 数组列里 want 的全都有：`列 @> want`
+@SqlFn(.{ .postgres = "$1 @> $2" })
+pub fn has_all(xs: $A, want: $W) bool {
+    _ = xs;
+    _ = want;
+    #panic("only in a query");
+}
+
+/// 数组列里 want 的有一个就行：`列 && want`
+@SqlFn(.{ .postgres = "$1 && $2" })
+pub fn has_any(xs: $A, want: $W) bool {
+    _ = xs;
+    _ = want;
+    #panic("only in a query");
+}
+
+/// 数组列有几个元素（空数组是 0）
+@SqlFn(.{ .postgres = "cardinality($1)::bigint" })
+pub fn array_len(xs: $A) i64 {
+    _ = xs;
+    #panic("only in a query");
+}
+
 /// 全文检索（websearch_to_tsquery 的写法：`a b`、`"a b"`、`a or b`、`-a`）
 @SqlFn(.{ .postgres = "to_tsvector('simple', $1) @@ websearch_to_tsquery('simple', $2)" })
 pub fn search(text: []const u8, words: []const u8) bool {
