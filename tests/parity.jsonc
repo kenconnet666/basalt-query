@@ -1,5 +1,7 @@
 // 逐条覆盖 tools/tests_inventory.py 按文件名给的默认判定（键是 “文件::用例名”）；状态：todo / ported / rewrite / defer / na，见脚本开头
 {
+  "packages/test/src/suite.ts::routes inserts by the sharding key and prunes the tables a query reads": { "status": "ported", "ours": "tests/shard_test.bsl 按取模分表", "note": "query.by_mod；另外测了按行改删、upsert、锁行、分组" },
+  "packages/test/src/suite.ts::prunes month tables by range and updates or deletes table by table": { "status": "ported", "ours": "tests/shard_test.bsl 按月分表", "note": "query.by_month；插到没有表的月份报 no_shard_table" },
   "packages/pg/test/live.test.ts::stops the statement on the server when the timeout fires or the signal aborts, also inside a transaction": { "status": "ported", "ours": "tests/limits_test.bsl 语句限时、取消", "note": "db.with_timeout(ms) 报 timed_out，db.with_canceler(&stop) 报 canceled；驱动等服务器回了“已取消”才返回" },
   "packages/mysql/test/live.test.ts::kills the statement on the server when the timeout fires or the signal aborts, also inside a transaction": { "status": "ported", "ours": "tests/limits_test.bsl 语句限时、取消", "note": "同上（KILL QUERY）" },
   "packages/test/src/suite.ts::stops waiting when the signal is aborted": { "status": "ported", "ours": "tests/limits_test.bsl 语句限时、取消", "note": "取消以后查、写、流都不发出去" },

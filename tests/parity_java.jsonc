@@ -127,7 +127,7 @@
     "table.schema": {"title": "换 schema（asSchema）", "cat": "direct", "ours": "db.in_schema(…)（全部）、db.with_table(E, .{ .schema = … })、from(E).in_schema(…)；tables_test 换表名、换 schema"},
     "table.link": {"title": "跨库链接（asTableLink）", "cat": "direct", "ours": "db.table_link(…)、from(E).table_link(…)；tables_test 换表名的 SQL"},
     "search": {"title": "search 扩展", "cat": "convert", "ours": "parse_search_request；schema_test search 的参数约定"},
-    "sharding": {"title": "分库分表", "cat": "convert", "defer": "分库分表还没规划"},
+    "sharding": {"title": "分库分表", "cat": "convert", "defer": "分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着"},
     "cache": {"title": "二级缓存", "cat": "convert", "defer": "缓存层还没规划"},
     "dialect.mssql": {"title": "SQL Server 方言", "cat": "direct", "defer": "这个方言还没做"},
     "dialect.mssql2008": {"title": "SQL Server 2008（ROW_NUMBER 分页） 方言", "cat": "direct", "defer": "这个方言还没做"},

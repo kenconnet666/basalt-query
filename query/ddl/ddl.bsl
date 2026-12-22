@@ -25,6 +25,7 @@ import ..model.meta.{MetaOf, MetaIn, Meta, EmbedOf, is_embed, FieldType, Relatio
 import ..sql.dialect.{Dialect, ColType};
 import ..sql.render.{Rendered, quote_ident};
 import ..sql.tables.{TableAt, TableMap, table_at, table_sql};
+import ..sql.shard.{shard_maps};
 import ..model.attrs.{Table, Pk, Auto, Column, Encrypted, Embed, Generated, Index, DbDefault, Comment};
 
 /// CREATE TABLE（按实体的字段，次序同字段）
@@ -134,7 +135,9 @@ fn comment_stmts(E: type, out: *List(Rendered), a: mem.Allocator, d: Dialect, ta
 
 /// 建表和它的索引（构建链的 query.table(…).indexes(…)，或者实体上的 `pub const indexes`）：一条 CREATE TABLE、每个索引一条 CREATE INDEX
 pub fn create_table_stmts(E: type, a: mem.Allocator, d: Dialect, tables: []const TableMap = &.{}) ![]const Rendered {
-    return create_table_stmts_with(E, a, d, &.{}, tables);
+    var out = List(Rendered).init(a);
+    for maps in shard_maps(a, MetaOf(E).get(), tables) { out.append_slice(try create_table_stmts_with(E, a, d, &.{}, maps)); }
+    return out.to_owned_slice();
 }
 
 /// Schema G 里的全部表按列的先后建（foreign_keys 时带外键）：被引用的表要列在前面
@@ -143,19 +146,17 @@ pub fn create_tables_stmts(G: type, a: mem.Allocator, d: Dialect, foreign_keys: 
     for e in #fields(#TypeOf(G.list)) {
         const E = #field(G.list, e.name);
         if (#TypeOf(E) != type) #compile_error("create_tables: a merged schema (query.Merge) isn't supported; create the tables of each part");
-        out.append_slice(try create_table_stmts_with(E, a, d, if (foreign_keys) try foreign_keys_of(G, E, a, tables) else &.{}, tables));
+        for maps in shard_maps(a, MetaOf(E).get(), tables) { out.append_slice(try create_table_stmts_with(E, a, d, if (foreign_keys) try foreign_keys_of(G, E, a, tables) else &.{}, maps)); }
     }
     return out.to_owned_slice();
 }
 
 /// Schema G 里的全部表倒着删（先删引用别人的）
 pub fn drop_tables_stmts(G: type, a: mem.Allocator, d: Dialect, tables: []const TableMap = &.{}) []const Rendered {
-    const n = #fields(#TypeOf(G.list)).len;
-    const out = mem.alloc(a, Rendered, n);
-    for e, i in #fields(#TypeOf(G.list)), [0..) {
-        out[n - 1 - i] = drop_table_stmt(#field(G.list, e.name), a, d, tables);
-    }
-    return out;
+    var out = List(Rendered).init(a);
+    for e in #fields(#TypeOf(G.list)) { out.append_slice(drop_table_stmts(#field(G.list, e.name), a, d, tables)); }
+    out.items.reverse();
+    return out.to_owned_slice();
 }
 
 /// 一条外键：这张表的列、被引用的表和它的列（都是库里的名字）
@@ -187,6 +188,7 @@ pub fn foreign_keys_of(G: type, E: type, a: mem.Allocator, tables: []const Table
 
 // 同样的列只一条；refs 没写是对方的主键
 fn push_fk(out: *List(ForeignKey), a: mem.Allocator, me: *const Meta, cols: []const []const u8, them: *const Meta, refs: []const []const u8, tables: []const TableMap) !void {
+    if (them.shard != null) return; // 指向分了表的实体：外键只能指一张表，不建
     const columns = try column_names(a, me, cols);
     for fk in out.items {
         if (same_names(fk.columns, columns)) return;
@@ -415,6 +417,13 @@ pub fn column_type_name(E: type, comptime name: []const u8, d: Dialect) []const 
 }
 
 /// DROP TABLE IF EXISTS
+/// 删一个实体的表：分了表的每张一条
+pub fn drop_table_stmts(E: type, a: mem.Allocator, d: Dialect, tables: []const TableMap = &.{}) []const Rendered {
+    var out = List(Rendered).init(a);
+    for maps in shard_maps(a, MetaOf(E).get(), tables) { out.push(drop_table_stmt(E, a, d, maps)); }
+    return out.to_owned_slice();
+}
+
 pub fn drop_table_stmt(E: type, a: mem.Allocator, d: Dialect, tables: []const TableMap = &.{}) Rendered {
     return .{ .sql = fmt.alloc_print(a, $"DROP TABLE IF EXISTS {table_sql(a, d, table_at(tables, MetaOf(E).get().table))}"), .params = &.{} };
 }

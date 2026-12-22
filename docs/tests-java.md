@@ -67,7 +67,7 @@
 | 换 schema（asSchema）（`table.schema`） | 25 | 0 | 25 | 0 | db.in_schema(…)（全部）、db.with_table(E, .{ .schema = … })、from(E).in_schema(…)；tables_test 换表名、换 schema |
 | 跨库链接（asTableLink）（`table.link`） | 13 | 0 | 13 | 0 | db.table_link(…)、from(E).table_link(…)；tables_test 换表名的 SQL |
 | search 扩展（`search`） | 45 | 0 | 45 | 0 | parse_search_request；schema_test search 的参数约定 |
-| 分库分表（`sharding`） | 48 | 0 | 0 | 0 | 分库分表还没规划 |
+| 分库分表（`sharding`） | 48 | 0 | 0 | 0 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |
 | SQL Server 方言（`dialect.mssql`） | 38 | 0 | 0 | 0 | 这个方言还没做 |
 | SQL Server 2008（ROW_NUMBER 分页） 方言（`dialect.mssql2008`） | 13 | 0 | 0 | 0 | 这个方言还没做 |
 | 达梦 方言（`dialect.dameng`） | 51 | 0 | 0 | 0 | 这个方言还没做 |
@@ -2712,53 +2712,53 @@
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
 | ShardingTest.java#test111 | 不合适 | 不移植 | Java 版的内部对象（表达式上下文、服务容器、反射），不是 ORM 的行为 |  |
-| ShardingTest.java#sharding1 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding2 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding3 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding4 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding5 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding6 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding7 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding8 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding9 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding10 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding11 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding12 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding18 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding19 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding20 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding21 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding26 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding27 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding28 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding29 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding30 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding31 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding32 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding33 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding34 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding35 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding36 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding37 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding38 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding39 | 需要转化 | 暂缓 | 分库分表还没规划 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t WHERE t.`id` … `` |
-| ShardingTest.java#sharding40 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding41 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding42 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding43 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding44 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding45 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#sharding46 | 需要转化 | 暂缓 | 分库分表还没规划 | `` SELECT t.`id`,t.`stars`,t.`title`,(SELECT COUNT(t1.`id`) FROM `t_topic_sharding_… `` |
-| ShardingTest.java#sharding47 | 需要转化 | 暂缓 | 分库分表还没规划 | `` SELECT t.`id`,t.`stars`,t.`title`,(SELECT COUNT(t1.`id`) FROM `t_topic_sharding_… `` |
+| ShardingTest.java#sharding1 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding2 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding3 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding4 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding5 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding6 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding7 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding8 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding9 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding10 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding11 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding12 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding18 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding19 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding20 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding21 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding26 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding27 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding28 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding29 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding30 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding31 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding32 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding33 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding34 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding35 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding36 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding37 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding38 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding39 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t WHERE t.`id` … `` |
+| ShardingTest.java#sharding40 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding41 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding42 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding43 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding44 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding45 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#sharding46 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 | `` SELECT t.`id`,t.`stars`,t.`title`,(SELECT COUNT(t1.`id`) FROM `t_topic_sharding_… `` |
+| ShardingTest.java#sharding47 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 | `` SELECT t.`id`,t.`stars`,t.`title`,(SELECT COUNT(t1.`id`) FROM `t_topic_sharding_… `` |
 | ShardingTest.java#shardingTest48 | 不合适 | 不移植 | Java 版的内部对象（表达式上下文、服务容器、反射），不是 ORM 的行为 |  |
 | ShardingTest.java#shardingTest49 | 不合适 | 不移植 | Java 版的内部对象（表达式上下文、服务容器、反射），不是 ORM 的行为 |  |
-| ShardingTest.java#shardingTest50 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#shardingTest51 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#shardingTest51_1 | 需要转化 | 暂缓 | 分库分表还没规划 |  |
-| ShardingTest.java#shardingTestMap | 需要转化 | 暂缓 | 分库分表还没规划 | `` SELECT t.`create_time` AS `createTime`,COUNT(t.`id`) AS `idCount` FROM (SELECT *… `` |
-| ShardingTest.java#shardingTestMap2 | 需要转化 | 暂缓 | 分库分表还没规划 | `` SELECT t.`create_time` AS `createTime`,COUNT(t.`id`) AS `idCount` FROM (SELECT *… `` |
-| ShardingTest.java#shardingTestMap3 | 需要转化 | 暂缓 | 分库分表还没规划 | `` SELECT t.`create_time` AS `createTime`,COUNT(t.`id`) AS `idCount` FROM (SELECT *… `` |
-| ShardingTest.java#shardingTestMap1 | 需要转化 | 暂缓 | 分库分表还没规划 | `` SELECT t.`create_time` AS `createTime`,COUNT(t.`id`) AS `idCount` FROM (SELECT *… `` |
+| ShardingTest.java#shardingTest50 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#shardingTest51 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#shardingTest51_1 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |  |
+| ShardingTest.java#shardingTestMap | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 | `` SELECT t.`create_time` AS `createTime`,COUNT(t.`id`) AS `idCount` FROM (SELECT *… `` |
+| ShardingTest.java#shardingTestMap2 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 | `` SELECT t.`create_time` AS `createTime`,COUNT(t.`id`) AS `idCount` FROM (SELECT *… `` |
+| ShardingTest.java#shardingTestMap3 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 | `` SELECT t.`create_time` AS `createTime`,COUNT(t.`id`) AS `idCount` FROM (SELECT *… `` |
+| ShardingTest.java#shardingTestMap1 | 需要转化 | 暂缓 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 | `` SELECT t.`create_time` AS `createTime`,COUNT(t.`id`) AS `idCount` FROM (SELECT *… `` |
 
 ### SQL Server 方言（`dialect.mssql`）
 

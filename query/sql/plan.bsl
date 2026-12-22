@@ -18,6 +18,7 @@ pub const Value = sql.Value;
 /// 表；sub 不是 null 时是派生表 `(SELECT …) alias`（name 不用）
 pub const TableRef = struct {
     name: []const u8,
+    of: ?*const Meta = null, // 哪个实体的表：分了表的按规则写成几张（shard.bsl）
     alias: []const u8 = "",
     sub: ?*const Select = null,
     cte: ?*const CteDef = null, // 起了名字的查询（WITH）：表写成 name，定义由顶层的 SELECT 收到 WITH 里

@@ -13,6 +13,7 @@ import ..run.crypt.{DataKey, find_key, seal_det};
 import ..run.intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
 import ..run.arrays.{many_text};
+import .shard.{Prune, shard_of};
 import .tables.{TableAt, table_at, push_table, push_ident, valid_link, table_sql};
 import sql.{value_of};
 import sql.{Many};
@@ -31,6 +32,8 @@ const Printer = struct {
     stmt_kind: ?StatementKind = null, // update / delete 语句：占位按这种语句展开（按条件改的条件是从查询翻来的）
     subs: []const Select = &.{}, // x in 子查询 的子查询（Select.subs）
     slots: []const TableAt = &.{}, // 子查询直接读的源换成的表（Select.slots）
+    scope: ?Expr = null, // 正在写的这一层的 where（分了表的按它裁剪）
+    unioned: bool = false, // 写过分了表的 UNION ALL：不能锁行
     keys: []const DataKey = &.{}, // 会话上的数据密钥（Expr.seal 用）
     numbered: List(Numbered), // 已经编了号的参数：同一个参数再出现时用同一个号（分组键在 SELECT、HAVING、ORDER BY 里再写一遍，数据库才认出是同一个式子）
     inlined: List(ParamRef), // 分组键里用到的参数：占位符没有编号的方言写成字面量（Dialect.group_params_inline）
@@ -50,17 +53,66 @@ const Printer = struct {
     }
 
     // 实体的表：会话上换的、这一处引用自己换的都算上
-    fn entity_table(self: *Printer, r: TableRef) TableAt {
+    fn place_of(self: *Printer, r: TableRef) TableAt {
         var t = if (self.ic) |ic| ic.table(r.name) else table_at(&.{}, r.name);
         if (r.at) |x| t = t.over(x.*);
         if (r.slot != 0 and r.slot <= self.slots.len) t = t.over(self.slots[r.slot - 1]);
+        return t;
+    }
+
+    fn entity_table(self: *Printer, r: TableRef) TableAt {
+        const t = self.place_of(r);
         if (!valid_link(t.link)) self.fail("a table link may only have letters, digits, '_', '$', '#' and '.'");
         push_table(&self.out, self.d, t);
         return t;
     }
 
-    // UPDATE / DELETE 的那张表："t" AS t0 提示
+    // 分了表的：按这一层分片键上的条件裁剪（on 是它自己的连接条件）。剩一张就写那一张，几张是 (SELECT 各列 FROM t_0 WHERE … UNION ALL …)
+    fn sharded(self: *Printer, t: TableRef, on: ?Expr) ?TableAt {
+        const m = t.of ?? return null;
+        const at = self.place_of(t);
+        const s = shard_of(m, at) ?? return null;
+        var p = Prune.init(self.a, m, s, t.alias, self.bound);
+        if (self.scope) |w| p.see(self.a, w);
+        if (on) |x| p.see(self.a, x);
+        const names = p.tables(self.a, at.name);
+        if (names.len == 1) {
+            const one = at.over(.{ .name = names[0] });
+            push_table(&self.out, self.d, one);
+            return one;
+        }
+        self.put("(");
+        for name, k in names, [0..) {
+            if (k != 0) self.put(" UNION ALL ");
+            self.put("SELECT ");
+            for f, i in m.fields, [0..) {
+                if (i != 0) self.put(", ");
+                self.ident(f.column);
+            }
+            self.put(" FROM ");
+            push_table(&self.out, self.d, at.over(.{ .name }));
+            if (t.alias.len != 0) {
+                self.put(" ");
+                self.put(t.alias);
+            }
+            for c, i in p.conds.items, [0..) {
+                self.put(if (i == 0) " WHERE " else " AND ");
+                self.expr(c);
+            }
+        }
+        self.put(")");
+        self.unioned = true;
+        if (t.alias.len == 0) self.put(" eq_shards"); // 派生表要有名字；没有别名的单表查询，列也没有前缀
+        var out = at;
+        out.hint = ""; // 提示是给一张表的
+        return out;
+    }
+
+    // UPDATE / DELETE 的那张表："t" AS t0 提示。分了表的由会话一张张写（写进了 ic 的对照表）
     fn target_table(self: *Printer, t: TableRef) void {
+        if (t.of) |m| {
+            if (shard_of(m, self.place_of(t)) != null) self.fail("a sharded table is written one table at a time");
+        }
         const at = self.entity_table(t);
         if (t.alias.len != 0) {
             self.put(" AS ");
@@ -241,7 +293,8 @@ const Printer = struct {
         }
     }
 
-    fn table(self: *Printer, t: TableRef) void {
+    // on：连接的条件（inner / left join 的）
+    fn table(self: *Printer, t: TableRef, on: ?Expr) void {
         if (t.json_array) |j| { // JSON 数组的元素当表：每个元素一行，列叫 value
             for seg in j.path {
                 if (!safe_json_key(seg)) {
@@ -288,7 +341,7 @@ const Printer = struct {
         } else if (t.cte != null) {
             self.ident(t.name);
         } else {
-            at = self.entity_table(t);
+            at = self.sharded(t, on) ?? self.entity_table(t);
         }
         if (t.alias.len != 0) {
             self.put(" ");
@@ -915,7 +968,7 @@ const Printer = struct {
                 .right => " RIGHT JOIN ",
                 .full => " FULL JOIN ",
             });
-            self.table(j.table);
+            self.table(j.table, if (j.kind == .inner or j.kind == .left) j.on else null);
             self.put(" ON ");
             if (self.cond(j.on)) |c| self.expr(c) else self.put("1 = 1");
         }
@@ -923,7 +976,10 @@ const Printer = struct {
 
     fn from_tail(self: *Printer, sel: Select) void {
         self.put(" FROM ");
-        self.table(sel.from);
+        const scope = self.scope; // 分片键的条件只看这一层的
+        self.scope = sel.where;
+        defer self.scope = scope;
+        self.table(sel.from, null);
         self.joins(sel.joins);
         self.where_clause(sel.where);
         if (sel.group.len != 0) {
@@ -1032,6 +1088,7 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
     p.from_tail(sel);
     p.unions(sel.unions);
     if (sel.lock != .none) {
+        if (p.unioned) p.fail("rows of several sharded tables can't be locked in one query: add a condition on the sharding key");
         if (!d.caps.row_locks) p.fail(fmt.alloc_print(a, $"{d.name} has no row locks (FOR UPDATE)"));
         if ((sel.lock == .no_key_update or sel.lock == .key_share) and !d.caps.key_locks) p.fail(fmt.alloc_print(a, $"{d.name} has no FOR NO KEY UPDATE / FOR KEY SHARE"));
         p.put(switch (sel.lock) {
@@ -1122,7 +1179,7 @@ pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
     }
     if (u.from) |f| {
         p.put(" FROM ");
-        p.table(f.table);
+        p.table(f.table, null);
         p.joins(f.joins);
     }
     p.where_clause(u.where);

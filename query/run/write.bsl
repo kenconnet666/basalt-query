@@ -30,7 +30,8 @@ import ..sql.dialect.{Dialect};
 import ..model.meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
 import ..sql.plan.{read_col, write_value, Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on, keys_cond};
 import ..sql.render.{Rendered, select, insert, update, delete, quote_ident};
-import ..sql.tables.{table_sql};
+import ..sql.tables.{table_sql, table_at, TableAt};
+import ..sql.shard.{Prune, shard_of, shard_table, with_map};
 import ..sql.plan.{Select, SelectItem};
 import sql.{value_of};
 
@@ -257,6 +258,68 @@ fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
     return v;
 }
 
+// 分了表的：几行按分片键（补完默认值以后的）落在的表分组，各带自己的对照表；没分的是一组
+const TableRows = struct { vs: []const Values, w: WriteCtx };
+
+fn by_table(a: mem.Allocator, meta: *const Meta, vs: []const Values, w: WriteCtx) ![]const TableRows {
+    const at = table_at(active_of(w).tables, meta.table);
+    const s = shard_of(meta, at) ?? return mem.dupe(a, TableRows, &.{.{ .vs, .w }});
+    const names = mem.alloc(a, []const u8, vs.len);
+    for v, i in vs, [0..) { names[i] = try shard_table(a, s, at.name, v.get(s.key) ?? .null_); }
+    var out = List(TableRows).init(a);
+    for n, i in names, [0..) {
+        if (seen_before(names, i)) continue;
+        var own = List(Values).init(a);
+        for v, k in vs, [0..) { if (names[k] == n) own.push(v); }
+        out.push(.{ .vs = own.to_owned_slice(), .w = on_table(a, w, meta, n) });
+    }
+    return out.to_owned_slice();
+}
+
+fn seen_before(names: []const []const u8, i: usize) bool {
+    for n in names[0..i] { if (n == names[i]) return true; }
+    return false;
+}
+
+// 这条语句里实体的表写成 name
+fn on_table(a: mem.Allocator, w: WriteCtx, meta: *const Meta, name: []const u8) WriteCtx {
+    const act = mem.create(a, Active);
+    act.* = active_of(w);
+    act.tables = with_map(a, act.tables, meta.table, name);
+    var out = w;
+    out.ic = act;
+    return out;
+}
+
+// 分了表的：row 在哪张表（分片键从行里取）；没分的原样
+fn row_ctx(E: type, a: mem.Allocator, w: WriteCtx, row: E) !WriteCtx {
+    const meta = MetaOf(E).get();
+    const at = table_at(active_of(w).tables, meta.table);
+    const s = shard_of(meta, at) ?? return w;
+    for f in #fields(E) {
+        if (f.name == s.key) return on_table(a, w, meta, try shard_table(a, s, at.name, field_value(E, f.name, a, #field(row, f.name))));
+    }
+    return error.bad_shard_key;
+}
+
+/// 按条件写：分了表的按条件裁剪，一张表一条（from 点名那一张；条件里的子查询照常读全部的表）；没分的就是 sel
+pub fn split_where(a: mem.Allocator, sel: Select, w: WriteCtx) []const Select {
+    const one = mem.dupe(a, Select, &.{sel});
+    const m = sel.from.of ?? return one;
+    var at = table_at(active_of(w).tables, sel.from.name);
+    if (sel.from.at) |x| at = at.over(x.*);
+    const s = shard_of(m, at) ?? return one;
+    var p = Prune.init(a, m, s, sel.from.alias, sel.bound);
+    if (sel.where) |c| p.see(a, c);
+    var out = List(Select).init(a);
+    for name in p.tables(a, at.name) {
+        var x = sel;
+        x.from.at = &mem.dupe(a, TableAt, &.{at.over(.{ .name })})[0];
+        out.push(x);
+    }
+    return out.to_owned_slice();
+}
+
 const InsertRows = struct { columns: []const []const u8, names: []const []const u8, rows: []const []const Expr };
 
 // 几行的值 → INSERT 的列和值：列按第一行的顺序（拦截器补的列也在里面），后面的行按名字取，没有的写 NULL；
@@ -284,8 +347,12 @@ pub fn insert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
     var vs = List(Values).init(a);
     defer vs.deinit();
     for row in rows { vs.push(try insert_values(E, a, meta, row, w, false)); }
-    const ir = try insert_rows(a, meta, vs.items);
-    return insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows, .ic = w.ic, .max_packet = w.max_packet });
+    var out = List(Rendered).init(a);
+    for g in try by_table(a, meta, vs.items, w) {
+        const ir = try insert_rows(a, meta, g.vs);
+        out.append_slice(try insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows, .ic = g.w.ic, .max_packet = w.max_packet }));
+    }
+    return out.to_owned_slice();
 }
 
 /// INSERT INTO E (列…) SELECT …（对照 easy-query 的 queryable.select(…).into）：names 是查询选的字段（实体里的同名字段）。
@@ -359,7 +426,14 @@ pub fn upsert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
     var vs = List(Values).init(a);
     defer vs.deinit();
     for row in rows { vs.push(try insert_values(E, a, meta, row, w, true)); }
-    const ir = try insert_rows(a, meta, vs.items);
+    var out = List(Rendered).init(a);
+    for g in try by_table(a, meta, vs.items, w) { out.append_slice(try upsert_group(E, a, d, g.vs, g.w, opts)); }
+    return out.to_owned_slice();
+}
+
+fn upsert_group(E: type, a: mem.Allocator, d: Dialect, vs: []const Values, w: WriteCtx, opts: UpsertOptions) ![]Rendered {
+    const meta = MetaOf(E).get();
+    const ir = try insert_rows(a, meta, vs);
     var updates = List([]const u8).init(a); // 冲突时要改的列
     if (!opts.ignore) {
         if (opts.merge.len != 0) {
@@ -583,7 +657,7 @@ pub fn update_fields_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, fields:
     const act = active_of(w);
     act.before_update(&v);
     try finish_values(a, meta, &v, w);
-    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = w.ic });
+    return update(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = (try row_ctx(E, a, w, row)).ic });
 }
 
 /// 两行之间变了的字段（对照 easy-query 的 changes(before, after)）：按值比（文本比内容、结构体 / 可空 / 切片逐个比）；
@@ -748,7 +822,7 @@ fn row_where_v(E: type, a: mem.Allocator, row: E, with_version: bool) !Expr {
 pub fn update_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = .{}) !Rendered {
     const meta = MetaOf(E).get();
     var v = try update_values(E, a, meta, row, w);
-    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where_v(E, a, row, !w.ignore_version), .ic = w.ic });
+    return update(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .sets = try assigns_of(a, meta, &v), .where = try row_where_v(E, a, row, !w.ignore_version), .ic = (try row_ctx(E, a, w, row)).ic });
 }
 
 // 按主键改一行要写的值：主键、@Auto、@InsertOnly 以外的字段（@Version 写旧值 + 1、@OnUpdate 写函数的值），交给 before_update，再加密
@@ -781,6 +855,18 @@ fn update_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
 pub fn update_many_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: WriteCtx = .{}) ![]Rendered {
     const meta = MetaOf(E).get();
     var out = List(Rendered).init(a);
+    if (rows.len > 0 and shard_of(meta, table_at(active_of(w).tables, meta.table)) != null) { // 分了表的：一张表一组
+        const names = mem.alloc(a, []const u8, rows.len);
+        for row, i in rows, [0..) { names[i] = table_at(active_of(try row_ctx(E, a, w, row)).tables, meta.table).name; }
+        for n, i in names, [0..) {
+            if (seen_before(names, i)) continue;
+            var own = List(E).init(a);
+            defer own.deinit();
+            for row, k in rows, [0..) { if (names[k] == n) own.push(row); }
+            out.append_slice(try update_many_stmts(E, a, d, own.items, on_table(a, w, meta, n)));
+        }
+        return out.to_owned_slice();
+    }
     if (meta.version >= 0 or meta.pk.len != 1) {
         for row in rows { out.push(try update_stmt(E, a, d, row, w)); }
         return out.to_owned_slice();
@@ -831,7 +917,7 @@ pub fn update_many_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E,
             const ins = mem.alloc(a, Expr, part.len);
             for r, m in part, [0..) { ins[m] = .{ .value = keys[r] }; }
             const where = bin(a, .and_, in_list(a, col_ref(pk_col), ins, false), hook_of(a, meta, ""));
-            out.push(try update(a, d, .{ .table = .{ .name = meta.table }, .sets = sets, .where = where, .ic = w.ic }));
+            out.push(try update(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .sets = sets, .where = where, .ic = w.ic }));
             start = end;
         }
     }
@@ -863,15 +949,15 @@ pub fn delete_plan(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
         }
     }
     act.delete_as(&v);
-    if (v.len() == 0) return .{ .r = try delete(a, d, .{ .table = .{ .name = meta.table }, .where = try row_where(E, a, row), .ic = w.ic }), .soft = false };
+    if (v.len() == 0) return .{ .r = try delete(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .where = try row_where(E, a, row), .ic = (try row_ctx(E, a, w, row)).ic }), .soft = false };
     try finish_values(a, meta, &v, w);
-    return .{ .r = try update(a, d, .{ .table = .{ .name = meta.table }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = w.ic }), .soft = true };
+    return .{ .r = try update(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .sets = try assigns_of(a, meta, &v), .where = try row_where(E, a, row), .ic = (try row_ctx(E, a, w, row)).ic }), .soft = true };
 }
 
 /// 按主键（和拦截器的条件）读出这一行现在的样子：所有列，加密的列标上要解密（WriteEvent.before）
 pub fn row_select(E: type, a: mem.Allocator, row: E, w: WriteCtx = .{}) !Select {
     const meta = MetaOf(E).get();
-    return .{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = try row_where(E, a, row), .ic = w.ic };
+    return .{ .items = entity_items(a, meta), .from = .{ .name = meta.table, .of = meta }, .where = try row_where(E, a, row), .ic = w.ic };
 }
 
 /// 按主键读一整行（insert_returning：插进去以后读回库里的默认值、@Default 的值，加密的列解密）；带拦截器的条件
@@ -879,7 +965,7 @@ pub fn key_select(E: type, a: mem.Allocator, key: KeyOf(E), w: WriteCtx = .{}) !
     const meta = MetaOf(E).get();
     const rows = mem.dupe(a, []const Value, &.{key_values(E, a, key)});
     const where = bin(a, .and_, keys_cond(a, "", try pk_columns(a, meta), rows), hook_of(a, meta, ""));
-    return .{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = where, .ic = w.ic };
+    return .{ .items = entity_items(a, meta), .from = .{ .name = meta.table, .of = meta }, .where = where, .ic = w.ic };
 }
 
 /// 主键的列名（按主键字段的先后）
@@ -927,7 +1013,7 @@ pub fn unlink_stmt(E: type, a: mem.Allocator, d: Dialect, comptime fk: []const u
     const meta = MetaOf(E).get();
     const col_name = (meta.field(fk) ?? return error.no_such_field).column;
     const sets = mem.dupe(a, Assign, &.{.{ .column = col_name, .value = .{ .value = .null_ } }});
-    return update(a, d, .{ .table = .{ .name = meta.table }, .sets = sets, .where = try row_where(E, a, row), .ic = w.ic });
+    return update(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .sets = sets, .where = try row_where(E, a, row), .ic = (try row_ctx(E, a, w, row)).ic });
 }
 
 /// 一行实体的所有字段 → Values（WriteEvent.before）
@@ -944,7 +1030,7 @@ pub fn delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
 /// 真删：不管 `@SoftDelete`、delete_as（拦截器的条件照常：别的租户的行删不到）
 pub fn hard_delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = .{}) !Rendered {
     const meta = MetaOf(E).get();
-    return delete(a, d, .{ .table = .{ .name = meta.table }, .where = try row_where(E, a, row), .ic = w.ic });
+    return delete(a, d, .{ .table = .{ .name = meta.table, .of = meta }, .where = try row_where(E, a, row), .ic = (try row_ctx(E, a, w, row)).ic });
 }
 
 // “已删除”的值：bool 是 true，整数是 1

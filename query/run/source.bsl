@@ -866,8 +866,8 @@ fn tree_cond(a: mem.Allocator, m: *const Meta, root: TableRef, tf: TreeOf) !Expr
     def.* = .{
         .name = "eq_tree",
         .names = &.{ "k", "p" },
-        .sel = .{ .items = mem.dupe(a, SelectItem, &.{ .{ .expr = col_of("eq_t0", kc) }, .{ .expr = col_of("eq_t0", pc) } }), .from = .{ .name = m.table, .alias = "eq_t0", .at = root.at }, .where = bin(a, .eq, col_of("eq_t0", kc), .{ .value = tf.at }) },
-        .step = .{ .items = mem.dupe(a, SelectItem, &.{ .{ .expr = col_of("eq_t1", kc) }, .{ .expr = col_of("eq_t1", pc) } }), .from = .{ .name = m.table, .alias = "eq_t1", .at = root.at }, .joins = mem.dupe(a, Join, &.{.{ .kind = .inner, .table = self_ref, .on = link }}) },
+        .sel = .{ .items = mem.dupe(a, SelectItem, &.{ .{ .expr = col_of("eq_t0", kc) }, .{ .expr = col_of("eq_t0", pc) } }), .from = .{ .name = m.table, .of = m, .alias = "eq_t0", .at = root.at }, .where = bin(a, .eq, col_of("eq_t0", kc), .{ .value = tf.at }) },
+        .step = .{ .items = mem.dupe(a, SelectItem, &.{ .{ .expr = col_of("eq_t1", kc) }, .{ .expr = col_of("eq_t1", pc) } }), .from = .{ .name = m.table, .of = m, .alias = "eq_t1", .at = root.at }, .joins = mem.dupe(a, Join, &.{.{ .kind = .inner, .table = self_ref, .on = link }}) },
     };
     const sub = mem.create(a, Select);
     sub.* = .{ .items = mem.dupe(a, SelectItem, &.{.{ .expr = col_of("eq_t3", "k") }}), .from = .{ .name = "eq_tree", .alias = "eq_t3", .cte = def } };

@@ -296,12 +296,12 @@ const Tr = struct {
                 order[k] = .{ .expr = col_of(pick, column_of(target, f)), .desc = r.descending };
             }
             if (tie) order[r.order_by.len] = .{ .expr = col_of(pick, column_of(target, target.pk[0])) };
-            const sel = Select{ .items = mem.dupe(self.a, SelectItem, &.{.{ .expr = col_of(pick, column_of(target, target.pk[0])) }}), .from = .{ .name = target.table, .alias = pick }, .where = cond, .order = order, .limit = 1 };
+            const sel = Select{ .items = mem.dupe(self.a, SelectItem, &.{.{ .expr = col_of(pick, column_of(target, target.pk[0])) }}), .from = .{ .name = target.table, .of = target, .alias = pick }, .where = cond, .order = order, .limit = 1 };
             const eq = bin(self.a, .eq, col_of(alias, column_of(target, target.pk[0])), subquery(self.a, sel));
             on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
         }
         if (r.kind != .one_of_many) on = and_live(self.a, on, try self.filter_cond(base, r.name, .{ .alias = alias, .meta = target })); // 关系上固定的条件进 ON（不满足时导航是空的，不把主表的行滤掉）；one_of_many 的在取的子查询里
-        self.joins.push(.{ .kind = if (r.required) .inner else .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).! });
+        self.joins.push(.{ .kind = if (r.required) .inner else .left, .table = .{ .name = target.table, .of = target, .alias = alias }, .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).! });
         self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
         return .{ .alias = alias, .meta = target };
     }
@@ -403,7 +403,7 @@ const Tr = struct {
                 on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
                 i += 1;
             }
-            mid_join = .{ .kind = .inner, .table = .{ .name = target.table, .alias = alias }, .on = on.! };
+            mid_join = .{ .kind = .inner, .table = .{ .name = target.table, .of = target, .alias = alias }, .on = on.! };
             i = 0;
             while (i < r.through_from.len) {
                 const eq = bin(self.a, .eq, col_of(mid_alias, column_of(mid, r.through_from[i])), col_of(base.alias, column_of(base.meta, if (r.from.len > i) r.from[i] else base.meta.pk[i])));
@@ -420,7 +420,7 @@ const Tr = struct {
             }
         }
         const fixed = try self.filter_cond(base, r.name, .{ .alias = alias, .meta = target }); // 关系上固定的条件
-        const from_table: TableRef = if (r.kind == .many_to_many) .{ .name = r.through.!().table, .alias = mid_alias } else .{ .name = target.table, .alias = alias };
+        const from_table: TableRef = if (r.kind == .many_to_many) .{ .name = r.through.!().table, .of = r.through.!(), .alias = mid_alias } else .{ .name = target.table, .of = target, .alias = alias };
         return self.sub_select(rd, .{ .target = target, .alias = alias, .from = from_table, .mid = mid_join, .link = cond, .fixed = fixed, .skip = r.skip_interceptors, .joins_at = joins_at, .seen_at = seen_at });
     }
 
@@ -431,7 +431,7 @@ const Tr = struct {
         const alias = alias_name(self.a, self.next_alias);
         self.next_alias += 1;
         self.bound.push(.{ .var_ = rd.var_, .ent = .{ .alias = alias, .meta = target } });
-        return self.sub_select(rd, .{ .target = target, .alias = alias, .from = .{ .name = target.table, .alias = alias, .slot = #trunc(u8, rd.owner + 1) }, .skip = f.skip, .joins_at = self.joins.items.len, .seen_at = self.seen.items.len });
+        return self.sub_select(rd, .{ .target = target, .alias = alias, .from = .{ .name = target.table, .of = target, .alias = alias, .slot = #trunc(u8, rd.owner + 1) }, .skip = f.skip, .joins_at = self.joins.items.len, .seen_at = self.seen.items.len });
     }
 
     // 子查询读哪张表、怎么连上外层
@@ -511,7 +511,7 @@ const Tr = struct {
             var where = try self.filter_cond(base, r.name, .{ .alias = ta, .meta = target });
             where = and_live(self.a, where, hook_skipping(self.a, target, ta, r.skip_interceptors));
             const sub = mem.create(self.a, Select);
-            sub.* = .{ .items = keys.to_owned_slice(), .from = .{ .name = target.table, .alias = ta }, .where = where, .group = group.to_owned_slice(), .outer_params = true };
+            sub.* = .{ .items = keys.to_owned_slice(), .from = .{ .name = target.table, .of = target, .alias = ta }, .where = where, .group = group.to_owned_slice(), .outer_params = true };
             self.joins.push(.{ .kind = .left, .table = .{ .name = "", .alias = ga, .sub = sub }, .on = on.! });
             self.groups[gi] = .{ .owner = base.alias, .rel = r.name, .alias = ga, .target_alias = ta, .sub = sub, .nkeys = r.to.len };
             self.ngroups += 1;
@@ -590,12 +590,12 @@ const Tr = struct {
                     down = and_live(a, down, bin(a, .eq, col_of(na, column_of(nt, if (s.to.len > k) s.to[k] else nt.pk[k])), col_of(ma, column_of(mid, c))));
                 }
                 if (from == null) {
-                    from = .{ .name = mid.table, .alias = ma };
+                    from = .{ .name = mid.table, .of = mid, .alias = ma };
                     where = and_live(a, where, up);
                 } else {
-                    joins.push(.{ .kind = .inner, .table = .{ .name = mid.table, .alias = ma }, .on = up.! });
+                    joins.push(.{ .kind = .inner, .table = .{ .name = mid.table, .of = mid, .alias = ma }, .on = up.! });
                 }
-                joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .alias = na }, .on = down.! });
+                joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .of = nt, .alias = na }, .on = down.! });
             } else {
                 var on: ?Expr = null; // 外键那一边没写的是自己的主键（同 navigate）
                 const n = s.from.len.max(s.to.len);
@@ -603,10 +603,10 @@ const Tr = struct {
                     on = and_live(a, on, bin(a, .eq, col_of(cur.alias, column_of(cur.meta, if (s.from.len > k) s.from[k] else cur.meta.pk[k])), col_of(na, column_of(nt, if (s.to.len > k) s.to[k] else nt.pk[k]))));
                 }
                 if (from == null) {
-                    from = .{ .name = nt.table, .alias = na };
+                    from = .{ .name = nt.table, .of = nt, .alias = na };
                     where = and_live(a, where, on);
                 } else {
-                    joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .alias = na }, .on = on.! });
+                    joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .of = nt, .alias = na }, .on = on.! });
                 }
             }
             where = and_live(a, where, hook_skipping(a, nt, na, s.skip_interceptors));
@@ -947,7 +947,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
         const hook = hook_skipping(a, m, alias_name(a, jt.var_ as usize), tree.vars[jt.var_ as usize].skip);
         const on = try t.expr(jt.on);
         if (jt.kind == .right) kept = and_live(a, kept, hook);
-        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = if (jt.kind == .right) on else and_live(a, on, hook).! });
+        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .of = m, .alias = alias_name(a, jt.var_ as usize) }, .on = if (jt.kind == .right) on else and_live(a, on, hook).! });
     }
     var items = List(SelectItem).init(a);
     if (tree.select.len == 0) {
@@ -1010,7 +1010,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     }
     return .{
         .items = items.to_owned_slice(),
-        .from = .{ .name = root.table, .alias = "t0" },
+        .from = .{ .name = root.table, .of = root, .alias = "t0" },
         .joins = t.joins.to_owned_slice(),
         .where = where,
         .group = group.to_owned_slice(),
@@ -1056,7 +1056,7 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
         const pa = alias_name(a, t.next_alias);
         t.next_alias += 1;
         const on = (try t.filter_cond(.{ .alias = pa, .meta = root }, r.name, .{ .alias = alias, .meta = target })) ?? return error.unsupported_navigation;
-        parent_join = .{ .kind = .inner, .table = .{ .name = root.table, .alias = pa, .at = if (owner.n < tree.vars.len as i64) tree.vars[owner.n as usize].at else null }, .on = on };
+        parent_join = .{ .kind = .inner, .table = .{ .name = root.table, .of = root, .alias = pa, .at = if (owner.n < tree.vars.len as i64) tree.vars[owner.n as usize].at else null }, .on = on };
         key = col_of(pa, column_of(root, root.pk[0]));
     } else if (r.from.len == 1 and root.pk.len == 1 and r.from[0] != root.pk[0]) {
         const pa = alias_name(a, t.next_alias);
@@ -1064,7 +1064,7 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
         const fcol = col_of(pa, column_of(root, r.from[0]));
         var on = bin(a, .eq, fcol, fk);
         if ((root.field(r.from[0]) ?? return error.unknown_member).text) on = bin(a, .and_, on, bin(a, .ne, call(a, .trim, &.{fcol}), .{ .lit = .{ .text = "" } }));
-        parent_join = .{ .kind = .inner, .table = .{ .name = root.table, .alias = pa, .at = if (owner.n < tree.vars.len as i64) tree.vars[owner.n as usize].at else null }, .on = on };
+        parent_join = .{ .kind = .inner, .table = .{ .name = root.table, .of = root, .alias = pa, .at = if (owner.n < tree.vars.len as i64) tree.vars[owner.n as usize].at else null }, .on = on };
         key = col_of(pa, column_of(root, root.pk[0]));
     }
     items.push(.{ .expr = key });
@@ -1091,16 +1091,16 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     if (m2m) {
         if (r.through_to.len != 1) return error.nested_needs_single_pk;
         const on = bin(a, .eq, col_of(alias, column_of(target, if (r.to.len > 0) r.to[0] else target.pk[0])), col_of(mid_alias, column_of(mid, r.through_to[0])));
-        all_joins.push(.{ .kind = .inner, .table = .{ .name = target.table, .alias = alias }, .on = on });
+        all_joins.push(.{ .kind = .inner, .table = .{ .name = target.table, .of = target, .alias = alias }, .on = on });
     }
     if (parent_join) |pj| all_joins.push(pj);
     for j in t.joins.items {
         all_joins.push(j);
     }
-    if (term.limit != 0) return per_parent_limit(a, try t.expr(term.limit - 1), items.items, key, .{ .name = mid.table, .alias = mid_alias }, all_joins.to_owned_slice(), where, order.to_owned_slice());
+    if (term.limit != 0) return per_parent_limit(a, try t.expr(term.limit - 1), items.items, key, .{ .name = mid.table, .of = mid, .alias = mid_alias }, all_joins.to_owned_slice(), where, order.to_owned_slice());
     return .{
         .items = items.to_owned_slice(),
-        .from = .{ .name = mid.table, .alias = mid_alias },
+        .from = .{ .name = mid.table, .of = mid, .alias = mid_alias },
         .joins = all_joins.to_owned_slice(),
         .where = where,
         .order = order.to_owned_slice(),
@@ -1125,16 +1125,16 @@ fn plan_nested_path(a: mem.Allocator, t: *Tr, root: *const Meta, r: *const RelMe
         if (si == 0) { // 第一段：外键在它这边（一对多的 to、多对多中间表的 through_from）
             if (s.kind == .has_many) {
                 if (s.to.len != 1) return error.nested_needs_single_pk;
-                from = .{ .name = nt.table, .alias = na };
+                from = .{ .name = nt.table, .of = nt, .alias = na };
                 fk = col_of(na, column_of(nt, s.to[0]));
             } else if (s.kind == .many_to_many) {
                 if (s.through_from.len != 1 or s.through_to.len != 1) return error.nested_needs_single_pk;
                 const mid = s.through.!();
                 const ma = alias_name(a, t.next_alias);
                 t.next_alias += 1;
-                from = .{ .name = mid.table, .alias = ma };
+                from = .{ .name = mid.table, .of = mid, .alias = ma };
                 fk = col_of(ma, column_of(mid, s.through_from[0]));
-                joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .alias = na }, .on = bin(a, .eq, col_of(na, column_of(nt, if (s.to.len > 0) s.to[0] else nt.pk[0])), col_of(ma, column_of(mid, s.through_to[0]))) });
+                joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .of = nt, .alias = na }, .on = bin(a, .eq, col_of(na, column_of(nt, if (s.to.len > 0) s.to[0] else nt.pk[0])), col_of(ma, column_of(mid, s.through_to[0]))) });
             } else {
                 return error.unsupported_navigation; // 第一段是多对一：按父行的键取不了，直接点导航
             }
@@ -1150,15 +1150,15 @@ fn plan_nested_path(a: mem.Allocator, t: *Tr, root: *const Meta, r: *const RelMe
             for c, k in s.through_to, [0..) {
                 down = and_live(a, down, bin(a, .eq, col_of(na, column_of(nt, if (s.to.len > k) s.to[k] else nt.pk[k])), col_of(ma, column_of(mid, c))));
             }
-            joins.push(.{ .kind = .inner, .table = .{ .name = mid.table, .alias = ma }, .on = up.! });
-            joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .alias = na }, .on = down.! });
+            joins.push(.{ .kind = .inner, .table = .{ .name = mid.table, .of = mid, .alias = ma }, .on = up.! });
+            joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .of = nt, .alias = na }, .on = down.! });
         } else {
             var on: ?Expr = null;
             const n = s.from.len.max(s.to.len);
             for k in [0..n) {
                 on = and_live(a, on, bin(a, .eq, col_of(cur_alias, column_of(cur_meta, if (s.from.len > k) s.from[k] else cur_meta.pk[k])), col_of(na, column_of(nt, if (s.to.len > k) s.to[k] else nt.pk[k]))));
             }
-            joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .alias = na }, .on = on.! });
+            joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .of = nt, .alias = na }, .on = on.! });
         }
         cur_meta = nt;
         cur_alias = na;

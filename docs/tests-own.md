@@ -1,6 +1,6 @@
 # 我们自己新加的测试
 
-由 `tools/java_inventory.py` 生成，不要手改：两份移植清单（[tests.md](tests.md)、[tests-java.md](tests-java.md)）没有指到的测试，46 条（一共 116 条）。
+由 `tools/java_inventory.py` 生成，不要手改：两份移植清单（[tests.md](tests.md)、[tests-java.md](tests-java.md)）没有指到的测试，46 条（一共 117 条）。
 一个测试照着几条 easy-query 的用例写时，名字里写“对照 …”，不算在这里。
 
 ## `sqlite/diff_test.bsl`（2 / 3）
@@ -39,7 +39,7 @@
 - postgres：引号和占位符
 - postgres：函数映射
 
-## `postgres/exec_test.bsl`（4 / 5）
+## `postgres/exec_test.bsl`（4 / 6）
 
 - 端到端：建表、插入、LINQ 查（参数 $1 $2）
 - 连接池：真 PostgreSQL 连接借出去用、还回来再用

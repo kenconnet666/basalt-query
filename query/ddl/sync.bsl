@@ -17,6 +17,7 @@ import std.core.collections.{List};
 import ..sql.dialect.{Dialect};
 import ..sql.render.{Rendered, quote_ident};
 import ..sql.tables.{TableMap, table_at};
+import ..sql.shard.{shard_maps};
 import ..model.meta.{MetaOf};
 import .ddl.{create_table_stmts_with, create_index_stmt, index_name, indexes_of, column_def, column_type_name, foreign_keys_of, foreign_key_clause, ForeignKey};
 import ..model.attrs.{Table, RenamedFrom, Embed, DbDefault, Comment};
@@ -39,26 +40,31 @@ pub fn plan_sync(G: type, a: mem.Allocator, d: Dialect, opts: SyncOptions, reade
     for e in #fields(#TypeOf(G.list)) {
         const E = #field(G.list, e.name);
         if (#TypeOf(E) != type) #compile_error("plan_sync: a merged schema (query.Merge) isn't supported; sync each part");
-        const at = table_at(tables, MetaOf(E).get().table);
-        if (at.schema.len != 0 or at.link.len != 0) return error.sync_in_another_schema;
-        const table = at.name;
-        const cols = try reader.columns(table);
-        if (cols.len == 0) { // 没有这张表：建
-            stmts.append_slice(try create_table_stmts_with(E, a, d, if (opts.foreign_keys) try foreign_keys_of(G, E, a, tables) else &.{}, tables));
-            continue;
-        }
-        plan_columns(E, a, d, table, cols, &stmts, &diffs);
-        if (d.comments != .none and table_comment(E) != try reader.comment(table)) diffs.push(fmt.alloc_print(a, $"{table}: table comment differs"));
-        const want = indexes_of(E, a);
-        if (want.len > 0) { // 在列以后：可能建在刚加的列上
-            const have = try reader.indexes(table);
-            for ix in want {
-                if (!contains(have, index_name(a, MetaOf(E).get(), ix, tables))) stmts.push(try create_index_stmt(a, d, MetaOf(E).get(), ix, tables));
-            }
-        }
-        if (opts.foreign_keys) plan_foreign_keys(a, d, table, try foreign_keys_of(G, E, a, tables), try reader.foreign_keys(table), &stmts, &diffs);
+        for maps in shard_maps(a, MetaOf(E).get(), tables) { try plan_table(G, E, a, d, opts, reader, tables, maps, &stmts, &diffs); } // 分了表的：每张都对
     }
     return .{ .statements = stmts.to_owned_slice(), .differences = diffs.to_owned_slice() };
+}
+
+// 一张表：maps 是它的对照表（分了表的换成那一张）；tables 是会话的（外键指的表按它）
+fn plan_table(G: type, E: type, a: mem.Allocator, d: Dialect, opts: SyncOptions, reader: $R, tables: []const TableMap, maps: []const TableMap, stmts: *List(Rendered), diffs: *List([]const u8)) !void {
+    const at = table_at(maps, MetaOf(E).get().table);
+    if (at.schema.len != 0 or at.link.len != 0) return error.sync_in_another_schema;
+    const table = at.name;
+    const cols = try reader.columns(table);
+    if (cols.len == 0) { // 没有这张表：建
+        stmts.append_slice(try create_table_stmts_with(E, a, d, if (opts.foreign_keys) try foreign_keys_of(G, E, a, tables) else &.{}, maps));
+        return;
+    }
+    plan_columns(E, a, d, table, cols, stmts, diffs);
+    if (d.comments != .none and table_comment(E) != try reader.comment(table)) diffs.push(fmt.alloc_print(a, $"{table}: table comment differs"));
+    const want = indexes_of(E, a);
+    if (want.len > 0) { // 在列以后：可能建在刚加的列上
+        const have = try reader.indexes(table);
+        for ix in want {
+            if (!contains(have, index_name(a, MetaOf(E).get(), ix, maps))) stmts.push(try create_index_stmt(a, d, MetaOf(E).get(), ix, maps));
+        }
+    }
+    if (opts.foreign_keys) plan_foreign_keys(a, d, table, try foreign_keys_of(G, E, a, tables), try reader.foreign_keys(table), stmts, diffs);
 }
 
 fn plan_foreign_keys(a: mem.Allocator, d: Dialect, table: []const u8, want: []const ForeignKey, have: []const DbFkCol, stmts: *List(Rendered), diffs: *List([]const u8)) void {

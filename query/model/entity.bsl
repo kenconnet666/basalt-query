@@ -20,6 +20,7 @@ import std.core.time.{Date, DateTime};
 import std.core.bytes.{Uuid};
 import sql;
 import sql.{value_of};
+import ..sql.shard.{Shard};
 
 const SqlValue = sql.Value; // 列的描述里自己有个 Value（字段的类型）
 
@@ -32,6 +33,14 @@ pub const TableSpec = struct {
     rule: NameRule = .as_is,
     index_list: []const Index = &.{},
     comment_text: []const u8 = "",
+    shard: ?Shard = null,
+
+    /// 按规则分成几张一样的表：query.by_mod("user_id", 4)、query.by_month("at", 第一张表里的一天)（sql/shard.bsl）
+    pub fn sharding(self: TableSpec, s: Shard) TableSpec {
+        var t = self;
+        t.shard = s;
+        return t;
+    }
 
     /// 建表时的表注释
     pub fn comment(self: TableSpec, text: []const u8) TableSpec {
@@ -338,7 +347,15 @@ pub fn Entity(comptime spec: $S) type {
             fs[i].attrs = at;
         }
     }
-    return #Struct(&fs, #attr_set(.{Table{ .name = spec.t.name, .indexes = spec.t.index_list, .comment = spec.t.comment_text }}));
+    comptime {
+        if (spec.t.shard) |sh| {
+            var found = false;
+            for f in fs { if (same(f.name, sh.key)) found = true; }
+            if (!found) #compile_error("sharding: the entity has no field '" ++ sh.key ++ "'");
+            if (sh.unit == .mod and sh.count == 0) #compile_error("sharding: by_mod needs at least one table");
+        }
+    }
+    return #Struct(&fs, #attr_set(.{Table{ .name = spec.t.name, .indexes = spec.t.index_list, .comment = spec.t.comment_text, .shard = spec.t.shard }}));
 }
 
 fn FieldsOf(S: type) type {

@@ -8,6 +8,7 @@
 import std.core.mem;
 import std.core.collections.{List};
 import sql.{Value, value_of};
+import ..sql.shard.{Shard};
 import .attrs.{SqlFn, SqlConvert, Table, Pk, Column, SoftDelete, Version, Embed, DbDefault};
 import .relations.{Kind, Relation};
 import .schema.{NoSchema, in_graph};
@@ -40,6 +41,7 @@ pub const Meta = struct {
     rels: []const RelMeta,
     soft_delete: i32 = -1, // @SoftDelete 的字段（fields 里的下标）；没有是 -1
     version: i32 = -1, // @Version 的字段（fields 里的下标）；没有是 -1
+    shard: ?Shard = null, // 分成几张表的规则（query.table(…).sharding(…)）
 
     pub fn field(self: *const Meta, name: []const u8) ?*const FieldMeta {
         for *f in self.fields {
@@ -107,12 +109,25 @@ pub fn MetaIn(G: type, E: type) type {
             .rels = rels_arr[0..],
             .soft_delete = comptime attr_field_index(E, SoftDelete),
             .version = comptime attr_field_index(E, Version),
+            .shard = comptime shard_rule(E),
         };
 
         pub fn get() *const Meta {
             return &meta;
         }
     };
+}
+
+// 分片键有没有这个字段在 query.Entity 里查过了
+fn shard_rule(E: type) ?Shard {
+    if (#attr(E, Table)) |t| return t.shard;
+    return null;
+}
+
+/// 实体分了表没有（编译期）
+pub fn is_sharded(E: type) bool {
+    if (#attr(E, Table)) |t| return t.shard != null;
+    return false;
 }
 
 fn PkInfo(comptime N: usize) type {

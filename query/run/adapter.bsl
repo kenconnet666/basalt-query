@@ -18,12 +18,12 @@ import ..sql.dialect.{Dialect};
 import ..sql.render.{Rendered, select, quote_ident};
 import ..sql.tables.{TableAt, TableMap};
 import ..sql.render;
-import ..model.meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf, key_values};
+import ..model.meta.{Meta, MetaOf, is_sharded, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf, key_values};
 import ..model.entity.{Field, tag_names};
 import .tree.{TreeNode, build_tree};
 import .table_request.{TableRequest, TableOptions, TablePage, columns_of, plan_table};
 import ..funcs.text.{StrMethods};
-import .write.{next_version, insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
+import .write.{split_where, next_version, insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
 import .nested.{fetch_nested};
 import ..sql.plan.{read_col, SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
 import ..sql.translate.{hook_of, enc_ad, Tree};
@@ -32,9 +32,9 @@ import .source.{Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, S
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
-import ..model.attrs.{Auto, Version};
+import ..model.attrs.{Auto, Version, Table};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
-import ..ddl.ddl.{create_table_stmts, drop_table_stmt, create_tables_stmts, drop_tables_stmts};
+import ..ddl.ddl.{create_table_stmts, drop_table_stmts, create_tables_stmts, drop_tables_stmts};
 import ..ddl.sync.{SyncPlan, SyncOptions, DbCol, DbFkCol};
 import ..ddl.sync;
 
@@ -221,7 +221,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 删表（DROP TABLE IF EXISTS）
                 pub fn drop_table(self: *const Session, E: type) !void {
-                    _ = try run_rendered(self.armed(), drop_table_stmt(E, self.a, d, self.tables));
+                    for st in drop_table_stmts(E, self.a, d, self.tables) { _ = try run_rendered(self.armed(), st); }
                 }
 
                 /// 原生 SQL 的查询：text 里的 ? 依次换成 args（值是参数、切片展开、query.Ident 是加引号的标识符），结果解码成 Row
@@ -426,7 +426,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const w = try self.wctx(a, .{});
                     const cmeta = MetaOf(Child).get();
                     const fk_col = (cmeta.field(fk) ?? return error.no_such_field).column;
-                    const sel = Select{ .items = entity_items(a, cmeta), .from = .{ .name = cmeta.table }, .where = bin(a, .and_, bin(a, .eq, col_ref(fk_col), .{ .value = value_of(parent_key) }), hook_of(a, cmeta, "")), .ic = w.ic };
+                    const sel = Select{ .items = entity_items(a, cmeta), .from = .{ .name = cmeta.table, .of = cmeta }, .where = bin(a, .and_, bin(a, .eq, col_ref(fk_col), .{ .value = value_of(parent_key) }), hook_of(a, cmeta, "")), .ic = w.ic };
                     const existing = try all_decrypted(a, self.armed(), try select(a, d, sel), Child, sel.items, self.keys);
                     const used = mem.alloc(a, bool, existing.len);
                     for *u in used { u.* = false; }
@@ -480,7 +480,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const meta = MetaOf(E).get();
                     const w = try self.wctx(a, .{});
                     const kc = keys_cond(a, "", try pk_columns(a, meta), mem.dupe(a, []const Value, &.{key_values(E, a, key)}));
-                    const sel = Select{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = bin(a, .and_, kc, hook_of(a, meta, "")), .ic = w.ic };
+                    const sel = Select{ .items = entity_items(a, meta), .from = .{ .name = meta.table, .of = meta }, .where = bin(a, .and_, kc, hook_of(a, meta, "")), .ic = w.ic };
                     const rows = try all_decrypted(a, self.armed(), try select(a, d, sel), E, sel.items, self.keys);
                     if (rows.len == 0) return false;
                     for rel in comptime owned {
@@ -492,8 +492,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         const cmeta = MetaOf(Child).get();
                         const fk_col = (cmeta.field(comptime rel_of(Sch, E, rel).to[0]) ?? return error.no_such_field).column;
                         const pkey = comptime if (rel_of(Sch, E, rel).from.len == 1) rel_of(Sch, E, rel).from[0] else pk_field(E);
-                        const csel = Select{ .items = &.{}, .from = .{ .name = cmeta.table }, .where = bin(a, .eq, col_ref(fk_col), .{ .value = value_of(#field(rows[0], pkey)) }), .ic = w.ic };
-                        const n = (try self.exec(w, try delete_where_stmt(a, d, cmeta, csel, w))).affected;
+                        const csel = Select{ .items = &.{}, .from = .{ .name = cmeta.table, .of = cmeta }, .where = bin(a, .eq, col_ref(fk_col), .{ .value = value_of(#field(rows[0], pkey)) }), .ic = w.ic };
+                        var n: u64 = 0;
+                        for one in split_where(a, csel, w) { n += (try self.exec(w, try delete_where_stmt(a, d, cmeta, one, w))).affected; }
                         try self.event(w, .{ .kind = .delete, .table = cmeta.table, .affected = n });
                     }
                     _ = try self.delete_row(E, rows[0], .{}, false);
@@ -1061,9 +1062,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             try self.q.check_bulk();
                             const sel = try self.q.plan(a);
                             const w = try self.s.wctx(a, sel.toggle);
-                            const dp = try delete_where_plan(Q.Target, a, d, sel, w);
-                            const n = (try self.s.exec(w, dp.r)).affected;
-                            try self.s.event(w, .{ .kind = .delete, .table = sel.from.name, .affected = n, .soft = dp.soft });
+                            var n: u64 = 0;
+                            var soft = false;
+                            for one in split_where(a, sel, w) {
+                                const dp = try delete_where_plan(Q.Target, a, d, one, w);
+                                n += (try self.s.exec(w, dp.r)).affected;
+                                soft = dp.soft;
+                            }
+                            try self.s.event(w, .{ .kind = .delete, .table = sel.from.name, .affected = n, .soft });
                             return expected(self.expect, n);
                         }
 
@@ -1073,6 +1079,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             comptime {
                                 if (Q.has_nested) #compile_error("insert_into: a query with a nested projection can't be inserted");
                                 insert_fields_check(E, Q.Row);
+                                if (is_sharded(E)) #compile_error("insert_into: one statement can't spread rows over a sharded entity's tables");
                             }
                             const a = self.s.a;
                             const sel = try self.q.plan(a);
@@ -1094,13 +1101,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         pub fn update(self: Bound(Q)) !u64 {
                             const E = Q.Target;
                             comptime set_fields_check(E, Q.Row);
+                            comptime shard_key_kept(E, Q.Row);
                             const a = self.s.a;
                             try self.q.check_bulk();
                             var sel = try self.q.plan(a);
                             var w = try self.s.wctx(a, sel.toggle);
                             try self.versioned(&sel, &w);
                             const before = try self.s.before_where(a, E, sel, w);
-                            const n = (try self.s.exec(w, try update_set_stmt(E, a, d, comptime field_names_any(Q.Row), sel, w))).affected;
+                            var n: u64 = 0;
+                            for one in split_where(a, sel, w) { n += (try self.s.exec(w, try update_set_stmt(E, a, d, comptime field_names_any(Q.Row), one, w))).affected; }
                             try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
                             return self.lock_checked(n);
                         }
@@ -1108,13 +1117,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// 按条件改成给的值：`db.query(users.where(|u| => u.age < 18)).set(.{ .status = "minor" })`；返回改了几行
                         pub fn set(self: Bound(Q), sets: $S) !u64 {
                             const E = Q.Target;
+                            comptime shard_key_kept(E, S);
                             const a = self.s.a;
                             try self.q.check_bulk();
                             var sel = try self.q.plan(a);
                             var w = try self.s.wctx(a, sel.toggle);
                             try self.versioned(&sel, &w);
                             const before = try self.s.before_where(a, E, sel, w);
-                            const n = (try self.s.exec(w, try update_where_stmt(E, a, d, sets, sel, w))).affected;
+                            var n: u64 = 0;
+                            for one in split_where(a, sel, w) { n += (try self.s.exec(w, try update_where_stmt(E, a, d, sets, one, w))).affected; }
                             try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n, .before = before });
                             return self.lock_checked(n);
                         }
@@ -1128,11 +1139,21 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             var sel = try self.q.plan(a);
                             var w = try self.s.wctx(a, sel.toggle);
                             try self.versioned(&sel, &w);
-                            const n = (try self.s.exec(w, try update_json_stmt(E, a, d, field, edits, sel, w))).affected;
+                            var n: u64 = 0;
+                            for one in split_where(a, sel, w) { n += (try self.s.exec(w, try update_json_stmt(E, a, d, field, edits, one, w))).affected; }
                             try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
                             return self.lock_checked(n);
                         }
                     };
+                }
+
+                // 按条件改分了表的实体：不能改分片键（行不会搬到别的表）
+                fn shard_key_kept(E: type, S: type) void {
+                    comptime {
+                        if (is_sharded(E)) {
+                            for f in #fields(S) { if (f.name == #attr(E, Table).!.shard.!.key) #compile_error("'" ++ f.name ++ "' is the sharding key: changing it doesn't move the row to another table; delete the row and insert it again"); }
+                        }
+                    }
                 }
 
                 // 按条件写、构建器的 expect_rows：改到的行数要正好是 n
@@ -1463,19 +1484,23 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         const meta = MetaOf(E).get();
                         const ic = Active{ .tables = self.session.tables }; // 只要换的表名，不经拦截器
                         const where = keys_cond(self.a, "", try pk_columns(self.a, meta), mem.dupe(self.a, []const Value, &.{key_values(E, self.a, key)}));
-                        switch (d.row_lock) {
-                            .for_update => {
-                                const r = try select(self.a, d, .{ .items = &.{.{ .expr = int_lit(1) }}, .from = .{ .name = meta.table }, .where = where, .ic = &ic });
-                                const rows = try all_rendered(self.a, self.session.armed(), .{ .sql = fmt.alloc_print(self.a, $"{r.sql} FOR UPDATE"), .params = r.params }, i64);
-                                return rows.len > 0;
-                            },
-                            .write_back => {
-                                const pk = (try pk_columns(self.a, meta))[0]; // 拿锁的写：主键写回它自己
-                                const assigns = [_]Assign{.{ .column = pk, .value = col_ref(pk) }};
-                                const r = try render.update(self.a, d, .{ .table = .{ .name = meta.table }, .sets = assigns[0..], .where = where, .ic = &ic });
-                                return (try run_rendered(self.session.armed(), r)).affected > 0;
-                            },
+                        const sel = Select{ .items = &.{.{ .expr = int_lit(1) }}, .from = .{ .name = meta.table, .of = meta }, .where = where, .ic = &ic };
+                        for one in split_where(self.a, sel, .{ .ic = &ic }) { // 分了表的：一张张找
+                            switch (d.row_lock) {
+                                .for_update => {
+                                    const r = try select(self.a, d, one);
+                                    const rows = try all_rendered(self.a, self.session.armed(), .{ .sql = fmt.alloc_print(self.a, $"{r.sql} FOR UPDATE"), .params = r.params }, i64);
+                                    if (rows.len > 0) return true;
+                                },
+                                .write_back => {
+                                    const pk = (try pk_columns(self.a, meta))[0]; // 拿锁的写：主键写回它自己
+                                    const assigns = [_]Assign{.{ .column = pk, .value = col_ref(pk) }};
+                                    const r = try render.update(self.a, d, .{ .table = one.from, .sets = assigns[0..], .where = where, .ic = &ic });
+                                    if ((try run_rendered(self.session.armed(), r)).affected > 0) return true;
+                                },
+                            }
                         }
+                        return false;
                     }
 
                     /// 按名字拿一把锁，事务结束自动放（PostgreSQL 的 advisory lock）：同名的事务一个个来（定时任务只让一个实例跑、
