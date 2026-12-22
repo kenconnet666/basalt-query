@@ -1,5 +1,13 @@
 // 逐条覆盖 tools/tests_inventory.py 按文件名给的默认判定（键是 “文件::用例名”）；状态：todo / ported / rewrite / defer / na，见脚本开头
 {
+  "packages/test/test/sql-convert.test.ts::写入经 write 转换，读出、条件、排序都用 read 转换后的值": { "status": "ported", "ours": "tests/columns_test.bsl 库里转换的列", "note": "col.….sql_convert(read, write)；按条件改、批量、upsert、列表请求都套" },
+  "packages/test/test/sql-convert.test.ts::upsert 认得转换过的列；RETURNING 拿不到转换后的值，returnEntity 改为插入后查回": { "status": "ported", "ours": "tests/columns_test.bsl 库里转换的列", "note": "return_entity 本来就是插入后按主键查回" },
+  "packages/test/test/embed.test.ts::returning、列表请求的筛选排序认值对象的路径；save 照常": { "status": "ported", "ours": "tests/columns_test.bsl 列表请求：按值对象的路径", "note": "" },
+  "packages/test/test/guards.test.ts::插入值与 $default 可以是库里生成的 sql 片段": { "status": "ported", "ours": "sqlite/schema_test.bsl 插入时库里的默认值生效；tests/tables_test.bsl INSERT … SELECT", "note": "默认值写 db_default(\"…\")；一行里要用 SQL 算的写 INSERT … SELECT（实体的字段是有类型的值，不能放一段 SQL）" },
+  "packages/test/test/readonly.test.ts::不在 run 里：get 报错、find 是 undefined；嵌套时里层覆盖外层": { "status": "na", "ours": "", "note": "requestContext 是 Node 的 AsyncLocalStorage；我们把会话传下去，租户写在会话的拦截器上" },
+  "packages/mysql/test/live.test.ts::skipped: set EQTS_MYSQL_URLS to run": { "status": "na", "ours": "", "note": "没有连接串时的占位；我们连不上就跳过" },
+  "packages/pg/test/live.test.ts::skipped: set EQTS_PG_URLS to run": { "status": "na", "ours": "", "note": "没有连接串时的占位；我们连不上就跳过" },
+  "packages/mysql/test/live.test.ts::reads the server version and max_allowed_packet": { "status": "defer", "ours": "", "note": "和 MySQL 老版本、MariaDB 的变体一起做；现在用会话的 max_packet" },
   "packages/mysql/test/group-ordinal.test.ts::GROUP BY、ORDER BY 写成序号，SELECT 只绑一份参数": { "status": "ported", "ours": "tests/sql_test.bsl 分组键带参数", "note": "不写序号：PG 同一个参数用同一个编号，MySQL 把分组键里的参数写成字面量——键在 HAVING、ORDER BY、别的式子里也行" },
   "packages/mysql/test/sql.test.ts::quotes with backticks and relies on the default LIKE escape": { "status": "ported", "ours": "tests/sql_test.bsl MySQL 的文本", "note": "LIKE 总写 ESCAPE" },
   "packages/mysql/test/sql.test.ts::adds a LIMIT when only an offset is given": { "status": "ported", "ours": "tests/sql_test.bsl MySQL 的文本", "note": "" },

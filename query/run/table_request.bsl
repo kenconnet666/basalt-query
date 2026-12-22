@@ -17,6 +17,7 @@
 和 easy-query 不同的：日期时间列上“只写了日期按整天算”的时区用固定的偏移（day_offset_minutes），不按时区名。
 *//
 
+import ..model.meta.{EmbedOf, is_embed};
 import std.core.mem;
 import std.core.fmt;
 import std.core.json;
@@ -240,28 +241,27 @@ fn op_of(s: []const u8) ?Op {
 /// 结果列的类型：怎么从文字读值、能不能做关键字筛选
 pub const Kind = enum { text, int, float, boolean, date, datetime, decimal, uuid, other };
 
-/// 结果行 Row 的列：名字和类型（编译期）
-pub fn Columns(Row: type) type {
-    return struct {
-        pub const names = comptime names_of(Row);
-        pub const kinds = comptime kinds_of(Row);
-    };
+/// 结果行的列：名字和类型
+pub const Columns = struct { names: []const []const u8, kinds: []const Kind };
+
+/// 结果行 Row 的列。值对象（整行实体里的 @Embed）每个子字段一列：地址栏里写 filter.addr.city、sort=-addr.city
+pub fn columns_of(Row: type, a: mem.Allocator) Columns {
+    var names = List([]const u8).init(a);
+    var kinds = List(Kind).init(a);
+    for f in #fields(Row) { push_columns(Row, f.type, f.name, &names, &kinds); }
+    return .{ .names = names.to_owned_slice(), .kinds = kinds.to_owned_slice() };
 }
 
-fn names_of(Row: type) [#fields(Row).len][]const u8 {
-    comptime var out: [#fields(Row).len][]const u8 = undefined;
-    comptime {
-        for f, i in #fields(Row), [0..) { out[i] = f.name; }
+fn push_columns(Row: type, T: type, comptime name: []const u8, names: *List([]const u8), kinds: *List(Kind)) void {
+    if (comptime !is_embed(Row, name)) {
+        names.push(name);
+        kinds.push(kind_of(T));
+    } else {
+        for sf in #fields(EmbedOf(T)) {
+            names.push(name ++ "." ++ sf.name);
+            kinds.push(kind_of(sf.type));
+        }
     }
-    return out;
-}
-
-fn kinds_of(Row: type) [#fields(Row).len]Kind {
-    comptime var out: [#fields(Row).len]Kind = undefined;
-    comptime {
-        for f, i in #fields(Row), [0..) { out[i] = kind_of(f.type); }
-    }
-    return out;
 }
 
 fn kind_of(T0: type) Kind {
@@ -334,7 +334,7 @@ pub fn plan_table(a: mem.Allocator, inner0: Select, names: []const []const u8, k
     try check_allowed(req, opts);
     if (req.page == 0 or req.page_size == 0) return error.bad_page;
     if (req.page_size > max_page_size) return error.page_size_too_large;
-    if (inner0.items.len != names.len) return error.table_columns_mismatch; // 值对象展开成几列、嵌套投影：结果列和字段对不上
+    if (inner0.items.len != names.len) return error.table_columns_mismatch; // 嵌套投影：结果列和字段对不上
     var inner = inner0;
     const named = mem.alloc(a, SelectItem, inner.items.len);
     for it, i in inner.items, [0..) {

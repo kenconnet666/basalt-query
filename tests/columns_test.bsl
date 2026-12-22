@@ -128,3 +128,73 @@ test "批量改：on_update 的列不写回读出来的旧值" for d in dbs {
         .mysql => try batch_case(Mysql),
     }
 }
+
+// 对应 easy-query-ts 的 sql-convert.test.ts：库里存成十六进制，读出来是原文
+const hex_read = query.SqlFn{ .sqlite = "CAST(unhex($1) AS TEXT)", .postgres = "convert_from(decode($1, 'hex'), 'UTF8')", .mysql = "CONVERT(UNHEX($1) USING utf8mb4)" };
+const hex_write = query.SqlFn{ .sqlite = "hex($1)", .postgres = "upper(encode(convert_to($1, 'UTF8'), 'hex'))", .mysql = "HEX($1)" };
+const CvContact = query.Entity(query.table("cv_contacts").fields(.{ .id = col.bigint().pk(), .name = col.text(), .phone = col.text().sql_convert(hex_read, hex_write) }));
+const CvRaw = query.Entity(query.table("cv_contacts").fields(.{ .id = col.bigint().pk(), .phone = col.text() }));
+
+fn convert_case(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    try D.setup(&conn, "drop table if exists cv_contacts; create table cv_contacts(id bigint primary key, name varchar(40) not null, phone varchar(80) not null)");
+    const db = D.session(query.NoSchema, a, &conn, .{});
+    _ = try db.insert(CvContact).values(&.{ .{ .id = 1, .name = "a", .phone = "138-0000" }, .{ .id = 2, .name = "b", .phone = "139-1111" } }).execute();
+    try #expect((try db.find_or_error(CvRaw, 1)).phone == "3133382D30303030");
+    try #expect((try db.find_or_error(CvContact, 1)).phone == "138-0000");
+    // 条件、排序、select、列表请求用的都是转换以后的
+    const hit = try db.from(CvContact).where(|c| => c.phone.starts_with("139")).select(|c| => .{ .name = c.name, .phone = c.phone }).to_list();
+    try #expect(hit.len == 1 and hit[0].name == "b" and hit[0].phone == "139-1111");
+    const first = (try db.from(CvContact).order_by_desc(|c| => c.phone).first()).!;
+    try #expect(first.id == 2);
+    const page = try db.from(CvContact).table(try query.parse_table_request(a, &.{.{ "search.phone", "0000" }}));
+    try #expect(page.total == 1 and page.rows[0].phone == "138-0000");
+    // 各种写：按条件、表达式、按主键、批量、upsert
+    try #expect(try db.from(CvContact).where(|c| => c.phone == "138-0000").set(.{ .phone = "137-2222" }) == 1);
+    try #expect(try db.from(CvContact).where(|c| => c.id == 1).select(|c| => .{ .phone = c.name }).update() == 1);
+    try #expect((try db.find_or_error(CvContact, 1)).phone == "a" and (try db.find_or_error(CvRaw, 1)).phone == "61");
+    const rows = try db.from(CvContact).order_by(|c| => c.id).to_list();
+    for *r in rows { r.phone = "电话"; }
+    try #expect(try db.update(CvContact).entities(rows).execute() == 2);
+    _ = try db.insert(CvContact).value(.{ .id = 2, .name = "b", .phone = "x'y" }).on_conflict(.{}).execute();
+    try #expect((try db.find_or_error(CvContact, 1)).phone == "电话" and (try db.find_or_error(CvContact, 2)).phone == "x'y");
+    try #expect((try db.insert(CvContact).value(.{ .id = 3, .name = "c", .phone = "4" }).return_entity()).phone == "4");
+}
+
+test "库里转换的列（sql_convert）：写入套 write，读出、条件、排序、列表请求套 read" for d in dbs {
+    switch (d) {
+        .sqlite => try convert_case(Sqlite),
+        .postgres => try convert_case(Postgres),
+        .mysql => try convert_case(Mysql),
+    }
+}
+
+const EbAddr = struct { province: []const u8, city: []const u8 };
+const EbShop = query.Entity(query.table("eb_shops").fields(.{ .id = col.bigint().pk(), .name = col.text(), .address = col.embed(EbAddr) }));
+
+fn embed_case(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = D.session(query.NoSchema, a, &conn, .{});
+    db.drop_table(EbShop) catch {};
+    try db.create_table(EbShop);
+    _ = try db.insert(EbShop).values(&.{ .{ .id = 1, .name = "a", .address = .{ .province = "zj", .city = "hz" } }, .{ .id = 2, .name = "b", .address = .{ .province = "js", .city = "nj" } }, .{ .id = 3, .name = "c", .address = .{ .province = "gd", .city = "sz" } } }).execute();
+    const page = try db.from(EbShop).table(try query.parse_table_request(a, &.{ .{ "sort", "-address.city" }, .{ "filter.address.province", "js" }, .{ "filter.address.province", "zj" } }));
+    try #expect(page.total == 2 and page.rows.len == 2 and page.rows[0].address.city == "nj" and page.rows[1].address.city == "hz" and page.rows[1].name == "a");
+    if (db.from(EbShop).table(try query.parse_table_request(a, &.{.{ "sort", "address" }}))) |_| try #expect(false) else |e| try #expect(e == error.unknown_column);
+}
+
+test "列表请求：按值对象的路径筛、排（address.city）" for d in dbs {
+    switch (d) {
+        .sqlite => try embed_case(Sqlite),
+        .postgres => try embed_case(Postgres),
+        .mysql => try embed_case(Mysql),
+    }
+}

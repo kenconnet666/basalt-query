@@ -21,7 +21,7 @@
 import std.core.mem;
 import std.core.collections.{List};
 import ..model.meta.{Meta};
-import ..sql.plan.{Expr, Value, col_of, bin};
+import ..sql.plan.{Expr, Value, read_col, col_of, bin};
 import ..sql.tables.{TableMap, TableAt, table_at};
 import .tx.{TxHooks};
 
@@ -155,7 +155,7 @@ pub const Filter = struct {
     /// 这张表上这个字段的列（实体没有这个字段给 null）
     pub fn col(self: *const Filter, field: []const u8) ?Expr {
         const f = self.meta.field(field) ?? return null;
-        return col_of(self.alias, f.column);
+        return read_col(self.a, self.alias, f);
     }
 
     /// 字段 = 值（实体没有这个字段就不加：一个拦截器可以对所有实体注册，只作用于有这一列的）

@@ -698,6 +698,12 @@ fn GroupSrc2(S0: type, S1: type, K: type) type {
 
 const max_slots = 4;
 
+// 按它筛的那个字段的列；库里转换的列不能当键（要比的是转换以后的值）
+fn one_key(a: mem.Allocator, m: *const Meta, field: []const u8) ?[]const []const u8 {
+    const f = m.field(field) ?? return null;
+    return if (f.read == null) mem.dupe(a, []const u8, &.{f.column}) else null;
+}
+
 // 查询上运行时才定的那几样：编译期翻好的计划里没有，自己 plan 和当别的查询的一部分时都要落上去
 const Late = struct {
     keys: ?[]const []const Value = null, // where_key / where_keys：按主键筛（各主键的各列的值）
@@ -742,7 +748,7 @@ const Late = struct {
         if (self.tree_of) |tf| sel.where = and_cond(a, sel.where, try tree_cond(a, meta(), sel.from, tf));
         if (self.keys) |rows| {
             const m = meta();
-            const cols = if (self.key_field.len == 0) try pk_columns(a, m) else mem.dupe(a, []const u8, &.{(m.field(self.key_field) ?? return error.unknown_field).column});
+            const cols = if (self.key_field.len == 0) try pk_columns(a, m) else one_key(a, m, self.key_field) ?? return error.unknown_field;
             sel.where = and_cond(a, sel.where, keys_cond(a, sel.from.alias, cols, rows));
         }
         return sel;

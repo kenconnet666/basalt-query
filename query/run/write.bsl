@@ -27,7 +27,7 @@ import .intercept.{Active, Values};
 import .source.{field_names};
 import ..sql.dialect.{Dialect};
 import ..model.meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
-import ..sql.plan.{Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on, keys_cond};
+import ..sql.plan.{read_col, write_value, Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on, keys_cond};
 import ..sql.render.{Rendered, select, insert, update, delete, quote_ident};
 import ..sql.tables.{table_sql};
 import ..sql.plan.{Select, SelectItem};
@@ -147,7 +147,8 @@ fn push_own_sets(E: type, a: mem.Allocator, meta: *const Meta, sets: *List(Assig
     try finish_values(a, meta, &v, w);
     for vn, i in v.names.items, [0..) {
         if (given.contains(vn)) continue; // 明确写了的为准
-        sets.push(.{ .column = (meta.field(vn) ?? return error.no_such_field).column, .value = .{ .value = v.values.items[i] } });
+        const fm = meta.field(vn) ?? return error.no_such_field;
+        sets.push(.{ .column = fm.column, .value = write_value(a, fm, .{ .value = v.values.items[i] }) });
     }
     if (bump) |b| sets.push(b);
 }
@@ -234,7 +235,8 @@ fn insert_rows(a: mem.Allocator, meta: *const Meta, vs: []const Values) !InsertR
         var vals = List(Expr).init(a);
         for n in vs[0].names.items {
             const x = v.get(n) ?? .null_;
-            vals.push(if (x == .null_ and (meta.field(n) ?? return error.no_such_field).db_default) .db_default else .{ .value = x });
+            const fm = meta.field(n) ?? return error.no_such_field;
+            vals.push(if (x == .null_ and fm.db_default) .db_default else write_value(a, fm, .{ .value = x }));
         }
         out.push(vals.to_owned_slice());
     }
@@ -274,10 +276,10 @@ pub fn insert_select_stmt(E: type, a: mem.Allocator, d: Dialect, names: []const 
         const fm = meta.field(n) ?? return error.no_such_field;
         const x = v.values.items[i];
         if (x == .text and x.text.ptr == from_query.ptr) {
-            for s, k in names, [0..) { if (s == n) items.push(.{ .expr = sel.items[k].expr }); }
+            for s, k in names, [0..) { if (s == n) items.push(.{ .expr = write_value(a, fm, sel.items[k].expr) }); }
         } else {
             if (fm.enc_key.len != 0) return error.encrypted_insert_select;
-            items.push(.{ .expr = .{ .value = x } });
+            items.push(.{ .expr = write_value(a, fm, .{ .value = x }) });
         }
         columns.push(fm.column);
     }
@@ -640,7 +642,7 @@ pub fn update_set_stmt(E: type, a: mem.Allocator, d: Dialect, names: []const []c
     for n, i in names, [0..) {
         const fm = meta.field(n) ?? return error.no_such_field;
         if (fm.enc_key.len != 0) return error.update_set_encrypted;
-        sets.push(.{ .column = fm.column, .value = sel.items[i].expr });
+        sets.push(.{ .column = fm.column, .value = write_value(a, fm, sel.items[i].expr) });
     }
     try push_own_sets(E, a, meta, &sets, names, sel, w);
     return update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
@@ -656,7 +658,10 @@ fn bare(a: mem.Allocator, sel: Select) *const Active {
 fn assigns_of(a: mem.Allocator, meta: *const Meta, v: *const Values) ![]const Assign {
     if (v.len() == 0) return error.nothing_to_update;
     var out = List(Assign).init(a);
-    for n, i in v.names.items, [0..) { out.push(.{ .column = (meta.field(n) ?? return error.no_such_field).column, .value = .{ .value = v.values.items[i] } }); }
+    for n, i in v.names.items, [0..) {
+        const fm = meta.field(n) ?? return error.no_such_field;
+        out.push(.{ .column = fm.column, .value = write_value(a, fm, .{ .value = v.values.items[i] }) });
+    }
     return out.to_owned_slice();
 }
 
@@ -776,7 +781,7 @@ pub fn update_many_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E,
                 const thens = mem.alloc(a, Expr, part.len);
                 for r, m in part, [0..) {
                     whens[m] = .{ .value = keys[r] };
-                    thens[m] = .{ .value = vals[r].values.items[k] };
+                    thens[m] = write_value(a, meta.field(n) ?? return error.no_such_field, .{ .value = vals[r].values.items[k] });
                 }
                 const c = (meta.field(n) ?? return error.no_such_field).column;
                 sets[k] = .{ .column = c, .value = case_on(a, col_ref(pk_col), whens, thens, col_ref(c)) };
@@ -847,7 +852,7 @@ pub fn pk_columns(a: mem.Allocator, meta: *const Meta) ![]const []const u8 {
 pub fn entity_items(a: mem.Allocator, meta: *const Meta) []const SelectItem {
     var items = List(SelectItem).init(a);
     for *f in meta.fields {
-        items.push(.{ .expr = col_ref(f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null, .json = f.json });
+        items.push(.{ .expr = read_col(a, "", f), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, f) } else null, .json = f.json });
     }
     return items.to_owned_slice();
 }

@@ -79,6 +79,7 @@ pub fn ColT(T: type) type {
         store: Store = .default,
         len: u32 = 0,
         type_text: []const u8 = "",
+        convert: ?SqlConvert = null,
         is_unique: bool = false,
         is_embed: bool = false,
         embed_prefix: ?[]const u8 = null,
@@ -134,7 +135,7 @@ pub fn ColT(T: type) type {
 
         /// 可空：字段的类型变成 ?T
         pub fn nullable(self: ColT(T)) ColT(?T) {
-            return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store, .len = self.len, .type_text = self.type_text, .is_unique = self.is_unique,
+            return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store, .len = self.len, .type_text = self.type_text, .convert = self.convert, .is_unique = self.is_unique,
                 .is_embed = self.is_embed, .embed_prefix = self.embed_prefix, .generated_sql = self.generated_sql, .enc_key = self.enc_key, .enc_det = self.enc_det,
                 .is_version = self.is_version, .is_soft_delete = self.is_soft_delete, .is_insert_only = self.is_insert_only, .version_by_fn = self.version_by_fn, .default_by = self.default_by, .on_update_by = self.on_update_by,
                 .db_default_sql = self.db_default_sql, .comment_text = self.comment_text, .renamed_from_name = self.renamed_from_name };
@@ -158,6 +159,14 @@ pub fn ColT(T: type) type {
         pub fn db_type(self: ColT(T), name: []const u8) ColT(T) {
             var c = self;
             c.type_text = name;
+            return c;
+        }
+
+        /// 值由库里的函数转换（存成别的样子、只有库能解的）：写入时套 write，读出、条件、排序里套 read；$1 是值 / 列。
+        /// `col.text().sql_convert(.{ .sql = "unhex($1)" }, .{ .sql = "hex($1)" })`；各家写法不同时分开给 .sqlite / .postgres / .mysql
+        pub fn sql_convert(self: ColT(T), read: SqlFn, write: SqlFn) ColT(T) {
+            var c = self;
+            c.convert = .{ .read, .write };
             return c;
         }
 
@@ -310,6 +319,10 @@ pub fn Entity(comptime spec: $S) type {
             const name: []const u8 = if (c.col_name.len != 0) c.col_name else derived;
             if (name.len != f.name.len or !same(name, f.name) or c.store != .default or c.len != 0 or c.is_unique or c.type_text.len != 0) {
                 at = #attr_set(.{Column{ .name = if (same(name, f.name)) "" else name, .store = c.store, .length = c.len, .unique = c.is_unique, .db_type = c.type_text }}, at);
+            }
+            if (c.convert) |cv| {
+                if (c.is_pk or c.is_version or c.is_embed or c.enc_key != null) #compile_error("sql_convert: not for a primary key, a version, an embedded value or an encrypted column");
+                at = #attr_set(.{cv}, at);
             }
             if (c.is_embed) at = #attr_set(.{Embed{ .prefix = c.embed_prefix }}, at);
             if (c.generated_sql) |g| at = #attr_set(.{Generated{ .sql = g }}, at);

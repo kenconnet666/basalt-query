@@ -21,11 +21,11 @@ import ..sql.render;
 import ..model.meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf, key_values};
 import ..model.entity.{Field, tag_names};
 import .tree.{TreeNode, build_tree};
-import .table_request.{TableRequest, TableOptions, TablePage, Columns, plan_table};
+import .table_request.{TableRequest, TableOptions, TablePage, columns_of, plan_table};
 import ..funcs.text.{StrMethods};
 import .write.{next_version, insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
 import .nested.{fetch_nested};
-import ..sql.plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
+import ..sql.plan.{read_col, SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
 import ..sql.translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
 import .source.{Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, SubPlan, appended};
@@ -253,7 +253,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const meta = MetaOf(E).get();
                     const items = mem.alloc(a, SelectItem, meta.fields.len);
                     for f, i in meta.fields, [0..) {
-                        items[i] = .{ .expr = col_of(sel.from.alias, f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, &f) } else null, .json = f.json };
+                        items[i] = .{ .expr = read_col(a, sel.from.alias, &f), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, meta, &f) } else null, .json = f.json };
                     }
                     var rsel = sel;
                     rsel.items = items;
@@ -929,8 +929,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                                 if (#type_kind(Q.Row) != .struct_ or Q.has_nested) #compile_error("table: the rows must be a struct without nested projections");
                             }
                             const a = self.s.a;
-                            const Cols = Columns(Q.Row);
-                            const p = try plan_table(a, try self.q.plan(a), Cols.names[0..], Cols.kinds[0..], req, opts);
+                            const cols = columns_of(Q.Row, a);
+                            const p = try plan_table(a, try self.q.plan(a), cols.names, cols.kinds, req, opts);
                             const s = self.s.reads();
                             var total: u64 = req.total ?? 0;
                             if (req.total == null) {

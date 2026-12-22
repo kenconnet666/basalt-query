@@ -1184,8 +1184,9 @@ fn row_bytes(row: []const Expr) usize {
     var n: usize = 0;
     for e in row {
         n += 16;
-        if (e != .value) continue;
-        n += switch (e.value) {
+        const v = if (e == .call and e.call.native != null and e.call.args.len == 1) e.call.args[0] else e; // 库里转换的列：值在里面
+        if (v != .value) continue;
+        n += switch (v.value) {
             .text, .bytes => |t| t.len,
             else => 16,
         };

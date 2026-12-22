@@ -10,7 +10,7 @@ import ..model.attrs.{SqlFn};
 import .tables.{TableAt};
 import std.core.mem;
 import sql;
-import ..model.meta.{Meta};
+import ..model.meta.{Meta, FieldMeta};
 
 /// 参数的值：驱动的统一抽象里的（sql.Value，绑定时按类型走驱动）
 pub const Value = sql.Value;
@@ -267,6 +267,23 @@ pub fn col_ref(name: []const u8) Expr {
 
 pub fn col_of(table: []const u8, name: []const u8) Expr {
     return .{ .col = .{ .table = table, .name = name } };
+}
+
+/// 字段 f 的列当值用（选、比、排）；table 空的不加别名。库里转换的列套上 read
+pub fn read_col(a: mem.Allocator, table: []const u8, f: *const FieldMeta) Expr {
+    const c = col_at(table, f.column);
+    return if (f.read) |r| native_call(a, r, c) else c;
+}
+
+/// 写进字段 f 的值：库里转换的列套上 write
+pub fn write_value(a: mem.Allocator, f: *const FieldMeta, v: Expr) Expr {
+    return if (f.write) |w| native_call(a, w, v) else v;
+}
+
+fn native_call(a: mem.Allocator, f: SqlFn, x: Expr) Expr {
+    const n = mem.create(a, Call);
+    n.* = .{ .func = .lower, .args = mem.dupe(a, Expr, &.{x}), .native = f }; // native 给了，func 不用
+    return .{ .call = n };
 }
 
 pub fn int_lit(v: i64) Expr {

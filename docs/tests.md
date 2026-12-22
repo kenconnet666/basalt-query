@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 25 |
+| 待移植 | 17 |
 | 重写 | 32 |
-| 暂缓 | 86 |
-| 不适合 | 23 |
-| 已移植 | 264 |
+| 暂缓 | 87 |
+| 不适合 | 26 |
+| 已移植 | 268 |
 
 ## 按区域
 
@@ -29,8 +29,7 @@
 | 快照 | 重写 | 2 | 实体快照 / 差异；写法按 basalt 重写 |
 | 性能 | 重写 | 2 | 性能测试：改成 bench 块，不放进单元测试 |
 | 拦截器 | 暂缓 | 2 | 列加密的匹配策略（可分段加密）跟列加密那组一起做 |
-| 拦截器 | 已移植 | 7 | 拦截器的 delete_as(set) 在逻辑删除时补列（deleted_by） |
-| 拦截器 | 待移植 | 1 |  |
+| 拦截器 | 已移植 | 8 | 拦截器的 delete_as(set) 在逻辑删除时补列（deleted_by） |
 | 方言：ClickHouse | 暂缓 | 1 | 以后做 ClickHouse 方言时移植 |
 | 方言：DB2 | 暂缓 | 4 | 以后做 DB2 方言时移植 |
 | 方言：Doris | 暂缓 | 1 | 以后做 Doris 时移植 |
@@ -41,8 +40,10 @@
 | 方言：MySQL（SQL 文本） | 暂缓 | 4 | 只支持 MySQL 8.0.19 起；老版本的变体以后和 MariaDB 一起做 |
 | 方言：MySQL（SQL 文本） | 不适合 | 1 | 自己定的：MySQL 的 UUID 存 CHAR(36)、枚举存成员名（三个库一样、看得懂），无符号按值域挑整数类型；要别的写 db_type(…) |
 | 方言：MySQL（SQL 文本） | 已移植 | 14 | LIKE 总写 ESCAPE |
+| 方言：MySQL（真库） | 暂缓 | 1 | 和 MySQL 老版本、MariaDB 的变体一起做；现在用会话的 max_packet |
+| 方言：MySQL（真库） | 不适合 | 1 | 没有连接串时的占位；我们连不上就跳过 |
 | 方言：MySQL（真库） | 已移植 | 1 | query.mysql.my |
-| 方言：MySQL（真库） | 待移植 | 3 | 真 MySQL；连不上就跳过 |
+| 方言：MySQL（真库） | 待移植 | 1 | 真 MySQL；连不上就跳过 |
 | 方言：Oracle | 暂缓 | 6 | 以后做 Oracle 方言时移植 |
 | 方言：PG 兼容库 | 暂缓 | 4 | 人大金仓、openGauss 这类走 PG 方言的变体，以后再说 |
 | 方言：PostgreSQL | 不适合 | 1 | 没有收一组键的写法，不会有空的 |
@@ -50,7 +51,8 @@
 | 方言：PostgreSQL（SQL 文本） | 不适合 | 1 | UUID 用原生类型（建表的用例）；枚举存成员名，不建库里的枚举类型：加成员要 ALTER TYPE |
 | 方言：PostgreSQL（SQL 文本） | 已移植 | 8 |  |
 | 方言：PostgreSQL（SQL 文本） | 待移植 | 1 | SQL 文本的期望值逐条对照（不连库） |
-| 方言：PostgreSQL（真库） | 待移植 | 4 | 真 PostgreSQL；连不上就跳过 |
+| 方言：PostgreSQL（真库） | 不适合 | 1 | 没有连接串时的占位；我们连不上就跳过 |
+| 方言：PostgreSQL（真库） | 待移植 | 3 | 真 PostgreSQL；连不上就跳过 |
 | 方言：SQL Server | 暂缓 | 9 | 以后做 SQL Server 方言时移植 |
 | 方言：SQLite（SQL 文本） | 不适合 | 3 | code-first 建表（我们不做，迁移手写 SQL） |
 | 方言：SQLite（SQL 文本） | 已移植 | 16 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
@@ -58,9 +60,9 @@
 | 方言：TDengine | 暂缓 | 5 | 时序库，以后再说 |
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
-| 核心 | 不适合 | 5 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 86 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
-| 核心 | 待移植 | 11 |  |
+| 核心 | 不适合 | 6 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
+| 核心 | 已移植 | 89 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
+| 核心 | 待移植 | 7 |  |
 | 租户 | 已移植 | 6 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 不适合 | 1 | 反向生成实体（eqts pull）不做 |
@@ -171,8 +173,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| mysql (live) / skipped: set EQTS_MYSQL_URLS to run | 待移植 |  | 真 MySQL；连不上就跳过 |
-| mysql ${new URL(url).port}: detect / reads the server version and max_allowed_packet | 待移植 |  | 真 MySQL；连不上就跳过 |
+| mysql (live) / skipped: set EQTS_MYSQL_URLS to run | 不适合 |  | 没有连接串时的占位；我们连不上就跳过 |
+| mysql ${new URL(url).port}: detect / reads the server version and max_allowed_packet | 暂缓 |  | 和 MySQL 老版本、MariaDB 的变体一起做；现在用会话的 max_packet |
 | mysql ${new URL(url).port}: server-side cancellation / kills the statement on the server when the timeout fires or the signal aborts, also inside a transaction | 待移植 |  | 真 MySQL；连不上就跳过 |
 | mysql ${new URL(url).port}: MySQL.* functions / json predicates and full-text match | 已移植 | mysql/exec_test.bsl MySQL 专属函数 | query.mysql.my |
 
@@ -250,7 +252,7 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| postgres (live) / skipped: set EQTS_PG_URLS to run | 待移植 |  | 真 PostgreSQL；连不上就跳过 |
+| postgres (live) / skipped: set EQTS_PG_URLS to run | 不适合 |  | 没有连接串时的占位；我们连不上就跳过 |
 | postgres ${new URL(url).port}: advisory locks and notifications / serializes by lock name until the transaction ends; notify reaches listeners after commit | 待移植 |  | 真 PostgreSQL；连不上就跳过 |
 | postgres ${new URL(url).port}: server-side cancellation / stops the statement on the server when the timeout fires or the signal aborts, also inside a transaction | 待移植 |  | 真 PostgreSQL；连不上就跳过 |
 | postgres ${new URL(url).port}: Pg.* functions / jsonb, arrays and full-text search | 待移植 |  | 真 PostgreSQL；连不上就跳过 |
@@ -541,7 +543,7 @@
 | sqlite: embed (value objects) / 库里是普通的列，列名是"属性名_子属性名" | 已移植 | sqlite/exec_test.bsl 值对象（@Embed） | col.embed(Address).prefix("h_")，默认前缀 字段名_ |
 | sqlite: embed (value objects) / 读出来是嵌套对象；查询里 s.address.city 是一列 | 已移植 | sqlite/exec_test.bsl 值对象（@Embed） |  |
 | sqlite: embed (value objects) / 更新时值对象可以只给其中几项；entity(row) 整行更新 | 已移植 | sqlite/schema_test.bsl 值对象 | .set(.{ .addr = .{ .city = "z" } }) 只改给的那几列 |
-| sqlite: embed (value objects) / returning、列表请求的筛选排序认值对象的路径；save 照常 | 待移植 |  |  |
+| sqlite: embed (value objects) / returning、列表请求的筛选排序认值对象的路径；save 照常 | 已移植 | tests/columns_test.bsl 列表请求：按值对象的路径 |  |
 | sqlite: embed (value objects) / 主键不能放进值对象；整行带值对象时不能当派生表 | 已移植 | query/model/meta.bsl（编译错误）；SubPlan.derived | 值对象里有 @Pk / pk() 是编译错误；整行带值对象（展开成几列）当派生表报 derived_columns_mismatch，table() 报 table_columns_mismatch |
 
 ### `packages/test/test/fill.test.ts`（核心）
@@ -573,7 +575,7 @@
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
 | sqlite: column guards / $onDelete：逻辑删除时一并写入删除人 | 已移植 | sqlite/exec_test.bsl 拦截器（Audit.delete_as） | 拦截器的 delete_as(set) 在逻辑删除时补列（deleted_by） |
-| sqlite: column guards / 插入值与 $default 可以是库里生成的 sql 片段 | 待移植 |  |  |
+| sqlite: column guards / 插入值与 $default 可以是库里生成的 sql 片段 | 已移植 | sqlite/schema_test.bsl 插入时库里的默认值生效；tests/tables_test.bsl INSERT … SELECT | 默认值写 db_default("…")；一行里要用 SQL 算的写 INSERT … SELECT（实体的字段是有类型的值，不能放一段 SQL） |
 | sqlite: column guards / 加密列上的 like：可分段的策略加密后匹配，不可分段的报错 | 暂缓 |  | 列加密的匹配策略（可分段加密）跟列加密那组一起做 |
 | sqlite: column guards / hardDelete: 'forbid'：没有逻辑删除的实体要显式 hard() | 已移植 | sqlite/schema_test.bsl 护栏 | session(…, .{ .hard_delete = .forbid })：db.delete(E).entity(x).hard()、按条件的 .hard_delete()；报 hard_delete_forbidden |
 | sqlite: column guards / maxRows：没写 limit 的 toList 超了就报错；limit、toPage 不受限 | 已移植 | sqlite/schema_test.bsl 护栏 | session(…, .{ .max_rows = n })：报 too_many_rows |
@@ -689,7 +691,7 @@
 |---|---|---|---|
 | readonly 与 requestContext / 只读的 Db 照常查询、开事务；类型上没有写方法 | 已移植 | sqlite/schema_test.bsl 只读的会话 | db.read_only()：同一个类型（写的方法还在），写在运行时报 read_only_session |
 | readonly 与 requestContext / 绕过类型的写入在运行时报错 | 已移植 | sqlite/schema_test.bsl 只读的会话 |  |
-| readonly 与 requestContext / 不在 run 里：get 报错、find 是 undefined；嵌套时里层覆盖外层 | 待移植 |  |  |
+| readonly 与 requestContext / 不在 run 里：get 报错、find 是 undefined；嵌套时里层覆盖外层 | 不适合 |  | requestContext 是 Node 的 AsyncLocalStorage；我们把会话传下去，租户写在会话的拦截器上 |
 
 ### `packages/test/test/redis-cache.live.test.ts`（缓存：Redis）
 
@@ -782,8 +784,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: sqlConvert / 写入经 write 转换，读出、条件、排序都用 read 转换后的值 | 待移植 |  |  |
-| sqlite: sqlConvert / upsert 认得转换过的列；RETURNING 拿不到转换后的值，returnEntity 改为插入后查回 | 待移植 |  |  |
+| sqlite: sqlConvert / 写入经 write 转换，读出、条件、排序都用 read 转换后的值 | 已移植 | tests/columns_test.bsl 库里转换的列 | col.….sql_convert(read, write)；按条件改、批量、upsert、列表请求都套 |
+| sqlite: sqlConvert / upsert 认得转换过的列；RETURNING 拿不到转换后的值，returnEntity 改为插入后查回 | 已移植 | tests/columns_test.bsl 库里转换的列 | return_entity 本来就是插入后按主键查回 |
 
 ### `packages/test/test/sqlite.d1.test.ts`（驱动：Cloudflare D1）
 

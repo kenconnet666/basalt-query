@@ -8,7 +8,7 @@ basalt-query：把语言里的链式查询（db.from(User).where(…).select(…
 执行（经驱动跑、解码）在各数据库的适配包里：query.sqlite / query.postgres / query.mysql；迁移在 query.migrate。分层和依赖方向见 docs/design.md 第 8 节。
 *//
 
-pub import .model.attrs.{Table, View, Generated, Index, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Encrypted, SqlFn, SqlWindow, SqlCall, SqlGroup};
+pub import .model.attrs.{Table, View, Generated, Index, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate, Encrypted, SqlConvert, SqlFn, SqlWindow, SqlCall, SqlGroup};
 pub import .run.crypt.{DataKey};
 pub import .run.table_request.{TableRequest, TableOptions, TablePage, parse_table_request, parse_search_request, SearchOptions, query_pairs, parse_sort, max_page_size};
 pub import .run.table_request;

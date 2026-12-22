@@ -11,7 +11,7 @@ import std.core.mem;
 import std.core.fmt;
 import ..model.attrs.{SqlFn};
 import .tables.{TableAt};
-import .plan.{Call, GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, like_param, like_expr, exists, subquery, in_list};
+import .plan.{read_col, Call, GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, like_param, like_expr, exists, subquery, in_list};
 import ..model.meta.{Meta, RelMeta, FieldMeta};
 import ..run.crypt.{EncCol};
 
@@ -238,7 +238,7 @@ const Tr = struct {
             if (!self.allow_enc) return error.encrypted_column_in_sql;
             self.enc_seen = .{ .key = f.enc_key, .ad = enc_ad(self.a, base.meta, f) };
         }
-        return .{ .column = col_of(base.alias, f.column) };
+        return .{ .column = read_col(self.a, base.alias, f) };
     }
 
     // 沿一个关系走一步：belongs_to / has_one 连一张表（LEFT JOIN，只连一次）；has_many 要用 exists / count，不能这样走
@@ -946,7 +946,7 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     var items = List(SelectItem).init(a);
     if (tree.select.len == 0) {
         for *f in root.fields {
-            items.push(.{ .expr = col_of("t0", f.column), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, root, f) } else null, .json = f.json });
+            items.push(.{ .expr = read_col(a, "t0", f), .enc = if (f.enc_key.len != 0) EncCol{ .key = f.enc_key, .ad = enc_ad(a, root, f) } else null, .json = f.json });
         }
     } else {
         for n in tree.select {
