@@ -14,11 +14,11 @@ SQLite 上已有的表缺的外键（它只能在建表时写）。删列、改�
 import std.core.mem;
 import std.core.fmt;
 import std.core.collections.{List};
-import .dialect.{Dialect};
-import .render.{Rendered, quote_ident};
-import .meta.{MetaOf};
+import ..sql.dialect.{Dialect};
+import ..sql.render.{Rendered, quote_ident};
+import ..model.meta.{MetaOf};
 import .ddl.{create_table_stmts_with, create_index_stmt, indexes_of, column_def, column_type_name, foreign_keys_of, foreign_key_clause, ForeignKey};
-import .model.attrs.{Table, RenamedFrom, Embed, DbDefault, Comment};
+import ..model.attrs.{Table, RenamedFrom, Embed, DbDefault, Comment};
 
 /// 库里一张表的一列：名字、可空、类型（各家的写法原样）、注释（没有是空串）
 pub const DbCol = struct { name: []const u8, nullable: bool, type_name: []const u8, comment: []const u8 = "" };

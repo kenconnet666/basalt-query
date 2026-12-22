@@ -8,11 +8,11 @@
 
 import std.core.mem;
 import std.core.collections.{HashMap};
-import .plan.{Value};
+import ..sql.plan.{Value};
 import .intercept.{Active};
-import .render.{select};
+import ..sql.render.{select};
 import .source.{ItemOf, EntityOf, has_nested_field};
-import .meta.{PkType};
+import ..model.meta.{PkType};
 import sql.{value_of};
 
 // 键是文本时拷一份（驱动给的文本只到下一次取行前有效）

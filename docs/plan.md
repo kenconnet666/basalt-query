@@ -10,7 +10,7 @@
 | 5 | 写入：`insert` / `update` / `delete`、`RETURNING` | ✅（2026-12-21；upsert 和按 LINQ 条件批量 delete 也做了；按条件批量 update 也做了） |
 | 6 | 内存查询和真数据库的差分测试 | ✅（2026-12-21，`sqlite/postgres/mysql` 的 `diff_test.bsl`；发现的差异见下） |
 
-- 2026-12-20：`MetaOf`（实体元数据）、`translate`（节点树 → Plan：列、导航 LEFT JOIN、LIKE、参数、orderby/分页，`query/translate.bsl`）、PG 和 MySQL 的方言做了；下一步编译器那边把检查完的 query 序列化成这棵树（basalt 仓库 `selfhost/front/sema/query.bsl`）。
+- 2026-12-20：`MetaOf`（实体元数据）、`translate`（节点树 → Plan：列、导航 LEFT JOIN、LIKE、参数、orderby/分页，`query/sql/translate.bsl`）、PG 和 MySQL 的方言做了；下一步编译器那边把检查完的 query 序列化成这棵树（basalt 仓库 `selfhost/front/sema/query.bsl`）。
 - 2026-12-20：LINQ 在 SQL 数据源上跑通（`query.Source(E)`：编译器把 from/where/orderby/select 翻成节点树，`run_query` 收，`sqlite.fetch` 跑，结果类型从 select 推）；迁移的文件解析、校验和、执行计划、`migrate.up/status`、SQLite 的 Migrator 做了（子包依赖名是 `migrate`，带点的包名没法当模块路径导入）。
 - 2026-12-20：SQLite、PostgreSQL、MySQL 三个数据库的执行适配（`all` / `run` / `fetch`）都对着真数据库跑通了 LINQ 查询、参数、`take` / `skip`；`Query.take / skip`、字段名编译期检查（basalt 的 `query_sql.bsl`）做了。PG / MySQL 的迁移 Backend、`verify`、CI 还没做。
 - 2026-12-20：迁移三个数据库的 Backend 都做了并对真库测过（SQLite：事务；PG：咨询锁 + 事务；MySQL：`GET_LOCK`、DDL 不回滚、失败留 success = false）；`migrate.split_statements`（MySQL 一次只收一条）；历史表名可配。还没做：`verify`、`basalt-migrate` 命令行、CI、`tools/bump.py`。
@@ -56,7 +56,7 @@
   截取和拼接也做了（用户 2026-12-21 同意的写法）：`s[i..j]` / `s[i..]` 翻成按字符的 `substr`（只有 ASCII 时和内存一致），`fmt.alloc_print(a, $"…")` 翻成 `||` / `CONCAT`。
 - 2026-12-21：嵌套投影每个父行最多 n 条：`.posts = (from p in u.posts orderby … select …).take(n)`，翻成子查询里 `ROW_NUMBER() OVER (PARTITION BY 外键 ORDER BY …)`、
   外面套派生表取 `rn <= n`（参照 easy-query-ts 的 per-parent limit、linq2db；三家都有窗口函数）。三个真库测过。
-- 2026-12-21：窗口函数 `query.win`（query/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
+- 2026-12-21：窗口函数 `query.win`（query/funcs/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
   编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
 - 关系上固定的条件（做完，对照 relation filters / Java 版导航的 extraFilter）：`query.many(Post, .{ .to = .user_id, .where = published_post })`，条件是一句 return 的函数；
@@ -107,7 +107,7 @@
 - 2026-12-21：出口方法补齐、改名（用户：fetch / scalar / fetch_one 的叫法别扭；对照 LINQ、easy-query java / ts）：`to_list`（原 fetch）、`first`（取一行，原 fetch_one）/ `first_or_error`、
   `single`（0 行 no_rows、多于一行 many_rows；聚合的查询照原样跑）、`find` / `find_or_error`（按主键，带拦截器的条件）、`count` / `any` / `sum` / `min` / `max` / `avg`（直接给值，原 scalar(q.count())）、
   `to_map(…, "字段")`（HashMap）、`to_sql`（只渲染不执行）；会话上同名。还没做：`q.all(条件)` / `none`（要编译器翻 lambda：先写 `!any(!条件)`）、to_set、to_tree。三个真库测过。
-- 2026-12-21：按实体建表 / 删表（code-first：`create_table(a, conn, E)` / `drop_table`，query/ddl.bsl）：列的类型按字段的类型定（Dialect.type_name），
+- 2026-12-21：按实体建表 / 删表（code-first：`create_table(a, conn, E)` / `drop_table`，query/ddl/ddl.bsl）：列的类型按字段的类型定（Dialect.type_name），
   可空的字段可以是 NULL、别的 NOT NULL，`@Pk @Auto` 是各家的自增主键（Dialect.auto_pk），多列主键写 PRIMARY KEY (…)，`@Column(.{ .length, .unique })`，
   JSON 列、加密的列、枚举、十进制、日期时间、UUID 都有对应的类型。顺手修了 MySQL 驱动：DateTime 参数写成不带时区的 UTC（DATETIME 不认 Z）。
   还没做：同步（比对库里的表、改表）、索引、外键、注释、生成列、库里的默认值、@Embed。三个真库测过。
@@ -118,7 +118,7 @@
   拦截器的条件按改的语句展开（`Select.as_kind`），读到的就是要改的那些行。拦截器的过滤补了测试：根表、导航连进来的表（条件进 ON）、
   关系上的 count、嵌套投影都带上。还没做：delete_where 的改之前的行（只有查询、不知道实体的类型；要驱动能把一列读成 sql.Value）。三个真库测过。
 - 2026-12-21：include（整行带上关联的行）：`select .{ .user = u, .company = u.company, .posts = from p in u.posts select p }`——编译器把整个实体展开成它的每一列，
-  ORM 用自己的行解码（`query/decode.bsl`：同驱动的 decode_owned，再认实体：标了 @Table 的结构体按字段接着读，`?实体` 看主键是 NULL 就是 null；
+  ORM 用自己的行解码（`query/run/decode.bsl`：同驱动的 decode_owned，再认实体：标了 @Table 的结构体按字段接着读，`?实体` 看主键是 NULL 就是 null；
   JSON 列的类型是普通结构体，照旧一列）。三个真库测过。
 - 2026-12-21：多列的分组键（`group p by .{ .u = …, .big = … } into g`、`g.key.u`；Tree.group_keys）；`query.grouping.rollup / cube`（键的每一列可空；
   PG ROLLUP / CUBE、MySQL WITH ROLLUP、MySQL 的 CUBE 和 SQLite 报不支持；Dialect.grouping）。数、布尔的字面量改成直接写进 SQL（`Expr.lit`；原来当参数，
@@ -212,7 +212,7 @@
   ROLLUP / CUBE 先不做（自己定的）：小计行的分组键是 NULL，`g.key` 的类型要跟着变成可空，得改编译器里 group 的类型；SQLite 也没有。
 - 2026-12-21：空值也能比的相等 `query.nulls.same(a, b)`（自己定的：不改 `==` 的意思，`==` 照旧翻成 `=` 能用索引）：内存里 null 和 null 相等，
   SQL：SQLite `IS`、PG `IS NOT DISTINCT FROM`、MySQL `<=>`。三个真库测过。
-- 2026-12-21：日期截断 `query.dates`（query/dates.bsl）：`dates.trunc(dt, .month)`（DateTime）、`dates.trunc_date(d, .week)`（Date），单位 year / quarter / month / week（星期一起）/ day / hour；
+- 2026-12-21：日期截断 `query.dates`（query/funcs/dates.bsl）：`dates.trunc(dt, .month)`（DateTime）、`dates.trunc_date(d, .week)`（Date），单位 year / quarter / month / week（星期一起）/ day / hour；
   内存里照常算，查询里编译器认这个模块翻成方言的模板（PG date_trunc、SQLite strftime / date、MySQL MAKEDATE / DATE_SUB / WEEKDAY）。三个真库测过，和内存里算的一样。
 - 2026-12-21：读的时候锁行：`Query.for_update()` / `for_update_nowait()` / `for_update_skip_locked()`（PG / MySQL；SQLite 没有行锁，报 unsupported）。
   顺手修了 MySQL 只有 skip 没有 take 时补的 `LIMIT -1` 不认（方言的 `no_limit`，MySQL 用 18446744073709551615）。PG / MySQL 两个连接测过 SKIP LOCKED、NOWAIT。

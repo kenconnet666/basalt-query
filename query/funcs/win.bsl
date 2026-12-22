@@ -14,7 +14,7 @@ partition_by / order_by 可以连着写几个（按写的先后）；框写 `.ro
 `.range(…)`（不写是数据库默认的：有 order_by 时 RANGE 到当前行）。内存里没有“整个结果集”，调到这些函数会停下（只在查询里写）。
 *//
 
-import .model.attrs.{SqlFn, SqlWindow};
+import ..model.attrs.{SqlFn, SqlWindow};
 
 /// 窗口：分区和排序（win.over() 开始，接着 partition_by / order_by / order_by_desc）
 @SqlWindow

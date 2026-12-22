@@ -1,6 +1,8 @@
 // 实体的写入语句：按元数据和值生成 INSERT / UPDATE / DELETE
 import std.core.testing;
 import std.core.mem;
+import ..model.attrs.{Auto, Default, InsertOnly, OnUpdate, Pk, SoftDelete, Version};
+import ..sql.dialect.{ansi};
 
 const Money = struct {
     cents: i64,

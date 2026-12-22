@@ -13,7 +13,7 @@ SQL 按字符数，标准库的 index_of 按字节数：有非 ASCII 的文字�
 
 import std.heap;
 import std.core.{mem, regex};
-import .model.attrs.{SqlFn};
+import ..model.attrs.{SqlFn};
 
 /// 前 n 个字符（不够长的原样）
 @SqlFn(.{ .sql = "SUBSTR($1, 1, $2)" })

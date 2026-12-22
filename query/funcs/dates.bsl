@@ -12,7 +12,7 @@
 *//
 
 import std.core.time.{Date, DateTime};
-import .model.attrs.{SqlCall};
+import ..model.attrs.{SqlCall};
 
 pub const Unit = enum { year, quarter, month, week, day, hour };
 

@@ -1,5 +1,7 @@
 import std.core.testing;
 import std.core.mem;
+import ..model.attrs.{Column, Pk};
+import ..model.meta.{MetaOf};
 
 const V = struct {
     @Pk id: i64,

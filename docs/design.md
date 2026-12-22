@@ -34,7 +34,7 @@
 驱动在 [basalt-sql-drive](https://github.com/kenconnet666/basalt-sql-drive)（用户 2026-12-21 定：三个驱动仓库和原来的 `std.db` 并成一个仓库）。它的 `sql` 包是**统一契约**
 `sql.Conn`（`execute(text, args) !Exec`、`cursor(text, args) !Rows`、`command(text)`（BEGIN、SAVEPOINT 这类控制语句，走文本协议：MySQL 的预处理协议不认它们）、`ping`、`close`，
 关联常量 `Rows`、`returning`），三个驱动各自实现。
-ORM 只对这个契约写：`query.Adapter(C, 方言)`（`query/adapter.bsl`）是一份泛型的执行（出口方法 `to_list` / `first` / `first_or_error` / `single` / `find` / `find_or_error` / `count` / `any` / `sum` / `min` / `max` / `avg` / `page` / `stream` / `to_map` / `to_sql` / `explain`，写入 `insert` / `insert_one` / `update` / `delete` /
+ORM 只对这个契约写：`query.Adapter(C, 方言)`（`query/run/adapter.bsl`）是一份泛型的执行（出口方法 `to_list` / `first` / `first_or_error` / `single` / `find` / `find_or_error` / `count` / `any` / `sum` / `min` / `max` / `avg` / `page` / `stream` / `to_map` / `to_sql` / `explain`，写入 `insert` / `insert_one` / `update` / `delete` /
 `upsert` / `hard_delete` / `update_where` / `delete_where`、嵌套投影的 `Ops`），三个适配包各用自己的连接类型和方言展开一份（`exec.bsl` 里一行转发）；
 数据库之间的差别都在驱动和方言里（参数怎么绑、影响行数和新行主键从哪来：`C.returning` 为 true 时写 `INSERT … RETURNING`）。参数值 `Value`、`value_of`、连接池 `Pool` 也在 `sql` 包。
 
@@ -49,7 +49,7 @@ ORM 只对这个契约写：`query.Adapter(C, 方言)`（`query/adapter.bsl`）�
 ORM 其余部分（meta.bsl、写入、建表）照旧读属性。编译器那边要的两样：编译期参数可以是一串调用（交给编译期的解释器算）、`#Struct` 带字段 / 类型的属性（`#attr_set`）。
 手写结构体加属性（`@Table(…) const User = struct { @Pk id: i64, … }`）也照旧能用（底层就是它），不推荐。
 
-### 5.1 写法（`model/entity.bsl`、`model/col.bsl`；用例 `query/entity_test.bsl`）
+### 5.1 写法（`model/entity.bsl`、`model/col.bsl`；用例 `query/model/entity_test.bsl`）
 
 ```zig
 const col = query.col;
@@ -103,7 +103,7 @@ var db = sqlite.session(App, a, &conn);   // 会话从关系图开：db.from(Use
 - **列表页的请求**（对照 parseTableRequest / Queryable.table）：`const page = try db.from(Order).select(|o| => .{ … }).table(try query.parse_table_request(a, try query.query_pairs(a, 查询串)));`
   给 `.{ rows, total, page, size }`。表头筛选 `filter.列`（IN，值按列的类型读）、关键字 `search.列`（包含，只认文本列）、`sort`（`-amount,name` 或 `amount desc`）、
   `condition`（条件树的 JSON：all / any / not、eq … between、in、contains、empty、isNull）、`total`（带了不再数）；列只认结果行的字段（白名单），别的参数 `req.param(…)`。
-  做法：查询的计划当派生表（列名是字段名），外面加条件、排序、分页，另一条 COUNT(*)（`query/table_request.bsl`）。
+  做法：查询的计划当派生表（列名是字段名），外面加条件、排序、分页，另一条 COUNT(*)（`query/run/table_request.bsl`）。
   官方 search 扩展的参数约定（`name=x&name-op=lml`、`id-1` / `id-2` 的区间、`inn`、`sort=id:desc`、`current`）用 `query.parse_search_request(a, 键值对, .{ .fields = … })`，翻成条件树交给同一个 `table()`。日期时间列上只写日期的区间按整天算，零点按 `day_offset_minutes`。
 - **按键填充**（对照 fillMany / fillOne）：不声明关系也能把子行挂到父行上——`const posts = try db.from(Post).order_by(|p| => p.id).fill_many(.user_id, users, .id);` 给 `[][]Post`（和 `users` 一一对齐），
   `fill_one` 给 `[]?Row`；父行的键去重后按 `IN` 读一次，查询可以是别的库的会话；查询的行要带着那个键字段，不能带 take。没有嵌进 select（结果是分开的数组，显式、不藏一次查询）。
@@ -173,7 +173,7 @@ orders.where(|o| => of_tenant(o, 7))                 // 到处能用：体只是
 ### 5.3.1 拦截器
 
 租户、数据权限、审计这类“每条语句都要带上的东西”用拦截器（用户 2026-12-21 定：去掉 `@Scope`，照 easy-query-ts 做拦截器，方便用户自己写；
-query/intercept.bsl）。拦截器是一个接口，`name` 必须给，其余方法有默认实现（什么也不做），用户的结构体只写要的几个：
+query/run/intercept.bsl）。拦截器是一个接口，`name` 必须给，其余方法有默认实现（什么也不做），用户的结构体只写要的几个：
 
 | 方法 | 什么时候调 |
 |---|---|
@@ -261,8 +261,13 @@ SQLite 的 BEGIN 写成 `BEGIN IMMEDIATE`（一开始就拿写锁，不在第一
 
 ```
 basalt-query/
-  basalt.workspace.jsonc        "members": ["query", "migrate", "sqlite", "postgres", "mysql"]
-  query/      包 query            核心：属性（attrs）、关系（relations）、Plan（plan）、方言接口和 ansi（dialect）、渲染器（render）、照契约写的泛型执行（adapter）；依赖 sql
+  basalt.workspace.jsonc        "members": ["query", "migrate", "sqlite", "postgres", "mysql", "tests", "cli"]
+  query/      包 query            核心，只依赖 sql；分五个文件夹（index.bsl 转出，公开的名字和文件夹无关）：
+    model/    实体的声明：属性（attrs）、列（col）、构建链（entity）、关系（relations、schema）、编译期算的表信息（meta）
+    funcs/    查询里能调的函数：窗口（win）、日期（dates）、空值（nulls）、文字（text）、小计（grouping），照属性翻
+    sql/      和方言无关的语法树（plan）、编译器给的节点树翻成它（translate）、渲染（render）、方言的接口和 ansi（dialect）
+    ddl/      建表（ddl）、和真库对照出改动（sync）、只核对（verify）
+    run/      照契约写的泛型执行（adapter、source）、写入（write）、拦截器（intercept）、事务（tx）、解码（decode）、嵌套（nested）、树（tree）、加密列（crypt）、表格请求（table_request）
   migrate/    包 query.migrate    迁移：版本文件、历史表、校验和、锁；对数据库的操作经一个编译期的 Backend 接口；只依赖 std
   sqlite/     包 query.sqlite     SQLite 的方言实例（sqlite_dialect）+ 经驱动 sqlite 跑 Plan（query.Adapter 的实例）+ 迁移的 Backend；依赖 query、query.migrate、sql、驱动 sqlite
   postgres/   包 query.postgres   同上，PostgreSQL（依赖驱动 postgres）
@@ -346,7 +351,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     const tree = try db.from(User).select(|u| => .{ .name = u.name, .titles = u.posts.where(|p| => p.published).select(|p| => p.title) }).to_list();   // 嵌套投影
     const u = try db.find(User, 1);                           // 按主键；find_or_error 没有报 no_rows
 
-文字和方言函数：标准库的字符串方法照写（`p.title.replace(a, "x", "y")`、`repeat`、`index_of`、`compare`、`pad_start`、`pad_end`，各方言的写法在 `query/text.bsl` 的
+文字和方言函数：标准库的字符串方法照写（`p.title.replace(a, "x", "y")`、`repeat`、`index_of`、`compare`、`pad_start`、`pad_end`，各方言的写法在 `query/funcs/text.bsl` 的
 `StrMethods`）；标准库没有的在 `import query.text;`（`text.left / right / contains_nocase / starts_with_nocase / ends_with_nocase / matches / matches_nocase`，内存里也能调）。
 库里才有的函数自己声明一个，挂上 `@query.SqlFn`，条件、排序、select、set 里都能调：
 

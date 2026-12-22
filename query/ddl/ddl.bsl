@@ -10,7 +10,7 @@
 注释（列的 `.comment("…")`、表的 `query.table(…).comment("…")`）：MySQL 写在列上和表后，PostgreSQL 另外几条 COMMENT ON，SQLite 没有。
 外键：`db.create_tables(.{ .foreign_keys = true })` 按 Schema 列的先后建全部的表，多对一（我这边的 from → 对方的键）和
 一对多（对方的 to → 我这边的键）的关系写成 FOREIGN KEY … REFERENCES；被引用的表要列在前面（编译错误提示），`db.drop_tables()` 倒着删。
-同步（比对库里的表再改）见 query/sync.bsl。
+同步（比对库里的表再改）见 query/ddl/sync.bsl。
 *//
 
 import std.core.mem;
@@ -19,10 +19,10 @@ import std.core.time.{Date, DateTime};
 import std.core.bytes.{Uuid};
 import std.core.collections.{List};
 import sql.{is_decimal};
-import .meta.{MetaOf, MetaIn, Meta, EmbedOf, is_embed, FieldType, RelationsOf, rel_of, RelTarget};
-import .dialect.{Dialect, ColType};
-import .render.{Rendered, quote_ident};
-import .model.attrs.{Table, Pk, Auto, Column, Encrypted, Embed, Generated, Index, DbDefault, Comment};
+import ..model.meta.{MetaOf, MetaIn, Meta, EmbedOf, is_embed, FieldType, RelationsOf, rel_of, RelTarget};
+import ..sql.dialect.{Dialect, ColType};
+import ..sql.render.{Rendered, quote_ident};
+import ..model.attrs.{Table, Pk, Auto, Column, Encrypted, Embed, Generated, Index, DbDefault, Comment};
 
 /// CREATE TABLE（按实体的字段，次序同字段）
 pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {

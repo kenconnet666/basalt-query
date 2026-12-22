@@ -1,6 +1,10 @@
 // 查询表达式树 → Plan → SQL：手写树（编译器那边造的树长这样），对着 easy-query-ts 的写法比 SQL
 import std.core.testing;
 import std.core.mem;
+import ..model.attrs.{Encrypted, Pk, Table};
+import ..model.meta.{Meta, MetaOf};
+import ..model.relations.{belongs_to, has_many};
+import ..model.schema.{many_to_many};
 
 const Company = struct {
     id: i64,

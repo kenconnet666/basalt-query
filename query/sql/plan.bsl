@@ -4,11 +4,12 @@
 别名（t0、t1 …）由造 Plan 的一方定（语言侧翻译时按出现的先后编号）；select 的列不写别名时按 c0、c1 … 自动加（auto_alias）。
 *//
 
-import .intercept.{StatementKind};
-import .crypt.{DataKey};
-import .model.attrs.{SqlFn};
+import ..run.intercept.{StatementKind, Active, Toggle};
+import ..run.crypt.{DataKey, EncCol};
+import ..model.attrs.{SqlFn};
 import std.core.mem;
 import sql;
+import ..model.meta.{Meta};
 
 /// 参数的值：驱动的统一抽象里的（sql.Value，绑定时按类型走驱动）
 pub const Value = sql.Value;

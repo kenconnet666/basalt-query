@@ -9,13 +9,13 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
-import .text.{StrMethods};
-import .plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, InList, Expr, fold_params, keys_cond, bin, col_of};
+import ..funcs.text.{StrMethods};
+import ..sql.plan.{Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, InList, Expr, fold_params, keys_cond, bin, col_of};
 import .write.{pk_columns};
 import sql.{value_of};
-import .meta.{Meta, MetaOf, MetaIn, RelTarget, PkType, KeyOf, key_values};
-import .model.schema.{NoSchema};
-import .translate.{translate_sym, apply_agg, derived_agg, plan_nested, check_tree, Tree, Var, Agg, count_rows, any_rows, alias_name};
+import ..model.meta.{Meta, MetaOf, MetaIn, RelTarget, PkType, KeyOf, key_values};
+import ..model.schema.{NoSchema};
+import ..sql.translate.{translate_sym, apply_agg, derived_agg, plan_nested, check_tree, Tree, Var, Agg, count_rows, any_rows, alias_name};
 
 const MetaFn = *const fn () *const Meta;
 

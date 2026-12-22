@@ -20,8 +20,8 @@
 
 import std.core.mem;
 import std.core.collections.{List};
-import .meta.{Meta};
-import .plan.{Expr, Value, col_of, bin};
+import ..model.meta.{Meta};
+import ..sql.plan.{Expr, Value, col_of, bin};
 import .tx.{TxHooks};
 
 /// 条件加在哪种语句上

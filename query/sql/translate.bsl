@@ -9,9 +9,10 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .model.attrs.{SqlFn};
+import ..model.attrs.{SqlFn};
 import .plan.{Call, GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, like_param, like_expr, exists, subquery, in_list};
-import .meta.{Meta, RelMeta, FieldMeta};
+import ..model.meta.{Meta, RelMeta, FieldMeta};
+import ..run.crypt.{EncCol};
 
 pub const NodeKind = enum {
     var_, // n = 变量号

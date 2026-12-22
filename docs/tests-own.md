@@ -3,58 +3,58 @@
 由 `tools/java_inventory.py` 生成，不要手改：两份移植清单（[tests.md](tests.md)、[tests-java.md](tests-java.md)）没有指到的测试，118 条（一共 264 条）。
 一个测试照着几条 easy-query 的用例写时，名字里写“对照 …”，不算在这里。
 
-## `query/crypt.bsl`（1 / 1）
+## `query/run/crypt.bsl`（1 / 1）
 
 - 加密列：seal / open 来回；附加数据、密钥不对解不开；同一个值每次不一样
 
-## `query/dates.bsl`（1 / 1）
+## `query/funcs/dates.bsl`（1 / 1）
 
 - 截断：年、季度、月、周（星期一起）、日、时
 
-## `query/entity_test.bsl`（4 / 4）
+## `query/model/entity_test.bsl`（4 / 4）
 
 - 读属性
 - 元数据：列名、长度、唯一
 - 命名规则
 - 属性里放函数
 
-## `query/intercept.bsl`（1 / 1）
+## `query/run/intercept.bsl`（1 / 1）
 
 - 开关：按名字关、全关时受保护的还在、之后的 use 再打开、语句的叠在会话上面
 
-## `query/meta_test.bsl`（3 / 3）
+## `query/model/meta_test.bsl`（3 / 3）
 
 - 表名、列、主键
 - 默认表名：蛇形加 s；没标 @Pk 时 id 是主键
 - 关系：名字、种类、列、目标（互相引用）
 
-## `query/nulls.bsl`（1 / 1）
+## `query/funcs/nulls.bsl`（1 / 1）
 
 - same：内存里就是 ==，null 和 null 相等
 
-## `query/relations_test.bsl`（1 / 1）
+## `query/model/relations_test.bsl`（1 / 1）
 
 - 读关系
 
-## `query/render_test.bsl`（4 / 11）
+## `query/sql/render_test.bsl`（4 / 11）
 
 - 条件、排序、分页
 - 引号字符翻倍、函数映射
 - IN 列表的参数
 - INSERT 用库里的默认值
 
-## `query/text.bsl`（1 / 1）
+## `query/funcs/text.bsl`（1 / 1）
 
 - 内存里的文字函数：按字符取前后几个、不分大小写、正则
 
-## `query/translate_test.bsl`（4 / 7）
+## `query/sql/translate_test.bsl`（4 / 7）
 
 - where + orderby + 分页；参数运行时取
 - 导航 u.company.name：LEFT JOIN，同一条只连一次
 - 不认识的成员是错误
 - 编译期翻出的 Plan：param 占位，运行时填参数，渲染的 SQL 和参数同运行时翻译的一样
 
-## `query/write_test.bsl`（6 / 7）
+## `query/run/write_test.bsl`（6 / 7）
 
 - INSERT：@Auto 的字段不写、值按类型钩子转、多行一条语句
 - 批量 UPDATE：同一组列合成一条 CASE 主键 WHEN … 的语句，WHERE 主键 IN (…)

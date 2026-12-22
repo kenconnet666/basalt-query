@@ -24,8 +24,8 @@ import std.core.time;
 import std.core.bytes;
 import std.core.decimal;
 import std.core.collections.{List};
-import .plan.{Value, Expr, Select, SelectItem, Order, bin, col_of, in_list, not, is_null, is_not_null, contains, starts_with, ends_with};
-import .translate.{count_rows};
+import ..sql.plan.{Value, Expr, Select, SelectItem, Order, bin, col_of, in_list, not, is_null, is_not_null, contains, starts_with, ends_with};
+import ..sql.translate.{count_rows};
 
 /// 每页条数的上限：超过时报错，不悄悄少给（同 Spring Data 的 max-page-size）
 pub const max_page_size: u64 = 2000;

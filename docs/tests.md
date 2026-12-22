@@ -198,7 +198,7 @@
 | mysql: generated columns and index kinds / renders generated columns and multi-valued (expression) indexes; rejects GIN and partial indexes | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: batched writes / splits a bulk insert by the server max_allowed_packet | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: batched writes / writes orderBy().limit(n) on a delete as ORDER BY … LIMIT | 已移植 | mysql / sqlite / postgres 的 exec_test.bsl 按条件删带 order_by / take | 写法不同、效果一样：各家都用 主键 IN (SELECT k FROM (… ORDER BY … LIMIT n) x)（MySQL 不许 IN 子查询里有 LIMIT、不许直接读正在改的表，套一层派生表） |
-| mysql: code-first DDL / renders CREATE TABLE with MySQL types and AUTO_INCREMENT | 已移植 | mysql 的 exec_test.bsl 按实体建表；query/ddl.bsl |  |
+| mysql: code-first DDL / renders CREATE TABLE with MySQL types and AUTO_INCREMENT | 已移植 | mysql 的 exec_test.bsl 按实体建表；query/ddl/ddl.bsl |  |
 | mysql: code-first DDL / stores uuids as BINARY(16) and binds them as 16 bytes; unsigned columns get UNSIGNED; native enums are ENUM(…) | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: code-first DDL / asks for an explicit dbType when the kind has no database type | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: create statements with comments, indexes and foreign keys / renders every statement in order | 已移植 | mysql 的 exec_test.bsl 建表的默认值和注释、外键 | 注释写在列上和表后（COMMENT '…' / COMMENT = '…'）、DEFAULT (…)、create_tables 的 FOREIGN KEY；索引另一条 CREATE INDEX |
@@ -286,7 +286,7 @@
 | postgres: batched writes / rewrites orderBy().limit(n) on a delete into a primary-key IN subquery | 已移植 | postgres 的 exec_test.bsl 按条件删带 order_by / take | 主键 IN 派生表 |
 | postgres: code-first DDL / renders array columns as element type plus [] and array conditions with ANY, @> and && | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | postgres: code-first DDL / stores uuids in the UUID type, ignores unsigned and creates native enum types first | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| postgres: code-first DDL / renders CREATE TABLE with PG types and an identity column | 已移植 | postgres 的 exec_test.bsl 按实体建表；query/ddl.bsl |  |
+| postgres: code-first DDL / renders CREATE TABLE with PG types and an identity column | 已移植 | postgres 的 exec_test.bsl 按实体建表；query/ddl/ddl.bsl |  |
 | postgres: create statements with comments, indexes and foreign keys / renders every statement in order | 已移植 | postgres 的 exec_test.bsl 建表的默认值和注释、外键 | CREATE TABLE 以后另外的 COMMENT ON TABLE / COLUMN；外键在表定义里 |
 | postgres: create statements with comments, indexes and foreign keys / renames and adds columns in standard syntax | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 
@@ -305,7 +305,7 @@
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
 | ${name}: queries / reads rows with decoded values | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 端到端 | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / escapes LIKE wildcards in the searched text | 已移植 | query/render_test.bsl LIKE 转义；链里 contains / starts_with（字面的、变量的） | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / escapes LIKE wildcards in the searched text | 已移植 | query/sql/render_test.bsl LIKE 转义；链里 contains / starts_with（字面的、变量的） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / filters through navigations and implicit subqueries | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 导航、has_many 的 any / count | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / selects nullable navigations, aggregates and nested objects | 已移植 | sqlite/schema_test.bsl 可空的导航、嵌套的对象 | select 里套匿名结构体；关系上的 count(|p| => 条件)、max |
 | ${name}: queries / assembles object trees with toList, nested two levels | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 嵌套投影（两层：帖子下面的评论） | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -542,7 +542,7 @@
 | sqlite: embed (value objects) / 读出来是嵌套对象；查询里 s.address.city 是一列 | 已移植 | sqlite/exec_test.bsl 值对象（@Embed） |  |
 | sqlite: embed (value objects) / 更新时值对象可以只给其中几项；entity(row) 整行更新 | 已移植 | sqlite/schema_test.bsl 值对象 | .set(.{ .addr = .{ .city = "z" } }) 只改给的那几列 |
 | sqlite: embed (value objects) / returning、列表请求的筛选排序认值对象的路径；save 照常 | 待移植 |  |  |
-| sqlite: embed (value objects) / 主键不能放进值对象；整行带值对象时不能当派生表 | 已移植 | query/meta.bsl（编译错误）；SubPlan.derived | 值对象里有 @Pk / pk() 是编译错误；整行带值对象（展开成几列）当派生表报 derived_columns_mismatch，table() 报 table_columns_mismatch |
+| sqlite: embed (value objects) / 主键不能放进值对象；整行带值对象时不能当派生表 | 已移植 | query/model/meta.bsl（编译错误）；SubPlan.derived | 值对象里有 @Pk / pk() 是编译错误；整行带值对象（展开成几列）当派生表报 derived_columns_mismatch，table() 报 table_columns_mismatch |
 
 ### `packages/test/test/fill.test.ts`（核心）
 
@@ -659,7 +659,7 @@
 | sqlite: path relations / 一对多的直达关系：count、any、toList 与普通导航一样用 | 已移植 | sqlite/schema_test.bsl 直达关系 | query.path(Post, query.via(.users, .posts))：count / any / 嵌套投影 |
 | sqlite: path relations / 经几条路径到达同一个目标只算一次 | 已移植 | sqlite/schema_test.bsl 直达关系 | 外层从目标表出发、路径是 EXISTS 条件；嵌套投影用 DISTINCT |
 | sqlite: path relations / 多对一的直达关系等同于一段段访问导航，共用同样的 JOIN | 已移植 | sqlite/schema_test.bsl 直达关系 | 段段多对一的像多对一一样点列，JOIN 和一段段点的共用 |
-| sqlite: path relations / 定义时核对导航名、终点与种类 | 已移植 | query/meta.bsl 的直达关系检查（编译错误） | 每一段要是前一段实体上的导航（X has no navigation …）、走到的实体要是声明的目标（ends at …, not …）；没有 pathOne，种类那一条不适用 |
+| sqlite: path relations / 定义时核对导航名、终点与种类 | 已移植 | query/model/meta.bsl 的直达关系检查（编译错误） | 每一段要是前一段实体上的导航（X has no navigation …）、走到的实体要是声明的目标（ends at …, not …）；没有 pathOne，种类那一条不适用 |
 
 ### `packages/test/test/performance.test.ts`（性能）
 
@@ -726,10 +726,10 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| relations: SQL text / renders a many-to-many any() as a subquery that joins the junction table | 已移植 | query/translate_test.bsl many_to_many 的 any |  |
+| relations: SQL text / renders a many-to-many any() as a subquery that joins the junction table | 已移植 | query/sql/translate_test.bsl many_to_many 的 any |  |
 | relations: definition checks / rejects composite foreign keys whose column counts differ | 已移植 |  | 建元数据时编译期报：a composite key needs as many from columns as to columns |
 | relations: definition checks / rejects unknown columns in any position of a composite key | 已移植 |  | from / to / through_from / through_to 每一列都对着实体的字段查（编译期） |
-| relations: definition checks / needs a primary key when many-to-many leaves from / to out | 已移植 | query/meta.bsl 的关系定义检查（编译错误） | 没写 from 的一对多 / 多对多要实体有主键，没写 to 的多对一 / 多对多要目标有主键（标了 pk 或者叫 id 的字段）；是编译错误，没有运行时的用例 |
+| relations: definition checks / needs a primary key when many-to-many leaves from / to out | 已移植 | query/model/meta.bsl 的关系定义检查（编译错误） | 没写 from 的一对多 / 多对多要实体有主键，没写 to 的多对一 / 多对多要目标有主键（标了 pk 或者叫 id 的字段）；是编译错误，没有运行时的用例 |
 | relations: definition checks / makes the target nullable when any column of a composite key is nullable | 已移植 | sqlite/schema_test.bsl 导航 | 导航点出来的列本来就是 ?T（只有一路 required 的才不可空），复合键里有可空的列时照样是 ?T |
 | subqueries: SQL text / renders in(subquery), unions and CTEs in text order so bound parameters line up | 已移植 | sqlite/schema_test.bsl 参数的先后 | CTE、in 子查询、外层条件里都有外面的变量（参数），按 SQL 文本的先后绑上（结果对就是对上了） |
 
@@ -808,19 +808,19 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: SQL text / renders conditions, skipping falsy entries | 已移植 | query/render_test.bsl 条件、排序、分页 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
-| sqlite: SQL text / joins a many-to-one navigation once and renders many-navigations as correlated subqueries | 已移植 | query/render_test.bsl 导航：LEFT JOIN 和相关子查询 | Plan 层；导航展开（u.company.name → JOIN）在翻译层 |
+| sqlite: SQL text / renders conditions, skipping falsy entries | 已移植 | query/sql/render_test.bsl 条件、排序、分页 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
+| sqlite: SQL text / joins a many-to-one navigation once and renders many-navigations as correlated subqueries | 已移植 | query/sql/render_test.bsl 导航：LEFT JOIN 和相关子查询 | Plan 层；导航展开（u.company.name → JOIN）在翻译层 |
 | sqlite: SQL text / encodes parameters with the column codec | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / renders raw fragments with bound parameters | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: SQL text / treats empty in-lists as constant conditions | 已移植 | query/render_test.bsl 空的 IN 是常量条件 | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / treats empty in-lists as constant conditions | 已移植 | query/sql/render_test.bsl 空的 IN 是常量条件 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / rejects comparing with null | 已移植 |  | 不拒绝：u.age == null 就是 IS NULL（语言里 null 是值），和可空的变量比用 nulls.same |
-| sqlite: SQL text / inserts rows grouped by the columns they set | 已移植 | query/render_test.bsl INSERT 多行 | 没给的列（有库里的默认值、值是 null）：PG / MySQL 写 DEFAULT 一条，SQLite 按写了哪些列拆（schema_test.bsl 插入时库里的默认值生效） |
-| sqlite: SQL text / renders updates with expressions | 已移植 | query/render_test.bsl UPDATE 带表达式 | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / inserts rows grouped by the columns they set | 已移植 | query/sql/render_test.bsl INSERT 多行 | 没给的列（有库里的默认值、值是 null）：PG / MySQL 写 DEFAULT 一条，SQLite 按写了哪些列拆（schema_test.bsl 插入时库里的默认值生效） |
+| sqlite: SQL text / renders updates with expressions | 已移植 | query/sql/render_test.bsl UPDATE 带表达式 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / refuses unconditional writes unless all() is called | 已移植 | sqlite/exec_test.bsl 按条件改、删 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / joins navigations in writes through a self-join on the primary key | 已移植 | sqlite/schema_test.bsl 按条件改、删的条件经过导航 | 我们按主键 IN (子查询)，不写自连接；结果一样 |
-| sqlite: SQL text / renders explicit joins in call order with their ON conditions | 已移植 | query/render_test.bsl 显式 join 按调用的先后 | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: SQL text / splits big inserts into statements that stay below the bind-parameter limit | 已移植 | query/render_test.bsl 大 INSERT 按参数上限拆 | SQL 文本的期望值逐条对照（不连库） |
-| sqlite: SQL text / reports an over-long in-list before it reaches the database | 已移植 | query/render_test.bsl 太长的 IN 在发出去之前报错 | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / renders explicit joins in call order with their ON conditions | 已移植 | query/sql/render_test.bsl 显式 join 按调用的先后 | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / splits big inserts into statements that stay below the bind-parameter limit | 已移植 | query/sql/render_test.bsl 大 INSERT 按参数上限拆 | SQL 文本的期望值逐条对照（不连库） |
+| sqlite: SQL text / reports an over-long in-list before it reaches the database | 已移植 | query/sql/render_test.bsl 太长的 IN 在发出去之前报错 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: SQL text / drops ordering when aggregating the whole query | 已移植 | sqlite/schema_test.bsl 聚合整条查询时不带排序 | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: native SQL / binds values, expands arrays and quotes identifiers | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | sqlite: native SQL / encodes dates and booleans like the builders do | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |

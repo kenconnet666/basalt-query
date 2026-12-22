@@ -1,5 +1,5 @@
 //*
-经 basalt-sql-drive 的 mysql 跑 ORM：照驱动的统一契约展开 query.Adapter（query/adapter.bsl）。用的时候开一个会话（拿着分配器和连接），读写都经它：
+经 basalt-sql-drive 的 mysql 跑 ORM：照驱动的统一契约展开 query.Adapter（query/run/adapter.bsl）。用的时候开一个会话（拿着分配器和连接），读写都经它：
     var db = session(a, &conn);                                   // 拦截器、数据密钥：session(a, &conn, .{ .interceptors = …, .keys = … })
     const rows = try db.query(users.where(|u| => u.age > 18)).to_list();
     try db.insert(User).values(&rows).execute();

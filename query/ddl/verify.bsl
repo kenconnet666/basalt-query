@@ -6,7 +6,7 @@
 
 import std.core.mem;
 import std.core.collections.{List};
-import .meta.{Meta};
+import ..model.meta.{Meta};
 
 /// 数据库里一张表的一列
 pub const DbColumn = struct { name: []const u8, nullable: bool };

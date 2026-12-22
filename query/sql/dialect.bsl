@@ -3,7 +3,7 @@
 *//
 
 import .plan.{Func};
-import .tx.{TxOptions, Isolation};
+import ..run.tx.{TxOptions, Isolation};
 
 pub const Placeholder = enum { question, dollar_n, question_n }; // ? / $1 / ?1
 
@@ -22,7 +22,7 @@ pub const ConflictStyle = enum { on_conflict, on_duplicate_key };
 
 pub const GroupingStyle = enum { none, standard, mysql };
 
-/// 建表时一列的类型（query/ddl.bsl 按字段的类型定，各方言给自己的类型名）。
+/// 建表时一列的类型（query/ddl/ddl.bsl 按字段的类型定，各方言给自己的类型名）。
 /// 放不进 BIGINT 的整数分三档：uint64（u64）、int128（65 … 128 位）、int256（129 … 256 位）；wide_float 是 f80 / f128（要精确：PG NUMERIC，别家存文本）
 pub const ColType = enum { int, bigint, uint64, int128, int256, float, wide_float, bool_, text, decimal, date, datetime, uuid, json, bytes };
 

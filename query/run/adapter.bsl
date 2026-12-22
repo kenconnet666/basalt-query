@@ -14,28 +14,28 @@ import std.core.time;
 import std.core.fmt;
 import std.core.collections.{List, HashMap};
 import sql;
-import .dialect.{Dialect};
-import .render.{Rendered, select, quote_ident};
-import .render;
-import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf, key_values};
-import .model.entity.{Field, tag_names};
+import ..sql.dialect.{Dialect};
+import ..sql.render.{Rendered, select, quote_ident};
+import ..sql.render;
+import ..model.meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf, key_values};
+import ..model.entity.{Field, tag_names};
 import .tree.{TreeNode, build_tree};
 import .table_request.{TableRequest, TableOptions, TablePage, Columns, plan_table};
-import .text.{StrMethods};
+import ..funcs.text.{StrMethods};
 import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
 import .nested.{fetch_nested};
-import .plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond};
-import .translate.{hook_of, enc_ad, Tree};
+import ..sql.plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
+import ..sql.translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
 import .source.{Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, SubPlan, appended};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
-import .model.attrs.{Auto};
+import ..model.attrs.{Auto, Version};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
-import .ddl.{create_table_stmts, drop_table_stmt, create_tables_stmts, drop_tables_stmts};
-import .sync.{SyncPlan, SyncOptions, DbCol, DbFkCol};
-import .sync;
+import ..ddl.ddl.{create_table_stmts, drop_table_stmt, create_tables_stmts, drop_tables_stmts};
+import ..ddl.sync.{SyncPlan, SyncOptions, DbCol, DbFkCol};
+import ..ddl.sync;
 
 pub fn Adapter(C: type, comptime d: Dialect) type {
     return struct {
@@ -116,7 +116,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return .{ .s = self.*, .q = q };
                 }
 
-                /// 按实体建表（query/ddl.bsl：列的类型按字段的类型、可空的字段可以是 NULL、@Pk @Auto 是自增主键、索引、值对象）
+                /// 按实体建表（query/ddl/ddl.bsl：列的类型按字段的类型、可空的字段可以是 NULL、@Pk @Auto 是自增主键、索引、值对象）
                 pub fn create_table(self: *const Session, E: type) !void {
                     for st in try create_table_stmts(E, self.a, d) { _ = try run_rendered(self.conn, st); }
                 }

@@ -10,7 +10,7 @@ rollup(a, b)：(a, b)、(a)、()；cube(a, b)：(a, b)、(a)、(b)、()。
 PostgreSQL 都有；MySQL 只有 rollup（写成 GROUP BY a, b WITH ROLLUP）；SQLite 都没有：渲染时报不支持。
 *//
 
-import .model.attrs.{SqlGroup};
+import ..model.attrs.{SqlGroup};
 
 /// 键的每一列都变成可空的（小计、总计的行上是 null）
 pub fn Nullable(K: type) type {

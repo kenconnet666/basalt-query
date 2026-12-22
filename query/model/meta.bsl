@@ -8,9 +8,9 @@
 import std.core.mem;
 import std.core.collections.{List};
 import sql.{Value, value_of};
-import .model.attrs.{Table, Pk, Column, SoftDelete, Version, Embed, DbDefault};
-import .model.relations.{Kind, Relation};
-import .model.schema.{NoSchema, in_graph};
+import .attrs.{Table, Pk, Column, SoftDelete, Version, Embed, DbDefault};
+import .relations.{Kind, Relation};
+import .schema.{NoSchema, in_graph};
 
 pub const FieldMeta = struct { name: []const u8, column: []const u8, nullable: bool, enc_key: []const u8 = "", json: bool = false, enc_det: bool = false, bytes: bool = false, text: bool = false, db_default: bool = false }; // db_default：建表时有库里的默认值（插入时值是 null 就用它）；text：值是文本（[]const u8、?[]const u8）；enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本；bytes：.store = .bytes，二进制
 

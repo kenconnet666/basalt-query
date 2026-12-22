@@ -8,7 +8,7 @@
 普通的 `==` 照旧翻成 `=`（能用索引；`x == null` 是 IS NULL）。
 *//
 
-import .model.attrs.{SqlFn};
+import ..model.attrs.{SqlFn};
 
 /// a 和 b 相等，都是 null 也算相等
 @SqlFn(.{ .sqlite = "$1 IS $2", .mysql = "$1 <=> $2", .sql = "$1 IS NOT DISTINCT FROM $2" })

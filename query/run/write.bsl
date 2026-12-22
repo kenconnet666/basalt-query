@@ -17,18 +17,18 @@ delete 先问 delete_as（内置的 softDelete 也在这里：改成 UPDATE）�
 import std.core.mem;
 import std.core.fmt;
 import std.core.collections.{List};
-import .model.attrs.{Auto, Generated, Default, OnUpdate, InsertOnly, Version, SoftDelete, Pk, Column};
+import ..model.attrs.{Auto, Generated, Default, OnUpdate, InsertOnly, Version, SoftDelete, Pk, Column, Store};
 import std.core.io;
 import std.core.json;
 import std.core.collections.{RawList};
 import .crypt.{DataKey, EncCol, find_key, seal, seal_det};
-import .translate.{enc_ad, hook_of};
+import ..sql.translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
-import .dialect.{Dialect};
-import .meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
-import .plan.{Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on, keys_cond};
-import .render.{Rendered, insert, update, delete, quote_ident};
-import .plan.{Select, SelectItem};
+import ..sql.dialect.{Dialect};
+import ..model.meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
+import ..sql.plan.{Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on, keys_cond};
+import ..sql.render.{Rendered, insert, update, delete, quote_ident};
+import ..sql.plan.{Select, SelectItem};
 import sql.{value_of};
 
 // 字段的值 → Value：@Column(.{ .store = .json }) 的写成 JSON 文本、.store = .bytes 的是二进制（null 都是 NULL），别的走 value_of（类型钩子照常）

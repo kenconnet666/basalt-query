@@ -1,5 +1,7 @@
 // 实体的构建链（query.Entity(query.table(…).fields(.{ … }))）在编译期变成属性：表名、主键、列名、命名规则、函数值（docs/design.md 第 5 节）
 
+import .col;
+
 const Money = distinct i64;
 
 pub const User = Entity(table("users").fields(.{

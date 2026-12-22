@@ -37,12 +37,12 @@
   嵌套投影认非主键的 `from`（连回父表）、`fill_many` / `fill_one`（按键填充）、groupJoin（`u.posts.group_join().count()`）。
 - 查询：根上的 `count_distinct`、组里的条件计数 `g.count(|x| => 条件)`、`group_by(…).count()` 是组数、数学内建（`#sqrt` 这些）、
   计算属性（函数当列用，用到关系的参数写 `$U`）、可复用的条件（泛型函数）、租户条件和 right join。
-- 列表页的请求：`parse_table_request` / `parse_search_request`、`Bound.table(req, .{ .filterable, .sortable })`（query/table_request.bsl）。
+- 列表页的请求：`parse_table_request` / `parse_search_request`、`Bound.table(req, .{ .filterable, .sortable })`（query/run/table_request.bsl）。
 - 建表：`db_default`、注释、外键（`create_tables(.{ .foreign_keys = true })` / `drop_tables()`）。
 - std：单调的 UUID v7（`Uuid.v7_after`、`crypto.UuidV7`）；驱动：Uuid 认 16 个字节。
 - 编译器：返回编译期类型的函数在运行时调时自动在编译期算（原来 invalid IR）、内联用户函数认 if / 内建 / as、出口方法加了 fill_many / fill_one / table、
   关系条件的两参数形式、条件计数、分组后不写 select。
-- code-first 同步（query/sync.bsl：`db.plan_sync` / `sync_tables`，三个库测过，全量过了以后推的）。
+- code-first 同步（query/ddl/sync.bsl：`db.plan_sync` / `sync_tables`，三个库测过，全量过了以后推的）。
 - Java 版 easy-query 的 2404 条测试分好了类（tests-java.md），我们自己新加的列在 [tests-own.md](tests-own.md)。
 
 ## 接下来（按价值排）
@@ -60,9 +60,9 @@
 
 | | 现状 | 方案 | 代价和取舍 |
 |---|---|---|---|
-| A 三个库的测试合成一份 | 三份 `exec_test.bsl` 共 6472 行；PG 和 MySQL 有 45 条同名、相似度 0.82～1.00，25 条三个库都有，差别多在建表语句 | 新包 `tests/`，一条用例写一次，表测试按数据库展开，表用 `create_tables` 建；方言专属的留在各库。原型跑通（3 passed，含编译 22 s） | 失败时要看是哪个库的那一行；同一个文件编三套适配器，改一条要等三套；真库连不上时照旧跳过 |
-| B 编译器不认库里的模块名 | `query_sql.bsl` 四处写死 `query.win` / `query.nulls` / `query.dates` / `query.grouping`，库里搬文件、改名就翻不了 | 像 `@SqlFn` 那样在声明上写属性，编译器只认属性 | 动编译器和库两边，要先推编译器；窗口函数带 `over` 的分区 / 排序，属性要多一种 |
-| C `query/` 分文件夹 | 30 个文件平铺 | `sql/`（plan、dialect、render、translate、ddl）、`fn/`（win、dates、nulls、text、grouping）、`run/`（adapter、decode、nested、tx、sync……），`index.bsl` 转出、公开的名字不变 | 要先做 B；只是搬文件，没有行为变化 |
+| A 三个库的测试合成一份 ✅ | 以前三份 `exec_test.bsl` 共 6472 行 | 包 `tests/`：45 条用例在 SQLite、PostgreSQL、MySQL 上各跑一遍（135 条），方言专属的留在各包（29 / 4 / 4 条） | 做了（2026-12-22）；真库连不上时照旧跳过 |
+| B 编译器不认库里的模块名 ✅ | 以前 `query_sql.bsl` 写死 `query.win` / `nulls` / `dates` / `grouping` | 编译器只认声明上的属性：`@SqlFn` + `@SqlWindow`（窗口函数）、`@SqlCall`（计划里有的函数）、`@SqlGroup`（分组的方式） | 做了（2026-12-21） |
+| C `query/` 分文件夹 ✅ | 以前 30 个文件平铺 | `model/`、`funcs/`、`sql/`、`ddl/`、`run/`，`index.bsl` 转出、公开的名字不变（design.md 第 8 节） | 做了（2026-12-22）；函数那个文件夹不叫 `fn`：是关键字 |
 
 ## 这一段踩过的坑
 

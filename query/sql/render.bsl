@@ -8,11 +8,12 @@ import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
 import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin, call, CteDef, like_pattern};
-import .crypt.{DataKey, find_key, seal_det};
-import .intercept.{Active, StatementKind, Toggle};
+import ..run.crypt.{DataKey, find_key, seal_det};
+import ..run.intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
 import sql.{value_of};
 import sql.{Many};
+import ..model.attrs.{SqlFn};
 
 pub const Rendered = struct { sql: []const u8, params: []const Value };
 
