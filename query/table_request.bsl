@@ -73,6 +73,12 @@ pub const TableRequest = struct {
     }
 };
 
+/// table() 的选项：能筛、能排的列再收窄一层（null 是结果里的列都行）——表头筛选、关键字、条件树的字段要在 filterable 里，排序的要在 sortable 里
+pub const TableOptions = struct {
+    filterable: ?[]const []const u8 = null,
+    sortable: ?[]const []const u8 = null,
+};
+
 /// 一页的结果
 pub fn TablePage(Row: type) type {
     return struct { rows: []Row, total: u64, page: u64, size: u64 };
@@ -324,7 +330,8 @@ fn value_of_json(a: mem.Allocator, kind: Kind, v: json.Value) !Value {
 /// 列表请求在 inner（查询的计划）外面加上：结果列当派生表 x，条件、排序、分页。count 是数行数的那条（不带排序、分页）
 pub const Planned = struct { rows: Select, count: Select };
 
-pub fn plan_table(a: mem.Allocator, inner0: Select, names: []const []const u8, kinds: []const Kind, req: TableRequest) !Planned {
+pub fn plan_table(a: mem.Allocator, inner0: Select, names: []const []const u8, kinds: []const Kind, req: TableRequest, opts: TableOptions) !Planned {
+    try check_allowed(req, opts);
     if (req.page == 0 or req.page_size == 0) return error.bad_page;
     if (req.page_size > max_page_size) return error.page_size_too_large;
     if (inner0.items.len != names.len) return error.table_columns_mismatch; // 值对象展开成几列、嵌套投影：结果列和字段对不上
@@ -363,6 +370,32 @@ pub fn plan_table(a: mem.Allocator, inner0: Select, names: []const []const u8, k
     rows.limit = req.page_size;
     rows.offset = (req.page - 1) * req.page_size;
     return .{ .rows, .count };
+}
+
+// 白名单：筛选、关键字、条件树用到的列在 filterable 里，排序的在 sortable 里
+fn check_allowed(req: TableRequest, opts: TableOptions) !void {
+    if (opts.filterable) |ok| {
+        for f in req.filters {
+            if (!contains_name(ok, f.key)) return error.not_filterable_column;
+        }
+        for s in req.searches {
+            if (!contains_name(ok, s.key)) return error.not_filterable_column;
+        }
+        if (req.cond) |c| try cond_allowed(c, ok);
+    }
+    if (opts.sortable) |ok| {
+        for s in req.sorts {
+            if (!contains_name(ok, s.key)) return error.not_sortable_column;
+        }
+    }
+}
+
+fn cond_allowed(c: Cond, ok: []const []const u8) !void {
+    switch (c) {
+        .all, .any => |xs| for x in xs { try cond_allowed(x, ok); },
+        .negate => |x| try cond_allowed(x.*, ok),
+        .leaf => |l| if (!contains_name(ok, l.field)) return error.not_filterable_column,
+    }
 }
 
 fn and_(a: mem.Allocator, x: ?Expr, y: Expr) Expr {

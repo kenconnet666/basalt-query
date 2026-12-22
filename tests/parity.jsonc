@@ -200,5 +200,7 @@
   "packages/test/test/table.test.ts::日期时间列上只写了日期的区间按整天算，时区可以指定；查询栏的区间用 rangeOf": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求的区间", "note": "时区是固定偏移 req.day_offset_minutes（不按时区名）；rangeOf 没单独给（between 的条件树就是）"},
   "packages/test/test/search.test.ts::比较方式：eq ne gt ge lt le、lk nl、lml nlml、lmr nlmr、in ni": {"status": "ported", "ours": "sqlite/schema_test.bsl search 的参数约定", "note": "query.parse_search_request(a, 键值对, .{ .fields = … })，条件都进条件树，交给 table()"},
   "packages/test/test/search.test.ts::区间：rc ro roc rco 与 nrc …；两端用 -1 / -2，缺一端不限": {"status": "ported", "ours": "sqlite/schema_test.bsl search 的参数约定", "note": ""},
-  "packages/test/test/search.test.ts::inn、排序、分页、默认排序；严格模式拒绝不认识的字段与比较方式": {"status": "ported", "ours": "sqlite/schema_test.bsl search 的参数约定", "note": "error.unknown_search_field / unknown_search_op；.strict = false 时跳过"}
+  "packages/test/test/search.test.ts::inn、排序、分页、默认排序；严格模式拒绝不认识的字段与比较方式": {"status": "ported", "ours": "sqlite/schema_test.bsl search 的参数约定", "note": "error.unknown_search_field / unknown_search_op；.strict = false 时跳过"},
+  "packages/test/test/filter-by.test.ts::table() 的 filterable / sortable 白名单": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求的白名单", "note": "table(req, .{ .filterable = …, .sortable = … })；error.not_filterable_column / not_sortable_column"},
+  "packages/test/test/filter-by.test.ts::动态排序只认登记的名字": {"status": "ported", "ours": "sqlite/schema_test.bsl 列表请求的白名单", "note": "没有单独的 sortBy：排序的名字是结果列（select 里起名字就是登记），再用 .sortable 收窄；不在里面的报错"}
 }

@@ -1010,3 +1010,18 @@ test "search 的参数约定（对照官方 search 扩展）：eq ne gt ge lt le
     if (query.parse_search_request(a, &.{ .{ "id", "1" }, .{ "id-op", "zz" } }, .{})) |_| try #expect(false) else |e| try #expect(e == error.unknown_search_op);
     try #expect((try query.parse_search_request(a, &.{ .{ "id", "1" }, .{ "id-op", "zz" } }, .{ .strict = false })).cond == null);
 }
+
+test "列表请求的白名单（对照 table() 的 filterable / sortable）：能筛、能排的列再收窄" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    const q = db.from(Post).select(|p| => .{ .id = p.id, .title = p.title, .user_id = p.user_id });
+    const page = try q.table(try query.parse_table_request(a, &.{ .{ "search.title", "a" }, .{ "sort", "-id" } }), .{ .filterable = &.{"title"}, .sortable = &.{"id"} });
+    try #expect(page.rows.len == 2 and page.rows[0].title == "a2");
+    if (q.table(try query.parse_table_request(a, &.{.{ "filter.user_id", "1" }}), .{ .filterable = &.{"title"} })) |_| try #expect(false) else |e| try #expect(e == error.not_filterable_column);
+    if (q.table(try query.parse_table_request(a, &.{.{ "sort", "title" }}), .{ .sortable = &.{"id"} })) |_| try #expect(false) else |e| try #expect(e == error.not_sortable_column);
+}

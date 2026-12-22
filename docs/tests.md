@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 108 |
+| 待移植 | 106 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 20 |
-| 已移植 | 189 |
+| 已移植 | 191 |
 
 ## 按区域
 
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 5 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 73 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 24 |  |
+| 核心 | 已移植 | 75 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 22 |  |
 | 租户 | 已移植 | 5 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 1 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -556,8 +556,8 @@
 | sqlite: filterBy / sortBy / table whitelists / 按输入对象筛选：没填的跳过、同名列直接写比较方式、多列任一满足、经过导航 | 已移植 | sqlite/schema_test.bsl 按输入对象筛选 | 不要 filterBy 的映射表：照写条件 (f.title == null or p.title.starts_with(f.title.!)) and …，只看参数的那一截运行时折掉（空值过滤）；类型都检查 |
 | sqlite: filterBy / sortBy / table whitelists / 不同名的键必须写 column（编译期检查） | 不适合 |  | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
 | sqlite: filterBy / sortBy / table whitelists / 区间：任一端为空不限 | 已移植 | sqlite/schema_test.bsl 按输入对象筛选 | (f.min == null or u.age >= f.min.!) and (f.max == null or u.age <= f.max.!)：同一个写法 |
-| sqlite: filterBy / sortBy / table whitelists / 动态排序只认登记的名字 | 待移植 |  |  |
-| sqlite: filterBy / sortBy / table whitelists / table() 的 filterable / sortable 白名单 | 待移植 |  |  |
+| sqlite: filterBy / sortBy / table whitelists / 动态排序只认登记的名字 | 已移植 | sqlite/schema_test.bsl 列表请求的白名单 | 没有单独的 sortBy：排序的名字是结果列（select 里起名字就是登记），再用 .sortable 收窄；不在里面的报错 |
+| sqlite: filterBy / sortBy / table whitelists / table() 的 filterable / sortable 白名单 | 已移植 | sqlite/schema_test.bsl 列表请求的白名单 | table(req, .{ .filterable = …, .sortable = … })；error.not_filterable_column / not_sortable_column |
 
 ### `packages/test/test/group-join.test.ts`（核心）
 

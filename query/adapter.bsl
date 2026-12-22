@@ -20,7 +20,7 @@ import .render;
 import .meta.{Meta, MetaOf, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf, key_values};
 import .model.entity.{Field, tag_names};
 import .tree.{TreeNode, build_tree};
-import .table_request.{TableRequest, TablePage, Columns, plan_table};
+import .table_request.{TableRequest, TableOptions, TablePage, Columns, plan_table};
 import .write.{delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
 import .nested.{fetch_nested};
 import .plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond};
@@ -714,14 +714,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 列表页的请求（对照 easy-query 的 Queryable.table）：表头筛选 filter.列、关键字 search.列、排序、条件树、分页，
-                        /// 列只认结果行的字段（白名单）；带了 total 时不再数行数。见 query.table_request
-                        pub fn table(self: Bound(Q), req: TableRequest) !TablePage(Q.Row) {
+                        /// 列只认结果行的字段（白名单），opts 再收窄能筛、能排的列；带了 total 时不再数行数。见 query.table_request
+                        pub fn table(self: Bound(Q), req: TableRequest, opts: TableOptions = .{}) !TablePage(Q.Row) {
                             comptime {
                                 if (#type_kind(Q.Row) != .struct_ or Q.has_nested) #compile_error("table: the rows must be a struct without nested projections");
                             }
                             const a = self.s.a;
                             const Cols = Columns(Q.Row);
-                            const p = try plan_table(a, try self.q.plan(a), Cols.names[0..], Cols.kinds[0..], req);
+                            const p = try plan_table(a, try self.q.plan(a), Cols.names[0..], Cols.kinds[0..], req, opts);
                             const s = self.s.reads();
                             var total: u64 = req.total ?? 0;
                             if (req.total == null) {
