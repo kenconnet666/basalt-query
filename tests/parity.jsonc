@@ -1,5 +1,11 @@
 // 逐条覆盖 tools/tests_inventory.py 按文件名给的默认判定（键是 “文件::用例名”）；状态：todo / ported / rewrite / defer / na，见脚本开头
 {
+  "packages/pg/test/live.test.ts::stops the statement on the server when the timeout fires or the signal aborts, also inside a transaction": { "status": "ported", "ours": "tests/limits_test.bsl 语句限时、取消", "note": "db.with_timeout(ms) 报 timed_out，db.with_canceler(&stop) 报 canceled；驱动等服务器回了“已取消”才返回" },
+  "packages/mysql/test/live.test.ts::kills the statement on the server when the timeout fires or the signal aborts, also inside a transaction": { "status": "ported", "ours": "tests/limits_test.bsl 语句限时、取消", "note": "同上（KILL QUERY）" },
+  "packages/test/src/suite.ts::stops waiting when the signal is aborted": { "status": "ported", "ours": "tests/limits_test.bsl 语句限时、取消", "note": "取消以后查、写、流都不发出去" },
+  "packages/pg/test/live.test.ts::serializes by lock name until the transaction ends; notify reaches listeners after commit": { "status": "ported", "ours": "postgres/exec_test.bsl 事务里按名字的锁", "note": "tx.advisory_lock(name, wait)、tx.notify；只在事务里有，事务外写不出来；收用驱动的 listen / wait_notification" },
+  "packages/test/test/sqlite.live.test.ts::(整个文件，没有 it / test 块)": { "status": "ported", "ours": "tests/", "note": "只是在 SQLite 上跑一遍共用套件：我们的用例都是 for d in dbs，三个库各跑一遍" },
+  "packages/test/test/relation-on.test.ts::逗号分隔列：两边都能查、能数、能拼成对象树": { "status": "ported", "ours": "tests/tables_test.bsl 关系的条件任意", "note": "text.csv_has(列, 值)；many_on 的嵌套投影也能做了" },
   "packages/test/test/union.test.ts::建表：判别列与各子类型的列（表里都可空）": { "status": "ported", "ours": "tests/variants_test.bsl 建表", "note": "字段是带标签的联合：col.embed(Method)；列名默认带变体的名字" },
   "packages/test/test/union.test.ts::插入先选子类型；读出的行按判别列收窄": { "status": "ported", "ours": "tests/variants_test.bsl 多态的值对象", "note": "读出来直接 switch，写错变体的字段是编译错误；variant('card') 写 where(|p| => p.method == .card)" },
   "packages/test/test/union.test.ts::校验器按子类型检查": { "status": "ported", "ours": "tests/variants_test.bsl 多态的值对象", "note": "类型就是联合：缺字段、写别的变体的字段编译不过；库里认不得的标签报 unknown_variant" },
@@ -212,7 +218,6 @@
   "packages/test/test/sqlite.tenant.test.ts::evaluates the tenant per statement and fills it on insert": {"status": "ported", "ours": "三个库的 exec_test.bsl 拦截器：租户", "note": "Tenant 的 before_insert 填租户"},
   "packages/test/test/sqlite.tenant.test.ts::still refuses writes whose only condition is the tenant": {"status": "ported", "ours": "三个库的 exec_test.bsl 按条件写：没写 where 报 no_where_condition", "note": "拦截器加的条件不算 where"},
   "packages/test/test/relation-on.test.ts::路径左匹配：全部下级与上级": {"status": "ported", "ours": "三个库：many_on / one_on", "note": "query.many_on(Dept, under)、query.one_on(Dept, parent_of)：条件函数收两行，编译器内联；starts_with 的模式可以是另一列"},
-  "packages/test/test/relation-on.test.ts::逗号分隔列：两边都能查、能数、能拼成对象树": {"status": "todo", "ours": "", "note": "逗号分隔列要 inCsv 这类函数；many_on 的嵌套投影（没有外键列）还没做"},
   "packages/test/src/suite.ts::relations on any condition: manyOn / oneOn (official navigate/dotcolumn, many2many2)": {"status": "ported", "ours": "三个库：many_on / one_on", "note": ""},
   "packages/test/test/relation-options.test.ts::required：INNER JOIN，没有目标的行被过滤，列的类型不可空": {"status": "ported", "ours": "sqlite/schema_test.bsl required 的关系", "note": "query.one(Company, .{ .from = .company_id, .required = true })"},
   "packages/test/test/relation-options.test.ts::关系上的拦截器开关：已删除的机构也能显示": {"status": "ported", "ours": "三个库的 exec_test.bsl 软删除的读侧", "note": "关系的 .skip = &.{\"softDelete\"}（旧写法 skip_interceptors）"},

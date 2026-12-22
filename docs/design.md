@@ -111,7 +111,7 @@ var db = sqlite.session(App, a, &conn);   // 会话从关系图开：db.from(Use
 - **固定的条件**（对照 relation filters）：`.shown = query.many(Post, .{ .to = .user_id, .where = published_post })`，`fn published_post(p: Post) bool { return p.published; }`——
   一对多的 any / count / 嵌套投影只算满足的，多对一的条件进 JOIN 的 ON（不满足时导航是 null，主表的行还在）。
 - **任意条件**（对照 manyOn / oneOn）：`.subs = query.many_on(Dept, under)`、`.parent = query.one_on(Dept, parent_of)`，条件函数收两行（`fn under(d: Dept, c: Dept) bool { return c.path.starts_with(d.path) and c.id != d.id; }`）；
-  没有外键列：any / count / 聚合、点列都行，嵌套投影、save 不行。`x.starts_with(另一列)` 是 `LIKE (列 || '%')`（列里的 % _ 不转义）。
+  没有外键列：any / count / 聚合、点列、嵌套投影都行，save 不行。`x.starts_with(另一列)` 是 `LIKE (列 || '%')`（列里的 % _ 不转义）。
 - **合成**（对照 easy-query 的 mergeSchemas / mount）：`query.Merge(Accounts, Content)` 把两组合成一组（各自的、跨组的关系都能用；两组的图里有同一个实体是编译错误）；
   `db.with_schema(G2)` 换一张图，同一个连接、事务、拦截器——在事务里挂上另一组写的也在这个事务里。
 
@@ -437,6 +437,11 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
 行为属性（实体字段上，三个库都测过）：
 - `@SoftDelete deleted: bool`：`delete` 不真删、改成 `UPDATE … SET deleted = true`（有 `@Version` 的同时把版本加一）；读（根表、join 的 `ON`、导航的 `LEFT JOIN`、`any` / `count` 的子查询、嵌套投影的子查询）都只看没删的；要真删用 `db.delete(E).entity(row).hard()`（按条件的是 `db.query(q).hard_delete()`）。
 - 版本列 `col.bigint().version()`：改时写 `rev = 旧值 + 1`、`WHERE … AND rev = 旧值`；返回的影响行数是 0 就是别人先改过了（乐观锁冲突）；`delete` 同理。自己定下一个版本（UUID、随机串）写 `.version_by(next)`：插入时没给值、每次改都写 `next()`。
+- 限时和取消：`const quick = db.with_timeout(2000);` 之后每条语句从发出去到读完最多 2 秒，到了数据库里真的停下、报 `error.timed_out`；
+  `var stop = sql.Canceler{}; const watched = db.with_canceler(&stop);` 别的线程 `stop.cancel()` 以后报 `error.canceled`，之后的也不再发。连接照常能用，
+  事务能回滚（begin / commit / rollback 不受限制）。做在驱动里（basalt-sql-drive 的 `sql/wire.bsl`）：等结果的线程自己看时间，不另起线程（自己定的）。
+- 按名字的锁、通知（PostgreSQL，别的库报 `unsupported`）：`tx.advisory_lock("report:2026-10", true)`（第二个参数：等不等）、`tx.notify("channel", payload)`，都跟着事务走。
+- 逗号分隔的列：`text.csv_has(r.book_ids, b.id)`，能写在 where 里，也能当 `many_on` 的条件（嵌套投影、`any`、`count` 都行；条件函数能调别的函数）。
 - 回收站：`….select(…).with_deleted()`，这条查询的根表和显式 join 的表里已删的也读出来（导航、`any` / `count`、嵌套投影还是只看没删的；这条查询的 Plan 在运行时翻）。
 - `.insert_only()`：`update` 不改这一列。`.default(f)`：insert 时没给值（数是 0、文本是空串、可空的是 null、日期全 0；写实体时这一列可以不写）就写 `f()`。`.on_update(f)`：改的时候写 `f()`。`f` 的返回类型就是列的类型（`fn now() DateTime`）。
 - 按条件改（`set`、`update`、`update_json`）同样写 `on_update` 的列、换下一个版本（整数的是 `rev = rev + 1`）；明确给了这一列的照给的，不想动版本写 `.ignore_version()`。（2026-12-22 改：以前按条件改不写这两样，和 easy-query-ts 的默认不一样——移植用例时漏看了原文写着 `.ignoreVersion()`。）

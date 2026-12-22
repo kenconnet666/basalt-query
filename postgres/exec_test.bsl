@@ -471,3 +471,43 @@ test "数组列：各种元素往返、NULL 和引号、has / has_all / has_any 
     const plan = try db.plan_sync(.{});
     try #expect(plan.statements.len == 0 and plan.differences.len == 0);
 }
+
+// 对应 easy-query-ts 的 live.test.ts：advisory locks and notifications
+fn hold_locks(db1: $S, db2: S) !void {
+    var first = try db1.begin(.{});
+    defer first.rollback();
+    try #expect(try first.advisory_lock("report:2026-10", true));
+    var second = try db2.begin(.{});
+    defer second.rollback();
+    try #expect(!try second.advisory_lock("report:2026-10", false) and try second.advisory_lock("report:2026-11", false));
+}
+
+fn notify_in(db: $S, payload: []const u8, keep: bool) !void {
+    var tx = try db.begin(.{});
+    defer tx.rollback();
+    try tx.notify("eq_evict", payload);
+    if (keep) try tx.commit();
+}
+
+test "事务里按名字的锁：同名的拿不到、事务结束就放；通知提交时才送出、回滚的不送" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var c1 = open(testing.allocator()) ?? return;
+    defer c1.close();
+    var c2 = open(testing.allocator()) ?? return;
+    defer c2.close();
+    const db1 = session(ArApp, a, &c1);
+    const db2 = session(ArApp, a, &c2);
+    try hold_locks(db1, db2);
+    var again = try db2.begin(.{});
+    defer again.rollback();
+    try #expect(try again.advisory_lock("report:2026-10", false)); // 上面回滚了：放开了
+    try again.commit();
+    try c2.listen("eq_evict");
+    try notify_in(db1, "dropped", false);
+    try notify_in(db1, "user:7", true);
+    var got = try c2.wait_notification();
+    defer got.deinit(testing.allocator());
+    try #expect(got.payload == "user:7"); // 回滚的那条没有送
+}

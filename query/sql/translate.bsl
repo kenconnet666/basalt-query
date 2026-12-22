@@ -1035,7 +1035,8 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     if (r.kind != .has_many and r.kind != .many_to_many) return error.unsupported_navigation;
     const m2m = r.kind == .many_to_many;
     // 外键列：一对多是目标表里的 to；多对多是中间表里指向父键的 through_from
-    if ((if (m2m) r.through_from.len else r.to.len) != 1) return error.nested_needs_single_pk;
+    if (!r.on and (if (m2m) r.through_from.len else r.to.len) != 1) return error.nested_needs_single_pk;
+    if (r.on and (m2m or root.pk.len != 1)) return error.nested_needs_single_pk;
     const target = r.target();
     const mid = if (m2m) r.through.!() else target;
     const mid_alias = alias_name(a, t.next_alias);
@@ -1046,12 +1047,18 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for n in term.select {
         items.push(.{ .expr = try t.expr(n) });
     }
-    const fk = if (m2m) col_of(mid_alias, column_of(mid, r.through_from[0])) else col_of(alias, column_of(target, r.to[0]));
+    const fk = if (r.on) col_of(alias, column_of(target, target.pk[0])) else if (m2m) col_of(mid_alias, column_of(mid, r.through_from[0])) else col_of(alias, column_of(target, r.to[0]));
     // 关系的 from 不是父表的主键（按编号这类列关联）：连回父表，按父表的主键分组（父行的键还是主键）；
     // 文本的关联键是空串、全空白的不算（对照 easy-query 的关系选项：这样的父行没有子行）
     var parent_join: ?Join = null;
     var key = fk;
-    if (r.from.len == 1 and root.pk.len == 1 and r.from[0] != root.pk[0]) {
+    if (r.on) { // many_on（条件任意、没有外键列）：连回父表，条件就是 ON，按父行的主键分组
+        const pa = alias_name(a, t.next_alias);
+        t.next_alias += 1;
+        const on = (try t.filter_cond(.{ .alias = pa, .meta = root }, r.name, .{ .alias = alias, .meta = target })) ?? return error.unsupported_navigation;
+        parent_join = .{ .kind = .inner, .table = .{ .name = root.table, .alias = pa, .at = if (owner.n < tree.vars.len as i64) tree.vars[owner.n as usize].at else null }, .on = on };
+        key = col_of(pa, column_of(root, root.pk[0]));
+    } else if (r.from.len == 1 and root.pk.len == 1 and r.from[0] != root.pk[0]) {
         const pa = alias_name(a, t.next_alias);
         t.next_alias += 1;
         const fcol = col_of(pa, column_of(root, r.from[0]));
@@ -1073,8 +1080,7 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for n in term.wheres {
         where = bin(a, .and_, where, try t.expr(n));
     }
-    if (r.on) return error.unsupported_navigation; // many_on / one_on 没有外键列：按父行的键取不了（以后再做）
-    where = and_live(a, where, try t.filter_cond(.{ .alias = "", .meta = root }, r.name, .{ .alias = alias, .meta = target })).!; // 关系上固定的条件
+    if (!r.on) where = and_live(a, where, try t.filter_cond(.{ .alias = "", .meta = root }, r.name, .{ .alias = alias, .meta = target })).!; // 关系上固定的条件
     where = and_live(a, where, hook_skipping(a, target, alias, r.skip_interceptors)).!; // 子查询的目标表上拦截器的条件
     var order = List(Order).init(a);
     for o in term.orders {

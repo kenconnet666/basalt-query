@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 8 |
+| 待移植 | 2 |
 | 重写 | 32 |
 | 暂缓 | 87 |
 | 不适合 | 26 |
-| 已移植 | 277 |
+| 已移植 | 283 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 120 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 121 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 3 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 2 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -42,8 +42,7 @@
 | 方言：MySQL（SQL 文本） | 已移植 | 14 | LIKE 总写 ESCAPE |
 | 方言：MySQL（真库） | 暂缓 | 1 | 和 MySQL 老版本、MariaDB 的变体一起做；现在用会话的 max_packet |
 | 方言：MySQL（真库） | 不适合 | 1 | 没有连接串时的占位；我们连不上就跳过 |
-| 方言：MySQL（真库） | 已移植 | 1 | query.mysql.my |
-| 方言：MySQL（真库） | 待移植 | 1 | 真 MySQL；连不上就跳过 |
+| 方言：MySQL（真库） | 已移植 | 2 | 同上（KILL QUERY） |
 | 方言：Oracle | 暂缓 | 6 | 以后做 Oracle 方言时移植 |
 | 方言：PG 兼容库 | 暂缓 | 4 | 人大金仓、openGauss 这类走 PG 方言的变体，以后再说 |
 | 方言：PostgreSQL | 不适合 | 1 | 没有收一组键的写法，不会有空的 |
@@ -51,18 +50,16 @@
 | 方言：PostgreSQL（SQL 文本） | 不适合 | 1 | UUID 用原生类型（建表的用例）；枚举存成员名，不建库里的枚举类型：加成员要 ALTER TYPE |
 | 方言：PostgreSQL（SQL 文本） | 已移植 | 9 |  |
 | 方言：PostgreSQL（真库） | 不适合 | 1 | 没有连接串时的占位；我们连不上就跳过 |
-| 方言：PostgreSQL（真库） | 已移植 | 1 |  |
-| 方言：PostgreSQL（真库） | 待移植 | 2 | 真 PostgreSQL；连不上就跳过 |
+| 方言：PostgreSQL（真库） | 已移植 | 3 | tx.advisory_lock(name, wait)、tx.notify；只在事务里有，事务外写不出来；收用驱动的 listen / wait_notification |
 | 方言：SQL Server | 暂缓 | 9 | 以后做 SQL Server 方言时移植 |
 | 方言：SQLite（SQL 文本） | 不适合 | 3 | code-first 建表（我们不做，迁移手写 SQL） |
 | 方言：SQLite（SQL 文本） | 已移植 | 16 | Plan 层；“跳过 falsy 的条件”是语言侧（where 接 ?bool）的事 |
-| 方言：SQLite（真库） | 待移植 | 1 |  |
+| 方言：SQLite（真库） | 已移植 | 1 | 只是在 SQLite 上跑一遍共用套件：我们的用例都是 for d in dbs，三个库各跑一遍 |
 | 方言：TDengine | 暂缓 | 5 | 时序库，以后再说 |
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 6 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 95 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
-| 核心 | 待移植 | 1 | 逗号分隔列要 inCsv 这类函数；many_on 的嵌套投影（没有外键列）还没做 |
+| 核心 | 已移植 | 96 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
 | 租户 | 已移植 | 6 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 不适合 | 1 | 反向生成实体（eqts pull）不做 |
@@ -175,7 +172,7 @@
 |---|---|---|---|
 | mysql (live) / skipped: set EQTS_MYSQL_URLS to run | 不适合 |  | 没有连接串时的占位；我们连不上就跳过 |
 | mysql ${new URL(url).port}: detect / reads the server version and max_allowed_packet | 暂缓 |  | 和 MySQL 老版本、MariaDB 的变体一起做；现在用会话的 max_packet |
-| mysql ${new URL(url).port}: server-side cancellation / kills the statement on the server when the timeout fires or the signal aborts, also inside a transaction | 待移植 |  | 真 MySQL；连不上就跳过 |
+| mysql ${new URL(url).port}: server-side cancellation / kills the statement on the server when the timeout fires or the signal aborts, also inside a transaction | 已移植 | tests/limits_test.bsl 语句限时、取消 | 同上（KILL QUERY） |
 | mysql ${new URL(url).port}: MySQL.* functions / json predicates and full-text match | 已移植 | mysql/exec_test.bsl MySQL 专属函数 | query.mysql.my |
 
 ### `packages/mysql/test/mariadb.test.ts`（方言：MariaDB）
@@ -253,8 +250,8 @@
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
 | postgres (live) / skipped: set EQTS_PG_URLS to run | 不适合 |  | 没有连接串时的占位；我们连不上就跳过 |
-| postgres ${new URL(url).port}: advisory locks and notifications / serializes by lock name until the transaction ends; notify reaches listeners after commit | 待移植 |  | 真 PostgreSQL；连不上就跳过 |
-| postgres ${new URL(url).port}: server-side cancellation / stops the statement on the server when the timeout fires or the signal aborts, also inside a transaction | 待移植 |  | 真 PostgreSQL；连不上就跳过 |
+| postgres ${new URL(url).port}: advisory locks and notifications / serializes by lock name until the transaction ends; notify reaches listeners after commit | 已移植 | postgres/exec_test.bsl 事务里按名字的锁 | tx.advisory_lock(name, wait)、tx.notify；只在事务里有，事务外写不出来；收用驱动的 listen / wait_notification |
+| postgres ${new URL(url).port}: server-side cancellation / stops the statement on the server when the timeout fires or the signal aborts, also inside a transaction | 已移植 | tests/limits_test.bsl 语句限时、取消 | db.with_timeout(ms) 报 timed_out，db.with_canceler(&stop) 报 canceled；驱动等服务器回了“已取消”才返回 |
 | postgres ${new URL(url).port}: Pg.* functions / jsonb, arrays and full-text search | 已移植 | postgres/exec_test.bsl PostgreSQL 专属函数、数组列 |  |
 
 ### `packages/pg/test/neon.check.ts`（类型检查）
@@ -385,7 +382,7 @@
 | ${name}: streaming, cancellation and transactions / streams rows in batches without loading everything first | 已移植 | 三个库的 exec_test.bsl 执行钩子：stream | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: streaming, cancellation and transactions / streams inside a transaction and reports the streamed rows to onExecute | 已移植 | sqlite / postgres / mysql 的 执行钩子 | tx.session 上 stream，读完时报读了几行 |
 | ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 已移植 | 三个库的 exec_test.bsl 事务：var tx = try db.begin(.{}); defer tx.rollback(); | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: streaming, cancellation and transactions / stops waiting when the signal is aborted | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: streaming, cancellation and transactions / stops waiting when the signal is aborted | 已移植 | tests/limits_test.bsl 语句限时、取消 | 取消以后查、写、流都不发出去 |
 | ${name}: views / reuses and nests projections | 已移植 | sqlite / postgres / mysql 的 @View | 视图是体为一句 return 的函数 |
 | ${name}: column rules / turns delete into an update and hides soft-deleted rows | 已移植 | 三个库的 exec_test.bsl 行为属性：软删除；软删除的读侧 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / fills client defaults on insert and update-time values on update | 已移植 | 三个库的 exec_test.bsl 行为属性：@Default / @OnUpdate（col.….default(f) / on_update(f)） | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -713,7 +710,7 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: relations on any condition / 逗号分隔列：两边都能查、能数、能拼成对象树 | 待移植 |  | 逗号分隔列要 inCsv 这类函数；many_on 的嵌套投影（没有外键列）还没做 |
+| sqlite: relations on any condition / 逗号分隔列：两边都能查、能数、能拼成对象树 | 已移植 | tests/tables_test.bsl 关系的条件任意 | text.csv_has(列, 值)；many_on 的嵌套投影也能做了 |
 | sqlite: relations on any condition / 路径左匹配：全部下级与上级 | 已移植 | 三个库：many_on / one_on | query.many_on(Dept, under)、query.one_on(Dept, parent_of)：条件函数收两行，编译器内联；starts_with 的模式可以是另一列 |
 
 ### `packages/test/test/relation-options.test.ts`（核心）
@@ -804,7 +801,7 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| (整个文件，没有 it / test 块) | 待移植 |  |  |
+| (整个文件，没有 it / test 块) | 已移植 | tests/ | 只是在 SQLite 上跑一遍共用套件：我们的用例都是 for d in dbs，三个库各跑一遍 |
 
 ### `packages/test/test/sqlite.sql.test.ts`（方言：SQLite（SQL 文本））
 

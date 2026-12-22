@@ -12,7 +12,7 @@ SQL 按字符数，标准库的 index_of 按字节数：有非 ASCII 的文字�
 *//
 
 import std.heap;
-import std.core.{mem, regex};
+import std.core.{fmt, mem, regex};
 import ..model.attrs.{SqlFn, SqlCall};
 
 /// 按库里的排序规则比较、排序（COLLATE）：`text.collate(p.title, "C") == "x"`、`.order_by(|p| => text.collate(p.title, "utf8mb4_bin"))`。
@@ -21,6 +21,18 @@ import ..model.attrs.{SqlFn, SqlCall};
 pub fn collate(s: []const u8, comptime rule: []const u8) []const u8 {
     _ = rule;
     return s;
+}
+
+/// 逗号分隔的一列（"1,5,12"）里有没有 item（整项相等，不是子串）；项的前后不能有空格。能拆成中间表的别这样存：走不了索引
+@SqlFn(.{ .sqlite = "INSTR(',' || $1 || ',', ',' || $2 || ',') > 0", .postgres = "STRPOS(',' || $1 || ',', ',' || $2 || ',') > 0", .mysql = "FIND_IN_SET($2, $1) > 0" })
+pub fn csv_has(list: []const u8, item: $T) bool {
+    var buf: [80]u8 = undefined;
+    const want: []const u8 = if (comptime T == []const u8) item else fmt.buf_print(&buf, $"{item}") catch return false;
+    var it = list.split(",");
+    while (it.next()) |x| {
+        if (x == want) return true;
+    }
+    return false;
 }
 
 /// 前 n 个字符（不够长的原样）
@@ -136,6 +148,10 @@ fn same_nocase(x: []const u8, y: []const u8) bool {
 
 fn lower(c: u8) u8 {
     return if (c >= 'A' and c <= 'Z') c + 32 else c;
+}
+
+test "逗号分隔的列：整项相等" {
+    try #expect(csv_has("1,5,12", 5 as i64) and csv_has("1,5,12", 12 as i64) and !csv_has("1,5,12", 2 as i64) and csv_has("a,b", "b" as []const u8) and !csv_has("", 1 as i64));
 }
 
 test "内存里的文字函数：按字符取前后几个、不分大小写、正则" {

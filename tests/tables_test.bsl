@@ -6,6 +6,7 @@ import std.core.testing;
 import std.core.mem;
 import query;
 import query.{col};
+import query.text;
 
 const TbPost = query.Entity(query.table("tb_posts").indexes(&.{.{ .name = "tb_posts_user", .columns = &.{"user_id"} }}).fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text(), .gone = col.boolean().soft_delete() }));
 const TbUser = query.Entity(query.table("tb_users").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
@@ -259,5 +260,47 @@ test "INSERT … SELECT：表达式、参数、拦截器补的列" for d in dbs 
         .sqlite => try insert_select_case(Sqlite),
         .postgres => try insert_select_case(Postgres),
         .mysql => try insert_select_case(Mysql),
+    }
+}
+
+// 对应 easy-query-ts 的 relation-on.test.ts：逗号分隔列两边都能查、能数、能拼成对象树
+const CsReader = query.Entity(query.table("cs_readers").fields(.{ .id = col.bigint().pk(), .name = col.text(), .book_ids = col.text() }));
+const CsBook = query.Entity(query.table("cs_books").fields(.{ .id = col.bigint().pk(), .title = col.text() }));
+
+fn reads(r: CsReader, b: CsBook) bool {
+    return text.csv_has(r.book_ids, b.id);
+}
+
+fn read_by(b: CsBook, r: CsReader) bool {
+    return reads(r, b);
+}
+
+const CsApp = query.Schema(.{ CsReader, CsBook }, .{
+    .CsReader = .{ .books = query.many_on(CsBook, reads) },
+    .CsBook = .{ .readers = query.many_on(CsReader, read_by) },
+});
+
+fn csv_case(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    try D.setup(&conn, "drop table if exists cs_readers; drop table if exists cs_books; create table cs_readers(id bigint primary key, name varchar(40) not null, book_ids varchar(40) not null); create table cs_books(id bigint primary key, title varchar(40) not null)");
+    const db = D.session(CsApp, a, &conn, .{});
+    _ = try db.insert(CsReader).values(&.{ .{ .id = 1, .name = "ann", .book_ids = "1,3" }, .{ .id = 2, .name = "ben", .book_ids = "2" }, .{ .id = 3, .name = "cat", .book_ids = "" } }).execute();
+    _ = try db.insert(CsBook).values(&.{ .{ .id = 1, .title = "b1" }, .{ .id = 2, .title = "b2" }, .{ .id = 3, .title = "b3" }, .{ .id = 13, .title = "b13" } }).execute();
+    const rows = try db.from(CsReader).order_by(|r| => r.id).select(|r| => .{ .name = r.name, .n = r.books.count(), .titles = r.books.order_by(|b| => b.id).select(|b| => b.title) }).to_list();
+    try #expect(rows.len == 3 and rows[0].n == 2 and rows[1].n == 1 and rows[2].n == 0);
+    try #expect(rows[0].titles.items.len == 2 and rows[0].titles.items[0] == "b1" and rows[0].titles.items[1] == "b3" and rows[1].titles.items[0] == "b2" and rows[2].titles.items.len == 0);
+    const popular = try db.from(CsBook).where(|b| => b.readers.any(|r| => r.name == "ann")).order_by(|b| => b.id).select(|b| => b.title).to_list();
+    try #expect(popular.len == 2 and popular[0] == "b1" and popular[1] == "b3"); // 13 不算有 3
+}
+
+test "关系的条件任意（逗号分隔列）：能查、能数、能做嵌套投影" for d in dbs {
+    switch (d) {
+        .sqlite => try csv_case(Sqlite),
+        .postgres => try csv_case(Postgres),
+        .mysql => try csv_case(Mysql),
     }
 }

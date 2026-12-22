@@ -70,6 +70,11 @@ pub const Dialect = struct {
     add_foreign_key: bool = false,
     /// schema 是 ATTACH 进来的库（SQLite）：建索引时写在索引名前、不写在表前，外键只能指同一个库里的表（不写 schema）
     attached_schemas: bool = false,
+    /// 事务里按名字拿的锁（Tx.advisory_lock）：等到拿到、拿不到就算了，都是一个参数（名字）、事务结束自动放；第二条给一个布尔。空的是没有
+    advisory_lock_sql: []const u8 = "",
+    advisory_try_lock_sql: []const u8 = "",
+    /// 事务里发通知（Tx.notify）：两个参数（频道、载荷），提交时才送出；空的是没有
+    notify_sql: []const u8 = "",
     /// 看查询计划：加在 SELECT 前面的话（null 是不支持）和结果里读哪一列（每行一段文字）
     explain: ?[]const u8 = null,
     explain_col: i32 = 0,

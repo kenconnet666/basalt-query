@@ -49,7 +49,7 @@ pub fn via3(a: $A, b: $B, c: $C) Keys {
 
 /// 任意条件的一对多（对照 easy-query 的 manyOn）：cond 是 `fn (me: Owner, it: T) bool`、体只有一句 return（编译器内联成 SQL）：
 /// `.subs = query.many_on(Dept, under)`，`fn under(d: Dept, c: Dept) bool { return c.path.starts_with(d.path) and c.id != d.id; }`。
-/// 没有外键列：any / count / 聚合、导航都行；嵌套投影、save 不行
+/// 没有外键列：any / count / 聚合、导航、嵌套投影都行（条件里能调别的函数，如 text.csv_has）；save 不行
 pub fn many_on(T: type, cond: $F) Relation {
     _ = cond;
     return .{ .kind = .has_many, .target = T, .on = true };

@@ -71,6 +71,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 hooks: ?*TxHooks = null, // 在事务里：WriteEvent.after_commit 登记到这里
                 max_packet: usize = 0,
                 max_rows: u64 = 0, // 护栏（SessionOptions 的说明）
+                limit: sql.Limit = .{}, // 每条语句最多跑多久、看着哪个取消的开关（with_timeout / with_canceler）
                 writes_off: bool = false, // read_only()：写报 read_only_session
                 hard_delete: HardDelete = .allow,
 
@@ -127,10 +128,32 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return s;
                 }
 
+                /// 这个会话之后的每条语句最多跑 ms 毫秒（从发出去到读完；0 是不限）：到了叫数据库停下它、报 timed_out，连接照常能用。
+                /// 在事务里报了错，照常回滚（开始、提交、回滚这些不受限制）
+                pub fn with_timeout(self: *const Session, ms: u32) Session {
+                    var s = self.*;
+                    s.limit.within_ms = ms;
+                    return s;
+                }
+
+                /// 能从别的线程停的会话：`var stop = sql.Canceler{};`，那边 `stop.cancel()` 以后，正在跑的语句在数据库里停下、报 canceled，
+                /// 之后的语句不再发出去、也报 canceled（用户关了页面、服务要退出）。stop 要活到不再用这个会话
+                pub fn with_canceler(self: *const Session, stop: *const sql.Canceler) Session {
+                    var s = self.*;
+                    s.limit.canceler = stop;
+                    return s;
+                }
+
+                // 要跑语句的连接：先告诉它这个会话的限制
+                fn armed(self: *const Session) *C {
+                    self.conn.set_limit(self.limit);
+                    return self.conn;
+                }
+
                 /// 换一张关系图（对照 easy-query 的 mount）：同一个连接、事务、拦截器和密钥，关系按 G2 找——
                 /// 在事务里 `tx.session.with_schema(query.Merge(Accounts, Content))` 写的也在这个事务里
                 pub fn with_schema(self: *const Session, G2: type) SessionOf(G2) {
-                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .tables = self.tables, .hooks = self.hooks, .max_rows = self.max_rows, .max_packet = self.max_packet, .hard_delete = self.hard_delete, .writes_off = self.writes_off };
+                    return .{ .a = self.a, .conn = self.conn, .interceptors = self.interceptors, .keys = self.keys, .toggle = self.toggle, .tables = self.tables, .hooks = self.hooks, .limit = self.limit, .max_rows = self.max_rows, .max_packet = self.max_packet, .hard_delete = self.hard_delete, .writes_off = self.writes_off };
                 }
 
                 /// 链式查询的起点（同 easy-query-ts 的 db.queryable(E)）：`db.from(User).where(|u| => …).order_by(|u| => …).select(|u| => …).to_list()`；
@@ -146,12 +169,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 按实体建表（query/ddl/ddl.bsl：列的类型按字段的类型、可空的字段可以是 NULL、@Pk @Auto 是自增主键、索引、值对象）
                 pub fn create_table(self: *const Session, E: type) !void {
-                    for st in try create_table_stmts(E, self.a, d, self.tables) { _ = try run_rendered(self.conn, st); }
+                    for st in try create_table_stmts(E, self.a, d, self.tables) { _ = try run_rendered(self.armed(), st); }
                 }
 
                 /// 建 Schema 里的全部表（按列的先后）；foreign_keys 时多对一 / 一对多的关系写成外键（被引用的表要列在前面）
                 pub fn create_tables(self: *const Session, opts: CreateTables) !void {
-                    for st in try create_tables_stmts(Sch, self.a, d, opts.foreign_keys, self.tables) { _ = try run_rendered(self.conn, st); }
+                    for st in try create_tables_stmts(Sch, self.a, d, opts.foreign_keys, self.tables) { _ = try run_rendered(self.armed(), st); }
                 }
 
                 /// code-first 同步的计划（只算不跑）：没有的表、列，改过名的列；不自动改的差异列在 differences。见 query.sync
@@ -162,7 +185,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 /// 按 plan_sync 的计划改库（跑 statements），返回这份计划
                 pub fn sync_tables(self: *const Session, opts: SyncOptions) !SyncPlan {
                     const plan = try self.plan_sync(opts);
-                    for st in plan.statements { _ = try run_rendered(self.conn, st); }
+                    for st in plan.statements { _ = try run_rendered(self.armed(), st); }
                     return plan;
                 }
 
@@ -193,34 +216,34 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 删 Schema 里的全部表（倒着删，先删引用别人的）
                 pub fn drop_tables(self: *const Session) !void {
-                    for st in drop_tables_stmts(Sch, self.a, d, self.tables) { _ = try run_rendered(self.conn, st); }
+                    for st in drop_tables_stmts(Sch, self.a, d, self.tables) { _ = try run_rendered(self.armed(), st); }
                 }
 
                 /// 删表（DROP TABLE IF EXISTS）
                 pub fn drop_table(self: *const Session, E: type) !void {
-                    _ = try run_rendered(self.conn, drop_table_stmt(E, self.a, d, self.tables));
+                    _ = try run_rendered(self.armed(), drop_table_stmt(E, self.a, d, self.tables));
                 }
 
                 /// 原生 SQL 的查询：text 里的 ? 依次换成 args（值是参数、切片展开、query.Ident 是加引号的标识符），结果解码成 Row
                 pub fn sql_query(self: *const Session, text: []const u8, args: $Args, Row: type) ![]Row {
-                    return all_rendered(self.a, self.conn, try render.raw(self.a, d, text, args), Row);
+                    return all_rendered(self.a, self.armed(), try render.raw(self.a, d, text, args), Row);
                 }
 
                 /// 原生 SQL 的写（没有结果行）：同 sql_query 的写法
                 pub fn sql_exec(self: *const Session, text: []const u8, args: $Args) !sql.Exec {
                     if (self.writes_off) return error.read_only_session;
-                    return run_rendered(self.conn, try render.raw(self.a, d, text, args));
+                    return run_rendered(self.armed(), try render.raw(self.a, d, text, args));
                 }
 
                 /// 渲染好的语句（Rendered）：有结果行的全部读成 Row（文本拷进会话的分配器）
                 pub fn all(self: *const Session, r: Rendered, Row: type) ![]Row {
-                    return all_rendered(self.a, self.conn, r, Row);
+                    return all_rendered(self.a, self.armed(), r, Row);
                 }
 
                 /// 渲染好的语句：没有结果行的（insert / update / delete / DDL），给影响的行数和新行的 id
                 pub fn run(self: *const Session, r: Rendered) !sql.Exec {
                     if (self.writes_off) return error.read_only_session;
-                    return run_rendered(self.conn, r);
+                    return run_rendered(self.armed(), r);
                 }
 
                 fn active(self: *const Session, a: mem.Allocator, t: Toggle) !*const Active {
@@ -241,7 +264,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 fn before_of(self: *const Session, a: mem.Allocator, E: type, row: E, w: WriteCtx) ![]const Values {
                     if (!w.ic.!.wants_before()) return &.{};
                     const sel = try row_select(E, a, row, w);
-                    const old = try all_decrypted(a, self.conn, try select(a, d, sel), E, sel.items, self.keys);
+                    const old = try all_decrypted(a, self.armed(), try select(a, d, sel), E, sel.items, self.keys);
                     var out = List(Values).init(a);
                     for r in old { out.push(values_of(E, a, r)); }
                     return out.to_owned_slice();
@@ -260,7 +283,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     rsel.lock = .none;
                     rsel.ic = w.ic;
                     rsel.as_kind = .update; // 拦截器的条件按改的语句展开：读到的就是要改的那些行
-                    const old = try all_decrypted(a, self.conn, try select(a, d, rsel), E, rsel.items, self.keys);
+                    const old = try all_decrypted(a, self.armed(), try select(a, d, rsel), E, rsel.items, self.keys);
                     var out = List(Values).init(a);
                     for r in old { out.push(values_of(E, a, r)); }
                     return out.to_owned_slice();
@@ -270,7 +293,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 fn exec(self: *const Session, w: WriteCtx, r: Rendered) !sql.Exec {
                     if (self.writes_off) return error.read_only_session;
                     const t0 = time.Instant.now();
-                    const res = run_rendered(self.conn, r) catch |e| {
+                    const res = run_rendered(self.armed(), r) catch |e| {
                         if (w.ic) |ic| ic.on_execute(&.{ .sql = r.sql, .params = r.params, .elapsed_ns = time.Instant.now().since(t0).ns, .failed = e });
                         return e;
                     };
@@ -289,7 +312,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 pub fn find(self: *const Session, E: type, key: KeyOf(E)) !?E {
                     const a = self.a;
                     const w = try self.wctx(a, .{});
-                    return find_in(a, self.conn, E, key, w);
+                    return find_in(a, self.armed(), E, key, w);
                 }
 
                 /// 按主键取一行，没有报 no_rows
@@ -328,7 +351,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 fn insert_id(self: *const Session, E: type, row: E, t: Toggle) !PkType(E) {
                     const a = self.a;
                     const w = try self.wctx(a, t);
-                    const id = try insert_one_in(a, self.conn, E, row, w);
+                    const id = try insert_one_in(a, self.armed(), E, row, w);
                     try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
                     return id;
                 }
@@ -337,9 +360,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 fn insert_entity(self: *const Session, E: type, row: E, t: Toggle) !E {
                     const a = self.a;
                     const w = try self.wctx(a, t);
-                    const id = try insert_one_in(a, self.conn, E, row, w);
+                    const id = try insert_one_in(a, self.armed(), E, row, w);
                     try self.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = 1, .rows = 1 });
-                    return reload(a, self.conn, E, id, w);
+                    return reload(a, self.armed(), E, id, w);
                 }
 
                 /// 存一个父行和它一个一对多关系（rel）的子行（对照 easy-query-ts 的 db.save）：
@@ -404,7 +427,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const cmeta = MetaOf(Child).get();
                     const fk_col = (cmeta.field(fk) ?? return error.no_such_field).column;
                     const sel = Select{ .items = entity_items(a, cmeta), .from = .{ .name = cmeta.table }, .where = bin(a, .and_, bin(a, .eq, col_ref(fk_col), .{ .value = value_of(parent_key) }), hook_of(a, cmeta, "")), .ic = w.ic };
-                    const existing = try all_decrypted(a, self.conn, try select(a, d, sel), Child, sel.items, self.keys);
+                    const existing = try all_decrypted(a, self.armed(), try select(a, d, sel), Child, sel.items, self.keys);
                     const used = mem.alloc(a, bool, existing.len);
                     for *u in used { u.* = false; }
                     var out = List(Child).init(a);
@@ -458,7 +481,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const w = try self.wctx(a, .{});
                     const kc = keys_cond(a, "", try pk_columns(a, meta), mem.dupe(a, []const Value, &.{key_values(E, a, key)}));
                     const sel = Select{ .items = entity_items(a, meta), .from = .{ .name = meta.table }, .where = bin(a, .and_, kc, hook_of(a, meta, "")), .ic = w.ic };
-                    const rows = try all_decrypted(a, self.conn, try select(a, d, sel), E, sel.items, self.keys);
+                    const rows = try all_decrypted(a, self.armed(), try select(a, d, sel), E, sel.items, self.keys);
                     if (rows.len == 0) return false;
                     for rel in comptime owned {
                         comptime {
@@ -915,11 +938,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// 全部结果行（有嵌套投影的再发子查询拼回）
                         pub fn to_list(self: Bound(Q)) ![]Q.Row {
                             if (self.s.max_rows != 0 and self.q.tree.limit == null and self.q.tree.agg == .none) { // 护栏：没写 take 的读超了就报错（多取一行看超没超）
-                                const rows = try fetch_in(self.s.a, self.s.conn, self.q.take(self.s.max_rows + 1), self.s.reads(), self.s.keys);
+                                const rows = try fetch_in(self.s.a, self.s.armed(), self.q.take(self.s.max_rows + 1), self.s.reads(), self.s.keys);
                                 if (rows.len > self.s.max_rows) return error.too_many_rows;
                                 return rows;
                             }
-                            return fetch_in(self.s.a, self.s.conn, self.q, self.s.reads(), self.s.keys);
+                            return fetch_in(self.s.a, self.s.armed(), self.q, self.s.reads(), self.s.keys);
                         }
 
                         /// 列表页的请求（对照 easy-query 的 Queryable.table）：表头筛选 filter.列、关键字 search.列、排序、条件树、分页，
@@ -938,14 +961,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                                 const ic = try active(a, s, csel.toggle);
                                 csel.ic = ic;
                                 csel.keys = self.s.keys;
-                                const n = try read_sel(a, self.s.conn, csel, i64, self.s.keys, ic);
+                                const n = try read_sel(a, self.s.armed(), csel, i64, self.s.keys, ic);
                                 total = if (n.len > 0) n[0] as u64 else 0;
                             }
                             var rsel = p.rows;
                             const ic = try active(a, s, rsel.toggle);
                             rsel.ic = ic;
                             rsel.keys = self.s.keys;
-                            const rows = try read_sel(a, self.s.conn, rsel, Q.Row, self.s.keys, ic);
+                            const rows = try read_sel(a, self.s.armed(), rsel, Q.Row, self.s.keys, ic);
                             return .{ .rows, .total, .page = req.page, .size = req.page_size };
                         }
 
@@ -956,7 +979,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 一行一行读（驱动的游标是流式的：大结果集不用一次装进内存）。嵌套投影不行（要先读完父行的键）；用完 deinit（defer）
                         pub fn stream(self: Bound(Q)) !RowStream(C.Rows, Q.Row) {
-                            return stream_in(self.s.a, self.s.conn, self.q, self.s.reads(), self.s.keys);
+                            return stream_in(self.s.a, self.s.armed(), self.q, self.s.reads(), self.s.keys);
                         }
 
                         /// 第一行（LIMIT 1），没有是 null
@@ -1006,7 +1029,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 分页：第 index 页（从 1 数）、每页 size 行，带上不分页时一共几行（总数另发一条 COUNT(*)；查询自己的 take / skip 不算数）
                         pub fn page(self: Bound(Q), index: u64, size: u64) !Page(Q.Row) {
-                            return page_in(self.s.a, self.s.conn, self.q, index, size, self.s.reads(), self.s.keys);
+                            return page_in(self.s.a, self.s.armed(), self.q, index, size, self.s.reads(), self.s.keys);
                         }
 
                         /// 按结果行的一个字段当键收成表（同一个键后来的盖掉先来的）：用完 deinit(a)
@@ -1016,7 +1039,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 查询计划（方言能看的在 SELECT 前面加 EXPLAIN …），结果拆成一行一行的文字；不支持报 explain_unsupported
                         pub fn explain(self: Bound(Q)) ![]const []const u8 {
-                            return explain_in(self.s.a, self.s.conn, self.q, self.s.reads());
+                            return explain_in(self.s.a, self.s.armed(), self.q, self.s.reads());
                         }
 
                         /// 只渲染、不执行（同 toSQL / ToQueryString）：SQL 和参数（带会话的拦截器的条件）；嵌套投影只给主查询那一条
@@ -1443,16 +1466,34 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         switch (d.row_lock) {
                             .for_update => {
                                 const r = try select(self.a, d, .{ .items = &.{.{ .expr = int_lit(1) }}, .from = .{ .name = meta.table }, .where = where, .ic = &ic });
-                                const rows = try all_rendered(self.a, self.session.conn, .{ .sql = fmt.alloc_print(self.a, $"{r.sql} FOR UPDATE"), .params = r.params }, i64);
+                                const rows = try all_rendered(self.a, self.session.armed(), .{ .sql = fmt.alloc_print(self.a, $"{r.sql} FOR UPDATE"), .params = r.params }, i64);
                                 return rows.len > 0;
                             },
                             .write_back => {
                                 const pk = (try pk_columns(self.a, meta))[0]; // 拿锁的写：主键写回它自己
                                 const assigns = [_]Assign{.{ .column = pk, .value = col_ref(pk) }};
                                 const r = try render.update(self.a, d, .{ .table = .{ .name = meta.table }, .sets = assigns[0..], .where = where, .ic = &ic });
-                                return (try run_rendered(self.session.conn, r)).affected > 0;
+                                return (try run_rendered(self.session.armed(), r)).affected > 0;
                             },
                         }
+                    }
+
+                    /// 按名字拿一把锁，事务结束自动放（PostgreSQL 的 advisory lock）：同名的事务一个个来（定时任务只让一个实例跑、
+                    /// 没有行可锁的互斥）。wait 是 false 时拿不到马上给 false，不等。别的库报 unsupported：锁一行用 lock
+                    pub fn advisory_lock(self: *Tx, name: []const u8, wait: bool) !bool {
+                        if (self.closed) return error.tx_closed;
+                        if (d.advisory_lock_sql.len == 0) return error.unsupported;
+                        if (!wait) return (try self.session.sql_query(d.advisory_try_lock_sql, .{name}, bool))[0];
+                        _ = try self.session.sql_query(d.advisory_lock_sql, .{name}, []const u8);
+                        return true;
+                    }
+
+                    /// 给频道发一条通知（PostgreSQL 的 NOTIFY）：提交时才送出，回滚了不送；收的一边用驱动的 listen / wait_notification。
+                    /// 别的库报 unsupported：提交以后做事用 after_commit
+                    pub fn notify(self: *Tx, channel: []const u8, payload: []const u8) !void {
+                        if (self.closed) return error.tx_closed;
+                        if (d.notify_sql.len == 0) return error.unsupported;
+                        _ = try self.session.sql_query(d.notify_sql, .{ channel, payload }, []const u8);
                     }
 
                     fn command(self: *Tx, text: fmt.Interp) !void {
