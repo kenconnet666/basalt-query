@@ -42,7 +42,16 @@ const Auto = query.Entity(query.table("jt_topic_auto").fields(.{
     .create_time = col.datetime(),
 }));
 
-const JtApp = query.Schema(.{ Blog, Topic, Auto }, .{});
+// 列里放 JSON 的（Java 的 TopicTypeArrayJson）：一个对象、一串对象
+const JsonValue = struct { name: []const u8, age: i32 };
+const JsonTopic = query.Entity(query.table("jt_topic_json").fields(.{
+    .id = col.text().length(32).pk(),
+    .stars = col.int(),
+    .title = col.json(JsonValue).nullable(),
+    .title2 = col.json([]const JsonValue),
+}));
+
+const JtApp = query.Schema(.{ Blog, Topic, Auto, JsonTopic }, .{});
 
 const begin = DateTime{ .year = 2020, .month = 1, .day = 1, .hour = 1, .minute = 1, .second = 1 };
 
@@ -723,6 +732,85 @@ fn group_totals(db: *const $S) !void {
     try #expect(ids.len == 3 and ids[0].id == "2" and ids[2].id == "5" and ids[2].sum.! == 5);
 }
 
+// QueryTest4：和子查询的最大值比、日期写成文字、?? 连着写、连很多张表再分组、JSON 的列
+fn query_test4(db: *const $S, a: mem.Allocator) !void {
+    // query1233：六种比法
+    const last = try db.from(Topic).where(|t| => t.create_time == db.from(Topic).max(|x| => x.create_time)).to_list();
+    try #expect(last.len == 1 and last[0].id == "99");
+    try #expect(try db.from(Topic).where(|t| => t.create_time >= db.from(Topic).max(|x| => x.create_time)).count() == 1
+        and try db.from(Topic).where(|t| => t.create_time > db.from(Topic).max(|x| => x.create_time)).count() == 0
+        and try db.from(Topic).where(|t| => t.create_time != db.from(Topic).max(|x| => x.create_time)).count() == 99
+        and try db.from(Topic).where(|t| => t.create_time <= db.from(Topic).max(|x| => x.create_time)).count() == 100
+        and try db.from(Topic).where(|t| => t.create_time < db.from(Topic).max(|x| => x.create_time)).count() == 99);
+    // testSQLFunc1、2、2_1、2_2：?? 就是 COALESCE，可以连着写
+    const none: ?[]const u8 = null;
+    const named = try db.from(Topic).where(|t| => t.id == "1").select(|t| => t.title ?? none ?? "1").to_list();
+    try #expect(named.len == 1 and named[0] == "标题1");
+    // testSQLFunc3 … 7、12_1：日期按格式写成文字，选出来、放进条件都行
+    const day = try db.from(Topic)
+        .where(|t| => t.id == "1")
+        .order_by_desc(|t| => t.create_time)
+        .select(|t| => .{
+            .a = dates.format(a, t.create_time, "yyyy/MM/dd"),
+            .b = dates.format(a, t.create_time, "yyyy-MM-dd")
+        })
+        .to_list();
+    try #expect(day.len == 1 and day[0].a == "2020/01/02" and day[0].b == "2020-01-02");
+    try #expect(try db.from(Topic)
+        .where(|t| => dates.format(a, t.create_time, "yyyy/MM/dd HH:mm:ss") == "2020/01/03 01:01:01")
+        .count() == 1);
+    // testSQLFunc9、10：四舍五入、拼起来
+    const math = try db.from(Topic)
+        .where(|t| => t.id == "1")
+        .select(|t| => .{ .half = #round(t.stars as f64 / 2), .both = fmt.alloc_print(a, $"{t.stars}{t.id}") })
+        .to_list();
+    try #expect(math[0].half == 51 and math[0].both == "1011");
+    // queryFirstSingle、queryTest7：没有、正好一行、多于一行
+    const by_id = db.from(Topic).where(|t| => t.id == "123");
+    try #expect((try by_id.first()) == null);
+    if (by_id.first_or_error()) |_| try #expect(false) else |e| try #expect(e == error.no_rows);
+    if (by_id.single()) |_| try #expect(false) else |e| try #expect(e == error.no_rows);
+    if (db.from(Topic).single()) |_| try #expect(false) else |e| try #expect(e == error.many_rows);
+    try #expect((try db.from(Topic).where(|t| => t.id == "1").single()).stars == 101);
+    const part = (try db.from(Topic)
+        .where(|t| => t.id == "1")
+        .select(|t| => .{ .id = t.id, .title = t.title })
+        .first()).!;
+    try #expect(part.id == "1" and part.title.! == "标题1");
+    // joinTest1 … 7：连九次再分组，组上有条件；相反的两个条件一行也没有
+    const same = "1";
+    const nine = db.from(Topic)
+        .left_join(db.from(Topic), |t, b| => t.id == b.id)
+        .left_join(db.from(Topic), |t, b, c| => t.id == c.id)
+        .left_join(db.from(Topic), |t, b, c, d| => t.id == d.id)
+        .left_join(db.from(Topic), |t, b, c, d, e| => t.id == e.id)
+        .left_join(db.from(Topic), |t, b, c, d, e, f| => t.id == f.id)
+        .left_join(db.from(Topic), |t, b, c, d, e, f, g| => t.id == g.id)
+        .left_join(db.from(Topic), |t, b, c, d, e, f, g, h| => t.id == h.id)
+        .left_join(db.from(Topic), |t, b, c, d, e, f, g, h, i| => t.id == i.id)
+        .where(|t, b, c, d, e, f, g, h, i| => t.id == same and i.id >= same and i.id <= same and i.id.contains(same))
+        .group_by(|t, b, c, d, e, f, g, h, i| => t.id)
+        .where(|g| => g.count() >= 1)
+        .select(|g| => .{ .id = g.key, .n = g.count() });
+    const one = try nine.to_list();
+    try #expect(one.len == 1 and one[0].id == "1" and one[0].n == 1);
+    // testJson1、testJson2：写进去读回来一样；按数组里第一个对象的字段找
+    const two = [_]JsonValue{ .{ .name = "1234", .age = 4565 }, .{ .name = "12345", .age = 45655 } };
+    _ = try db.insert(JsonTopic)
+        .values(&.{
+            .{ .id = "1231", .stars = 123, .title = .{ .name = "123", .age = 456 }, .title2 = &two },
+            .{ .id = "1232", .stars = 124, .title = null, .title2 = two[1..] }
+        })
+        .execute();
+    const back = try db.find_or_error(JsonTopic, "1231");
+    try #expect(back.title.!.name == "123" and back.title.!.age == 456 and back.title2.len == 2);
+    try #expect(back.title2[1].name == "12345" and back.title2[1].age == 45655);
+    const found = try db.from(JsonTopic).where(|t| => t.title2[0].name == "1234").to_list();
+    try #expect(found.len == 1 and found[0].id == "1231");
+    const first = try db.from(JsonTopic).order_by(|t| => t.id).select(|t| => t.title2[0].name).to_list();
+    try #expect(first.len == 2 and first[0] == "1234" and first[1] == "12345");
+}
+
 // UpdateTest：按条件改、值是表达式、只改变了的、只写空的 / 不空的、改到的行数、批量。最后跑（会改数据）
 fn updates(db: *const $S, a: mem.Allocator) !void {
     // updateTest1、updateTest2
@@ -1234,6 +1322,7 @@ fn run_all(D: type) !void {
     try joined_limits(&db);
     try ten_tables(&db);
     try query_test3(&db, a);
+    try query_test4(&db, a);
     try updates(&db, a);
     try updates_matching(&db, a);
     try deletes(&db, a);

@@ -129,7 +129,7 @@ pub fn open(a: mem.Allocator, key: [32]u8, ad: []const u8, text: []const u8) ![]
 
 /// 结果游标外面包一层：加密的列（items 里 enc 不是 null 的）读成文本时先解密；别的照转。decode 只要 column(T, i)
 // T 只能从 JSON 列来：结构体（没有 parse 的）、除文本以外的切片，或者它们的可空
-fn json_only(T: type) bool {
+pub fn json_only(T: type) bool {
     const U = if (#type_kind(T) == .optional) #elem(T) else T;
     if (#type_kind(U) == .struct_) return !#has_method(U, "parse") and !#has_decl(U, "DbType");
     if (#type_kind(U) == .slice) return U != []const u8 and U != []u8;
@@ -140,6 +140,8 @@ fn json_only(T: type) bool {
 fn array_of(T: type, a: mem.Allocator, raw: ?[]const u8) !T {
     const U = if (#type_kind(T) == .optional) #elem(T) else T;
     if (comptime #type_kind(U) != .slice) {
+        return error.not_a_json_column;
+    } else if (comptime json_only(#elem(U))) { // 元素是没有文本写法的结构体、切片：只能是 JSON 列（col.json([]const Item)）
         return error.not_a_json_column;
     } else if (comptime #type_kind(T) == .optional) {
         const text = raw ?? return null;

@@ -38,7 +38,7 @@ import .tx.{TxHooks, TxOptions};
 import .source.{Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, GroupSrcs, LeftQuery, SubPlan, appended};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
-import .crypt.{DataKey, ColXform, Decrypting, EncCol};
+import .crypt.{DataKey, ColXform, Decrypting, EncCol, json_only};
 import ..model.attrs.{Auto, Version, Table};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
 import ..ddl.ddl.{create_table_stmts, drop_table_stmts, create_tables_stmts, drop_tables_stmts};
@@ -2161,9 +2161,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             defer cur.deinit();
             var dr = Decrypting(C.Rows){ .inner = &cur, .a = a, .cols, .keys };
             var out = List(Row).init(a);
-            if (items.len == 1 and items[0].json) { // 只选了一个 JSON 列（select p.settings）：行类型本身是结构体，但它是一列
-                while (try cur.next()) out.push(try sql.read_column(Row, &dr, 0));
-                return out.to_owned_slice();
+            if (comptime json_only(Row)) {
+                if (items.len == 1 and items[0].json) { // 只选了一个 JSON 列（select p.settings）：行类型本身是结构体，但它是一列。文字、数走下面：要拷出来
+                    while (try cur.next()) out.push(try sql.read_column(Row, &dr, 0));
+                    return out.to_owned_slice();
+                }
             }
             while (try cur.next()) out.push(try decode_row(a, Row, &dr));
             return out.to_owned_slice();
@@ -2271,7 +2273,7 @@ pub fn RowStream(Rows: type, Row: type) type {
             if (!more) return null;
             self.n += 1;
             var dr = Decrypting(Rows){ .inner = &self.cur, .a = self.a, .cols = self.cols, .keys = self.keys }; // 每一行现做：包装里指着游标，不放进结构体（结构体按值返回，指针会失效）
-            if (self.single_json) return try sql.read_column(Row, &dr, 0);
+            if (comptime json_only(Row)) { if (self.single_json) return try sql.read_column(Row, &dr, 0); } // 文字、数走下面：要拷出来
             return try decode_row(self.a, Row, &dr);
         }
 
