@@ -232,3 +232,6 @@
   根上的 `count_distinct`、组里的 `g.count(|x| => 条件)` / `count_distinct`、`group_by(…).count()` 是组数。
   还没做：绑了会话的查询值（`const q = db.from(Post).where(…)`）接着写链——给 `Bound` 加 `run_query` 以后编译器把嵌套投影的链也当成派生表的源（运行时进了它），
   要先弄清编译器在哪一步把查询值当了链的根；现在的写法是没绑会话的 `query.Source(E)` 上的链存起来，`db.query(…)` 再跑。
+- 2026-12-21：列表页的请求（`query.parse_table_request` / `parse_search_request`、`Bound.table(req, .{ .filterable, .sortable })`：查询的计划当派生表，外面加筛选、关键字、条件树、排序、分页）；
+  groupJoin（`u.posts.group_join().count()`）；计算属性（函数当列用，用到关系的参数写 `$U`）；数学函数；建表的库里默认值（`col.….db_default(sql)`）和注释（MySQL 写在列上、PostgreSQL 另外的 COMMENT ON）。
+  还没做：外键（要按依赖的先后建表、删表，打算做成 `db.create_tables(.{ .foreign_keys = true })`）、code-first 同步（比对库里的表再改）、插入时让库里的默认值生效（`?T` 是 null 时不写这一列：SQLite 的 VALUES 里没有 DEFAULT，要按行分组）。

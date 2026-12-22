@@ -51,6 +51,7 @@ fn func_name(f: Func) ?[]const u8 {
 
 pub const mysql_dialect = Dialect{
     .name = "mysql",
+    .comments = .on_column,
     .placeholder = .question,
     .quote_open = '`',
     .quote_close = '`',

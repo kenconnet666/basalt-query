@@ -6,7 +6,9 @@
     try create_table(a, &conn, Gadget);   // CREATE TABLE "t_gadget" ("id" … PRIMARY KEY, "name" VARCHAR(40) NOT NULL UNIQUE, …)
     try drop_table(a, &conn, Gadget);     // DROP TABLE IF EXISTS "t_gadget"
 
-值对象（@Embed）的字段展开成各列。还没做：同步（比对库里的表再改）、外键、注释、库里的默认值。
+值对象（@Embed）的字段展开成各列。库里的默认值（`col.….db_default("CURRENT_TIMESTAMP")`）是 DEFAULT (…)；
+注释（列的 `.comment("…")`、表的 `query.table(…).comment("…")`）：MySQL 写在列上和表后，PostgreSQL 另外几条 COMMENT ON，SQLite 没有。
+还没做：同步（比对库里的表再改）、外键。
 *//
 
 import std.core.mem;
@@ -18,7 +20,7 @@ import sql.{is_decimal};
 import .meta.{MetaOf, Meta, EmbedOf, is_embed, FieldType};
 import .dialect.{Dialect, ColType};
 import .render.{Rendered, quote_ident};
-import .model.attrs.{Table, Pk, Auto, Column, Encrypted, Embed, Generated, Index};
+import .model.attrs.{Table, Pk, Auto, Column, Encrypted, Embed, Generated, Index, DbDefault, Comment};
 
 /// CREATE TABLE（按实体的字段，次序同字段）
 pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
@@ -56,7 +58,18 @@ pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
                 type_of_column(&out, a, d, comptime col_type(f.type, if (#attr(f, Column)) |c| c else Column{}, #attr(f, Encrypted) != null), col_attr, is_pk);
                 if (#type_kind(f.type) != .optional) out.append_slice(" NOT NULL");
                 if (col_attr.unique) out.append_slice(" UNIQUE");
+                if (#attr(f, DbDefault)) |dd| {
+                    out.append_slice(" DEFAULT (");
+                    out.append_slice(dd.sql);
+                    out.push(')');
+                }
                 if (is_pk) pks.push(fm.column);
+            }
+            if (#attr(f, Comment)) |cm| {
+                if (d.comments == .on_column) {
+                    out.append_slice(" COMMENT ");
+                    out.append_slice(sql_text(a, cm.text));
+                }
             }
         }
     }
@@ -69,13 +82,47 @@ pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
         out.push(')');
     }
     out.push(')');
+    if (#attr(E, Table)) |t| {
+        if (t.comment.len != 0 and d.comments == .on_column) {
+            out.append_slice(" COMMENT = ");
+            out.append_slice(sql_text(a, t.comment));
+        }
+    }
     return .{ .sql = out.to_owned_slice(), .params = &.{} };
+}
+
+// 注释的文字写成 SQL 的字符串字面量：单引号写两个（MySQL 默认的 sql_mode 里反斜杠也转义，也写两个）
+fn sql_text(a: mem.Allocator, s: []const u8) []const u8 {
+    var out = List(u8).init(a);
+    out.push('\'');
+    for c in s {
+        if (c == '\'' or c == '\\') out.push(c);
+        out.push(c);
+    }
+    out.push('\'');
+    return out.to_owned_slice();
+}
+
+// PostgreSQL 的注释：COMMENT ON TABLE / COLUMN …（建表以后）
+fn comment_stmts(E: type, out: *List(Rendered), a: mem.Allocator, d: Dialect) void {
+    if (d.comments != .statement) return;
+    const meta = MetaOf(E).get();
+    const tq = quote_ident(a, d, meta.table);
+    if (#attr(E, Table)) |t| {
+        if (t.comment.len != 0) out.push(.{ .sql = fmt.alloc_print(a, $"COMMENT ON TABLE {tq} IS {sql_text(a, t.comment)}"), .params = &.{} });
+    }
+    for f in #fields(E) {
+        if (#attr(f, Comment)) |cm| {
+            if (meta.field(f.name)) |fm| out.push(.{ .sql = fmt.alloc_print(a, $"COMMENT ON COLUMN {tq}.{quote_ident(a, d, fm.column)} IS {sql_text(a, cm.text)}"), .params = &.{} });
+        }
+    }
 }
 
 /// 建表和它的索引（构建链的 query.table(…).indexes(…)，或者实体上的 `pub const indexes`）：一条 CREATE TABLE、每个索引一条 CREATE INDEX
 pub fn create_table_stmts(E: type, a: mem.Allocator, d: Dialect) ![]const Rendered {
     var out = List(Rendered).init(a);
     out.push(create_table_stmt(E, a, d));
+    comment_stmts(E, &out, a, d);
     const meta = MetaOf(E).get();
     if (#attr(E, Table)) |t| {
         for ix in t.indexes {

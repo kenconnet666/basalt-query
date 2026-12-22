@@ -35,7 +35,7 @@ pub const UserRole = query.Entity(query.table("sc_user_roles").fields(.{
     .role_id = col.bigint().pk(),
 }));
 
-pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept, KStaff, KBadge, MNum, TnCustomer, TnOrder, TrEv }, .{
+pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept, KStaff, KBadge, MNum, TnCustomer, TnOrder, TrEv, DdTicket }, .{
     .Company = .{
         .users = query.many(User, .{ .to = .company_id }),
         .posts = query.path(Post, query.via(.users, .posts)), // 直达：公司的人写的帖子
@@ -1024,4 +1024,26 @@ test "列表请求的白名单（对照 table() 的 filterable / sortable）：�
     try #expect(page.rows.len == 2 and page.rows[0].title == "a2");
     if (q.table(try query.parse_table_request(a, &.{.{ "filter.user_id", "1" }}), .{ .filterable = &.{"title"} })) |_| try #expect(false) else |e| try #expect(e == error.not_filterable_column);
     if (q.table(try query.parse_table_request(a, &.{.{ "sort", "title" }}), .{ .sortable = &.{"id"} })) |_| try #expect(false) else |e| try #expect(e == error.not_sortable_column);
+}
+
+pub const DdTicket = query.Entity(query.table("sc_dd_tickets").comment("工单").fields(.{
+    .id = col.bigint().pk(),
+    .title = col.text().comment("标题"),
+    .code = col.text().db_default("'T-' || abs(random() % 1000)"),
+    .state = col.text().db_default("'draft'"),
+}));
+
+test "建表：库里的默认值（db_default）、注释（SQLite 没有注释，不写）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    const stmts = try query.create_table_stmts(DdTicket, a, sqlite_dialect);
+    try #expect(stmts.len == 1 and stmts[0].sql.contains("DEFAULT ('draft')") and !stmts[0].sql.contains("COMMENT"));
+    try db.create_table(DdTicket);
+    try conn.exec("insert into sc_dd_tickets(id, title) values (1, 'a')"); // 不写的列库里填
+    const t = (try db.find(DdTicket, 1)).!;
+    try #expect(t.state == "draft" and t.code.starts_with("T-"));
 }

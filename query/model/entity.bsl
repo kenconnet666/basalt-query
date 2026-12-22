@@ -25,6 +25,14 @@ pub const TableSpec = struct {
     name: []const u8,
     rule: NameRule = .as_is,
     index_list: []const Index = &.{},
+    comment_text: []const u8 = "",
+
+    /// 建表时的表注释
+    pub fn comment(self: TableSpec, text: []const u8) TableSpec {
+        var t = self;
+        t.comment_text = text;
+        return t;
+    }
 
     /// 列名的规则（字段上没写 .named(…) 的按它算）
     pub fn columns(self: TableSpec, r: NameRule) TableSpec {
@@ -75,8 +83,24 @@ pub fn ColT(T: type) type {
         is_insert_only: bool = false,
         default_by: ?*const fn () i64 = null,
         on_update_by: ?*const fn () i64 = null,
+        db_default_sql: ?[]const u8 = null,
+        comment_text: ?[]const u8 = null,
 
         pub const Value = T;
+
+        /// 库里的默认值：建表时 DEFAULT (sql)（CURRENT_TIMESTAMP、0、'draft' 这样的 SQL）
+        pub fn db_default(self: ColT(T), sql_text: []const u8) ColT(T) {
+            var c = self;
+            c.db_default_sql = sql_text;
+            return c;
+        }
+
+        /// 列的注释（建表时写进库里）
+        pub fn comment(self: ColT(T), text: []const u8) ColT(T) {
+            var c = self;
+            c.comment_text = text;
+            return c;
+        }
 
         /// 主键（几列都标就是复合主键）
         pub fn pk(self: ColT(T)) ColT(T) {
@@ -96,7 +120,8 @@ pub fn ColT(T: type) type {
         pub fn nullable(self: ColT(T)) ColT(?T) {
             return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store, .len = self.len, .is_unique = self.is_unique,
                 .is_embed = self.is_embed, .embed_prefix = self.embed_prefix, .generated_sql = self.generated_sql, .enc_key = self.enc_key, .enc_det = self.enc_det,
-                .is_version = self.is_version, .is_soft_delete = self.is_soft_delete, .is_insert_only = self.is_insert_only, .default_by = self.default_by, .on_update_by = self.on_update_by };
+                .is_version = self.is_version, .is_soft_delete = self.is_soft_delete, .is_insert_only = self.is_insert_only, .default_by = self.default_by, .on_update_by = self.on_update_by,
+                .db_default_sql = self.db_default_sql, .comment_text = self.comment_text };
         }
 
         /// 列名（不按表的命名规则算）
@@ -228,10 +253,12 @@ pub fn Entity(comptime spec: $S) type {
             if (c.is_insert_only) at = #attr_set(.{InsertOnly{}}, at);
             if (c.default_by) |d| at = #attr_set(.{Default{ .by = d }}, at);
             if (c.on_update_by) |u| at = #attr_set(.{OnUpdate{ .by = u }}, at);
+            if (c.db_default_sql) |d| at = #attr_set(.{DbDefault{ .sql = d }}, at);
+            if (c.comment_text) |t| at = #attr_set(.{Comment{ .text = t }}, at);
             fs[i].attrs = at;
         }
     }
-    return #Struct(&fs, #attr_set(.{Table{ .name = spec.t.name, .indexes = spec.t.index_list }}));
+    return #Struct(&fs, #attr_set(.{Table{ .name = spec.t.name, .indexes = spec.t.index_list, .comment = spec.t.comment_text }}));
 }
 
 fn FieldsOf(S: type) type {

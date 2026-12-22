@@ -1913,8 +1913,30 @@ test "数学函数：#sqrt / #floor / #ceil / #round / #trunc / #pow / #log / #l
     try #expect(mf_near(r.ln, #log(10.5)) and mf_near(r.log2, 3) and mf_near(r.log10, #log10(105.0)) and mf_near(r.atan2, 0.7853981633974483));
 }
 
+const DdNote = query.Entity(query.table("dd_notes").comment("工单").fields(.{
+    .id = col.bigint().pk(),
+    .title = col.text().comment("标题"),
+    .state = col.text().db_default("'draft'"),
+}));
+
+test "建表：库里的默认值（db_default）、表和列的注释" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const stmts = try query.create_table_stmts(DdNote, a, mysql_dialect);
+    try #expect(stmts.len == 1 and stmts[0].sql.contains("COMMENT '标题'") and stmts[0].sql.contains("COMMENT = '工单'") and stmts[0].sql.contains("DEFAULT ('draft')"));
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const orm = session(App, a, &conn);
+    orm.drop_table(DdNote) catch {};
+    try orm.create_table(DdNote);
+    var r0 = try conn.query("insert into dd_notes(id, title) values (1, 'a')");
+    r0.deinit();
+    try #expect((try orm.find(DdNote, 1)).!.state == "draft");
+}
+
 // 这个文件的实体之间的关系
-pub const App = query.Schema(.{ MfNum, TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, GLineM, Kinds, Customer }, .{
+pub const App = query.Schema(.{ DdNote, MfNum, TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, GLineM, Kinds, Customer }, .{
     .TpDept = .{ .subs = query.many_on(TpDept, tp_under), .parent = query.one_on(TpDept, tp_parent) },
     .JtUser = .{ .posts = query.many(JtPost, .{ .to = .user_id }) },
     .AuthorN = .{ .posts = query.many(PostN, .{ .to = .author_id }) },

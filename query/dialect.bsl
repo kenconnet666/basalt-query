@@ -26,6 +26,9 @@ pub const GroupingStyle = enum { none, standard, mysql };
 /// 放不进 BIGINT 的整数分三档：uint64（u64）、int128（65 … 128 位）、int256（129 … 256 位）；wide_float 是 f80 / f128（要精确：PG NUMERIC，别家存文本）
 pub const ColType = enum { int, bigint, uint64, int128, int256, float, wide_float, bool_, text, decimal, date, datetime, uuid, json, bytes };
 
+/// 建表时注释的写法
+pub const CommentStyle = enum { none, on_column, statement };
+
 pub const Dialect = struct {
     name: []const u8,
     placeholder: Placeholder,
@@ -48,6 +51,8 @@ pub const Dialect = struct {
     text_key: []const u8 = "TEXT",
     /// 部分索引（CREATE INDEX … WHERE …）：MySQL 没有
     partial_index: bool = true,
+    /// 表、列的注释怎么写：none（SQLite 没有）、on_column（MySQL：列上 COMMENT '…'、表后 COMMENT = '…'）、statement（PostgreSQL：另外的 COMMENT ON …）
+    comments: CommentStyle = .none,
     /// 看查询计划：加在 SELECT 前面的话（null 是不支持）和结果里读哪一列（每行一段文字）
     explain: ?[]const u8 = null,
     explain_col: i32 = 0,

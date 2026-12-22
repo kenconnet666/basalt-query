@@ -4,7 +4,7 @@
 *//
 
 /// 表名（挂在结构体上）；不写：结构体名转蛇形再加 s（User → users、OrderItem → order_items）
-pub const Table = struct { name: []const u8 = "", indexes: []const Index = &.{} }; // indexes：构建链（query.table(…).indexes(…)）给的索引
+pub const Table = struct { name: []const u8 = "", indexes: []const Index = &.{}, comment: []const u8 = "" }; // comment：建表时的表注释 // indexes：构建链（query.table(…).indexes(…)）给的索引
 
 /// 视图（可复用的投影，对照 easy-query 的 defineView）：`@View const PostCard = struct { … };` 配一个体是一句 return 的函数
 /// `fn post_card(p: Post) PostCard { return .{ .title = p.title, … }; }`，select 里写 `post_card(p)`——编译器把函数内联、展开成各列，
@@ -60,6 +60,12 @@ pub const InsertOnly = struct {};
 
 /// 插入时没给值就调这个函数（by 是函数：属性的值在编译期登记）
 pub const Default = struct { by: *const fn () i64 };
+
+/// 库里的默认值（建表时 DEFAULT (sql)，比如 CURRENT_TIMESTAMP）：插入语句不写这一列时库里填
+pub const DbDefault = struct { sql: []const u8 };
+
+/// 列的注释（建表时：MySQL 写在列上，PostgreSQL 另一条 COMMENT ON，SQLite 没有）
+pub const Comment = struct { text: []const u8 };
 
 /// 更新时没给值就调这个函数
 pub const OnUpdate = struct { by: *const fn () i64 };

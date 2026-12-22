@@ -51,6 +51,7 @@ fn func_name(f: Func) ?[]const u8 {
 
 pub const postgres_dialect = Dialect{
     .name = "postgres",
+    .comments = .statement,
     .placeholder = .dollar_n,
     .quote_open = '"',
     .quote_close = '"',
