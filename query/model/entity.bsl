@@ -95,6 +95,7 @@ pub fn ColT(T: type) type {
         generated_sql: ?[]const u8 = null,
         enc_key: ?[]const u8 = null,
         enc_det: bool = false,
+        enc_search: bool = false,
         is_version: bool = false,
         is_soft_delete: bool = false,
         is_insert_only: bool = false,
@@ -145,7 +146,7 @@ pub fn ColT(T: type) type {
         /// 可空：字段的类型变成 ?T
         pub fn nullable(self: ColT(T)) ColT(?T) {
             return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store, .len = self.len, .type_text = self.type_text, .convert = self.convert, .is_unique = self.is_unique,
-                .is_embed = self.is_embed, .embed_prefix = self.embed_prefix, .generated_sql = self.generated_sql, .enc_key = self.enc_key, .enc_det = self.enc_det,
+                .is_embed = self.is_embed, .embed_prefix = self.embed_prefix, .generated_sql = self.generated_sql, .enc_key = self.enc_key, .enc_det = self.enc_det, .enc_search = self.enc_search,
                 .is_version = self.is_version, .is_soft_delete = self.is_soft_delete, .is_insert_only = self.is_insert_only, .version_by_fn = self.version_by_fn, .default_by = self.default_by, .on_update_by = self.on_update_by,
                 .db_default_sql = self.db_default_sql, .comment_text = self.comment_text, .renamed_from_name = self.renamed_from_name };
         }
@@ -210,6 +211,15 @@ pub fn ColT(T: type) type {
         pub fn deterministic(self: ColT(T)) ColT(T) {
             var c = self;
             c.enc_det = true;
+            return c;
+        }
+
+        /// 加密的列能搜：`u.phone.contains("8800")`、starts_with、ends_with，也能比相等（同 deterministic）。搜的词至少 4 个半角宽（两个汉字），
+        /// 短了报 encrypted_search_too_short；库里看得出两行有没有一样的片段，列每个字多占 12 个字节
+        pub fn searchable(self: ColT(T)) ColT(T) {
+            var c = self;
+            c.enc_det = true;
+            c.enc_search = true;
             return c;
         }
 
@@ -335,7 +345,7 @@ pub fn Entity(comptime spec: $S) type {
             }
             if (c.is_embed) at = #attr_set(.{Embed{ .prefix = c.embed_prefix }}, at);
             if (c.generated_sql) |g| at = #attr_set(.{Generated{ .sql = g }}, at);
-            if (c.enc_key) |k| at = #attr_set(.{Encrypted{ .key = k, .deterministic = c.enc_det }}, at);
+            if (c.enc_key) |k| at = #attr_set(.{Encrypted{ .key = k, .deterministic = c.enc_det, .searchable = c.enc_search }}, at);
             if (c.is_version) at = #attr_set(.{Version{ .next = c.version_by_fn }}, at);
             if (c.is_soft_delete) at = #attr_set(.{SoftDelete{}}, at);
             if (c.is_insert_only) at = #attr_set(.{InsertOnly{}}, at);

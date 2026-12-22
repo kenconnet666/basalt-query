@@ -11,7 +11,7 @@ import std.core.mem;
 import std.core.fmt;
 import ..model.attrs.{SqlFn};
 import .tables.{TableAt};
-import .plan.{read_col, Call, GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, like_param, like_expr, exists, subquery, in_list};
+import .plan.{read_col, Call, GroupMode, InSub, Seal, SealedLike, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, like_param, like_expr, exists, subquery, in_list};
 import ..model.meta.{Meta, RelMeta, FieldMeta};
 import ..run.crypt.{EncCol};
 
@@ -182,6 +182,7 @@ const Tr = struct {
     enc_seen: ?EncCol = null,
     in_key: bool = false, // 正在翻分组键
     in_having: bool = false,
+    det_search: bool = false, // det_hit 的那一列带着片段的指纹（.searchable()）
     det_ok: bool = false, // 正在翻 == / != 的一边、而且就是一个字段：确定性加密的列可以出现（值的那一边加密）
     det_hit: ?EncCol = null,
     groups: [8]GroupJoin = undefined, // group_join() 的分组 LEFT JOIN（同一行的同一个关系一个）
@@ -239,6 +240,7 @@ const Tr = struct {
         if (f.enc_key.len != 0) { // 加密的列：每次密文不同，当条件、排序、联接、算式都没意义
             if (!self.allow_enc and f.enc_det and self.det_ok) { // 确定性的：== / != 和值比
                 self.det_hit = .{ .key = f.enc_key, .ad = enc_ad(self.a, base.meta, f) };
+                self.det_search = f.enc_search;
                 return .{ .column = col_of(base.alias, f.column) };
             }
             if (!self.allow_enc) return error.encrypted_column_in_sql;
@@ -331,6 +333,7 @@ const Tr = struct {
         self.bytes_hit = false;
         const l = try self.expr(node.a);
         const lh = self.det_hit;
+        const ls = self.det_search;
         const lb = self.bytes_hit and self.tree.nodes[node.a].kind == .field;
         self.det_ok = self.tree.nodes[node.b].kind == .field;
         self.det_hit = null;
@@ -341,8 +344,8 @@ const Tr = struct {
         self.det_ok = false;
         self.det_hit = null;
         self.bytes_hit = false;
-        if (lh) |h| return bin(self.a, node.op, l, try seal_side(self.a, h, r));
-        if (rh) |h| return bin(self.a, node.op, try seal_side(self.a, h, l), r);
+        if (lh) |h| return bin(self.a, node.op, l, try seal_side(self.a, h, r, ls));
+        if (rh) |h| return bin(self.a, node.op, try seal_side(self.a, h, l, self.det_search), r);
         if (lb) return bin(self.a, node.op, l, bytes_side(self.a, r));
         if (rb) return bin(self.a, node.op, bytes_side(self.a, l), r);
         return bin(self.a, node.op, l, r);
@@ -726,10 +729,10 @@ const GroupJoin = struct { owner: []const u8, rel: []const u8, alias: []const u8
 
 /// 加密列的附加数据：表.列（写入加密、读出解密用同一个：密文挪到别的列解不开）
 // 确定性加密的列在 == / != 的一边（就是一个字段）、另一边是值（参数、字面量）：值包成 Expr.seal，渲染时按同样的方法加密
-fn seal_side(a: mem.Allocator, h: EncCol, e: Expr) !Expr {
+fn seal_side(a: mem.Allocator, h: EncCol, e: Expr, search: bool) !Expr {
     if (e != .param and e != .value) return error.encrypted_column_in_sql; // 和别的列、算式比：没有意义
     const s = mem.create(a, Seal);
-    s.* = .{ .key = h.key, .ad = h.ad, .value = e };
+    s.* = .{ .key = h.key, .ad = h.ad, .value = e, .search };
     return .{ .seal = s };
 }
 
@@ -919,6 +922,22 @@ pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Se
 // 编译期翻留参数的占位（渲染时转义加 %），运行时翻直接拿值拼
 fn like_of(t: *Tr, node: Node) !Expr {
     const a = t.a;
+    if (t.tree.nodes[node.a].kind == .field) { // 能搜索的加密列：比指纹；只是确定性的不行
+        t.det_ok = true;
+        t.det_hit = null;
+        const c = try t.expr(node.a);
+        t.det_ok = false;
+        const hit = t.det_hit;
+        t.det_hit = null;
+        if (hit) |h| {
+            if (!t.det_search) return error.encrypted_column_in_sql;
+            const v = if (node.n == 1) try t.expr(node.b) else Expr{ .value = .{ .text = node.s } };
+            if (v != .param and v != .value) return error.encrypted_column_in_sql;
+            const s = mem.create(a, SealedLike);
+            s.* = .{ .col = c, .key = h.key, .ad = h.ad, .value = v, .pre = node.kind != .starts_with, .post = node.kind != .ends_with };
+            return .{ .sealed_like = s };
+        }
+    }
     const x = try t.expr(node.a);
     if (node.n == 1 and t.tree.nodes[node.b].kind != .param) return like_expr(a, x, try t.expr(node.b), node.kind != .starts_with, node.kind != .ends_with); // 模式是另一列
     const text = if (node.n != 1) node.s else blk_text(t, node) ?? return Expr{ .lit = .null_ };

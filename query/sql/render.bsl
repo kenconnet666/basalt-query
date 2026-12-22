@@ -9,7 +9,7 @@ import std.core.mem;
 import std.core.fmt;
 import std.core.time.{DatePattern};
 import .plan.{SetOp, Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin, call, CteDef, like_pattern};
-import ..run.crypt.{DataKey, find_key, seal_det};
+import ..run.crypt.{DataKey, find_key, seal_det, seal_searchable, grams};
 import ..run.intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
 import ..run.arrays.{many_text};
@@ -39,6 +39,7 @@ const Printer = struct {
     inlined: List(ParamRef), // 分组键里用到的参数：占位符没有编号的方言写成字面量（Dialect.group_params_inline）
     recording: bool = false, // 正在找分组键里用到哪些参数：写出来的不要
     failed: ?[]const u8 = null,
+    why: anyerror = error.unsupported, // failed 时报的错误
 
     // 哪一份参数里的第几个（派生表、子查询各有自己的一份）
     const ParamRef = struct { of: [*]const Value, i: u32 };
@@ -569,10 +570,32 @@ const Printer = struct {
                             self.fail("the session has no data key for this encrypted column");
                             return;
                         };
-                        self.param(.{ .text = seal_det(self.a, key, sl.ad, t) });
+                        self.param(.{ .text = if (sl.search) seal_searchable(self.a, key, sl.ad, t) else seal_det(self.a, key, sl.ad, t) });
                     },
                     else => self.fail("an encrypted column is compared with text"),
                 }
+            },
+            .sealed_like => |s| {
+                const v: Value = switch (s.value) {
+                    .value => |x| x,
+                    .param => |i| if (i < self.bound.len) self.bound[i] else .null_,
+                    else => .null_,
+                };
+                self.expr(s.col);
+                self.put(" LIKE ");
+                if (v != .text) return self.put("NULL"); // 搜 NULL：条件不成立
+                const key = find_key(self.keys, s.key) ?? {
+                    self.fail("the session has no data key for this encrypted column");
+                    return;
+                };
+                const marks = grams(self.a, key, s.ad, v.text) ?? {
+                    self.fail("searching an encrypted column takes at least 4 characters (2 wide ones)");
+                    self.why = error.encrypted_search_too_short;
+                    return;
+                };
+                const head: []const u8 = if (s.pre) "%" else "%|"; // | 后面就是第一段
+                const tail: []const u8 = if (s.post) "%" else "";
+                self.param(.{ .text = fmt.alloc_print(self.a, $"{head}{marks}{tail}") });
             },
             .window => |w| {
                 self.native(w.sql, w.args);
@@ -1107,7 +1130,7 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
 fn finish(p: *Printer) !Rendered {
     if (p.failed) |why| {
         _ = why;
-        return error.unsupported;
+        return p.why;
     }
     if (p.params.items.len > p.d.max_params) return error.too_many_params;
     return .{ .sql = p.out.items, .params = p.params.items };

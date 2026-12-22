@@ -8,14 +8,13 @@
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
 | 可移植 | 0 | 654 | 0 | 78 | 0 | 732 |
-| 需要转化 | 0 | 1372 | 8 | 112 | 0 | 1492 |
+| 需要转化 | 8 | 1372 | 0 | 112 | 0 | 1492 |
 | 不合适 | 0 | 0 | 0 | 0 | 180 | 180 |
 
 ## 缺的写法（按卡住的用例数）
 
 | 缺什么 | 用例数 |
 |---|---|
-| 加密列的模糊匹配（分段加密） | 8 |
 
 ## 按能力
 
@@ -59,7 +58,7 @@
 | 逻辑删除（`logicDelete`） | 10 | 0 | 10 | 0 | soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧 |
 | 乐观锁版本（`version`） | 13 | 0 | 13 | 0 | version()、按条件改时条件里带版本、ignore_version；exec_test @Version、schema_test 按条件改带版本 |
 | 拦截器（`interceptor`） | 3 | 0 | 3 | 0 | query.Interceptor、use_interceptor / no_interceptor；exec_test 拦截器两条、schema_test 租户 |
-| 列加密（`column.encryption`） | 8 | 0 | 0 | 8 | encrypted(…) / deterministic；exec_test @Encrypted 两条。算法是 std.crypto 的（没有 SM4） |
+| 列加密（`column.encryption`） | 8 | 8 | 0 | 0 | encrypted(…) / deterministic / searchable；exec_test @Encrypted 两条、crypt_test。算法是 std.crypto 的 AES-256-GCM（没有 SM4） |
 | 值转换、枚举（`column.converter`） | 4 | 0 | 4 | 0 | 类型里写 DbType / to_db / from_db，枚举列存成员名；exec_test 类型钩子、枚举列 |
 | 建表与迁移（code-first）（`codeFirst`） | 17 | 0 | 17 | 0 | create_tables / plan_sync / sync_tables / drop_tables；schema_test 建表、外键、code-first 同步 |
 | 取 SQL 和参数、内部对象（`sql.context`） | 83 | 0 | 0 | 0 | 测的是 Java 版的内部对象（表达式上下文、服务容器、反射、代理类），不是 ORM 的行为 |
@@ -2449,14 +2448,14 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| EncryptionTest.java#phoneTest | 需要转化 | 缺写法 | 加密列的模糊匹配（分段加密） |  |
-| EncryptionTest.java#phoneTest1 | 需要转化 | 缺写法 | 加密列的模糊匹配（分段加密） |  |
-| EncryptionTest.java#phoneTest2 | 需要转化 | 缺写法 | 加密列的模糊匹配（分段加密） |  |
-| EncryptionTest.java#phoneTest3 | 需要转化 | 缺写法 | 加密列的模糊匹配（分段加密） |  |
-| EncryptionTest.java#phoneTest4 | 需要转化 | 缺写法 | 加密列的模糊匹配（分段加密） |  |
-| EncryptionTest.java#test5 | 需要转化 | 缺写法 | 加密列的模糊匹配（分段加密） |  |
-| EncryptionTest.java#test6 | 需要转化 | 缺写法 | 加密列的模糊匹配（分段加密） |  |
-| Sm4EncryptionTest.java#sm4Test | 需要转化 | 缺写法 | 加密列的模糊匹配（分段加密） |  |
+| EncryptionTest.java#phoneTest | 需要转化 | 已核对 | tests/crypt_test.bsl 能搜索的加密列；读出来是明文 |  |
+| EncryptionTest.java#phoneTest1 | 需要转化 | 已核对 | tests/crypt_test.bsl 能搜索的加密列 |  |
+| EncryptionTest.java#phoneTest2 | 需要转化 | 已核对 | tests/crypt_test.bsl 能搜索的加密列；ends_with |  |
+| EncryptionTest.java#phoneTest3 | 需要转化 | 已核对 | tests/crypt_test.bsl 能搜索的加密列；starts_with |  |
+| EncryptionTest.java#phoneTest4 | 需要转化 | 已核对 | tests/crypt_test.bsl 能搜索的加密列；contains |  |
+| EncryptionTest.java#test5 | 需要转化 | 已核对 | tests/crypt_test.bsl 能搜索的加密列；不能搜的列用 .deterministic()：对它写 contains 是编译错误（Java 版给空结果） |  |
+| EncryptionTest.java#test6 | 需要转化 | 已核对 | tests/crypt_test.bsl 能搜索的加密列；按行改、按条件改以后按新的搜；太短的词报 encrypted_search_too_short（Java 版给空结果） |  |
+| Sm4EncryptionTest.java#sm4Test | 需要转化 | 已核对 | tests/crypt_test.bsl 能搜索的加密列；往返、相等、搜索是一样的意图；算法用 AES-256-GCM + HMAC，不做 SM4 |  |
 
 ### 值转换、枚举（`column.converter`）
 

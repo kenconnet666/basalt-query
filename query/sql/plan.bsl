@@ -54,6 +54,7 @@ pub const Expr = union(enum) {
     json_edit: *const JsonEditExpr, // 改 JSON 的一部分（update_json）：json_set / jsonb_set / JSON_SET 这些，按方言写
     as_bytes: *const Expr, // 二进制列（.store = .bytes）和值比：文本的值按二进制送（PG 的 bytea 要 \x 写法）
     seal: *const Seal, // 确定性加密的列和值比：值按那一列的密钥加密成密文再比（渲染时才有密钥）
+    sealed_like: *const SealedLike, // 能搜索的加密列上的 contains / starts_with / ends_with
     window: *const Window, // 函数(值) OVER (PARTITION BY … ORDER BY …)：query.win 的窗口函数、嵌套投影的每个父行取前 n 条
     count_star, // COUNT(*)
     having_key: *const Expr, // HAVING 里用到的、是表达式的分组键：MySQL 的 HAVING 只认分组的列和聚合，写成 MIN(键)
@@ -135,7 +136,10 @@ fn truth(e: Expr) ?bool {
 }
 
 /// 要加密的值（参数或字面量）：key 是密钥名、ad 是附加数据（表.列）
-pub const Seal = struct { key: []const u8, ad: []const u8, value: Expr };
+pub const Seal = struct { key: []const u8, ad: []const u8, value: Expr, search: bool = false }; // search：列带着片段的指纹（.searchable()）
+
+/// 能搜索的加密列上的 contains（pre、post 都是真）/ starts_with / ends_with：对片段的指纹 LIKE，渲染时才有密钥
+pub const SealedLike = struct { col: Expr, key: []const u8, ad: []const u8, value: Expr, pre: bool, post: bool };
 
 pub const Case = struct { cond: Expr, then: Expr, otherwise: Expr };
 

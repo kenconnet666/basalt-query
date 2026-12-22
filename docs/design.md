@@ -66,7 +66,7 @@ pub const User = query.Entity(query.table("t_user").columns(.as_is).fields(.{
     .created_by = col.text().insert_only(),       // 插入以后不能改
     .created_at = col.bigint().default(now),      // 插入时没给就调 now()
     .updated_at = col.bigint().on_update(now),    // 更新时调
-    .secret = col.text().encrypted("pii"),        // AES-256-GCM（.deterministic() 时能当相等的条件）
+    .secret = col.text().encrypted("pii"),        // AES-256-GCM（.deterministic() 时能当相等的条件，.searchable() 时还能 contains / starts_with / ends_with）
     .total = col.float().generated("price * qty"),// 生成列
 }));
 ```
@@ -442,6 +442,8 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
   `t_log_202501` 到这个月（还有 `by_year`、`by_day`；`.until(f)` 定最后一张）。查询写法不变：按分片键的 `=`、`in`、范围条件裁剪，剩几张就在库里 `UNION ALL`；
   插入按行分，按条件改、删一张张跑、行数合计（要么都成要么都不成就开事务）。建表、同步对每张都做——按时间的要定期 `sync_tables` 建新的，插到没有的表报 `no_shard_table`。
   分片键不能按条件改（编译错误）；`for_update` 要落在一张表上，锁一行用 `tx.lock`；`insert_into` 不能插进分了表的实体。分库（几个库之间路由）还没做。
+- 能搜索的加密列（自己定的做法，对照 Java 版的 supportQueryLike）：`col.text().encrypted("pii").searchable()`，库里存 `密文|片段的指纹`——每个字起取够 4 个半角宽的一段
+  （两个汉字、四个数字）的 HMAC（48 位），搜就是对指纹 `LIKE`，库里没有明文。搜的词不够一段报 `encrypted_search_too_short`；代价是看得出两行有没有一样的片段、列更长。
 - 限时和取消：`const quick = db.with_timeout(2000);` 之后每条语句从发出去到读完最多 2 秒，到了数据库里真的停下、报 `error.timed_out`；
   `var stop = sql.Canceler{}; const watched = db.with_canceler(&stop);` 别的线程 `stop.cancel()` 以后报 `error.canceled`，之后的也不再发。连接照常能用，
   事务能回滚（begin / commit / rollback 不受限制）。做在驱动里（basalt-sql-drive 的 `sql/wire.bsl`）：等结果的线程自己看时间，不另起线程（自己定的）。

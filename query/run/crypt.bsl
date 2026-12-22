@@ -6,6 +6,8 @@
 
 import .arrays.{parse_array};
 import std.core.mem;
+import std.core.fmt;
+import std.core.collections.{List};
 import std.core.base64;
 import std.core.json;
 import std.crypto.{Aes256Gcm, Hmac, Sha256, random_bytes};
@@ -46,6 +48,51 @@ pub fn seal_det(a: mem.Allocator, key: [32]u8, ad: []const u8, plain: []const u8
     return seal_with(a, key, ad, plain, nonce);
 }
 
+//*
+能搜索的加密列（.searchable()）：确定性的密文后面接 `|` 和一串片段的指纹——从每个字起取够 4 个半角宽的一段（ASCII 算 1，别的算 2：两个汉字、
+四个数字），HMAC 取 48 位写成 12 个十六进制。搜一段文本就是搜它的指纹串：段是一个字一个字滑过去的，连着的文本指纹也连着、先后一样，所以
+包含、开头、结尾都是对这一串的 LIKE。代价：库里看得出两行有没有一样的片段（同样的片段指纹一样），列也长（每个字 12 个字节）
+*//
+pub fn seal_searchable(a: mem.Allocator, key: [32]u8, ad: []const u8, plain: []const u8) []const u8 {
+    const sealed = seal_det(a, key, ad, plain);
+    const marks = grams(a, key, ad, plain) ?? "";
+    return fmt.alloc_print(a, $"{sealed}|{marks}");
+}
+
+const gram_width: usize = 4;
+
+/// 文本的指纹串；不够一段的是 null（搜不了）
+pub fn grams(a: mem.Allocator, key: [32]u8, ad: []const u8, text: []const u8) ?[]const u8 {
+    var out = List(u8).init(a);
+    var at: usize = 0;
+    while (at < text.len) : (at = next_char(text, at)) {
+        var end = at;
+        var wide: usize = 0;
+        while (end < text.len and wide < gram_width) : (end = next_char(text, end)) { wide += if (text[end] < 0x80) 1 else 2; }
+        if (wide < gram_width) break;
+        const msg = fmt.alloc_print(a, $"gram\x00{ad}\x00{text[at..end]}"); // 开头和 seal_det 的（表.列）分得开
+        defer mem.free(a, msg);
+        var mac: [32]u8 = undefined;
+        Hmac(Sha256).create(&mac, msg, &key);
+        for b in mac[0..6] {
+            out.push("0123456789abcdef"[b >> 4]);
+            out.push("0123456789abcdef"[b & 15]);
+        }
+    }
+    if (out.items.len == 0) {
+        out.deinit();
+        return null;
+    }
+    return out.to_owned_slice();
+}
+
+// UTF-8 的下一个字从哪开始
+fn next_char(s: []const u8, at: usize) usize {
+    var i = at + 1;
+    while (i < s.len and (s[i] & 0xc0) == 0x80) i += 1;
+    return i;
+}
+
 fn seal_with(a: mem.Allocator, key: [32]u8, ad: []const u8, plain: []const u8, nonce: [12]u8) []const u8 {
     const raw = mem.alloc(a, u8, 12 + plain.len + 16);
     defer mem.free(a, raw);
@@ -62,7 +109,8 @@ fn seal_with(a: mem.Allocator, key: [32]u8, ad: []const u8, plain: []const u8, n
 /// 列里的文本解密成原文；不是这个格式、密钥或附加数据不对报错（error.authentication_failed）
 pub fn open(a: mem.Allocator, key: [32]u8, ad: []const u8, text: []const u8) ![]const u8 {
     if (!text.starts_with(prefix)) return error.not_encrypted;
-    const body = text[prefix.len..];
+    var body = text[prefix.len..];
+    if (body.index_of_byte('|')) |i| body = body[0..i]; // 后面是片段的指纹
     const raw = mem.alloc(a, u8, body.len / 4 * 3 + 3);
     defer mem.free(a, raw);
     const n = try base64.decode(raw, body);
@@ -154,6 +202,21 @@ test "加密列：seal / open 来回；附加数据、密钥不对解不开；�
     try #expect(if (open(a, key, "users.name", x)) |p| (blk_free(a, p)) else |_| true);
     const other = filled(8);
     try #expect(if (open(a, other, "users.ssn", x)) |p| (blk_free(a, p)) else |_| true);
+}
+
+test "能搜索的加密列：片段的指纹连着、先后一样；同一个值密文一样；不够一段的没有" {
+    var arena = mem.Arena.init(std_testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const key = filled(7);
+    const x = seal_searchable(a, key, "users.phone", "12345678901");
+    try #expect(x == seal_searchable(a, key, "users.phone", "12345678901") and try open(a, key, "users.phone", x) == "12345678901");
+    try #expect(x.contains(grams(a, key, "users.phone", "34567").!) and x.ends_with(grams(a, key, "users.phone", "8901").!));
+    try #expect(!x.contains(grams(a, key, "users.phone", "3457").!) and grams(a, key, "users.phone", "345") == null);
+    try #expect(grams(a, key, "users.addr", "3456").! != grams(a, key, "users.phone", "3456").!); // 别的列的指纹不一样
+    const y = seal_searchable(a, key, "users.addr", "浙江省绍兴市2-102");
+    try #expect(y.contains(grams(a, key, "users.addr", "绍兴").!) and y.contains(grams(a, key, "users.addr", "市2-1").!) and grams(a, key, "users.addr", "绍") == null);
+    try #expect(try open(a, key, "users.phone", seal_searchable(a, key, "users.phone", "")) == "");
 }
 
 fn filled(b: u8) [32]u8 {

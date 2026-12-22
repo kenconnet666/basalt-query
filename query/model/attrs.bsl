@@ -41,7 +41,8 @@ pub const SoftDelete = struct {};
 /// 读出后解密。同一个值每次加密结果不同：这一列不能当条件、排序、联接用（报 encrypted_column_in_sql）
 /// deterministic：同一个值总是加密成同一个密文（nonce 由 HMAC(密钥, 附加数据 ‖ 明文) 定，同 AES-GCM-SIV 的“合成 IV”的思路）——
 /// 这一列能在 == / != 里和值比（值按同样的方法加密再比密文）；代价是看得出两行的值是不是一样
-pub const Encrypted = struct { key: []const u8 = "default", deterministic: bool = false };
+/// searchable：确定性的，再带上片段的指纹，能用 contains / starts_with / ends_with 搜（crypt.bsl 的 seal_searchable，代价写在那里）
+pub const Encrypted = struct { key: []const u8 = "default", deterministic: bool = false, searchable: bool = false };
 
 /// 生成列：值由数据库按 sql 算（GENERATED ALWAYS AS (sql) STORED，建表时写进去）；insert / update 不写它（同 @Auto），读照常
 pub const Generated = struct { sql: []const u8 };

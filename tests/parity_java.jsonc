@@ -118,7 +118,7 @@
     "logicDelete": {"title": "逻辑删除", "cat": "direct", "ours": "soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧"},
     "version": {"title": "乐观锁版本", "cat": "direct", "ours": "version()、按条件改时条件里带版本、ignore_version；exec_test @Version、schema_test 按条件改带版本"},
     "interceptor": {"title": "拦截器", "cat": "direct", "ours": "query.Interceptor、use_interceptor / no_interceptor；exec_test 拦截器两条、schema_test 租户"},
-    "column.encryption": {"title": "列加密", "cat": "convert", "ours": "encrypted(…) / deterministic；exec_test @Encrypted 两条。算法是 std.crypto 的（没有 SM4）", "gap": "加密列的模糊匹配（分段加密）"},
+    "column.encryption": {"title": "列加密", "cat": "convert", "ours": "encrypted(…) / deterministic / searchable；exec_test @Encrypted 两条、crypt_test。算法是 std.crypto 的 AES-256-GCM（没有 SM4）"},
     "column.converter": {"title": "值转换、枚举", "cat": "convert", "ours": "类型里写 DbType / to_db / from_db，枚举列存成员名；exec_test 类型钩子、枚举列"},
     "column.generated": {"title": "库里生成的列", "cat": "direct", "ours": "auto()、db_default、generated；schema_test 插入时库里的默认值生效"},
     "codeFirst": {"title": "建表与迁移（code-first）", "cat": "direct", "ours": "create_tables / plan_sync / sync_tables / drop_tables；schema_test 建表、外键、code-first 同步"},
@@ -413,5 +413,13 @@
   },
   // 逐条核对过的：{ "ours": 我们的测试, "cat"（和默认的不一样时）, "note" }
   "tests": {
+    "EncryptionTest.java#phoneTest": { "ours": "tests/crypt_test.bsl 能搜索的加密列", "note": "读出来是明文" },
+    "EncryptionTest.java#phoneTest1": { "ours": "tests/crypt_test.bsl 能搜索的加密列", "note": "" },
+    "EncryptionTest.java#phoneTest2": { "ours": "tests/crypt_test.bsl 能搜索的加密列", "note": "ends_with" },
+    "EncryptionTest.java#phoneTest3": { "ours": "tests/crypt_test.bsl 能搜索的加密列", "note": "starts_with" },
+    "EncryptionTest.java#phoneTest4": { "ours": "tests/crypt_test.bsl 能搜索的加密列", "note": "contains" },
+    "EncryptionTest.java#test5": { "ours": "tests/crypt_test.bsl 能搜索的加密列", "note": "不能搜的列用 .deterministic()：对它写 contains 是编译错误（Java 版给空结果）" },
+    "EncryptionTest.java#test6": { "ours": "tests/crypt_test.bsl 能搜索的加密列", "note": "按行改、按条件改以后按新的搜；太短的词报 encrypted_search_too_short（Java 版给空结果）" },
+    "Sm4EncryptionTest.java#sm4Test": { "ours": "tests/crypt_test.bsl 能搜索的加密列", "note": "往返、相等、搜索是一样的意图；算法用 AES-256-GCM + HMAC，不做 SM4" },
   }
 }

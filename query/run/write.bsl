@@ -21,7 +21,7 @@ import ..model.attrs.{Auto, Generated, Default, OnUpdate, InsertOnly, Version, S
 import std.core.io;
 import std.core.json;
 import std.core.collections.{RawList};
-import .crypt.{DataKey, EncCol, find_key, seal, seal_det};
+import .crypt.{DataKey, EncCol, find_key, seal, seal_det, seal_searchable};
 import ..sql.translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
 import .arrays.{array_text};
@@ -222,7 +222,7 @@ fn seal_values(a: mem.Allocator, meta: *const Meta, v: *Values, keys: []const Da
             .null_ => {},
             .text => |t| {
                 const key = find_key(keys, fm.enc_key) ?? return error.key_missing;
-                v.values.items[i] = .{ .text = if (fm.enc_det) seal_det(a, key, enc_ad(a, meta, fm), t) else seal(a, key, enc_ad(a, meta, fm), t) };
+                v.values.items[i] = .{ .text = if (fm.enc_search) seal_searchable(a, key, enc_ad(a, meta, fm), t) else if (fm.enc_det) seal_det(a, key, enc_ad(a, meta, fm), t) else seal(a, key, enc_ad(a, meta, fm), t) };
             },
             else => return error.encrypted_needs_text,
         }

@@ -1064,6 +1064,12 @@ fn place_of(o: $O) TableAt {
     return .{};
 }
 
+// 编译期翻不了的原因（编译错误里就是这句）
+fn plan_failed(e: anyerror) noreturn {
+    if (e == error.encrypted_column_in_sql) #panic("query: an encrypted column can't be used like this: comparing it with == / != needs .deterministic(), contains / starts_with / ends_with need .searchable(), sorting and joining don't work");
+    #panic("query: translating the query failed at compile time");
+}
+
 // 树在编译期翻成 Plan（参数留 Expr.param 占位）：跑的是和运行时同一个 translate，只是分配器是个占位（解释器把分配落在求值的格子上）
 fn base_plan(tree: Tree, metas: []const MetaFn, skips: []const []const []const u8 = &.{}) Select {
     var vars: [3]Var = undefined;
@@ -1072,7 +1078,7 @@ fn base_plan(tree: Tree, metas: []const MetaFn, skips: []const []const []const u
     t.vars = vars[0..metas.len];
     var buf: [1]u8 = undefined;
     var fb = mem.FixedBuffer.init(&buf);
-    return translate_sym(fb.allocator(), &t) catch #panic("query: translating the query failed at compile time");
+    return translate_sym(fb.allocator(), &t) catch |e| plan_failed(e);
 }
 
 // 编译期校验出错时的消息（tree_problem 给的码）；#compile_error 放在调用处的 comptime 块里：写在普通函数里一分析就会触发
