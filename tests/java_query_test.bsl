@@ -775,6 +775,87 @@ fn updates(db: *const $S, a: mem.Allocator) !void {
     try #expect(try db.from(Blog).where(|b| => b.id == "21").set(.{ .status = 9 as i32 }) == 0);
 }
 
+// UpdateTest 的后一半：带着旧值改（whereColumns）、换表名、值里套函数和条件、同一条里写几列。排在 updates 后面跑
+fn updates_matching(db: *const $S, a: mem.Allocator) !void {
+    // updateTest12_1、12_2：主键以外再带上一列，对得上才改
+    const old = try db.find_or_error(Topic, "15");
+    var next = old;
+    next.title = "matched";
+    try #expect(try db.update(Topic).entity(next).matching(&.{ .stars }, old).execute() == 1);
+    var stale = old;
+    stale.stars = -1;
+    try #expect(try db.update(Topic).entity(next).matching(&.{ .stars }, stale).execute() == 0);
+    // updateTest20 … 23、updateTrackParameterTest1：只写变了的，标题还是读出来时那个才改；别人先改过了就改不到
+    const seen = try db.find_or_error(Topic, "17");
+    var mine = seen;
+    mine.title = "mine";
+    const save = (try db.update(Topic).changes(seen, mine)).matching(&.{ .title }, seen).expect_rows(1);
+    try #expect(try save.execute() == 1 and (try db.find_or_error(Topic, "17")).title.! == "mine");
+    if (save.execute()) |_| try #expect(false) else |e| try #expect(e == error.unexpected_rows);
+    // updateTest17、17_1、17_2：旧值是空的，条件是 IS NULL
+    const blank = Topic{ .id = "123xx", .stars = 0, .title = null, .create_time = begin };
+    var named = blank;
+    named.title = "test123";
+    try #expect(try (try db.update(Topic).changes(blank, named)).matching(&.{ .title }, blank).execute() == 0);
+    _ = try db.insert(Topic).value(blank).execute();
+    const all = (try db.update(Topic).changes(blank, named)).matching(&.{ .stars, .title, .create_time }, blank);
+    try #expect(try all.execute() == 1 and (try db.find_or_error(Topic, "123xx")).title.! == "test123");
+    try #expect(try all.execute() == 0); // 标题不再是空的
+    // updateTrackParameterTest2、3：几行各带各的旧值，一行一次
+    for id in ([_][]const u8{ "18", "19" }) {
+        const was = try db.find_or_error(Topic, id);
+        var now = was;
+        now.stars += 1000;
+        try #expect(try (try db.update(Topic).changes(was, now)).matching(&.{ .title }, was).execute() == 1);
+    }
+    if (db.update(Topic).entities(&.{ old, seen }).matching(&.{ .title }, old).execute()) |_| try #expect(false)
+    else |e| try #expect(e == error.matching_needs_one_row);
+    // updateEntityWhere：另外的条件写进 matching；值不一样就不改
+    const blog = try db.find_or_error(Blog, "30");
+    var edited = blog;
+    edited.title = "edited";
+    var wrong = blog;
+    wrong.status += 1;
+    try #expect(try db.update(Blog).entity(edited).matching(&.{ .status }, wrong).execute() == 0
+        and try db.update(Blog).entity(edited).matching(&.{ .status }, blog).execute() == 1);
+    // updateTest30、31：1.0 和 1 是同一个数，不算改了；没有这一行就是 0 行。updateTest16：一行也没给
+    var scored = edited;
+    scored.score = 1.0;
+    var same = scored;
+    same.score = 1;
+    try #expect(try (try db.update(Blog).changes(scored, same)).execute() == 0);
+    same.id = "123123123x";
+    scored.id = same.id;
+    same.content = "111";
+    try #expect(try (try db.update(Blog).changes(scored, same)).execute() == 0
+        and try db.update(Topic).entities(&.{}).execute() == 0);
+    // updateTest18_1、19：在库里的值上加（空的当 0），表名在运行时换
+    const by: i32 = 1;
+    const plus = db.from(Topic)
+        .as_table("no_such_table")
+        .where(|t| => t.id == "2")
+        .select(|t| => .{ .stars = t.stars + by });
+    if (plus.update()) |_| try #expect(false) else |_| {}
+    const two = try db.find_or_error(Topic, "2");
+    try #expect(try db.from(Topic).where(|t| => t.id == "2").select(|t| => .{ .stars = t.stars + by }).update() == 1
+        and (try db.find_or_error(Topic, "2")).stars == two.stars + 1);
+    // updateSet1、updateSetFuncTest1_1、testUpdateIdNull1：一条里几列各是各的表达式；没有这一行就是 0 行
+    const put = try db.from(Topic)
+        .where(|t| => t.id == "16")
+        .select(|t| => .{
+            .stars = t.stars * 2,
+            .title = fmt.alloc_print(a, $"{t.id}{(t.title ?? "x")[0..2]}")
+        })
+        .update();
+    const sixteen = try db.find_or_error(Topic, "16");
+    try #expect(put == 1 and sixteen.stars == 232 and sixteen.title.! == "16标题");
+    try #expect(try db.from(Topic).where_key("nope").select(|t| => .{ .title = t.id.to_lower_ascii(a) }).update() == 0);
+    // mapUpdateTest4：同一行连着改两遍；updateTestBatch2：一批不在的
+    const twice = [_]Topic{ two, two };
+    try #expect(try db.update(Topic).entities(&twice).only(&.{ .stars }).execute() == 2
+        and (try db.find_or_error(Topic, "2")).stars == two.stars);
+}
+
 // 请求对象（Java 的 BlogQueryRequest）：没填的不限。条件写在一处，哪里要都能用
 const BlogForm = struct {
     title: ?[]const u8 = null,
@@ -1032,6 +1113,7 @@ fn run_all(D: type) !void {
     try ten_tables(&db);
     try query_test3(&db, a);
     try updates(&db, a);
+    try updates_matching(&db, a);
 }
 
 test "Java QueryTest：按主键和范围、每一列都读得对、原生 SQL；连接、连派生表、连接后分组、分页、EXISTS；聚合没有行时是 null" for d in dbs {

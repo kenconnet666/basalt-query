@@ -17,7 +17,9 @@ delete 先问 delete_as（内置的 softDelete 也在这里：改成 UPDATE）�
 import std.core.mem;
 import std.core.fmt;
 import std.core.collections.{List};
-import ..model.attrs.{Auto, Generated, Default, OnUpdate, InsertOnly, Version, SoftDelete, Pk, Column, Store};
+import ..model.attrs.{
+    Auto, Generated, Default, OnUpdate, InsertOnly, Version, SoftDelete, Encrypted, Pk, Column, Store
+};
 import std.core.io;
 import std.core.json;
 import std.core.collections.{RawList};
@@ -30,7 +32,7 @@ import ..sql.dialect.{Dialect};
 import ..model.meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
 import ..sql.plan.{
     read_col, write_value, Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on,
-    keys_cond
+    keys_cond, is_null
 };
 import ..sql.render.{Rendered, select, insert, update, delete, quote_ident};
 import ..sql.tables.{table_sql, table_at, TableAt};
@@ -203,6 +205,7 @@ pub const WriteCtx = struct {
     ic: ?*const Active = null,
     keys: []const DataKey = &.{},
     seen: ?*List(Values) = null, // 给了就记下写了什么（拦截器处理完、加密之前的明文；WriteEvent.values）
+    also: ?Expr = null, // 按行写时除了主键（和版本）再带的条件（still_same）
     ignore_version: bool = false, // 不管 @Version（按主键改的不带版本条件，都不动版本列；对照 easy-query 的 ignoreVersion）
     max_packet: usize = 0, // 一条插入语句大约最多几个字节（0 照方言的）
     version_to: ?Value = null, // 按条件改的 with_version(v)：版本列写成它（下一个版本）
@@ -777,7 +780,7 @@ pub fn update_fields_stmt(
     return update(a, d, .{
         .table = .{ .name = meta.table, .of = meta },
         .sets = try assigns_of(a, meta, &v),
-        .where = try row_where(E, a, row),
+        .where = try row_where(E, a, row, w),
         .ic = (try row_ctx(E, a, w, row)).ic
     });
 }
@@ -809,9 +812,9 @@ pub fn fields_by_null(E: type, a: mem.Allocator, row: E, nulls: bool) []const []
                 or #attr(f, Version) != null
                 or #attr(f, OnUpdate) != null)
             continue;
-        var is_null = false;
-        if (#type_kind(f.type) == .optional) is_null = #field(row, f.name) == null;
-        if (is_null == nulls and !pk.contains(f.name)) out.push(f.name);
+        var empty = false;
+        if (#type_kind(f.type) == .optional) empty = #field(row, f.name) == null;
+        if (empty == nulls and !pk.contains(f.name)) out.push(f.name);
     }
     return out.to_owned_slice();
 }
@@ -951,15 +954,11 @@ fn pk_where(E: type, a: mem.Allocator, row: E) !Expr {
 
 // 主键条件，有 @Version 的实体再加一个“版本还是读出来时那个”：update / delete 没更新到行（返回 0）就是别人先改过了；
 // 再 AND 上拦截器的占位（tenant 这类：别的租户的同主键行碰不到）
-fn row_where(E: type, a: mem.Allocator, row: E) !Expr {
-    return row_where_v(E, a, row, true);
-}
-
-// with_version：false 时不带版本条件（ignore_version）
-fn row_where_v(E: type, a: mem.Allocator, row: E, with_version: bool) !Expr {
+// ctx.ignore_version 时不带版本条件；ctx.also 是使用方另外带的（matching）
+fn row_where(E: type, a: mem.Allocator, row: E, ctx: WriteCtx) !Expr {
     var w = try pk_where(E, a, row);
     const meta = MetaOf(E).get();
-    if (meta.version >= 0 and with_version) {
+    if (meta.version >= 0 and !ctx.ignore_version) {
         const vcol = meta.fields[meta.version as usize].column;
         for f in #fields(E) {
             if (#attr(f, Version) != null)
@@ -971,7 +970,24 @@ fn row_where_v(E: type, a: mem.Allocator, row: E, with_version: bool) !Expr {
                 );
         }
     }
+    if (ctx.also) |x| w = bin(a, .and_, w, x);
     return bin(a, .and_, w, hook_of(a, meta, ""));
+}
+
+/// 这几列还是 old 里的值（null 是 IS NULL）：按行写时除了主键另带的条件
+pub fn still_same(E: type, a: mem.Allocator, comptime fields: []const []const u8, old: E) Expr {
+    const meta = MetaOf(E).get();
+    var out: ?Expr = null;
+    for f in #fields(E) {
+        if (comptime (!fields.contains(f.name))) continue;
+        if (comptime (#attr(f, Encrypted) != null))
+            #compile_error("matching: '" ++ f.name ++ "' is encrypted; its stored text can't be compared");
+        const col = col_ref((meta.field(f.name) ?? continue).column);
+        const v = field_value(E, f.name, a, #field(old, f.name));
+        const one = if (v is .null_) is_null(a, col) else bin(a, .eq, col, .{ .value = v });
+        out = if (out) |w| bin(a, .and_, w, one) else one;
+    }
+    return out.!;
 }
 
 /// UPDATE：除主键、`@Auto`、`@InsertOnly` 的字段都写成这一行的值；`@OnUpdate(.{ .by = f })` 的字段写 f() 的值，`@Version` 的字段写旧值 + 1；
@@ -982,7 +998,7 @@ pub fn update_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
     return update(a, d, .{
         .table = .{ .name = meta.table, .of = meta },
         .sets = try assigns_of(a, meta, &v),
-        .where = try row_where_v(E, a, row, !w.ignore_version),
+        .where = try row_where(E, a, row, w),
         .ic = (try row_ctx(E, a, w, row)).ic
     });
 }
@@ -1124,7 +1140,7 @@ pub fn delete_plan(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
         return .{
             .r = try delete(a, d, .{
                 .table = .{ .name = meta.table, .of = meta },
-                .where = try row_where(E, a, row),
+                .where = try row_where(E, a, row, w),
                 .ic = (try row_ctx(E, a, w, row)).ic
             }),
             .soft = false
@@ -1134,7 +1150,7 @@ pub fn delete_plan(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
         .r = try update(a, d, .{
             .table = .{ .name = meta.table, .of = meta },
             .sets = try assigns_of(a, meta, &v),
-            .where = try row_where(E, a, row),
+            .where = try row_where(E, a, row, w),
             .ic = (try row_ctx(E, a, w, row)).ic
         }),
         .soft = true
@@ -1147,7 +1163,7 @@ pub fn row_select(E: type, a: mem.Allocator, row: E, w: WriteCtx = .{}) !Select 
     return .{
         .items = entity_items(a, meta),
         .from = .{ .name = meta.table, .of = meta },
-        .where = try row_where(E, a, row),
+        .where = try row_where(E, a, row, w),
         .ic = w.ic
     };
 }
@@ -1220,7 +1236,7 @@ pub fn unlink_stmt(
     return update(a, d, .{
         .table = .{ .name = meta.table, .of = meta },
         .sets = sets,
-        .where = try row_where(E, a, row),
+        .where = try row_where(E, a, row, w),
         .ic = (try row_ctx(E, a, w, row)).ic
     });
 }
@@ -1241,7 +1257,7 @@ pub fn hard_delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteC
     const meta = MetaOf(E).get();
     return delete(a, d, .{
         .table = .{ .name = meta.table, .of = meta },
-        .where = try row_where(E, a, row),
+        .where = try row_where(E, a, row, w),
         .ic = (try row_ctx(E, a, w, row)).ic
     });
 }

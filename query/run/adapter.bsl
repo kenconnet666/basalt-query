@@ -25,13 +25,14 @@ import .table_request.{TableRequest, TableOptions, TablePage, columns_of, plan_t
 import ..funcs.text.{StrMethods};
 import .write.{
     split_where, next_version, insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt,
-    update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field,
+    still_same, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved,
+    pk_field,
     unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan,
     hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt,
     changed_fields
 };
 import .nested.{fetch_nested};
-import ..sql.plan.{read_col, SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
+import ..sql.plan.{Expr, read_col, SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
 import ..sql.translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
 import .source.{Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, GroupSrcs, LeftQuery, SubPlan, appended};
@@ -466,7 +467,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     if (#type_kind(#TypeOf(#field(p, ppk))) == .int) is_new = #field(p, ppk) == 0;
                     if (is_new) {
                         p = try self.insert_entity(P, p, .{});
-                    } else if (try self.update_row(P, p, .{}, false) == 0) {
+                    } else if (try self.update_row(P, p, .{}, null, false) == 0) {
                         _ = try self.insert_rows(P, &.{p}, .{});
                     }
                     return .{ .parent = p, .children = try self.sync_children(P, p, rel, children, opts) };
@@ -545,7 +546,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         if (hit) |i| {
                             used[i] = true;
                             #field(x, cpk) = #field(existing[i], cpk); // 按业务键对上的：用库里那行的主键改
-                            _ = try self.update_row(Child, x, .{}, false);
+                            _ = try self.update_row(Child, x, .{}, null, false);
                             out.push(x);
                         } else {
                             if (#type_kind(#TypeOf(#field(x, cpk))) == .int and #field(x, cpk) != 0 and key != cpk)
@@ -644,9 +645,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 // 按主键改一行；ignore_version：不带版本条件、版本列不动（对照 easy-query 的 ignoreVersion：管理员强改、数据修复）
-                fn update_row(self: *const Session, E: type, row: E, t: Toggle, ignore_version: bool) !u64 {
+                fn update_row(
+                    self: *const Session, E: type, row: E, t: Toggle, also: ?Expr, ignore_version: bool
+                ) !u64 {
                     const a = self.a;
                     var w = try self.wctx(a, t);
+                    w.also = also;
                     w.ignore_version = ignore_version;
                     const before = try self.before_of(a, E, row, w);
                     const n = (try self.exec(w, try update_stmt(E, a, d, row, w))).affected;
@@ -661,18 +665,22 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 // 按主键只改这几个字段（update_only_stmt）
                 fn update_fields(
-                    self: *const Session, E: type, row: E, comptime fields: []const []const u8, t: Toggle
+                    self: *const Session, E: type, row: E, comptime fields: []const []const u8, t: Toggle, also: ?Expr
                 ) !u64 {
                     const a = self.a;
-                    const w = try self.wctx(a, t);
+                    var w = try self.wctx(a, t);
+                    w.also = also;
                     const n = (try self.exec(w, try update_only_stmt(E, a, d, row, fields, w))).affected;
                     try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
                     return n;
                 }
 
-                fn update_picked(self: *const Session, E: type, row: E, names: []const []const u8, t: Toggle) !u64 {
+                fn update_picked(
+                    self: *const Session, E: type, row: E, names: []const []const u8, t: Toggle, also: ?Expr
+                ) !u64 {
                     const a = self.a;
-                    const w = try self.wctx(a, t);
+                    var w = try self.wctx(a, t);
+                    w.also = also;
                     const n = (try self.exec(w, try update_fields_stmt(E, a, d, row, names, w))).affected;
                     try self.event(w, .{ .kind = .update, .table = MetaOf(E).get().table, .affected = n });
                     return n;
@@ -1524,6 +1532,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         expect: ?u64 = null,
                         picked: ?[]const []const u8 = null, // changes 算出来的、变了的字段（运行时的）
                         nulls: ?bool = null, // not_null / only_null：只写不空的（false）、只写空的（true）
+                        also: ?Expr = null, // matching 带的条件
 
                         /// 只改 before 到 after 之间变了的字段（对照 easy-query 的 changes(before, after)）：没变的不发语句（改了 0 行）；
                         /// 有 @Version 的按 before 的版本定位、写下一个版本（before 旧了改不到，配 expect_rows(1) 报错）；主键变了报 primary_key_changed
@@ -1565,7 +1574,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                                 .rows = self.rows,
                                 .ignore_ver = self.ignore_ver,
                                 .toggle = self.toggle,
-                                .expect = self.expect
+                                .expect = self.expect,
+                                .also = self.also
                             };
                         }
 
@@ -1588,6 +1598,17 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             }
                             var x = self;
                             x.nulls = true;
+                            return x;
+                        }
+
+                        /// 除了主键，这几列在库里也还是 old 里的值才改（对照 Java 的 whereColumns）：没有 @Version 的表也能防止盖掉别人的改动，
+                        /// 配 expect_rows(1) 改不到就报错。一次一行
+                        ///     (try db.update(Post).changes(before, after)).matching(&.{ .title }, before).expect_rows(1).execute()
+                        pub fn matching(
+                            self: Update(E, fields), comptime names: []const Field(E), old: E
+                        ) Update(E, fields) {
+                            var x = self;
+                            x.also = still_same(E, self.s.a, comptime tag_names(names), old);
                             return x;
                         }
 
@@ -1624,22 +1645,30 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 改，返回改了几行（@Version 的实体版本对不上的行不算）
                         pub fn execute(self: Update(E, fields)) !u64 {
+                            if (self.also != null and self.rows.len > 1) return error.matching_needs_one_row;
                             var n: u64 = 0;
                             if (self.picked) |names| { // changes：只改变了的；没变的不发语句
                                 if (names.len != 0) {
-                                    for r in self.rows { n += try self.s.update_picked(E, r, names, self.toggle); }
+                                    for r in self.rows {
+                                        n += try self.s.update_picked(E, r, names, self.toggle, self.also);
+                                    }
                                 }
                             } else if (self.nulls) |want| {
                                 for r in self.rows {
                                     const names = fields_by_null(E, self.s.a, r, want);
-                                    if (names.len != 0) n += try self.s.update_picked(E, r, names, self.toggle);
+                                    if (names.len != 0)
+                                        n += try self.s.update_picked(E, r, names, self.toggle, self.also);
                                 }
                             } else if (comptime fields.len != 0) {
-                                for r in self.rows { n += try self.s.update_fields(E, r, fields, self.toggle); }
+                                for r in self.rows {
+                                    n += try self.s.update_fields(E, r, fields, self.toggle, self.also);
+                                }
                             } else if (self.rows.len > 1 and !self.ignore_ver) {
                                 n = try self.s.update_rows(E, self.rows, self.toggle);
                             } else {
-                                for r in self.rows { n += try self.s.update_row(E, r, self.toggle, self.ignore_ver); }
+                                for r in self.rows {
+                                    n += try self.s.update_row(E, r, self.toggle, self.also, self.ignore_ver);
+                                }
                             }
                             return expected(self.expect, n);
                         }

@@ -8,8 +8,8 @@
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
 | 可移植 | 110 | 520 | 0 | 102 | 0 | 732 |
-| 需要转化 | 186 | 1173 | 0 | 133 | 0 | 1492 |
-| 不合适 | 0 | 0 | 0 | 0 | 180 | 180 |
+| 需要转化 | 217 | 1129 | 0 | 133 | 0 | 1479 |
+| 不合适 | 0 | 0 | 0 | 0 | 193 | 193 |
 
 ## 缺的写法（按卡住的用例数）
 
@@ -48,13 +48,13 @@
 | 原生 SQL（`sql.native`） | 56 | 7 | 49 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
 | 行锁（`lock`） | 28 | 0 | 28 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
 | 插入（`write.insert`） | 51 | 0 | 51 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
-| 更新（`write.update`） | 59 | 9 | 42 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
+| 更新（`write.update`） | 59 | 18 | 29 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
 | 删除（`write.delete`） | 25 | 0 | 16 | 0 | delete(E).entity、from(…).delete()、hard；exec_test 写入、schema_test 护栏 |
 | 更新 / 删除里用导航（`write.join`） | 10 | 0 | 10 | 0 | 条件里的导航放进主键 IN 的子查询；schema_test 按条件改、删的条件经过导航 |
-| 写哪些列、批量执行（`write.strategy`） | 26 | 4 | 22 | 0 | only(…) / update_only / changes 写明改哪些列；null 的列插入时让库里的默认值生效 |
+| 写哪些列、批量执行（`write.strategy`） | 26 | 6 | 16 | 0 | only(…) / update_only / changes 写明改哪些列；null 的列插入时让库里的默认值生效 |
 | upsert（`write.upsert`） | 13 | 1 | 12 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
 | 聚合根保存（savable）（`save.aggregate`） | 40 | 0 | 40 | 0 | db.save(E, parent, .rel, children, .{}) / db.remove；三个库的 save。没有追踪上下文：按库里的现状比 |
-| 追踪与差异更新（`tracking`） | 62 | 4 | 58 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
+| 追踪与差异更新（`tracking`） | 62 | 23 | 39 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
 | 逻辑删除（`logicDelete`） | 10 | 0 | 10 | 0 | soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧 |
 | 乐观锁版本（`version`） | 13 | 0 | 13 | 0 | version()、按条件改时条件里带版本、ignore_version；exec_test @Version、schema_test 按条件改带版本 |
 | 拦截器（`interceptor`） | 3 | 0 | 3 | 0 | query.Interceptor、use_interceptor / no_interceptor；exec_test 拦截器两条、schema_test 租户 |
@@ -62,8 +62,8 @@
 | 值转换、枚举（`column.converter`） | 4 | 0 | 4 | 0 | 类型里写 DbType / to_db / from_db，枚举列存成员名；exec_test 类型钩子、枚举列 |
 | 建表与迁移（code-first）（`codeFirst`） | 17 | 0 | 17 | 0 | create_tables / plan_sync / sync_tables / drop_tables；schema_test 建表、外键、code-first 同步 |
 | 取 SQL 和参数、内部对象（`sql.context`） | 83 | 0 | 0 | 0 | 测的是 Java 版的内部对象（表达式上下文、服务容器、反射、代理类），不是 ORM 的行为 |
-| 换表名（asTable）（`table.rename`） | 27 | 3 | 24 | 0 | db.with_table(E, .{ .name = … })（会话上全换：查询、导航、写入、建表）、from(E).as_table(…)（一处引用）；tables_test 换表名、换 schema。o -> o + 后缀 自己拼好传进来 |
-| 换 schema（asSchema）（`table.schema`） | 25 | 0 | 25 | 0 | db.in_schema(…)（全部）、db.with_table(E, .{ .schema = … })、from(E).in_schema(…)；tables_test 换表名、换 schema |
+| 换表名（asTable）（`table.rename`） | 27 | 3 | 19 | 0 | db.with_table(E, .{ .name = … })（会话上全换：查询、导航、写入、建表）、from(E).as_table(…)（一处引用）；tables_test 换表名、换 schema。o -> o + 后缀 自己拼好传进来 |
+| 换 schema（asSchema）（`table.schema`） | 25 | 1 | 24 | 0 | db.in_schema(…)（全部）、db.with_table(E, .{ .schema = … })、from(E).in_schema(…)；tables_test 换表名、换 schema |
 | 跨库链接（asTableLink）（`table.link`） | 13 | 0 | 13 | 0 | db.table_link(…)、from(E).table_link(…)；tables_test 换表名的 SQL |
 | search 扩展（`search`） | 45 | 0 | 45 | 0 | parse_search_request；schema_test search 的参数约定 |
 | 分库分表（`sharding`） | 48 | 0 | 0 | 0 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |
@@ -2169,24 +2169,24 @@
 | UpdateTest.java#updateTest11 | 需要转化 | 待核对 |  | `` UPDATE `t_topic_type` SET `stars` = ? WHERE `topic_type` = ? `` |
 | UpdateTest.java#updateTest11_1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic_type` SET `stars` = ? WHERE `topic_type` = ? `` |
 | UpdateTest.java#updateTest12 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；whereColumns 写成条件 |  |
-| UpdateTest.java#updateTest12_1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? AND `stars` = … `` |
-| UpdateTest.java#updateTest12_2 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? AND `stars` = … `` |
-| UpdateTest.java#updateTest18_1 | 需要转化 | 待核对 |  | `` UPDATE `xxxxx` SET `stars` = ifnull(`stars`,0)+? WHERE `id` = ? `` |
-| UpdateTest.java#updateTest19 | 需要转化 | 待核对 |  | `` UPDATE `xxxxx` SET `stars` = ifnull(`stars`,0)+?,`title` = ?,`create_time` = ? W… `` |
-| UpdateTest.java#updateTest19_1 | 需要转化 | 待核对 |  | `` UPDATE `xxxxx` SET `stars` = ifnull(`stars`,0)+?,`title` = ?,`create_time` = ? W… `` |
-| UpdateTest.java#updateTest25 | 需要转化 | 待核对 |  | `` UPDATE `xxxxx` SET `username` = ?,`phone` = to_base64(AES_ENCRYPT(?,?)),`id_card… `` |
-| UpdateTest.java#updateTest25_1 | 需要转化 | 待核对 |  | `` UPDATE `xxxxx` SET `username` = ?,`phone` = to_base64(AES_ENCRYPT(?,?)),`id_card… `` |
-| UpdateTest.java#updateTest27 | 需要转化 | 待核对 |  | `` UPDATE `x123` SET `phone` = to_base64(AES_ENCRYPT(?,?)) WHERE `id` = ? `` |
-| UpdateTest.java#updateTest27_1 | 需要转化 | 待核对 |  | `` UPDATE `x123` SET `phone` = to_base64(AES_ENCRYPT(?,?)) WHERE `id` = ? `` |
+| UpdateTest.java#updateTest12_1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；whereColumns：matching(&.{ .列 }, 旧值) | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? AND `stars` = … `` |
+| UpdateTest.java#updateTest12_2 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；whereColumns：matching(&.{ .列 }, 旧值) | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? AND `stars` = … `` |
+| UpdateTest.java#updateTest18_1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；在原来的值上加写成表达式更新，不用拼模板 | `` UPDATE `xxxxx` SET `stars` = ifnull(`stars`,0)+? WHERE `id` = ? `` |
+| UpdateTest.java#updateTest19 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；在原来的值上加写成表达式更新，不用拼模板 | `` UPDATE `xxxxx` SET `stars` = ifnull(`stars`,0)+?,`title` = ?,`create_time` = ? W… `` |
+| UpdateTest.java#updateTest19_1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；在原来的值上加写成表达式更新，不用拼模板 | `` UPDATE `xxxxx` SET `stars` = ifnull(`stars`,0)+?,`title` = ?,`create_time` = ? W… `` |
+| UpdateTest.java#updateTest25 | 不合适 | 不移植 | 加密放在程序里做（AES-256-GCM，column.encryption），不拼库里的 AES_ENCRYPT | `` UPDATE `xxxxx` SET `username` = ?,`phone` = to_base64(AES_ENCRYPT(?,?)),`id_card… `` |
+| UpdateTest.java#updateTest25_1 | 不合适 | 不移植 | 加密放在程序里做（AES-256-GCM，column.encryption），不拼库里的 AES_ENCRYPT | `` UPDATE `xxxxx` SET `username` = ?,`phone` = to_base64(AES_ENCRYPT(?,?)),`id_card… `` |
+| UpdateTest.java#updateTest27 | 不合适 | 不移植 | 加密放在程序里做（AES-256-GCM，column.encryption），不拼库里的 AES_ENCRYPT | `` UPDATE `x123` SET `phone` = to_base64(AES_ENCRYPT(?,?)) WHERE `id` = ? `` |
+| UpdateTest.java#updateTest27_1 | 不合适 | 不移植 | 加密放在程序里做（AES-256-GCM，column.encryption），不拼库里的 AES_ENCRYPT | `` UPDATE `x123` SET `phone` = to_base64(AES_ENCRYPT(?,?)) WHERE `id` = ? `` |
 | UpdateTest.java#updateTest29 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ?,`create_time` = ? WHERE `id` = ? `` |
 | UpdateTest.java#updateTest29_1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ?,`create_time` = ? WHERE `id` = ? `` |
-| UpdateTest.java#updateSet1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ?,`stars` = CAST(`title` AS SIGNED),`title` = ?,`… `` |
+| UpdateTest.java#updateSet1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；同一列写两遍是编译错误（Java 最后一个算数） | `` UPDATE `t_topic` SET `stars` = ?,`stars` = CAST(`title` AS SIGNED),`title` = ?,`… `` |
 | UpdateTest.java#updateSetFuncTest1 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；切片、fmt.alloc_print 拼接 | `` UPDATE `a123123` SET `title` = CONCAT(SUBSTR(`title`,2,10),`id`) WHERE `id` = ? `` |
-| UpdateTest.java#updateSetFuncTest1_1 | 需要转化 | 待核对 |  | `` UPDATE `a123123` SET `title` = CONCAT(`id`,SUBSTR(`title`,2,10)) WHERE `id` = ? `` |
+| UpdateTest.java#updateSetFuncTest1_1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；同一列写两遍是编译错误（Java 最后一个算数） | `` UPDATE `a123123` SET `title` = CONCAT(`id`,SUBSTR(`title`,2,10)) WHERE `id` = ? `` |
 | UpdateTest.java#updateSetFuncTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest | `` UPDATE `a123123` SET `title` = CONCAT(SUBSTR(`title`,2,10),?) WHERE `id` = ? `` |
 | UpdateTest.java#updateSetFuncTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；to_upper_ascii | `` UPDATE `a123123` SET `title` = CONCAT(SUBSTR(`title`,2,10),LOWER(`id`)) WHERE `i… `` |
-| UpdateTest.java#testUpdateIdNull1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = CONCAT(SUBSTR(`title`,2,10),LOWER(`id`)) WHERE `i… `` |
-| UpdateTest.java#updateEntityWhere | 需要转化 | 待核对 |  | `` UPDATE `t_blog` SET `create_time` = ?,`update_time` = ?,`create_by` = ?,`update_… `` |
+| UpdateTest.java#testUpdateIdNull1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；同一列写两遍是编译错误（Java 最后一个算数） | `` UPDATE `t_topic` SET `title` = CONCAT(SUBSTR(`title`,2,10),LOWER(`id`)) WHERE `i… `` |
+| UpdateTest.java#updateEntityWhere | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；另外的条件写进 matching，或者写成条件更新 | `` UPDATE `t_blog` SET `create_time` = ?,`update_time` = ?,`create_by` = ?,`update_… `` |
 | UpdateTest1.java#updateNoSet | 需要转化 | 待核对 |  |  |
 | UpdateTest1.java#updateTestUpdate | 需要转化 | 待核对 |  |  |
 | UpdateTest1.java#updateTestUpdate1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ?,`title` = ?,`create_time` = ? WHERE `id` = ? `` |
@@ -2262,15 +2262,15 @@
 | InsertTest1.java#tesInsertMapKey2 | 需要转化 | 待核对 |  | `` INSERT INTO \ `` |
 | UpdateTest.java#updateTest8 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；set / only_null | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
 | UpdateTest.java#updateTest9 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；not_null | `` UPDATE `t_topic` SET `stars` = ?,`create_time` = ? WHERE `id` = ? `` |
-| UpdateTest.java#mapUpdateTest2 | 需要转化 | 待核对 |  | `` UPDATE `aaa` SET `name` = ? WHERE `id` = ? `` |
-| UpdateTest.java#mapUpdateTest3 | 需要转化 | 待核对 |  | `` UPDATE `aaa` SET `name` = ?,`name1` = ? WHERE `id` = ? `` |
-| UpdateTest.java#mapUpdateTest4 | 需要转化 | 待核对 |  |  |
-| UpdateTest.java#mapUpdateTest5 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ? WHERE `id` = ? `` |
+| UpdateTest.java#mapUpdateTest2 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的，写错列名是编译错误；真要动态的写原生 SQL | `` UPDATE `aaa` SET `name` = ? WHERE `id` = ? `` |
+| UpdateTest.java#mapUpdateTest3 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的，写错列名是编译错误；真要动态的写原生 SQL | `` UPDATE `aaa` SET `name` = ?,`name1` = ? WHERE `id` = ? `` |
+| UpdateTest.java#mapUpdateTest4 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching |  |
+| UpdateTest.java#mapUpdateTest5 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的，写错列名是编译错误；真要动态的写原生 SQL | `` UPDATE `t_topic` SET `stars` = ? WHERE `id` = ? `` |
 | UpdateTest.java#updateTestBatch | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest |  |
 | UpdateTest.java#updateTestBatch1 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest |  |
-| UpdateTest.java#updateTestBatch2 | 需要转化 | 待核对 |  |  |
+| UpdateTest.java#updateTestBatch2 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching |  |
 | UpdateTest.java#testColumnConfigure1 | 需要转化 | 待核对 |  | `` INSERT INTO `xxxxx` (`id`,`stars`,`title`,`create_time`) VALUES (?,ifnull(`stars… `` |
-| UpdateTest.java#mapUpdateTest511 | 需要转化 | 待核对 |  |  |
+| UpdateTest.java#mapUpdateTest511 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的，写错列名是编译错误；真要动态的写原生 SQL |  |
 | mysql8/MySQL8Test3.java#batchTest | 需要转化 | 待核对 |  |  |
 
 ### upsert（`write.upsert`）
@@ -2380,25 +2380,25 @@
 | UpdateTest.java#updateTest5 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；没有追踪：changes(before, after) 写明两份 | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
 | UpdateTest.java#updateTest6 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；同上 | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
 | UpdateTest.java#updateTest7 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；同上 | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
-| UpdateTest.java#updateTest17 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? AND `title` IS NULL `` |
-| UpdateTest.java#updateTest17_1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? AND `title` IS NULL `` |
-| UpdateTest.java#updateTest17_2 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? AND `stars` IS NULL AND `create_… `` |
-| UpdateTest.java#updateTest20 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? AND `title` = ? `` |
-| UpdateTest.java#updateTest21 | 需要转化 | 待核对 |  | `` UPDATE `x1234` SET `title` = ? WHERE `id` = ? AND `title` = ? `` |
-| UpdateTest.java#updateTest21_1 | 需要转化 | 待核对 |  | `` UPDATE `x1234` SET `title` = ? WHERE `id` = ? AND `title` = ? `` |
-| UpdateTest.java#updateTest22 | 需要转化 | 待核对 |  | `` UPDATE `x123` SET `title` = ? WHERE `id` = ? `` |
-| UpdateTest.java#updateTest22_1 | 需要转化 | 待核对 |  | `` UPDATE `x123` SET `title` = ? WHERE `id` = ? `` |
-| UpdateTest.java#updateTest23 | 需要转化 | 待核对 |  | `` UPDATE `x123` SET `title` = ? WHERE `title` = ? `` |
-| UpdateTest.java#updateTest23_1 | 需要转化 | 待核对 |  | `` UPDATE `x123` SET `title` = ? WHERE `title` = ? `` |
-| UpdateTest.java#updateTest24 | 需要转化 | 待核对 |  | `` UPDATE `x123` SET `stars` = ?,`create_time` = ? WHERE `title` = ? `` |
-| UpdateTest.java#updateTest24_1 | 需要转化 | 待核对 |  | `` UPDATE `x123` SET `stars` = ?,`create_time` = ? WHERE `title` = ? `` |
-| UpdateTest.java#updateTest28 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
-| UpdateTest.java#updateTest28_1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
-| UpdateTest.java#updateTest30 | 需要转化 | 待核对 |  | `` UPDATE `x1234` SET `content` = ? WHERE `deleted` = ? AND `id` = ? `` |
-| UpdateTest.java#updateTest31 | 需要转化 | 待核对 |  | `` UPDATE `x1234` SET `content` = ? WHERE `deleted` = ? AND `id` = ? `` |
-| UpdateTest.java#updateTrackParameterTest1 | 需要转化 | 待核对 |  | `` UPDATE `aaaxxx` SET `title` = ? WHERE `id` = ? AND `title` = ? `` |
-| UpdateTest.java#updateTrackParameterTest2 | 需要转化 | 待核对 |  | `` UPDATE `aaaxxx` SET `title` = ? WHERE `id` = ? AND `title` = ? `` |
-| UpdateTest.java#updateTrackParameterTest3 | 需要转化 | 待核对 |  | `` UPDATE `aaaxxx` SET `stars` = ?,`create_time` = ? WHERE `id` = ? AND `title` = ? `` |
+| UpdateTest.java#updateTest17 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；whereColumns：matching(&.{ .列 }, 旧值) | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? AND `title` IS NULL `` |
+| UpdateTest.java#updateTest17_1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；whereColumns：matching(&.{ .列 }, 旧值) | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? AND `title` IS NULL `` |
+| UpdateTest.java#updateTest17_2 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；whereColumns：matching(&.{ .列 }, 旧值) | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? AND `stars` IS NULL AND `create_… `` |
+| UpdateTest.java#updateTest20 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；whereColumns：matching(&.{ .列 }, 旧值) | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? AND `title` = ? `` |
+| UpdateTest.java#updateTest21 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；whereColumns：matching(&.{ .列 }, 旧值) | `` UPDATE `x1234` SET `title` = ? WHERE `id` = ? AND `title` = ? `` |
+| UpdateTest.java#updateTest21_1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；whereColumns：matching(&.{ .列 }, 旧值) | `` UPDATE `x1234` SET `title` = ? WHERE `id` = ? AND `title` = ? `` |
+| UpdateTest.java#updateTest22 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；只按主键：changes(before, after) | `` UPDATE `x123` SET `title` = ? WHERE `id` = ? `` |
+| UpdateTest.java#updateTest22_1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；只按主键：changes(before, after) | `` UPDATE `x123` SET `title` = ? WHERE `id` = ? `` |
+| UpdateTest.java#updateTest23 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；按别的列定位写成条件更新 from(T).where(…).set(…)；matching 总带着主键 | `` UPDATE `x123` SET `title` = ? WHERE `title` = ? `` |
+| UpdateTest.java#updateTest23_1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；按别的列定位写成条件更新 from(T).where(…).set(…)；matching 总带着主键 | `` UPDATE `x123` SET `title` = ? WHERE `title` = ? `` |
+| UpdateTest.java#updateTest24 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；按别的列定位写成条件更新 from(T).where(…).set(…)；matching 总带着主键 | `` UPDATE `x123` SET `stars` = ?,`create_time` = ? WHERE `title` = ? `` |
+| UpdateTest.java#updateTest24_1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；按别的列定位写成条件更新 from(T).where(…).set(…)；matching 总带着主键 | `` UPDATE `x123` SET `stars` = ?,`create_time` = ? WHERE `title` = ? `` |
+| UpdateTest.java#updateTest28 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；只按主键：changes(before, after) | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
+| UpdateTest.java#updateTest28_1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；只按主键：changes(before, after) | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
+| UpdateTest.java#updateTest30 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；按数的大小比：1.0 和 1 一样 | `` UPDATE `x1234` SET `content` = ? WHERE `deleted` = ? AND `id` = ? `` |
+| UpdateTest.java#updateTest31 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；按数的大小比：1.0 和 1 一样 | `` UPDATE `x1234` SET `content` = ? WHERE `deleted` = ? AND `id` = ? `` |
+| UpdateTest.java#updateTrackParameterTest1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；whereColumns：matching(&.{ .列 }, 旧值) | `` UPDATE `aaaxxx` SET `title` = ? WHERE `id` = ? AND `title` = ? `` |
+| UpdateTest.java#updateTrackParameterTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；几行各带旧值：一行一次 | `` UPDATE `aaaxxx` SET `title` = ? WHERE `id` = ? AND `title` = ? `` |
+| UpdateTest.java#updateTrackParameterTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；几行各带旧值：一行一次 | `` UPDATE `aaaxxx` SET `stars` = ?,`create_time` = ? WHERE `id` = ? AND `title` = ? `` |
 | UpdateTest1.java#updateTest51 | 需要转化 | 待核对 |  |  |
 | UpdateTest1.java#updateTestUpdate2 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? `` |
 | mysql8/ManyJoinTest.java#testManyJoinGroup1 | 需要转化 | 待核对 |  |  |
@@ -2595,11 +2595,11 @@
 | QueryTest28.java#testQueryMap2 | 可移植 | 待核对 |  | `` SELECT `id` FROM `t_topic` WHERE `id` = ? `` |
 | QueryTest4.java#queryFirstSingle | 可移植 | 待核对 |  | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
 | QueryTest5.java#joinTestx1 | 可移植 | 已核对 | tests/java_query_test.bsl ten_tables：十张表自连接 | `` SELECT t.`title`,t.`content`,t.`url`,t.`star`,t.`publish_time`,t.`score`,t.`stat… `` |
-| UpdateTest.java#updateTest26 | 需要转化 | 待核对 |  | `` SELECT `id`,`username`,AES_DECRYPT(from_base64(`phone`),?) AS `phone`,`id_card`,… `` |
-| UpdateTest.java#updateTest26_1 | 需要转化 | 待核对 |  | `` SELECT `id`,`username`,AES_DECRYPT(from_base64(`phone`),?) AS `phone`,`id_card`,… `` |
-| UpdateTest.java#mapUpdateTest1 | 需要转化 | 待核对 |  | `` UPDATE `aaa` SET `name` = ? WHERE `id` = ? `` |
-| UpdateTest.java#testColumnConfigure2 | 需要转化 | 待核对 |  | `` UPDATE `xxxxx` SET `stars` = ifnull(`stars`,0)+? WHERE `id` = ? `` |
-| UpdateTest.java#testColumnConfigure3 | 需要转化 | 待核对 |  | `` UPDATE `xxxxx` SET `id` = ?,`stars` = ? WHERE `id` = ? `` |
+| UpdateTest.java#updateTest26 | 不合适 | 不移植 | 加密放在程序里做（AES-256-GCM，column.encryption），不拼库里的 AES_ENCRYPT | `` SELECT `id`,`username`,AES_DECRYPT(from_base64(`phone`),?) AS `phone`,`id_card`,… `` |
+| UpdateTest.java#updateTest26_1 | 不合适 | 不移植 | 加密放在程序里做（AES-256-GCM，column.encryption），不拼库里的 AES_ENCRYPT | `` SELECT `id`,`username`,AES_DECRYPT(from_base64(`phone`),?) AS `phone`,`id_card`,… `` |
+| UpdateTest.java#mapUpdateTest1 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的，写错列名是编译错误；真要动态的写原生 SQL | `` UPDATE `aaa` SET `name` = ? WHERE `id` = ? `` |
+| UpdateTest.java#testColumnConfigure2 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的，写错列名是编译错误；真要动态的写原生 SQL | `` UPDATE `xxxxx` SET `stars` = ifnull(`stars`,0)+? WHERE `id` = ? `` |
+| UpdateTest.java#testColumnConfigure3 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的，写错列名是编译错误；真要动态的写原生 SQL | `` UPDATE `xxxxx` SET `id` = ?,`stars` = ? WHERE `id` = ? `` |
 | fork/live/TableNameMappingLiveTest.java#includeAndImplicitSubqueryReadArchiveTables | 可移植 | 待核对 |  |  |
 | fork/mapping/TableNameMappingSqlTest.java#mainTableJoinAndSubqueriesFollowTheMapping | 可移植 | 待核对 |  | `` SELECT t.`id` AS `value1`,(SELECT COUNT(*) FROM `t_fork_post_archive` t3 WHERE t… `` |
 | fork/mapping/TableNameMappingSqlTest.java#onlyMappedEntitiesChange | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`age`,t.`company_id`,t.`attrs`,t.`created_at` FROM `t_f… `` |
@@ -2627,7 +2627,7 @@
 | InsertTest.java#insertTest8_1 | 需要转化 | 待核对 |  | `` INSERT IGNORE INTO `xxx`.`t_topic_autoaaa` (`stars`,`create_time`) VALUES (?,?) `` |
 | InsertTest.java#insertTest9 | 需要转化 | 待核对 |  |  |
 | InsertTest.java#insertEmpty | 需要转化 | 待核对 |  |  |
-| UpdateTest.java#updateTest16 | 需要转化 | 待核对 |  |  |
+| UpdateTest.java#updateTest16 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；没给行就是 0 行；开关拦截器、换表名见别的用例 |  |
 | UpdateTest1.java#testUpdate1 | 需要转化 | 待核对 |  | `` UPDATE `_abc`.`t_topic_abc` SET `title` = ? WHERE `id` = ? `` |
 | UpdateTest1.java#testUpdate1_1 | 需要转化 | 待核对 |  | `` UPDATE `_abc`.`t_topic_abc` SET `title` = ? WHERE `id` = ? `` |
 | UpdateTest1.java#testUpdate1_2 | 需要转化 | 待核对 |  | `` UPDATE `_abc`.`t_topic_abc` SET `title` = CAST(`stars` AS CHAR) WHERE `id` = ? `` |

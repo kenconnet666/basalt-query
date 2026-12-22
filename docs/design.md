@@ -372,6 +372,9 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     const row = try db.insert(User).value(ada).return_entity();              // 读回整行（库里的默认值、@Default）
     _ = try db.insert(User).values(&.{ada}).on_conflict(.{}).execute();     // upsert：主键已经有就改成这一行的值
     _ = try db.update(User).entity(ada).execute();                           // 按主键；.only(&.{ .name })、.ignore_version()、.entities(&rows)（批量）
+    _ = try (try db.update(User).changes(before, after)).execute();          // 只写变了的列；一列没变就不发语句
+    //   …….matching(&.{ .name }, before).expect_rows(1)：这几列在库里还是 before 里的值才改（对照 Java 的 whereColumns），
+    //   没有 @Version 的表也能防止盖掉别人的改动；加密的列不行（编译错误），一次一行
     _ = try db.delete(User).entity(ada).execute();                           // @SoftDelete 的是标记删除；.hard() 真删
     //   每个构建器：.no_interceptor("tenant") / .use_interceptor(…) / .expect_rows(n)（行数不对报 unexpected_rows）
 
