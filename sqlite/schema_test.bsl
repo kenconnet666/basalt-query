@@ -811,6 +811,10 @@ test "groupJoin（对照 easy-query）：同一个关系上的几个聚合共用
     const db = session(App, a, &conn);
     try seed(&db);
     _ = try db.insert(User).values(&.{.{ .id = 0, .name = "cid", .company_id = null }}).execute();
+    // 先筛再聚合（不和别的聚合合成一个连接）：条件进子查询的 WHERE
+    const picked = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .all = u.posts.count(), .out = u.posts.where(|p| => p.published).count(), .top = u.posts.where(|p| => p.published).max(|p| => p.id), .same = u.posts.count(|p| => p.published) }).to_list();
+    for r in picked { try #expect(r.out == r.same and r.out <= r.all and (r.top == null) == (r.out == 0)); }
+    try #expect(try db.from(User).where(|u| => u.posts.where(|p| => p.published).any(|p| => p.id > 0)).count() == try db.from(User).where(|u| => u.posts.any(|p| => p.published)).count());
     const grouped = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .n = u.posts.group_join().count(), .shown = u.posts.group_join().count(|p| => p.published), .total = u.posts.group_join().sum(|p| => p.id), .top = u.posts.group_join().max(|p| => p.title) }).to_list();
     const correlated = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .n = u.posts.count(), .shown = u.posts.count(|p| => p.published), .total = u.posts.sum(|p| => p.id), .top = u.posts.max(|p| => p.title) }).to_list();
     try #expect(grouped.len == 3 and correlated.len == 3);

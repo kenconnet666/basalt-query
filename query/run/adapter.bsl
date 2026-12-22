@@ -28,7 +28,7 @@ import .nested.{fetch_nested};
 import ..sql.plan.{read_col, SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
 import ..sql.translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
-import .source.{Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, SubPlan, appended};
+import .source.{Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, GroupSrc2, LeftQuery, SubPlan, appended};
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
@@ -661,6 +661,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return .{ .s = self.s, .src = self.src.grouped_by(f) };
                         }
 
+                        // join 以后的 group_by
+                        pub fn group_join(self: From(S), o1: $O1, f: Fn(Entity, O1.Entity) $K) Grouped(GroupSrc2(S, O1, K)) {
+                            return .{ .s = self.s, .src = self.src.group_join(o1, f) };
+                        }
+
                         pub fn param(self: From(S), v: $T) Value {
                             return self.src.param(v);
                         }
@@ -760,12 +765,21 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.q.rel(name);
                         }
 
+                        /// left join 进来时（编译器包一下）：当派生表连
+                        pub fn left(self: Bound(Q)) LeftQuery(Bound(Q)) {
+                            return .{ .q = self };
+                        }
+
                         pub fn grouped_by(self: Bound(Q), f: Fn(Entity) $K) Grouped(GroupSrc(Q.Schema, Q.Row, K)) {
-                            return .{ .s = self.s, .src = self.q.grouped_by(f) };
+                            var src = self.q.grouped_by(f);
+                            src.sub = self.as_sub();
+                            return .{ .s = self.s, .src };
                         }
 
                         pub fn run_query(self: Bound(Q), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R, subs: []const SubPlan = &.{}, frees: []const TableAt = &.{}) Bound(Query(Q.Schema, R, Q.Row)) {
-                            return .{ .s = self.s, .q = self.q.run_query(tree, params, f, subs, frees) };
+                            var q = self.q.run_query(tree, params, f, subs, frees);
+                            q.sub = self.as_sub(); // 内层带着 UNION、自己的源也是查询的，在这里当场计划好
+                            return .{ .s = self.s, .q };
                         }
 
                         // ---- 运行时的修饰（转给查询值；子句由编译器拼好了，这些接在后面）
@@ -926,7 +940,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// x in 子查询：子查询的计划（编译器在外层查询里取它）
                         pub fn as_sub(self: Bound(Q)) SubPlan {
-                            return self.q.as_sub();
+                            return SubPlan.of(self.s.a, &self.q);
                         }
 
                         /// 按条件写（delete / update / set / update_json）改到的行数要正好是 n，不是报 unexpected_rows（同 expectRows）

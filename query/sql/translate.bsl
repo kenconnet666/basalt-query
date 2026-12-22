@@ -54,6 +54,7 @@ pub const Node = struct {
     f: f64 = 0,
     s: []const u8 = "",
     s2: []const u8 = "", // join_text 的分隔符
+    w: u32 = 0, // any / count / 聚合前面的 where：条件的节点号 + 1（u.posts.where(…).sum(…)）
     g: u8 = 0, // 1：关系上的聚合写了 group_join()（同一个关系上的几个聚合共用一个分组的 LEFT JOIN）
     op: BinOp = .eq,
     func: Func = .lower,
@@ -361,6 +362,10 @@ const Tr = struct {
         var rd = Related{ .owner = node.a, .rel = node.s, .var_ = node.n as u32, .kind = if (node.kind == .rel_agg) .agg else if (count) .count else .exists, .func = node.func, .sep = node.s2, .grouped = node.g == 1 };
         if (node.b != 0) {
             if (node.kind == .rel_agg) rd.value = node.b else rd.conds = mem.dupe(self.a, u32, &.{node.b - 1});
+        }
+        if (node.w != 0) { // 前面的 where（不和别的聚合合成一个分组的连接）
+            rd.conds = if (rd.conds.len != 0) mem.dupe(self.a, u32, &.{ node.w - 1, rd.conds[0] }) else mem.dupe(self.a, u32, &.{node.w - 1});
+            rd.grouped = false;
         }
         return self.related(rd);
     }

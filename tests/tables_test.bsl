@@ -210,6 +210,14 @@ fn free_case(D: type) !void {
     try #expect(rows[0].n == 2 and rows[0].top.! == 9 and rows[1].n == 0 and rows[1].top == null);
     const total = try db.from(FrUser).where(|u| => u.id == 1).select(|u| => .{ .sum = posts.sum(|p| => p.score) }).to_list();
     try #expect(total[0].sum.! == 14);
+    // 先筛再聚合：条件进子查询的 WHERE（不用声明关系）；几个 where 接着写、count / any 也行
+    const filtered = try db.from(FrUser).order_by(|u| => u.id).select(|u| => .{
+        .sum = posts.where(|p| => p.author == u.name).sum(|p| => p.score),
+        .high = posts.where(|p| => p.author == u.name).where(|p| => p.score > min).count(),
+    }).to_list();
+    try #expect(filtered[0].sum.! == 14 and filtered[0].high == 1 and filtered[1].sum == null and filtered[1].high == 0);
+    try #expect(try db.from(FrUser).where(|u| => posts.where(|p| => p.author == u.name).any(|q| => q.score > min)).count() == 1);
+    try #expect(try db.from(FrUser).where(|u| => (posts.where(|p| => p.author == u.name).max(|p| => p.score) ?? 0) > 5).count() == 1);
     // 换过名的源放进子查询也算；按条件删、改同样
     const archived = db.from(FrPost).as_table("fr_posts_old");
     const from_old = try db.from(FrUser).where(|u| => archived.any(|p| => p.author == u.name)).select(|u| => u.name).to_list();

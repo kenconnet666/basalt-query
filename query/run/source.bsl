@@ -377,7 +377,7 @@ pub fn Query(G: type, R: type, E: type) type {
                 const subs = mem.alloc(a, Select, self.nsubqs);
                 for i in [0..self.nsubqs) {
                     const u = self.subqs[i];
-                    if (u.agg != .none or u.has_unions) return error.unsupported_subquery;
+                    if (u.agg != .none) return error.unsupported_subquery;
                     subs[i] = try u.plan(a);
                 }
                 sel.subs = subs;
@@ -674,11 +674,17 @@ pub fn GroupView2(A: type, B: type, K: type) type {
 }
 
 /// group_join 返回的源：S0、S1 是两个数据源的类型
-fn GroupSrc2(S0: type, S1: type, K: type) type {
+pub fn GroupSrc2(S0: type, S1: type, K: type) type {
     return struct {
         at: [3]TableAt,
         pub const Entity = GroupView2(S0.Entity, S1.Entity, K);
+        pub const Schema = S0.Schema;
+        pub const Base = S0.Base;
         pub const Methods = StrMethods;
+
+        pub fn meta() *const Meta {
+            return S0.meta();
+        }
 
         pub fn param(self: GroupSrc2(S0, S1, K), v: $T) Value {
             _ = self;
@@ -786,10 +792,28 @@ pub const SubPlan = struct {
     has_unions: bool = false, // 它自己还接了 UNION
     nested_source: bool = false, // 它自己的源、join、IN 里也有查询：这里带不上那一层，要先 cte(a, 名字)
     cte: ?*const CteDef = null, // 起了名字的查询：表写成名字，定义进 WITH
+    ready: ?*const Select = null, // 会话上的查询（手里有分配器）带着 UNION、套着别的查询时：当场计划好的整条
+    broken: ?anyerror = null, // 那时计划不出来：用到时报
+
+    /// 会话上的查询 q 当别的查询的一部分：上面那几样（UNION、自己的源也是查询）没有名字也带得上
+    pub fn of(a: mem.Allocator, q: *const $Q) SubPlan {
+        var s = q.as_sub();
+        if (!s.has_unions and !s.nested_source) return s;
+        if (q.plan(a)) |sel| {
+            const p = mem.create(a, Select);
+            p.* = sel;
+            s.ready = p;
+        } else |e| {
+            s.broken = e;
+        }
+        return s;
+    }
 
     // 这条查询自己的计划（不带聚合、UNION）
     fn plan(self: *const SubPlan, a: mem.Allocator) !Select {
-        if (self.nested_source) return error.nested_derived_needs_cte; // 查询的查询再查：先 q.cte(a, "名字")
+        if (self.broken) |e| return e;
+        if (self.ready) |s| return s.*;
+        if (self.nested_source or self.has_unions) return error.nested_derived_needs_cte; // 不在会话上的查询值：先 q.cte(a, "名字")
         var sel = try self.late.settle(a, self.base, self.params, self.toggle, self.meta);
         sel.limit = self.limit;
         sel.offset = self.offset;
@@ -799,7 +823,6 @@ pub const SubPlan = struct {
     fn derived(self: SubPlan, a: mem.Allocator, alias: []const u8) !TableRef {
         if (self.cte) |c| return .{ .name = c.name, .alias, .cte = c };
         if (self.agg != .none) return error.aggregate_as_source; // 聚合只剩一行一列，当数据源没有意义
-        if (self.has_unions) return error.nested_derived_needs_cte;
         var inner = try self.plan(a);
         if (inner.items.len != self.names.len) return error.derived_columns_mismatch;
         const items = mem.alloc(a, SelectItem, inner.items.len);
