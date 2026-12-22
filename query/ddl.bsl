@@ -8,7 +8,9 @@
 
 值对象（@Embed）的字段展开成各列。库里的默认值（`col.….db_default("CURRENT_TIMESTAMP")`）是 DEFAULT (…)；
 注释（列的 `.comment("…")`、表的 `query.table(…).comment("…")`）：MySQL 写在列上和表后，PostgreSQL 另外几条 COMMENT ON，SQLite 没有。
-还没做：同步（比对库里的表再改）、外键。
+外键：`db.create_tables(.{ .foreign_keys = true })` 按 Schema 列的先后建全部的表，多对一（我这边的 from → 对方的键）和
+一对多（对方的 to → 我这边的键）的关系写成 FOREIGN KEY … REFERENCES；被引用的表要列在前面（编译错误提示），`db.drop_tables()` 倒着删。
+还没做：同步（比对库里的表再改）。
 *//
 
 import std.core.mem;
@@ -17,13 +19,18 @@ import std.core.time.{Date, DateTime};
 import std.core.bytes.{Uuid};
 import std.core.collections.{List};
 import sql.{is_decimal};
-import .meta.{MetaOf, Meta, EmbedOf, is_embed, FieldType};
+import .meta.{MetaOf, MetaIn, Meta, EmbedOf, is_embed, FieldType, RelationsOf, rel_of, RelTarget};
 import .dialect.{Dialect, ColType};
 import .render.{Rendered, quote_ident};
 import .model.attrs.{Table, Pk, Auto, Column, Encrypted, Embed, Generated, Index, DbDefault, Comment};
 
 /// CREATE TABLE（按实体的字段，次序同字段）
 pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
+    return create_table_with(E, a, d, &.{});
+}
+
+/// 同 create_table_stmt，表的定义后面再接几条约束（外键）
+pub fn create_table_with(E: type, a: mem.Allocator, d: Dialect, extra: []const []const u8) Rendered {
     const meta = MetaOf(E).get();
     var out = List(u8).init(a);
     out.append_slice("CREATE TABLE ");
@@ -81,6 +88,10 @@ pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect) Rendered {
         }
         out.push(')');
     }
+    for x in extra {
+        out.append_slice(", ");
+        out.append_slice(x);
+    }
     out.push(')');
     if (#attr(E, Table)) |t| {
         if (t.comment.len != 0 and d.comments == .on_column) {
@@ -120,8 +131,106 @@ fn comment_stmts(E: type, out: *List(Rendered), a: mem.Allocator, d: Dialect) vo
 
 /// 建表和它的索引（构建链的 query.table(…).indexes(…)，或者实体上的 `pub const indexes`）：一条 CREATE TABLE、每个索引一条 CREATE INDEX
 pub fn create_table_stmts(E: type, a: mem.Allocator, d: Dialect) ![]const Rendered {
+    return create_table_stmts_with(E, a, d, &.{});
+}
+
+/// Schema G 里的全部表按列的先后建（foreign_keys 时带外键）：被引用的表要列在前面
+pub fn create_tables_stmts(G: type, a: mem.Allocator, d: Dialect, foreign_keys: bool) ![]const Rendered {
     var out = List(Rendered).init(a);
-    out.push(create_table_stmt(E, a, d));
+    for e in #fields(#TypeOf(G.list)) {
+        const E = #field(G.list, e.name);
+        if (#TypeOf(E) != type) #compile_error("create_tables: a merged schema (query.Merge) isn't supported; create the tables of each part");
+        out.append_slice(try create_table_stmts_with(E, a, d, if (foreign_keys) try foreign_keys_of(G, E, a, d) else &.{}));
+    }
+    return out.to_owned_slice();
+}
+
+/// Schema G 里的全部表倒着删（先删引用别人的）
+pub fn drop_tables_stmts(G: type, a: mem.Allocator, d: Dialect) []const Rendered {
+    const n = #fields(#TypeOf(G.list)).len;
+    const out = mem.alloc(a, Rendered, n);
+    for e, i in #fields(#TypeOf(G.list)), [0..) {
+        out[n - 1 - i] = drop_table_stmt(#field(G.list, e.name), a, d);
+    }
+    return out;
+}
+
+// 实体 E 的外键：它自己的多对一（from → 目标的 to / 主键），和别的实体的一对多指向它的（它这边的 to → 那个实体的 from / 主键）；同样的列只一条
+fn foreign_keys_of(G: type, E: type, a: mem.Allocator, d: Dialect) ![]const []const u8 {
+    var out = List([]const u8).init(a);
+    var seen = List([]const u8).init(a);
+    defer seen.deinit();
+    const me = MetaOf(E).get();
+    for f in #fields(RelationsOf(G, E)) {
+        comptime check_order(G, RelTarget(G, E, f.name), E, f.name, rel_of(G, E, f.name).kind == .belongs_to and rel_of(G, E, f.name).from.len > 0 and !rel_of(G, E, f.name).on);
+        if (comptime (rel_of(G, E, f.name).kind == .belongs_to and rel_of(G, E, f.name).from.len > 0 and !rel_of(G, E, f.name).on)) {
+            const rm = MetaIn(G, E).get().rel(f.name) ?? return error.unknown_member; // 运行时的关系元数据（from / to 是普通的切片）
+            try push_fk(&out, &seen, a, d, me, rm.from, MetaOf(RelTarget(G, E, f.name)).get(), rm.to);
+        }
+    }
+    for o in #fields(#TypeOf(G.list)) {
+        const O = #field(G.list, o.name);
+        for f in #fields(RelationsOf(G, O)) {
+            comptime check_order(G, O, E, f.name, (rel_of(G, O, f.name).kind == .has_many or rel_of(G, O, f.name).kind == .has_one) and rel_of(G, O, f.name).to.len > 0 and !rel_of(G, O, f.name).on and RelTarget(G, O, f.name) == E);
+            if (comptime ((rel_of(G, O, f.name).kind == .has_many or rel_of(G, O, f.name).kind == .has_one) and rel_of(G, O, f.name).to.len > 0 and !rel_of(G, O, f.name).on and RelTarget(G, O, f.name) == E)) {
+                const rm = MetaIn(G, O).get().rel(f.name) ?? return error.unknown_member;
+                try push_fk(&out, &seen, a, d, me, rm.to, MetaOf(O).get(), rm.from);
+            }
+        }
+    }
+    return out.to_owned_slice();
+}
+
+// FOREIGN KEY (我的列) REFERENCES 对方 (对方的列；没写是主键)
+fn push_fk(out: *List([]const u8), seen: *List([]const u8), a: mem.Allocator, d: Dialect, me: *const Meta, cols: []const []const u8, them: *const Meta, refs: []const []const u8) !void {
+    var key = List(u8).init(a);
+    for c in cols {
+        key.append_slice(c);
+        key.push(',');
+    }
+    const sig = key.to_owned_slice();
+    for s in seen.items {
+        if (s == sig) return;
+    }
+    seen.push(sig);
+    var x = List(u8).init(a);
+    x.append_slice("FOREIGN KEY (");
+    for c, i in cols, [0..) {
+        if (i != 0) x.append_slice(", ");
+        x.append_slice(quote_ident(a, d, (me.field(c) ?? return error.no_such_field).column));
+    }
+    x.append_slice(") REFERENCES ");
+    x.append_slice(quote_ident(a, d, them.table));
+    x.append_slice(" (");
+    const ks = if (refs.len > 0) refs else them.pk;
+    for k, i in ks, [0..) {
+        if (i != 0) x.append_slice(", ");
+        x.append_slice(quote_ident(a, d, (them.field(k) ?? return error.no_such_field).column));
+    }
+    x.push(')');
+    out.push(x.to_owned_slice());
+}
+
+// 被引用的 Ref 要列在 E 前面（自己引用自己可以）；applies 是这个关系真的要建外键（编译期的条件一起传进来，不在分支里调）
+fn check_order(G: type, Ref: type, E: type, comptime rel: []const u8, comptime applies: bool) void {
+    if (comptime (applies and Ref != E and list_index(G, Ref) > list_index(G, E))) #compile_error("create_tables: relation '" ++ rel ++ "' makes " ++ #type_name(E) ++ " reference " ++ #type_name(Ref) ++ "; list " ++ #type_name(Ref) ++ " before " ++ #type_name(E) ++ " in query.Schema");
+}
+
+// T 在 Schema 的列表里排第几（不在是很大的数）
+fn list_index(G: type, T: type) usize {
+    var i: usize = 0;
+    var at: usize = 1 << 30;
+    for e in #fields(#TypeOf(G.list)) {
+        if (#field(G.list, e.name) == T and at == 1 << 30) at = i;
+        i += 1;
+    }
+    return at;
+}
+
+/// 同 create_table_stmts，表的定义后面再接几条约束
+pub fn create_table_stmts_with(E: type, a: mem.Allocator, d: Dialect, extra: []const []const u8) ![]const Rendered {
+    var out = List(Rendered).init(a);
+    out.push(create_table_with(E, a, d, extra));
     comment_stmts(E, &out, a, d);
     const meta = MetaOf(E).get();
     if (#attr(E, Table)) |t| {

@@ -16,7 +16,7 @@ pub import .win;
 pub import .dates;
 pub import .nulls;
 pub import .grouping;
-pub import .ddl.{create_table_stmt, create_table_stmts, create_index_stmt, drop_table_stmt};
+pub import .ddl.{create_table_stmt, create_table_stmts, create_tables_stmts, drop_tables_stmts, create_index_stmt, drop_table_stmt};
 pub import .intercept.{Interceptor, Filter, Values, Toggle, Active, StatementKind, WriteEvent, ExecEvent, Tenant, Touch, soft_delete_name};
 pub import .model.relations.{Kind, Relation, Options, belongs_to, has_one, has_many};
 pub import .plan.{Value, Hook, LockMode, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join, SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col_ref, col_of, int_lit, text_lit, bin, not, is_null, is_not_null, call, in_list, exists, subquery, contains, starts_with, ends_with, escape_like};

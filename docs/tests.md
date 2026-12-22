@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 101 |
+| 待移植 | 99 |
 | 重写 | 32 |
 | 暂缓 | 82 |
 | 不适合 | 20 |
-| 已移植 | 195 |
+| 已移植 | 197 |
 
 ## 按区域
 
@@ -38,14 +38,14 @@
 | 方言：HANA | 暂缓 | 9 | 以后做 HANA 方言时移植 |
 | 方言：MariaDB | 暂缓 | 2 | MariaDB 走 query.mysql 的变体，做到时移植 |
 | 方言：MySQL | 待移植 | 1 | MySQL 的 GROUP BY 序号写法 |
-| 方言：MySQL（SQL 文本） | 已移植 | 2 | 写法不同、效果一样：各家都用 主键 IN (SELECT k FROM (… ORDER BY … LIMIT n) x)（MySQL 不许 IN 子查询里有 LIMIT、不许直接读正在改的表，套一层派生表） |
-| 方言：MySQL（SQL 文本） | 待移植 | 17 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：MySQL（SQL 文本） | 已移植 | 3 | 写法不同、效果一样：各家都用 主键 IN (SELECT k FROM (… ORDER BY … LIMIT n) x)（MySQL 不许 IN 子查询里有 LIMIT、不许直接读正在改的表，套一层派生表） |
+| 方言：MySQL（SQL 文本） | 待移植 | 16 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：MySQL（真库） | 待移植 | 4 | 真 MySQL；连不上就跳过 |
 | 方言：Oracle | 暂缓 | 6 | 以后做 Oracle 方言时移植 |
 | 方言：PG 兼容库 | 暂缓 | 4 | 人大金仓、openGauss 这类走 PG 方言的变体，以后再说 |
 | 方言：PostgreSQL | 待移植 | 4 | PG 专属函数 |
-| 方言：PostgreSQL（SQL 文本） | 已移植 | 2 | 主键 IN 派生表 |
-| 方言：PostgreSQL（SQL 文本） | 待移植 | 8 | SQL 文本的期望值逐条对照（不连库） |
+| 方言：PostgreSQL（SQL 文本） | 已移植 | 3 | 主键 IN 派生表 |
+| 方言：PostgreSQL（SQL 文本） | 待移植 | 7 | SQL 文本的期望值逐条对照（不连库） |
 | 方言：PostgreSQL（真库） | 待移植 | 4 | 真 PostgreSQL；连不上就跳过 |
 | 方言：SQL Server | 暂缓 | 9 | 以后做 SQL Server 方言时移植 |
 | 方言：SQLite（SQL 文本） | 不适合 | 3 | code-first 建表（我们不做，迁移手写 SQL） |
@@ -199,7 +199,7 @@
 | mysql: code-first DDL / renders CREATE TABLE with MySQL types and AUTO_INCREMENT | 已移植 | mysql 的 exec_test.bsl 按实体建表；query/ddl.bsl |  |
 | mysql: code-first DDL / stores uuids as BINARY(16) and binds them as 16 bytes; unsigned columns get UNSIGNED; native enums are ENUM(…) | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: code-first DDL / asks for an explicit dbType when the kind has no database type | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
-| mysql: create statements with comments, indexes and foreign keys / renders every statement in order | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| mysql: create statements with comments, indexes and foreign keys / renders every statement in order | 已移植 | mysql 的 exec_test.bsl 建表的默认值和注释、外键 | 注释写在列上和表后（COMMENT '…' / COMMENT = '…'）、DEFAULT (…)、create_tables 的 FOREIGN KEY；索引另一条 CREATE INDEX |
 | mysql: rendering by server version / upsert：8.0.19 起用行别名，8.0.18（PolarDB）用 VALUES() | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mysql: rendering by server version / 用到更高版本的特性时报出最低版本 | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | mariadb: SQL text / 没有 MEMBER OF：hasMember 渲染时报不支持，JSON_CONTAINS 照常 | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
@@ -285,7 +285,7 @@
 | postgres: code-first DDL / renders array columns as element type plus [] and array conditions with ANY, @> and && | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | postgres: code-first DDL / stores uuids in the UUID type, ignores unsigned and creates native enum types first | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 | postgres: code-first DDL / renders CREATE TABLE with PG types and an identity column | 已移植 | postgres 的 exec_test.bsl 按实体建表；query/ddl.bsl |  |
-| postgres: create statements with comments, indexes and foreign keys / renders every statement in order | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
+| postgres: create statements with comments, indexes and foreign keys / renders every statement in order | 已移植 | postgres 的 exec_test.bsl 建表的默认值和注释、外键 | CREATE TABLE 以后另外的 COMMENT ON TABLE / COLUMN；外键在表定义里 |
 | postgres: create statements with comments, indexes and foreign keys / renames and adds columns in standard syntax | 待移植 |  | SQL 文本的期望值逐条对照（不连库） |
 
 ### `packages/tdengine/test/live.test.ts`（方言：TDengine）

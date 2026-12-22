@@ -1047,3 +1047,30 @@ test "建表：库里的默认值（db_default）、注释（SQLite 没有注释
     const t = (try db.find(DdTicket, 1)).!;
     try #expect(t.state == "draft" and t.code.starts_with("T-"));
 }
+
+const FkCompany = query.Entity(query.table("fk_companies").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
+const FkUser = query.Entity(query.table("fk_users").fields(.{ .id = col.bigint().pk(), .company_id = col.bigint().nullable(), .name = col.text() }));
+const FkPost = query.Entity(query.table("fk_posts").fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() }));
+// 被引用的表列在前面：公司 → 用户 → 帖子
+const FkApp = query.Schema(.{ FkCompany, FkUser, FkPost }, .{
+    .FkUser = .{ .company = query.one(FkCompany, .{ .from = .company_id }), .posts = query.many(FkPost, .{ .to = .user_id }) },
+});
+
+test "外键：create_tables(.{ .foreign_keys = true }) 按 Schema 的先后建表，多对一、一对多写成 FOREIGN KEY；drop_tables 倒着删" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const stmts = try query.create_tables_stmts(FkApp, a, sqlite_dialect, true);
+    try #expect(stmts.len == 3 and !stmts[0].sql.contains("FOREIGN KEY"));
+    try #expect(stmts[1].sql.contains("FOREIGN KEY (\"company_id\") REFERENCES \"fk_companies\" (\"id\")"));
+    try #expect(stmts[2].sql.contains("FOREIGN KEY (\"user_id\") REFERENCES \"fk_users\" (\"id\")"));
+    const db = session(FkApp, a, &conn);
+    try conn.exec("PRAGMA foreign_keys = ON");
+    try db.create_tables(.{ .foreign_keys = true });
+    _ = try db.insert(FkCompany).values(&.{.{ .id = 1, .name = "acme" }}).execute();
+    _ = try db.insert(FkUser).values(&.{.{ .id = 1, .company_id = 1, .name = "ada" }}).execute();
+    if (db.insert(FkPost).values(&.{.{ .id = 1, .user_id = 9, .title = "x" }}).execute()) |_| try #expect(false) else |_| {} // 没有 9 号用户
+    try db.drop_tables();
+}

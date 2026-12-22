@@ -32,7 +32,7 @@ import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_
 import .crypt.{DataKey, ColXform, Decrypting, EncCol};
 import .model.attrs.{Auto};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
-import .ddl.{create_table_stmts, drop_table_stmt};
+import .ddl.{create_table_stmts, drop_table_stmt, create_tables_stmts, drop_tables_stmts};
 
 pub fn Adapter(C: type, comptime d: Dialect) type {
     return struct {
@@ -116,6 +116,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 /// 按实体建表（query/ddl.bsl：列的类型按字段的类型、可空的字段可以是 NULL、@Pk @Auto 是自增主键、索引、值对象）
                 pub fn create_table(self: *const Session, E: type) !void {
                     for st in try create_table_stmts(E, self.a, d) { _ = try run_rendered(self.conn, st); }
+                }
+
+                /// 建 Schema 里的全部表（按列的先后）；foreign_keys 时多对一 / 一对多的关系写成外键（被引用的表要列在前面）
+                pub fn create_tables(self: *const Session, opts: CreateTables) !void {
+                    for st in try create_tables_stmts(Sch, self.a, d, opts.foreign_keys) { _ = try run_rendered(self.conn, st); }
+                }
+
+                /// 删 Schema 里的全部表（倒着删，先删引用别人的）
+                pub fn drop_tables(self: *const Session) !void {
+                    for st in drop_tables_stmts(Sch, self.a, d) { _ = try run_rendered(self.conn, st); }
                 }
 
                 /// 删表（DROP TABLE IF EXISTS）
@@ -1487,3 +1497,6 @@ fn KeyBase(T: type) type {
 fn key_base(v: $T) ?KeyBase(T) {
     return v;
 }
+
+/// db.create_tables 的选项
+pub const CreateTables = struct { foreign_keys: bool = false };

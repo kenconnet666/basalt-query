@@ -1935,6 +1935,30 @@ test "建表：库里的默认值（db_default）、表和列的注释" {
     try #expect((try orm.find(DdNote, 1)).!.state == "draft");
 }
 
+const FkCompany = query.Entity(query.table("fk_companies").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
+const FkUser = query.Entity(query.table("fk_users").fields(.{ .id = col.bigint().pk(), .company_id = col.bigint().nullable(), .name = col.text() }));
+const FkPost = query.Entity(query.table("fk_posts").fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() }));
+// 被引用的表列在前面：公司 → 用户 → 帖子
+const FkApp = query.Schema(.{ FkCompany, FkUser, FkPost }, .{
+    .FkUser = .{ .company = query.one(FkCompany, .{ .from = .company_id }), .posts = query.many(FkPost, .{ .to = .user_id }) },
+});
+
+test "外键：create_tables(.{ .foreign_keys = true })、引用不存在的行报错、drop_tables 倒着删" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = session(FkApp, a, &conn);
+    db.drop_tables() catch {};
+    try db.create_tables(.{ .foreign_keys = true });
+    _ = try db.insert(FkCompany).values(&.{.{ .id = 1, .name = "acme" }}).execute();
+    _ = try db.insert(FkUser).values(&.{.{ .id = 1, .company_id = 1, .name = "ada" }}).execute();
+    if (db.insert(FkPost).values(&.{.{ .id = 1, .user_id = 9, .title = "x" }}).execute()) |_| try #expect(false) else |_| {}
+    _ = try db.insert(FkPost).values(&.{.{ .id = 1, .user_id = 1, .title = "ok" }}).execute();
+    try db.drop_tables(); // 先删帖子再删用户、公司
+}
+
 // 这个文件的实体之间的关系
 pub const App = query.Schema(.{ DdNote, MfNum, TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, GLineM, Kinds, Customer }, .{
     .TpDept = .{ .subs = query.many_on(TpDept, tp_under), .parent = query.one_on(TpDept, tp_parent) },

@@ -282,7 +282,7 @@ fn build_pk(E: type) PkInfo(#fields(E).len) {
 }
 
 // 实体 E 的关系那一组（匿名结构体：一个关系一个字段）：G 的图里有它的那一项，不然实体上的 relations（旧写法），都没有是空的
-fn RelationsOf(G: type, E: type) type {
+pub fn RelationsOf(G: type, E: type) type {
     if (comptime in_graph(G, E)) return #TypeOf(#field(G.graph, #type_name(E)));
     if (!#has_decl(E, "relations")) return struct {};
     return #TypeOf(E.relations);
