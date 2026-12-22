@@ -1072,6 +1072,10 @@ fn case_20(D: type) !void {
     try #expect(tg.len >= 1 and tg[0].id == 1 and tg[0].n == 3 and tg[0].first == "x" and tg[0].third == "z");
     const by_first = try orm.query(prefs.where(|p| => p.settings.tags[2] == "z").select(|p| => p.id)).to_list();
     try #expect(by_first.len == 1 and by_first[0] == 1);
+    // 有没有第 n 个（对应 jsonHas）：写 count() > n，空数组也算得出；空数组直接取下标读不成（元素不可空），报错、不会悄悄给空串
+    const has = try orm.query(prefs.order_by(|p| => p.id).select(|p| => .{ .n = p.settings.tags.count(), .has = p.settings.tags.count() > 2 })).to_list();
+    try #expect(has.len == 2 and has[0].has and has[1].n == 0 and !has[1].has);
+    if (orm.query(prefs.where(|p| => p.id == 2).select(|p| => p.settings.tags[0])).to_list()) |_| try #expect(false) else |_| {}
 }
 
 test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解析成结构体（整行、直接选、按主键改、可空）" for d in dbs {

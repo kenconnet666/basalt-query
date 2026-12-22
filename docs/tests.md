@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 56 |
+| 待移植 | 55 |
 | 重写 | 32 |
 | 暂缓 | 82 |
 | 不适合 | 21 |
-| 已移植 | 239 |
+| 已移植 | 240 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 113 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 114 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 10 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 9 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -407,7 +407,7 @@
 | ${name}: function library (official func/*) / date functions: parts, format, add, diff, now | 已移植 | 三个库的 exec_test.bsl 日期函数 | std.core.time 的方法照写：add_seconds / minutes / hours / days / months / years、seconds_until、days_until、weekday、day_of_year。还没做：按格式成文字（format）、now() |
 | ${name}: function library (official func/*) / greatest / least ignore NULL | 重写 |  | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
 | ${name}: function library (official func/*) / joining: in groups, on navigations and on group joins | 已移植 | 三个库：g.join_text(|p| => p.title, "|")、u.posts.join_text(…) | GROUP_CONCAT / string_agg；分隔符是字符串字面量。还没做：拼的先后（orderBy）、groupJoin 那一种 |
-| ${name}: function library (official func/*) / json functions: element, text, length, has (official func/json) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: function library (official func/*) / json functions: element, text, length, has (official func/json) | 已移植 | tests/exec_test.bsl JSON 列 | 按结构体的字段和下标写：p.settings.tags、.tags[0]、.tags.count()；jsonHas 是 count() > n；空数组取下标报错（TS 给 null） |
 | ${name}: function library (official func/*) / window value functions: firstValue / lastValue / nthValue | 已移植 | 三个库的 exec_test.bsl 窗口函数 | win.first_value / last_value / nth_value(v, n, over) |
 | ${name}: explicit joins / inner joins two tables and selects from both | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 显式 join（内连接） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: explicit joins / left joins and keeps rows without a match | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl left join | 同一批用例在各方言的真库上跑（suite.ts） |
