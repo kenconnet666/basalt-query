@@ -1,6 +1,5 @@
 //*
-小计和总计（对照 easy-query-ts 的 rollup / cube）：SQL 数据源的查询里编译器（selfhost/front/sema/query_sql.bsl）认出这个模块（单元前缀 query.grouping）
-的调用，分组写成 GROUP BY ROLLUP(…) / CUBE(…)。
+小计和总计（对照 easy-query-ts 的 rollup / cube）：SQL 数据源的查询里（@SqlGroup）分组写成 GROUP BY ROLLUP(…) / CUBE(…)。
 
     import query.grouping;
     posts.group_by(|p| => grouping.rollup(.{ .user = p.user_id, .kind = p.kind }))
@@ -10,6 +9,8 @@
 rollup(a, b)：(a, b)、(a)、()；cube(a, b)：(a, b)、(a)、(b)、()。
 PostgreSQL 都有；MySQL 只有 rollup（写成 GROUP BY a, b WITH ROLLUP）；SQLite 都没有：渲染时报不支持。
 *//
+
+import .model.attrs.{SqlGroup};
 
 /// 键的每一列都变成可空的（小计、总计的行上是 null）
 pub fn Nullable(K: type) type {
@@ -21,11 +22,13 @@ pub fn Nullable(K: type) type {
 }
 
 /// GROUP BY ROLLUP(…)：逐级小计再加总计（只在 SQL 数据源的查询里有意义；这里给类型）
+@SqlGroup(.{ .mode = "rollup" })
 pub fn rollup(k: $K) Nullable(K) {
     return all_null(K, k);
 }
 
 /// GROUP BY CUBE(…)：键的每种组合都小计（只在 SQL 数据源的查询里有意义；这里给类型）
+@SqlGroup(.{ .mode = "cube" })
 pub fn cube(k: $K) Nullable(K) {
     return all_null(K, k);
 }

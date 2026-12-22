@@ -82,11 +82,10 @@ pub const NestedTerm = struct {
     limit: u32 = 0, // (from …).take(n)：每个父行最多 n 条，n 的节点号 + 1（0 是不限）
 };
 
-/// 窗口函数（query.win）：value 是值的节点号 + 1（0 是没有），分区、排序按写的先后
+/// 窗口函数（query.win）：模板和参数同 native 节点（参数是节点号 + 1，0 是模板没用到的），分区、排序按写的先后
 pub const WindowTerm = struct {
-    func: WinFunc,
-    value: u32 = 0,
-    nth: i64 = 0, // nth_value 的第几行
+    sql: SqlFn,
+    args: []const u32 = &.{},
     partition: []const u32 = &.{},
     orders: []const OrderTerm = &.{},
     frame: Frame = .{}, // .rows(…) / .range(…)：编译期就知道的边界
@@ -592,7 +591,14 @@ const Tr = struct {
         return j.col;
     }
 
-    // query.win 的窗口函数：分区、排序、值各自翻
+    // @SqlFn 的参数：节点号 + 1，0 是模板没用到的（内存里才要的分配器）
+    fn native_args(self: *Tr, ids: []const u32) ![]const Expr {
+        const args = mem.alloc(self.a, Expr, ids.len);
+        for *x, id in args, ids { x.* = if (id == 0) .{ .lit = .null_ } else try self.expr(id - 1); }
+        return args;
+    }
+
+    // 窗口函数：参数、分区、排序各自翻
     fn window(self: *Tr, k: usize) !Expr {
         if (k >= self.tree.windows.len) return error.unknown_window;
         const term = self.tree.windows[k];
@@ -605,7 +611,7 @@ const Tr = struct {
             ord[i] = .{ .expr = try self.expr(o.node), .desc = o.desc };
         }
         const w = mem.create(self.a, Window);
-        w.* = .{ .func = term.func, .arg = if (term.value != 0) try self.expr(term.value - 1) else null, .nth = term.nth, .partition = part, .order = ord, .frame = term.frame };
+        w.* = .{ .sql = term.sql, .args = try self.native_args(term.args), .partition = part, .order = ord, .frame = term.frame };
         return .{ .window = w };
     }
 
@@ -637,10 +643,8 @@ const Tr = struct {
             .in_sub => blk_in_sub(a, try self.expr(node.a), node.n as u32, node.b == 1),
             .in_many => in_list(a, try self.expr(node.a), mem.dupe(a, Expr, &.{try self.expr(node.b)}), node.n == 1),
             .native => {
-                const args = mem.alloc(a, Expr, node.args.len);
-                for *x, i in args, [0..) { x.* = if (node.args[i] == 0) .{ .lit = .null_ } else try self.expr(node.args[i] - 1); }
                 const c = mem.create(a, Call);
-                c.* = .{ .func = .lower, .args, .native = node.sql };
+                c.* = .{ .func = .lower, .args = try self.native_args(node.args), .native = node.sql };
                 return .{ .call = c };
             },
             .substr => call(a, .substr, if (node.n == 0) &.{ try self.expr(node.a), try self.expr(node.b) } else &.{ try self.expr(node.a), try self.expr(node.b), try self.expr((node.n - 1) as u32) }),
@@ -1129,7 +1133,7 @@ fn per_parent_limit(a: mem.Allocator, n: Expr, items: []const SelectItem, fk: Ex
         outer_items[i] = .{ .expr = col_of("x", name), .enc = it.enc };
     }
     const w = mem.create(a, Window);
-    w.* = .{ .partition = mem.dupe(a, Expr, &.{fk}), .order = order };
+    w.* = .{ .sql = .{ .sql = "ROW_NUMBER()" }, .partition = mem.dupe(a, Expr, &.{fk}), .order = order };
     inner_items[items.len] = .{ .expr = .{ .window = w }, .alias = "rn" };
     const inner = mem.create(a, Select);
     inner.* = .{ .items = inner_items, .from = from, .joins = joins, .where = where };

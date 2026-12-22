@@ -1,6 +1,6 @@
 //*
-日期截断（对照 easy-query-ts 的 dateTrunc）：内存里照常算，SQL 数据源的查询里编译器（selfhost/front/sema/query_sql.bsl）认出这个模块（单元前缀 query.dates）
-的调用，按方言翻（PG 的 date_trunc、SQLite 的 strftime / date、MySQL 的 DATE_FORMAT / MAKEDATE / WEEKDAY）。
+日期截断（对照 easy-query-ts 的 dateTrunc）：内存里照常算，SQL 数据源的查询里按 @SqlCall 翻成计划里的 trunc_* / ts_trunc_*，
+各方言自己写（PG 的 date_trunc、SQLite 的 strftime / date、MySQL 的 DATE_FORMAT / MAKEDATE / WEEKDAY）。
 
     import query.dates;
     users.select(|u| => .{
@@ -12,10 +12,12 @@
 *//
 
 import std.core.time.{Date, DateTime};
+import .model.attrs.{SqlCall};
 
 pub const Unit = enum { year, quarter, month, week, day, hour };
 
 /// 截到 unit 的开头（时分秒清零；hour 只清分秒）
+@SqlCall(.{ .func = "ts_trunc_$2" })
 pub fn trunc(d: DateTime, comptime unit: Unit) DateTime {
     var out = d;
     if (unit != .hour) {
@@ -31,6 +33,7 @@ pub fn trunc(d: DateTime, comptime unit: Unit) DateTime {
 }
 
 /// 截到 unit 的开头（unit 不能是 hour）
+@SqlCall(.{ .func = "trunc_$2" })
 pub fn trunc_date(d: Date, comptime unit: Unit) Date {
     comptime {
         if (unit == .hour) #compile_error("dates.trunc_date: a Date has no hour");

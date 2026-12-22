@@ -148,17 +148,14 @@ pub const JsonEditExpr = struct { base: Expr, op: JsonOp, path: []const []const 
 
 pub const CaseOn = struct { subject: Expr, whens: []const Expr, thens: []const Expr, otherwise: Expr };
 
-/// 窗口函数（query.win）
-pub const WinFunc = enum { row_number, rank, dense_rank, count, sum, avg, min, max, lag, lead, first_value, last_value, nth_value };
-
 /// 框：ROWS / RANGE BETWEEN 两个边界（none 是不写、用数据库默认的）
 pub const FrameKind = enum { none, rows, range };
 pub const BoundKind = enum { unbounded_preceding, preceding, current_row, following, unbounded_following };
 pub const FrameBound = struct { kind: BoundKind = .current_row, n: u32 = 0 };
 pub const Frame = struct { kind: FrameKind = .none, from: FrameBound = .{}, to: FrameBound = .{} };
 
-/// 窗口：函数、值（row_number 这些没有；count 没有是 COUNT(*)）、分区、排序和框
-pub const Window = struct { func: WinFunc = .row_number, arg: ?Expr = null, nth: i64 = 0, partition: []const Expr = &.{}, order: []const Order = &.{}, frame: Frame = .{} }; // nth：nth_value 的第几行（从 1 数）
+/// 窗口函数：函数的模板（@SqlFn）和它的参数、分区、排序、框
+pub const Window = struct { sql: SqlFn, args: []const Expr = &.{}, partition: []const Expr = &.{}, order: []const Order = &.{}, frame: Frame = .{} };
 
 /// 拦截器的占位：这张表（别名）是哪个实体、哪种语句
 pub const Hook = struct {
@@ -172,7 +169,7 @@ pub const Hook = struct {
 /// 两个值的 least / greatest（查询里的 x.min(y) / x.max(y)）和聚合的 min / max 是不同的函数；octet_length 是字节数（同内存里的 s.len）
 /// 日期截断（query.dates）：trunc_* 是 Date → Date，ts_trunc_* 是 DateTime → DateTime
 /// 日期的：year … second 取一部分（Date / DateTime 的同名字段），add_days(d, n)、to_days(d)（1970-01-01 起的天数）同 std.core.time.Date 的方法
-pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, day_of_year, weekday, substr, concat, same, sqrt, floor, ceil, round, exp, ln, log2, log10, sin, cos, tan, asin, acos, atan, power, atan2, trunc_num, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter, ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, count, sum, min, max, avg, count_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal }; // cast_*：查询里的 x as 类型
+pub const Func = enum { lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour, minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, day_of_year, weekday, substr, concat, sqrt, floor, ceil, round, exp, ln, log2, log10, sin, cos, tan, asin, acos, atan, power, atan2, trunc_num, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter, ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, count, sum, min, max, avg, count_distinct, join_text, cast_int, cast_float, cast_text, cast_decimal }; // cast_*：查询里的 x as 类型
 
 pub const Call = struct { func: Func, args: []const Expr, native: ?SqlFn = null }; // native：@SqlFn 的函数，func 不用
 

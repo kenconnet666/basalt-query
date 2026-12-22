@@ -1,0 +1,15 @@
+// query.tests：同一条用例在 SQLite、PostgreSQL、MySQL 上各跑一遍（db.bsl）；方言专有的在各库的包里
+{
+  "name": "query.tests",
+  "version": "0.1.0",
+  "deps": {
+    "query": { "path": "../query" },
+    "query_sqlite": { "path": "../sqlite" },
+    "query_postgres": { "path": "../postgres" },
+    "query_mysql": { "path": "../mysql" },
+    "sql": { "path": "../../basalt-sql-drive/sql" },
+    "sqlite": { "path": "../../basalt-sql-drive/sqlite" },
+    "postgres": { "path": "../../basalt-sql-drive/postgres" },
+    "mysql": { "path": "../../basalt-sql-drive/mysql" },
+  },
+}

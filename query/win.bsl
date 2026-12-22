@@ -1,6 +1,6 @@
 //*
 窗口函数（对照 easy-query-ts 的 win.rowNumber / win.sum / win.lag、linq2db 的 Sql.Ext.RowNumber().Over()…）：只在 SQL 数据源的查询里用，
-编译器（selfhost/front/sema/query_sql.bsl）认出这个模块（单元前缀 query.win）的调用，翻成 `函数(值) OVER (PARTITION BY … ORDER BY …)`。
+每个函数是一段 SQL 模板（@SqlFn），最后一个参数是窗口（Over，@SqlWindow）时编译器翻成 `函数(值) OVER (PARTITION BY … ORDER BY …)`；自己的库也能照样加。
 
     import query.win;
     posts.order_by(|p| => p.id).select(|p| => .{
@@ -14,7 +14,10 @@ partition_by / order_by 可以连着写几个（按写的先后）；框写 `.ro
 `.range(…)`（不写是数据库默认的：有 order_by 时 RANGE 到当前行）。内存里没有“整个结果集”，调到这些函数会停下（只在查询里写）。
 *//
 
+import .model.attrs.{SqlFn, SqlWindow};
+
 /// 窗口：分区和排序（win.over() 开始，接着 partition_by / order_by / order_by_desc）
+@SqlWindow
 pub const Over = struct {
     pub fn partition_by(self: Over, key: $K) Over {
         _ = key;
@@ -64,48 +67,56 @@ fn only_in_queries() noreturn {
 }
 
 /// 窗口里的序号（从 1 起）
+@SqlFn(.{ .sql = "ROW_NUMBER()" })
 pub fn row_number(o: Over) i64 {
     _ = o;
     only_in_queries();
 }
 
 /// 排名（并列的同名次，后面跳号）
+@SqlFn(.{ .sql = "RANK()" })
 pub fn rank(o: Over) i64 {
     _ = o;
     only_in_queries();
 }
 
 /// 排名（并列的同名次，后面不跳号）
+@SqlFn(.{ .sql = "DENSE_RANK()" })
 pub fn dense_rank(o: Over) i64 {
     _ = o;
     only_in_queries();
 }
 
 /// 窗口里的行数（COUNT(*) OVER (…)）
+@SqlFn(.{ .sql = "COUNT(*)" })
 pub fn count(o: Over) i64 {
     _ = o;
     only_in_queries();
 }
 
 /// 窗口里的和（有 order_by 时是累计）
+@SqlFn(.{ .sql = "SUM($1)" })
 pub fn sum(v: $T, o: Over) T {
     _ = v;
     _ = o;
     only_in_queries();
 }
 
+@SqlFn(.{ .sql = "AVG($1)" })
 pub fn avg(v: $T, o: Over) ?f64 {
     _ = v;
     _ = o;
     only_in_queries();
 }
 
+@SqlFn(.{ .sql = "MIN($1)" })
 pub fn min(v: $T, o: Over) T {
     _ = v;
     _ = o;
     only_in_queries();
 }
 
+@SqlFn(.{ .sql = "MAX($1)" })
 pub fn max(v: $T, o: Over) T {
     _ = v;
     _ = o;
@@ -113,6 +124,7 @@ pub fn max(v: $T, o: Over) T {
 }
 
 /// 窗口里前一行的值（第一行是 null）
+@SqlFn(.{ .sql = "LAG($1)" })
 pub fn lag(v: $T, o: Over) ?T {
     _ = v;
     _ = o;
@@ -120,6 +132,7 @@ pub fn lag(v: $T, o: Over) ?T {
 }
 
 /// 窗口的框里第一行的值
+@SqlFn(.{ .sql = "FIRST_VALUE($1)" })
 pub fn first_value(v: $T, o: Over) T {
     _ = v;
     _ = o;
@@ -127,6 +140,7 @@ pub fn first_value(v: $T, o: Over) T {
 }
 
 /// 窗口的框里最后一行的值。默认的框只到当前行（就是当前行自己）：要整个分区的最后一行写 .rows(.unbounded_preceding, .unbounded_following)
+@SqlFn(.{ .sql = "LAST_VALUE($1)" })
 pub fn last_value(v: $T, o: Over) T {
     _ = v;
     _ = o;
@@ -134,6 +148,7 @@ pub fn last_value(v: $T, o: Over) T {
 }
 
 /// 窗口的框里第 n 行的值（n 从 1 数、是字面量；框里没有那么多行时是 null）。默认的框只到当前行：要看整个分区写 .rows(.unbounded_preceding, .unbounded_following)
+@SqlFn(.{ .sql = "NTH_VALUE($1, $2)" })
 pub fn nth_value(v: $T, n: i64, o: Over) ?T {
     _ = v;
     _ = n;
@@ -142,8 +157,31 @@ pub fn nth_value(v: $T, n: i64, o: Over) ?T {
 }
 
 /// 窗口里后一行的值（最后一行是 null）
+@SqlFn(.{ .sql = "LEAD($1)" })
 pub fn lead(v: $T, o: Over) ?T {
     _ = v;
+    _ = o;
+    only_in_queries();
+}
+
+/// 把窗口分成 n 组（尽量一样大），给第几组（从 1 起）
+@SqlFn(.{ .sql = "NTILE($1)" })
+pub fn ntile(n: i64, o: Over) i64 {
+    _ = n;
+    _ = o;
+    only_in_queries();
+}
+
+/// 相对排名：(排名 - 1) / (行数 - 1)，只有一行时是 0
+@SqlFn(.{ .sql = "PERCENT_RANK()" })
+pub fn percent_rank(o: Over) f64 {
+    _ = o;
+    only_in_queries();
+}
+
+/// 累积分布：排在当前行前面和并列的行占几成（0 到 1）
+@SqlFn(.{ .sql = "CUME_DIST()" })
+pub fn cume_dist(o: Over) f64 {
     _ = o;
     only_in_queries();
 }

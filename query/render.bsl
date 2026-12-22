@@ -69,6 +69,14 @@ const Printer = struct {
         if (self.failed == null) self.failed = what;
     }
 
+    // @SqlFn 的模板：这个方言自己的，没有就用通用的
+    fn native(self: *Printer, f: SqlFn, args: []const Expr) void {
+        const own = if (self.d.name == "sqlite") f.sqlite else if (self.d.name == "postgres") f.postgres else if (self.d.name == "mysql") f.mysql else "";
+        const tpl = if (own.len != 0) own else f.sql;
+        if (tpl.len == 0) return self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no SQL for this function (@SqlFn)"));
+        self.template(tpl, args);
+    }
+
     // 模板：$1 / $2 换成参数
     fn template(self: *Printer, tpl: []const u8, args: []const Expr) void {
         var i: usize = 0;
@@ -231,11 +239,8 @@ const Printer = struct {
                     return;
                 }
                 if (c.native) |n| { // @SqlFn 的函数；外面加括号：模板里可以是算式
-                    const own = if (self.d.name == "sqlite") n.sqlite else if (self.d.name == "postgres") n.postgres else if (self.d.name == "mysql") n.mysql else "";
-                    const tpl = if (own.len != 0) own else n.sql;
-                    if (tpl.len == 0) return self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no SQL for this function (@SqlFn)"));
                     self.put("(");
-                    self.template(tpl, c.args);
+                    self.native(n, c.args);
                     self.put(")");
                     return;
                 }
@@ -346,24 +351,8 @@ const Printer = struct {
                 }
             },
             .window => |w| {
-                self.put(switch (w.func) {
-                    .row_number => "ROW_NUMBER(",
-                    .rank => "RANK(",
-                    .dense_rank => "DENSE_RANK(",
-                    .count => "COUNT(",
-                    .sum => "SUM(",
-                    .avg => "AVG(",
-                    .min => "MIN(",
-                    .max => "MAX(",
-                    .lag => "LAG(",
-                    .lead => "LEAD(",
-                    .first_value => "FIRST_VALUE(",
-                    .last_value => "LAST_VALUE(",
-                    .nth_value => "NTH_VALUE(",
-                });
-                if (w.arg) |x| self.expr(x) else if (w.func == .count) self.put("*");
-                if (w.func == .nth_value) self.put(fmt.alloc_print(self.a, $", {w.nth}"));
-                self.put(") OVER (");
+                self.native(w.sql, w.args);
+                self.put(" OVER (");
                 for p, i in w.partition, [0..) {
                     self.put(if (i == 0) "PARTITION BY " else ", ");
                     self.expr(p);

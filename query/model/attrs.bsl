@@ -83,5 +83,22 @@ pub const SqlFn = struct {
     sql: []const u8 = "", // 上面没写的方言都用它
 };
 
+/// 写在类型上：它是窗口（win.Over）。带 @SqlFn 的函数最后一个参数是这个类型时，翻成 `模板 OVER (…)`；
+/// 窗口从一个没有参数的函数开始（win.over()），接着的方法叫 partition_by / order_by / order_by_desc / rows / range（编译器按这几个名字翻）
+///
+///     @query.SqlFn(.{ .sql = "NTILE($1)" })
+///     pub fn ntile(n: i64, o: win.Over) i64 { #panic("only in a query"); }
+pub const SqlWindow = struct {};
+
+/// 写在函数上：查询里调它时翻成计划里的函数 func（plan.Func 的成员名），每个方言自己知道怎么写。
+/// 名字里的 $1 … $9 换成那个参数（枚举字面量）的名字；别的参数（至多两个）是它的实参
+///
+///     @SqlCall(.{ .func = "ts_trunc_$2" })
+///     pub fn trunc(d: DateTime, comptime unit: Unit) DateTime
+pub const SqlCall = struct { func: []const u8 };
+
+/// 写在函数上：group_by 的键外面套它时按 mode（plan.GroupMode 的成员名）分组
+pub const SqlGroup = struct { mode: []const u8 };
+
 /// 更新时没给值就调这个函数
 pub const OnUpdate = struct { by: *const fn () i64 };
