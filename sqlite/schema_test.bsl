@@ -34,7 +34,7 @@ pub const UserRole = query.Entity(query.table("sc_user_roles").fields(.{
     .role_id = col.bigint().pk(),
 }));
 
-pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept, KStaff, KBadge, MNum }, .{
+pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept, KStaff, KBadge, MNum, TnCustomer, TnOrder }, .{
     .Company = .{
         .users = query.many(User, .{ .to = .company_id }),
         .posts = query.path(Post, query.via(.users, .posts)), // 直达：公司的人写的帖子
@@ -819,4 +819,27 @@ test "groupJoin（对照 easy-query）：同一个关系上的几个聚合共用
     const want: []const u8 = "a1"; // 外面的变量在分组的语句里是参数（取外层的参数表）
     const hit = try db.from(User).where(|u| => u.name != want).order_by(|u| => u.id).select(|u| => .{ .n = u.posts.group_join().count(|p| => p.title == want or p.title == "b1") }).to_list();
     try #expect(hit.len == 3 and hit[0].n == 1 and hit[1].n == 1 and hit[2].n == 0);
+}
+
+pub const TnCustomer = query.Entity(query.table("sc_tn_customers").fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .name = col.text() }));
+pub const TnOrder = query.Entity(query.table("sc_tn_orders").fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .customer_id = col.bigint() }));
+
+test "租户（对照 tenant()）：连进来的表的租户条件在它的 ON 里；right join 时前面的表的条件挪进 ON、右表自己的在 WHERE" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    var tenant = query.Tenant{ .field = "tenant_id", .value = .{ .int = 7 } };
+    const ics = [_]query.Interceptor{&tenant as query.Interceptor};
+    const db = session(App, a, &conn, .{ .interceptors = ics[0..] });
+    try db.create_table(TnCustomer);
+    try db.create_table(TnOrder);
+    const left = (try db.from(TnCustomer).left_join(db.from(TnOrder), |c, o| => c.id == o.customer_id).select(|c, o| => .{ .name = c.name, .order = o.id }).to_sql()).sql;
+    try #expect(left.contains("LEFT JOIN \"sc_tn_orders\" t1 ON") and left.contains("t1.\"tenant_id\" = ") and left.contains("WHERE t0.\"tenant_id\" = "));
+    const right = (try db.from(TnOrder).right_join(db.from(TnCustomer), |o, c| => o.customer_id == c.id).select(|o, c| => .{ .order = o.id, .name = c.name }).to_sql()).sql;
+    try #expect(right.contains("AND t0.\"tenant_id\" = ") and right.contains("WHERE t1.\"tenant_id\" = ")); // 前面的表的条件进 ON、右表（保留的那一边）的在 WHERE
+    try conn.exec("insert into sc_tn_customers(id, tenant_id, name) values (1, 7, 'mine'), (2, 8, 'theirs'); insert into sc_tn_orders(id, tenant_id, customer_id) values (1, 8, 1)"); // 写入时租户拦截器会改成当前租户：别的租户的行直接写
+    const rows = try db.from(TnOrder).right_join(db.from(TnCustomer), |o, c| => o.customer_id == c.id).select(|o, c| => .{ .order = o.id, .name = c.name }).to_list();
+    try #expect(rows.len == 1 and rows[0].name == "mine" and rows[0].order == null); // 别的租户的订单不连上，自己的客户照样在
 }

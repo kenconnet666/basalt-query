@@ -178,5 +178,7 @@
   "packages/test/test/group-join.test.ts::导航的 where 进分组的语句；where、orderBy 里也能用": {"status": "ported", "ours": "sqlite/schema_test.bsl groupJoin", "note": "where / order_by 里也能用；聚合自己的条件进 CASE（同一个关系只一个分组），外面的变量是参数（分组的语句取外层的参数表）"},
   "packages/test/src/suite.ts::groupJoin: aggregates over a grouped LEFT JOIN match the correlated subqueries": {"status": "ported", "ours": "pg / mysql 的 exec_test groupJoin", "note": ""},
   "packages/test/test/path.test.ts::定义时核对导航名、终点与种类": {"status": "ported", "ours": "query/meta.bsl 的直达关系检查（编译错误）", "note": "每一段要是前一段实体上的导航（X has no navigation …）、走到的实体要是声明的目标（ends at …, not …）；没有 pathOne，种类那一条不适用"},
-  "packages/test/test/one-of-many.test.ts::定义时就报出写错的导航": {"status": "ported", "ours": "编译期", "note": "one_of_many 不引用别的导航：.to / .order_by 是字段的枚举，写错是编译错误"}
+  "packages/test/test/one-of-many.test.ts::定义时就报出写错的导航": {"status": "ported", "ours": "编译期", "note": "one_of_many 不引用别的导航：.to / .order_by 是字段的枚举，写错是编译错误"},
+  "packages/test/test/sqlite.tenant.test.ts::puts the tenant condition of an explicitly joined table into its ON clause": {"status": "ported", "ours": "sqlite/schema_test.bsl 租户", "note": "连进来的表的拦截器条件进它的 ON，根表的在 WHERE"},
+  "packages/test/test/sqlite.tenant.test.ts::moves the tenant conditions of earlier tables into the ON of a right join": {"status": "ported", "ours": "sqlite/schema_test.bsl 租户", "note": "根表的条件挪进第一个 right join 的 ON；和 easy-query 不同：右表（保留的那一边）自己的条件放 WHERE（放 ON 滤不掉别的租户的右表行，测试里有反例）"}
 }

@@ -843,9 +843,14 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     // 变量的别名是 t0、t1 …；变量里第 1 个起是显式 join 的表（它们的 on 另行处理，这一步只有 from + 导航）
     const root = tree.vars[0].meta();
     // 显式 join 先连：后面的条件、排序、导航都可能用到它们的列；别名是 t{变量号}
+    // 连进来的表上拦截器的条件进它的 ON（left join 不因此丢主表的行）；right join 的右表是保留的那一边，它的条件进 WHERE
+    var kept: ?Expr = null;
     for jt in tree.joins {
         const m = tree.vars[jt.var_ as usize].meta();
-        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = and_live(a, try t.expr(jt.on), hook_skipping(a, m, alias_name(a, jt.var_ as usize), tree.vars[jt.var_ as usize].skip)).! });
+        const hook = hook_skipping(a, m, alias_name(a, jt.var_ as usize), tree.vars[jt.var_ as usize].skip);
+        const on = try t.expr(jt.on);
+        if (jt.kind == .right) kept = and_live(a, kept, hook);
+        t.joins.push(.{ .kind = jt.kind, .table = .{ .name = m.table, .alias = alias_name(a, jt.var_ as usize) }, .on = if (jt.kind == .right) on else and_live(a, on, hook).! });
     }
     var items = List(SelectItem).init(a);
     if (tree.select.len == 0) {
@@ -872,7 +877,19 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
         const e = try t.expr(n);
         where = if (where) |w| bin(a, .and_, w, e) else e;
     }
-    where = and_live(a, where, hook_skipping(a, root, "t0", tree.vars[0].skip)); // 根表上拦截器的条件（@SoftDelete 的“没删”：with_deleted 关掉它）
+    // 根表上拦截器的条件（@SoftDelete 的“没删”、tenant：with_deleted / no_interceptor 关掉它）：一般在 WHERE；
+    // 有 right join 时放进第一个 right join 的 ON（留在 WHERE 会把只有右表的行滤掉，对照 easy-query 的 tenant；
+    // easy-query 把右表自己的条件也放进 ON，右表是保留的那一边、这样滤不掉别的租户的行，这里放 WHERE）
+    const root_hook = hook_skipping(a, root, "t0", tree.vars[0].skip);
+    var moved = false;
+    for *j in t.joins.items[0..tree.joins.len] {
+        if (j.kind == .right and !moved) {
+            j.on = and_live(a, j.on, root_hook).!;
+            moved = true;
+        }
+    }
+    if (!moved) where = and_live(a, where, root_hook);
+    where = and_live(a, where, kept);
     var group = List(Expr).init(a);
     var having: ?Expr = null;
     if (tree.group != 0) {
