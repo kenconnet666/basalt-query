@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 144 |
+| 待移植 | 142 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 155 |
+| 已移植 | 157 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 84 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 86 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 39 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 37 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -304,9 +304,9 @@
 | ${name}: queries / reads rows with decoded values | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 端到端 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / escapes LIKE wildcards in the searched text | 已移植 | query/render_test.bsl LIKE 转义；链里 contains / starts_with（字面的、变量的） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / filters through navigations and implicit subqueries | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 导航、has_many 的 any / count | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / selects nullable navigations, aggregates and nested objects | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / selects nullable navigations, aggregates and nested objects | 已移植 | sqlite/schema_test.bsl 可空的导航、嵌套的对象 | select 里套匿名结构体；关系上的 count(|p| => 条件)、max |
 | ${name}: queries / assembles object trees with toList, nested two levels | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 嵌套投影（两层：帖子下面的评论） | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: queries / includes navigations on whole rows | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: queries / includes navigations on whole rows | 已移植 | sqlite/schema_test.bsl 整行带上导航 | 没有 include：select 里写 .user = u, .company = u.company（整行的多对一）, .posts = u.posts.order_by(…).select(|p| => p) |
 | ${name}: queries / groups with conditional aggregates and having | 已移植 | sqlite/schema_test.bsl 分组的条件聚合 | g.count(|p| => 条件) 是 COUNT(CASE WHEN … THEN 1 END)；group_by(…).count() 数有几组（分组的查询当派生表） |
 | ${name}: queries / pages with a total count | 已移植 | sqlite / postgres / mysql 的 exec_test.bsl 分页和空值（page） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: queries / reuses builders without leaking state | 已移植 | sqlite/schema_test.bsl 复用查询 | 没绑会话的查询值（query.Source(E) 上的链）能存、接着写，db.query(…) 再跑；绑了会话的 db.from(…) 链能反复跑出口，接着写链还不行 |

@@ -740,3 +740,19 @@ test "复用查询不串状态；in 子查询、not in、子查询里带条件" 
     const shown = try db.from(User).where(|u| => u.id in db.from(Post).where(|p| => p.published and p.title.starts_with("b")).select(|p| => p.user_id)).select(|u| => u.name).to_list();
     try #expect(shown.len == 1 and shown[0] == "bob");
 }
+
+test "可空的导航、关系上的聚合（带条件的 count）、嵌套的对象；整行带上导航（include）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+    const rows = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .name = u.name, .company = u.company.name, .stats = .{ .posts = u.posts.count(), .shown = u.posts.count(|p| => p.published), .max = u.posts.max(|p| => p.title) } }).to_list();
+    try #expect(rows[0].company.! == "acme" and rows[0].stats.posts == 2 and rows[0].stats.shown == 1 and rows[0].stats.max.! == "a2");
+    try #expect(rows[1].company == null and rows[1].stats.posts == 1 and rows[1].stats.max.! == "b1");
+    const full = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .user = u, .company = u.company, .posts = u.posts.order_by(|p| => p.id).select(|p| => p) }).to_list();
+    try #expect(full[0].user.name == "ada" and full[0].company.!.name == "acme" and full[0].posts.items.len == 2 and full[0].posts.items[1].title == "a2");
+    try #expect(full[1].company == null and full[1].posts.items.len == 1);
+}

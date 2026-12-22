@@ -164,5 +164,7 @@
   "packages/test/src/suite.ts::computes row numbers, running totals, lag and global counts": {"status": "ported", "ours": "三个库的 exec_test.bsl 窗口函数", "note": "win.row_number / sum / lag / count(win.over()…)；rows(…) 帧"},
   "packages/test/src/suite.ts::takes the first row and the top n per parent": {"status": "ported", "ours": "sqlite/exec_test.bsl 嵌套投影的 take(1)、.first()", "note": "每个父行前 n 条（ROW_NUMBER 分区）、关系上的标量子查询 first"},
   "packages/test/src/suite.ts::reuses builders without leaking state": {"status": "ported", "ours": "sqlite/schema_test.bsl 复用查询", "note": "没绑会话的查询值（query.Source(E) 上的链）能存、接着写，db.query(…) 再跑；绑了会话的 db.from(…) 链能反复跑出口，接着写链还不行"},
-  "packages/test/src/suite.ts::uses a subquery in in(...) and as a scalar": {"status": "ported", "ours": "sqlite/schema_test.bsl 复用查询；exec_test 的标量子查询", "note": "x in db.from(Post).select(…)、!(x in …)、子查询里带条件"}
+  "packages/test/src/suite.ts::uses a subquery in in(...) and as a scalar": {"status": "ported", "ours": "sqlite/schema_test.bsl 复用查询；exec_test 的标量子查询", "note": "x in db.from(Post).select(…)、!(x in …)、子查询里带条件"},
+  "packages/test/src/suite.ts::selects nullable navigations, aggregates and nested objects": {"status": "ported", "ours": "sqlite/schema_test.bsl 可空的导航、嵌套的对象", "note": "select 里套匿名结构体；关系上的 count(|p| => 条件)、max"},
+  "packages/test/src/suite.ts::includes navigations on whole rows": {"status": "ported", "ours": "sqlite/schema_test.bsl 整行带上导航", "note": "没有 include：select 里写 .user = u, .company = u.company（整行的多对一）, .posts = u.posts.order_by(…).select(|p| => p)"}
 }
