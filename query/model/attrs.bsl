@@ -3,6 +3,8 @@
 每个都可以不写：不写就按约定。
 *//
 
+import sql.{Value};
+
 /// 表名（挂在结构体上）；不写：结构体名转蛇形再加 s（User → users、OrderItem → order_items）
 pub const Table = struct { name: []const u8 = "", indexes: []const Index = &.{}, comment: []const u8 = "" }; // comment：建表时的表注释 // indexes：构建链（query.table(…).indexes(…)）给的索引
 
@@ -52,14 +54,14 @@ pub const Index = struct {
     where: ?[]const u8 = null,
 };
 
-/// 乐观锁：整数的版本列，update / delete 带版本条件，没更新到行报错
-pub const Version = struct {};
+/// 乐观锁的版本列：update / delete 带版本条件，没更新到行报错。next 是下一个版本（UUID、随机串这类）；没有时是整数加一
+pub const Version = struct { next: ?*const fn () Value = null };
 
 /// insert 以后不能改的列
 pub const InsertOnly = struct {};
 
 /// 插入时没给值就调这个函数（by 是函数：属性的值在编译期登记）
-pub const Default = struct { by: *const fn () i64 };
+pub const Default = struct { by: *const fn () Value };
 
 /// 库里的默认值（建表时 DEFAULT (sql)，比如 CURRENT_TIMESTAMP）：插入语句不写这一列时库里填
 pub const DbDefault = struct { sql: []const u8 };
@@ -101,4 +103,4 @@ pub const SqlCall = struct { func: []const u8, args: []const u8 = "" };
 pub const SqlGroup = struct { mode: []const u8 };
 
 /// 更新时没给值就调这个函数
-pub const OnUpdate = struct { by: *const fn () i64 };
+pub const OnUpdate = struct { by: *const fn () Value };

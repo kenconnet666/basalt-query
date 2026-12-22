@@ -24,6 +24,7 @@ import std.core.collections.{RawList};
 import .crypt.{DataKey, EncCol, find_key, seal, seal_det};
 import ..sql.translate.{enc_ad, hook_of};
 import .intercept.{Active, Values};
+import .source.{field_names};
 import ..sql.dialect.{Dialect};
 import ..model.meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
 import ..sql.plan.{Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on, keys_cond};
@@ -85,15 +86,70 @@ fn json_text(a: mem.Allocator, v: $T) []const u8 {
     return out.to_owned_slice(a);
 }
 
-fn with_default(T: type, v: T, by: *const fn () i64) T {
-    if (#type_kind(T) == .int) return if (v == 0) (by() as T) else v; // 按字段类型判断的条件会被剪掉：别的类型的字段不查这一句
-    return v;
+fn not_given(T: type, v: T) bool {
+    switch (#type_kind(T)) {
+        .int, .float => return v == 0,
+        .slice => return v.len == 0,
+        .optional => return v == null,
+        .struct_ => {
+            for f in #fields(T) {
+                if (!not_given(f.type, #field(v, f.name))) return false;
+            }
+            return true;
+        },
+        else => return false,
+    }
 }
 
-// 版本列的下一个值（整数的旧值 + 1）
-fn bumped(T: type, v: T) Value {
+// 版本列的下一个值：自己定的规则，或者整数的旧值 + 1
+fn bumped(T: type, v: T, at: Version) Value {
+    if (at.next) |next| return next();
     if (#type_kind(T) == .int) return value_of(v + 1);
-    return .null_; // @Version 只认整数（这个函数对每个字段都会实例化：别的类型走不到这里）
+    return .null_; // 没有规则的只能是整数（这个函数对每个字段都会实例化：别的类型走不到这里）
+}
+
+/// with_version(v) 以后版本列写什么
+pub fn next_version(E: type, v: Value) Value {
+    for f in #fields(E) {
+        if (#attr(f, Version)) |at| {
+            if (at.next) |next| return next();
+        }
+    }
+    return if (v == .int) .{ .int = v.int + 1 } else .null_;
+}
+
+// 按条件改时 ORM 自己会写的列（按主键改的在 update_values）：@OnUpdate、自己定规则的版本写进 v；整数的版本是 列 + 1（每行各加各的），另给出来。
+// given 是这次明确写的字段，照给的
+fn own_columns(E: type, a: mem.Allocator, meta: *const Meta, v: *Values, given: []const []const u8, alias: []const u8, w: WriteCtx) ?Assign {
+    var bump: ?Assign = null;
+    for f in #fields(E) {
+        if (given.contains(f.name)) continue;
+        if (#attr(f, OnUpdate)) |ou| v.set(f.name, ou.by());
+        if (#attr(f, Version)) |at| {
+            if (w.version_to != null or w.ignore_version) continue; // with_version：finish_values 写
+            if (at.next) |next| {
+                v.set(f.name, next());
+            } else {
+                const c = (meta.field(f.name) ?? continue).column;
+                bump = .{ .column = c, .value = bin(a, .add, col_of(alias, c), .{ .lit = .{ .int = 1 } }) };
+            }
+        }
+    }
+    return bump;
+}
+
+// SET 的列：given 的那些以外，ORM 自己会写的和拦截器补的
+fn push_own_sets(E: type, a: mem.Allocator, meta: *const Meta, sets: *List(Assign), given: []const []const u8, sel: Select, w: WriteCtx) !void {
+    var v = Values.init(a, meta);
+    const bump = own_columns(E, a, meta, &v, given, sel.from.alias, w);
+    const act = active_of(w);
+    act.before_update(&v);
+    try finish_values(a, meta, &v, w);
+    for vn, i in v.names.items, [0..) {
+        if (given.contains(vn)) continue; // 明确写了的为准
+        sets.push(.{ .column = (meta.field(vn) ?? return error.no_such_field).column, .value = .{ .value = v.values.items[i] } });
+    }
+    if (bump) |b| sets.push(b);
 }
 
 /// 写入要的：生效的拦截器（会话给；没有时只有内置的 softDelete）、数据密钥（@Encrypted）
@@ -101,15 +157,15 @@ pub const WriteCtx = struct {
     ic: ?*const Active = null,
     keys: []const DataKey = &.{},
     seen: ?*List(Values) = null, // 给了就记下写了什么（拦截器处理完、加密之前的明文；WriteEvent.values）
-    ignore_version: bool = false, // 按主键改时不管 @Version（不带版本条件、不动版本列；对照 easy-query 的 ignoreVersion）
-    version_to: ?i64 = null, // 按条件改的 with_version(v)：版本列写成它（v + 1）
+    ignore_version: bool = false, // 不管 @Version（按主键改的不带版本条件，都不动版本列；对照 easy-query 的 ignoreVersion）
+    version_to: ?Value = null, // 按条件改的 with_version(v)：版本列写成它（下一个版本）
 };
 
 // 记下这份值（明文），再加密
 fn finish_values(a: mem.Allocator, meta: *const Meta, v: *Values, w: WriteCtx) !void {
     if (w.version_to) |nv| {
         if (meta.version < 0) return error.no_version_column;
-        v.set(meta.fields[meta.version as usize].name, .{ .int = nv });
+        v.set(meta.fields[meta.version as usize].name, nv);
     }
     if (w.seen) |s| s.push(v.clone());
     try seal_values(a, meta, v, w.keys);
@@ -143,8 +199,19 @@ fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
         var is_pk = false;
         for name in meta.pk { if (name == f.name) is_pk = true; }
         if ((#attr(f, Auto) == null and #attr(f, Generated) == null) or (with_pk and is_pk)) { // 生成列由数据库算，不写
-            var x = #field(row, f.name);
-            if (#attr(f, Default)) |dflt| x = with_default(f.type, x, dflt.by); // @Default(.{ .by = 函数 })：值是 0（没给）就调函数
+            const x = #field(row, f.name);
+            if (not_given(f.type, x)) { // 没给值：@Default 的函数、自己定规则的版本的第一个
+                if (#attr(f, Default)) |dflt| {
+                    v.set(f.name, dflt.by());
+                    continue;
+                }
+                if (#attr(f, Version)) |at| {
+                    if (at.next) |next| {
+                        v.set(f.name, next());
+                        continue;
+                    }
+                }
+            }
             set_field(E, &v, f.name, a, x);
         }
     }
@@ -439,8 +506,10 @@ pub fn update_json_stmt(E: type, a: mem.Allocator, d: Dialect, comptime field: [
         j.* = .{ .base = e, .op = ed.op, .path = ed.path, .value = ed.value };
         e = .{ .json_edit = j };
     }
-    const sets = mem.dupe(a, Assign, &.{.{ .column = c, .value = e }});
-    return update(a, d, .{ .table = sel.from, .sets = sets, .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
+    var sets = List(Assign).init(a);
+    sets.push(.{ .column = c, .value = e });
+    try push_own_sets(E, a, meta, &sets, &.{field}, sel, w);
+    return update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
 }
 
 /// 按主键只改 fields 这几个字段（对照 easy-query-ts 按策略挑列写）：别的列不动；@Version 的照常加一、带旧版本的条件，@OnUpdate 的照常写；
@@ -466,10 +535,10 @@ pub fn update_fields_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, fields:
         var picked = false;
         for n in fields { if (n == f.name) picked = true; }
         const x = #field(row, f.name);
-        if (#attr(f, Version) != null) {
-            v.set(f.name, bumped(f.type, x));
+        if (#attr(f, Version)) |at| {
+            v.set(f.name, bumped(f.type, x, at));
         } else if (#attr(f, OnUpdate)) |ou| {
-            v.set(f.name, .{ .int = ou.by() });
+            v.set(f.name, ou.by());
         } else if (picked) {
             set_field(E, &v, f.name, a, x);
         }
@@ -549,10 +618,14 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
     const meta = MetaOf(E).get();
     var v = Values.init(a, meta);
     for f in #fields(S) { set_field(E, &v, f.name, a, #field(sets, f.name)); }
+    const bump = own_columns(E, a, meta, &v, comptime field_names(S), sel.from.alias, w);
     const act = active_of(w);
     act.before_update(&v);
     try finish_values(a, meta, &v, w);
-    return update(a, d, .{ .table = sel.from, .sets = try assigns_of(a, meta, &v), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
+    var assigns = List(Assign).init(a);
+    assigns.append_slice(try assigns_of(a, meta, &v));
+    if (bump) |b| assigns.push(b);
+    return update(a, d, .{ .table = sel.from, .sets = assigns.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
 }
 
 /// 按条件改、值是表达式（对照 easy-query 的 update().set(u => ({ age: u.age.plus(1) }))）：sel 是 `….where(…).select(|u| => .{ .age = u.age + 1 })` 的计划，
@@ -568,14 +641,7 @@ pub fn update_set_stmt(E: type, a: mem.Allocator, d: Dialect, names: []const []c
         if (fm.enc_key.len != 0) return error.update_set_encrypted;
         sets.push(.{ .column = fm.column, .value = sel.items[i].expr });
     }
-    var v = Values.init(a, meta); // 拦截器、@Version、@OnUpdate 补的值
-    const act = active_of(w);
-    act.before_update(&v);
-    try finish_values(a, meta, &v, w);
-    for vn, i in v.names.items, [0..) {
-        if (names.contains(vn)) continue; // select 里写了的为准
-        sets.push(.{ .column = (meta.field(vn) ?? return error.no_such_field).column, .value = .{ .value = v.values.items[i] } });
-    }
+    try push_own_sets(E, a, meta, &sets, names, sel, w);
     return update(a, d, .{ .table = sel.from, .sets = sets.to_owned_slice(), .where = try bulk_where(a, meta, sel), .bound = sel.bound, .subs = sel.subs, .slots = sel.slots, .ic = w.ic ?? bare(a, sel) });
 }
 
@@ -645,10 +711,10 @@ fn update_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
         for name in meta.pk { if (name == f.name) is_pk = true; }
         if (!is_pk and #attr(f, Auto) == null and #attr(f, InsertOnly) == null and #attr(f, Generated) == null) {
             const x = #field(row, f.name);
-            if (#attr(f, Version) != null) {
-                if (!w.ignore_version) v.set(f.name, bumped(f.type, x)); // 不管版本时版本列不动
+            if (#attr(f, Version)) |at| {
+                if (!w.ignore_version) v.set(f.name, bumped(f.type, x, at)); // 不管版本时版本列不动
             } else if (#attr(f, OnUpdate)) |ou| {
-                v.set(f.name, .{ .int = ou.by() });
+                v.set(f.name, ou.by());
             } else {
                 set_field(E, &v, f.name, a, x);
             }
@@ -745,7 +811,7 @@ pub fn delete_plan(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteCtx = 
     if (meta.soft_delete >= 0 and act.soft_delete_on()) {
         for f in #fields(E) {
             if (#attr(f, SoftDelete) != null) v.set(f.name, deleted_value(f.type));
-            if (#attr(f, Version) != null) v.set(f.name, bumped(f.type, #field(row, f.name)));
+            if (#attr(f, Version)) |at| v.set(f.name, bumped(f.type, #field(row, f.name), at));
         }
     }
     act.delete_as(&v);

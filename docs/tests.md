@@ -7,11 +7,11 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 61 |
+| 待移植 | 56 |
 | 重写 | 32 |
 | 暂缓 | 82 |
 | 不适合 | 21 |
-| 已移植 | 234 |
+| 已移植 | 239 |
 
 ## 按区域
 
@@ -58,8 +58,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 5 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
-| 核心 | 已移植 | 81 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
-| 核心 | 待移植 | 16 |  |
+| 核心 | 已移植 | 86 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
+| 核心 | 待移植 | 11 |  |
 | 租户 | 已移植 | 6 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
 | 类型：Uuid | 不适合 | 1 | 反向生成实体（eqts pull）不做 |
@@ -506,7 +506,7 @@
 | sqlite: changes / withVersion / 只 set 变了的列；没有变化不发语句；按列的类型比较 | 已移植 | sqlite/schema_test.bsl 只改变了的列 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
 | sqlite: changes / withVersion / 带版本列时按 before 的版本定位，写入下一个版本；旧的 before 再保存就抛错 | 已移植 | sqlite/schema_test.bsl 只改变了的列 | 改不到时配 expect_rows(1) 报 unexpected_rows |
 | sqlite: changes / withVersion / 表达式更新 withVersion：条件带版本、写入下一个；版本对不上就抛错 | 已移植 | sqlite/schema_test.bsl 按条件改带版本 | db.from(E).where(…).with_version(v).set(…) / .update()：报 optimistic_lock_failed |
-| sqlite: changes / withVersion / 自定义版本规则：UUID 版本 | 待移植 |  |  |
+| sqlite: changes / withVersion / 自定义版本规则：UUID 版本 | 已移植 | tests/columns_test.bsl 自己会写的列 | version_by(next)：插入时没给也用 next()，没有单独的 initial；按条件改照样换下一个 |
 
 ### `packages/test/test/compose.test.ts`（核心）
 
@@ -646,7 +646,7 @@
 | sqlite: r.oneOfMany / 像一对一一样点列：最新的、最贵的，没有子项时为 null | 已移植 | sqlite/schema_test.bsl、exec_test.bsl 嵌套投影 | query.one_of_many(Post, .{ .to = .user_id, .order_by = .id, .descending = true }) |
 | sqlite: r.oneOfMany / where 在取之前过滤，不是把取到的那条再筛掉 | 已移植 | sqlite/schema_test.bsl one_of_many | .where = 函数 进取那一行的子查询 |
 | sqlite: r.oneOfMany / 能放进条件、排序，也能接着导航 | 已移植 | sqlite/schema_test.bsl one_of_many |  |
-| sqlite: r.oneOfMany / include 带出整行，一条语句，不把父行乘出好几倍 | 待移植 |  |  |
+| sqlite: r.oneOfMany / include 带出整行，一条语句，不把父行乘出好几倍 | 已移植 | sqlite/schema_test.bsl one_of_many | ON 里用子查询挑那一行的主键，不是 ROW_NUMBER；行数、整行、没有时是 null 一样 |
 | sqlite: r.oneOfMany / 排序相同时按主键定下一条；已按主键排序时不重复写这一列 | 已移植 | sqlite/schema_test.bsl one_of_many |  |
 | sqlite: r.oneOfMany / 定义时就报出写错的导航 | 已移植 | 编译期 | one_of_many 不引用别的导航：.to / .order_by 是字段的枚举，写错是编译错误 |
 | sqlite: r.oneOfMany / 不能保存 | 已移植 |  | save 的关系要是 has_many（编译期报错） |
@@ -921,7 +921,7 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: $onUpdate on rows read back / entity(row) 不把读出来的旧值写回去 | 待移植 |  |  |
-| sqlite: $onUpdate on rows read back / entities(rows).batch() 也一样 | 待移植 |  |  |
-| sqlite: $onUpdate on rows read back / set 明确给的值照用 | 待移植 |  |  |
+| sqlite: $onUpdate on rows read back / entity(row) 不把读出来的旧值写回去 | 已移植 | tests/columns_test.bsl 自己会写的列 |  |
+| sqlite: $onUpdate on rows read back / entities(rows).batch() 也一样 | 已移植 | tests/columns_test.bsl 批量改 |  |
+| sqlite: $onUpdate on rows read back / set 明确给的值照用 | 已移植 | tests/columns_test.bsl 自己会写的列 |  |
 | sqlite: save with a relation not on the primary key / 父行只给主键时，子项的关联列从库里的行取 | 已移植 | tests/exec_test.bsl save_children | 实体是完整的结构体，给不出半行：只给主键的写成 save_children(E, key, .rel, rows)，不动父行 |

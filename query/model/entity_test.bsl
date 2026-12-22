@@ -90,8 +90,8 @@ const Event = Entity(table("event").fields(.{
 test "属性里放函数" {
     var calls: i64 = 0;
     for f in #fields(Event) {
-        if (#attr(f, Default)) |d| calls += d.by();
-        if (#attr(f, OnUpdate)) |d| calls += d.by();
+        if (#attr(f, Default)) |d| calls += d.by().int;
+        if (#attr(f, OnUpdate)) |d| calls += d.by().int;
     }
     try #expect(calls == 2468);
 }

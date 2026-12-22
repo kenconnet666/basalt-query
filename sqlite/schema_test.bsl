@@ -394,6 +394,11 @@ test "one_of_many：关系上的条件在取之前过滤；排序一样时按主
     const rows = try db.from(User).order_by(|u| => u.id).select(|u| => .{ .latest = u.latest.title, .shown = u.latest_shown.title, .any = u.any_post.title }).to_list();
     try #expect(rows[0].latest.! == "a2" and rows[0].shown.! == "a1" and rows[0].any.! == "a1"); // a2 没发布：取发布了的里面最新的
     try #expect(rows[1].shown.! == "b1");
+    // 整行带出（对照 easy-query-ts 的 include oneOfMany）：一条语句、父行不重复，没有的是 null
+    const whole = db.from(User).order_by(|u| => u.id).select(|u| => .{ .user = u, .latest = u.latest });
+    const got = try whole.to_list();
+    try #expect(got.len == try db.from(User).count() as usize and got[0].latest.!.title == "a2" and got[0].user.name == "ada" and got[1].latest.!.title == "b1");
+    try #expect((try whole.to_sql()).sql.contains("LEFT JOIN"));
     // 能放进条件、排序，也能接着导航
     try #expect(try db.from(User).where(|u| => u.latest.title == "a2").count() == 1);
     const by_latest = try db.from(User).order_by_desc(|u| => u.latest.id).select(|u| => u.name).to_list();

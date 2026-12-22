@@ -785,7 +785,7 @@ pub fn field_names_any(T: type) []const []const u8 {
 }
 
 // 结构体的字段名（在编译期调：分配落在编译期的格子上，同 base_plan）
-fn field_names(T: type) []const []const u8 {
+pub fn field_names(T: type) []const []const u8 {
     var buf: [1]u8 = undefined;
     var fb = mem.FixedBuffer.init(&buf);
     const out = mem.alloc(fb.allocator(), []const u8, #fields(T).len);

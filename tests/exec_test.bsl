@@ -1673,8 +1673,8 @@ fn case_29(D: type) !void {
     try #expect(v1[0].title == "a!" and v1[0].secret == "new a" and v1[0].version == 1 and v1[1].secret == "new b");
     // 还拿着版本 0：两行都没改到（调用的人按 0 行处理：别人先改过了）
     try #expect(try s.update(VerDoc).entities(v0).execute() == 0);
-    // 表达式的按条件改：不换版本
-    try #expect(try s.query(docs.where(|d| => d.id == 1).select(|d| => .{ .title = "a1" })).update() == 1);
+    // 按条件改写了 ignore_version()：不换版本
+    try #expect(try s.query(docs.where(|d| => d.id == 1).select(|d| => .{ .title = "a1" })).ignore_version().update() == 1);
     // 不管版本的按主键改：带的版本是 41 也改得到，版本列不动
     var forced = v1[0];
     forced.title = "a2";
@@ -1691,7 +1691,7 @@ fn case_29(D: type) !void {
     try #expect(gone.len == 1 and gone[0].deleted and gone[0].version == 2);
 }
 
-test "@Version：批量改每行带旧版本（加密的列照常加密）、拿着旧版本改不到；表达式改、不管版本的改不换版本；删除带版本条件，逻辑删除也换版本" for d in dbs {
+test "@Version：批量改每行带旧版本（加密的列照常加密）、拿着旧版本改不到；写了不管版本的改不换版本；删除带版本条件，逻辑删除也换版本" for d in dbs {
     switch (d) {
         .sqlite => try case_29(Sqlite),
         .postgres => try case_29(Postgres),

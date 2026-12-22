@@ -16,6 +16,12 @@ query.Entity 是类型函数：按链在编译期造出普通的结构体（值�
 *//
 
 import std.core.mem;
+import std.core.time.{Date, DateTime};
+import std.core.bytes.{Uuid};
+import sql;
+import sql.{value_of};
+
+const SqlValue = sql.Value; // 列的描述里自己有个 Value（字段的类型）
 
 /// 字段名 → 列名的规则（表上 .columns(…) 设）
 pub const NameRule = enum { as_is, upper_snake, camel };
@@ -81,8 +87,9 @@ pub fn ColT(T: type) type {
         is_version: bool = false,
         is_soft_delete: bool = false,
         is_insert_only: bool = false,
-        default_by: ?*const fn () i64 = null,
-        on_update_by: ?*const fn () i64 = null,
+        version_by_fn: ?*const fn () SqlValue = null,
+        default_by: ?*const fn () SqlValue = null,
+        on_update_by: ?*const fn () SqlValue = null,
         db_default_sql: ?[]const u8 = null,
         comment_text: ?[]const u8 = null,
         renamed_from_name: ?[]const u8 = null,
@@ -128,7 +135,7 @@ pub fn ColT(T: type) type {
         pub fn nullable(self: ColT(T)) ColT(?T) {
             return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store, .len = self.len, .is_unique = self.is_unique,
                 .is_embed = self.is_embed, .embed_prefix = self.embed_prefix, .generated_sql = self.generated_sql, .enc_key = self.enc_key, .enc_det = self.enc_det,
-                .is_version = self.is_version, .is_soft_delete = self.is_soft_delete, .is_insert_only = self.is_insert_only, .default_by = self.default_by, .on_update_by = self.on_update_by,
+                .is_version = self.is_version, .is_soft_delete = self.is_soft_delete, .is_insert_only = self.is_insert_only, .version_by_fn = self.version_by_fn, .default_by = self.default_by, .on_update_by = self.on_update_by,
                 .db_default_sql = self.db_default_sql, .comment_text = self.comment_text, .renamed_from_name = self.renamed_from_name };
         }
 
@@ -161,9 +168,9 @@ pub fn ColT(T: type) type {
         }
 
         /// 生成列：值由数据库按 sql 算（GENERATED ALWAYS AS (sql) STORED），写入时不写它
-        pub fn generated(self: ColT(T), sql: []const u8) ColT(T) {
+        pub fn generated(self: ColT(T), sql_text: []const u8) ColT(T) {
             var c = self;
-            c.generated_sql = sql;
+            c.generated_sql = sql_text;
             return c;
         }
 
@@ -180,10 +187,19 @@ pub fn ColT(T: type) type {
             return c;
         }
 
-        /// 乐观锁的版本列
+        /// 乐观锁的版本列（整数，每次改加一）
         pub fn version(self: ColT(T)) ColT(T) {
+            if (#type_kind(T) != .int) #compile_error("version() is for an integer column; give another type its rule: version_by(next)");
             var c = self;
             c.is_version = true;
+            return c;
+        }
+
+        /// 自己定下一个版本的乐观锁（UUID、随机串）：插入时没给值、每次改都写 next() 的值
+        pub fn version_by(self: ColT(T), comptime next: *const fn () T) ColT(T) {
+            var c = self;
+            c.is_version = true;
+            c.version_by_fn = Erased(T, next).call;
             return c;
         }
 
@@ -201,19 +217,49 @@ pub fn ColT(T: type) type {
             return c;
         }
 
-        /// 插入时值是 0（没给）就调 f
-        pub fn default(self: ColT(T), f: *const fn () i64) ColT(T) {
+        /// 插入时没给值就写 f() 的值。没给：数是 0、文本是空串、可空的是 null、日期 / UUID 全是 0（写实体时这一列可以不写）；
+        /// bool 和枚举没有“没给”的值：用 nullable() 或者库里的 db_default
+        pub fn default(self: ColT(T), comptime f: *const fn () T) ColT(T) {
+            if (#type_kind(T) == .bool or #type_kind(T) == .enum_) #compile_error("default(f): a bool or an enum has no value that means 'not given'; make the column nullable() or use db_default");
             var c = self;
-            c.default_by = f;
+            c.default_by = Erased(T, f).call;
             return c;
         }
 
-        /// 更新时写 f() 的值
-        pub fn on_update(self: ColT(T), f: *const fn () i64) ColT(T) {
+        /// 更新时写 f() 的值（按主键改、按条件改都是）；按条件改时明确给了这一列的照给的
+        pub fn on_update(self: ColT(T), comptime f: *const fn () T) ColT(T) {
             var c = self;
-            c.on_update_by = f;
+            c.on_update_by = Erased(T, f).call;
             return c;
         }
+    };
+}
+
+// 属性里的函数不带列的类型：值先转成 SqlValue
+fn Erased(T: type, comptime f: *const fn () T) type {
+    return struct {
+        pub fn call() SqlValue {
+            const by: *const fn () T = f;
+            return value_of(by());
+        }
+    };
+}
+
+// “没给”的值：数是 0、文本是空串、日期 / UUID 全是 0
+fn blank(T: type) T {
+    if (comptime !has_blank(T)) {
+        unreachable; // 每个字段都会实例化：没有空值的类型走不到这里
+    } else if (comptime #type_kind(T) == .slice) {
+        return &.{};
+    } else {
+        return #zero(T);
+    }
+}
+
+fn has_blank(T: type) bool {
+    return switch (#type_kind(T)) {
+        .int, .float, .bool, .slice => true,
+        else => T == Date or T == DateTime or T == Uuid,
     };
 }
 
@@ -229,7 +275,11 @@ pub fn Entity(comptime spec: $S) type {
         for f, i in #fields(FieldsOf(S)), [0..) {
             const c = #field(spec.fields, f.name);
             fs[i] = .{ .name = f.name, .type = ValueOf(f.type) };
-            if (#type_kind(ValueOf(f.type)) == .optional) fs[i].default = null; // 可空的列：不写就是 null
+            if (#type_kind(ValueOf(f.type)) == .optional) { // 可空的列：不写就是 null
+                fs[i].default = null;
+            } else if (has_blank(ValueOf(f.type)) and (c.is_auto or c.is_version or c.is_soft_delete or c.default_by != null or c.on_update_by != null)) { // 库或者 ORM 会填的：不写就是“没给”
+                fs[i].default = blank(ValueOf(f.type));
+            }
             var at: u32 = 0;
             if (c.is_pk) at = #attr_set(.{Pk{}}, at);
             if (c.is_auto) at = #attr_set(.{Auto{}}, at);
@@ -256,7 +306,7 @@ pub fn Entity(comptime spec: $S) type {
             if (c.is_embed) at = #attr_set(.{Embed{ .prefix = c.embed_prefix }}, at);
             if (c.generated_sql) |g| at = #attr_set(.{Generated{ .sql = g }}, at);
             if (c.enc_key) |k| at = #attr_set(.{Encrypted{ .key = k, .deterministic = c.enc_det }}, at);
-            if (c.is_version) at = #attr_set(.{Version{}}, at);
+            if (c.is_version) at = #attr_set(.{Version{ .next = c.version_by_fn }}, at);
             if (c.is_soft_delete) at = #attr_set(.{SoftDelete{}}, at);
             if (c.is_insert_only) at = #attr_set(.{InsertOnly{}}, at);
             if (c.default_by) |d| at = #attr_set(.{Default{ .by = d }}, at);

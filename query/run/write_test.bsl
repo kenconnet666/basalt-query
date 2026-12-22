@@ -3,6 +3,7 @@ import std.core.testing;
 import std.core.mem;
 import ..model.attrs.{Auto, Default, InsertOnly, OnUpdate, Pk, SoftDelete, Version};
 import ..sql.dialect.{ansi};
+import sql.{Value};
 
 const Money = struct {
     cents: i64,
@@ -103,8 +104,8 @@ test "UPSERT：ON CONFLICT（ansi）；没有可改的列时 DO NOTHING；MySQL 
 }
 
 // 行为属性：@Default / @OnUpdate / @InsertOnly / @Version / @SoftDelete
-fn stamp() i64 {
-    return 1700000000;
+fn stamp() Value {
+    return .{ .int = 1700000000 };
 }
 
 const Doc = struct {

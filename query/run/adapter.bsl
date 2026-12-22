@@ -23,7 +23,7 @@ import ..model.entity.{Field, tag_names};
 import .tree.{TreeNode, build_tree};
 import .table_request.{TableRequest, TableOptions, TablePage, Columns, plan_table};
 import ..funcs.text.{StrMethods};
-import .write.{insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
+import .write.{next_version, insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
 import .nested.{fetch_nested};
 import ..sql.plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
 import ..sql.translate.{hook_of, enc_ad, Tree};
@@ -682,23 +682,33 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         s: Session,
                         q: Q,
                         expect: ?u64 = null, // expect_rows(n)：按条件写改到的行数不是 n 报 unexpected_rows
-                        version: ?i64 = null, // with_version(v)：按条件改时带上版本条件、写下一个版本
+                        keep_version: bool = false, // ignore_version()
+                        version: ?Value = null, // with_version(v)：按条件改时带上版本条件、写下一个版本
 
-                        /// 按条件改带乐观锁（对照 easy-query 的 withVersion）：条件加上 版本列 = v，版本列写 v + 1；一行都没改到报 optimistic_lock_failed
-                        pub fn with_version(self: Bound(Q), v: i64) Bound(Q) {
+                        /// 按条件改带乐观锁（对照 easy-query 的 withVersion）：条件加上 版本列 = v，版本列写下一个版本；一行都没改到报 optimistic_lock_failed
+                        pub fn with_version(self: Bound(Q), v: VersionType(Q.Target)) Bound(Q) {
                             var b = self;
-                            b.version = v;
+                            b.version = value_of(v);
+                            return b;
+                        }
+
+                        /// 按条件改时不管乐观锁：版本列不动（默认照样换下一个版本，拿着旧版本的人就改不到了）
+                        pub fn ignore_version(self: Bound(Q)) Bound(Q) {
+                            var b = self;
+                            b.version = null;
+                            b.keep_version = true;
                             return b;
                         }
 
                         // with_version：计划的条件加上版本、写入时版本列写下一个
                         fn versioned(self: Bound(Q), sel: *Select, w: *WriteCtx) !void {
+                            w.ignore_version = self.keep_version;
                             const v = self.version ?? return;
                             const meta = MetaOf(Q.Target).get();
                             if (meta.version < 0) return error.no_version_column;
-                            const vc = bin(self.s.a, .eq, col_of(sel.from.alias, meta.fields[meta.version as usize].column), .{ .value = .{ .int = v } });
+                            const vc = bin(self.s.a, .eq, col_of(sel.from.alias, meta.fields[meta.version as usize].column), .{ .value = v });
                             sel.where = if (sel.where) |x| bin(self.s.a, .and_, x, vc) else vc;
-                            w.version_to = v + 1;
+                            w.version_to = next_version(Q.Target, v);
                         }
 
                         fn lock_checked(self: Bound(Q), n: u64) !u64 {
@@ -1074,11 +1084,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             const E = Q.Target;
                             const a = self.s.a;
                             try self.q.check_bulk();
-                            const sel = try self.q.plan(a);
-                            const w = try self.s.wctx(a, sel.toggle);
+                            var sel = try self.q.plan(a);
+                            var w = try self.s.wctx(a, sel.toggle);
+                            try self.versioned(&sel, &w);
                             const n = (try self.s.exec(w, try update_json_stmt(E, a, d, field, edits, sel, w))).affected;
                             try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
-                            return expected(self.expect, n);
+                            return self.lock_checked(n);
                         }
                     };
                 }
@@ -1650,6 +1661,14 @@ fn field_is_optional(T: type, comptime name: []const u8) bool {
 }
 
 // update_set：select 的行是结构体、每个字段实体里都有
+// 版本列的类型（with_version 的参数）；没有版本列时是 i64（执行时报 no_version_column）
+fn VersionType(E: type) type {
+    for f in #fields(E) {
+        if (#attr(f, Version) != null) return f.type;
+    }
+    return i64;
+}
+
 // insert_into：选的每个字段 E 里都有、类型一样（整数之间不分宽窄）；可空的值不能进不可空的字段
 fn insert_fields_check(E: type, Row: type) void {
     if (#type_kind(Row) != .struct_) #compile_error("insert_into: select the columns to insert: select(|p| => .{ .id = p.id, … })");

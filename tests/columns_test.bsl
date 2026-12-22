@@ -1,0 +1,130 @@
+//*
+ORM 自己会写的列：default、on_update、version / version_by——按主键改、批量改、按条件改（set、表达式、JSON）写的一样。
+对应 easy-query-ts 的 write-regressions.test.ts（$onUpdate on rows read back）、changes.test.ts（自定义版本规则）。
+*//
+import std.core.testing;
+import std.core.mem;
+import std.core.time.{DateTime};
+import query;
+import query.{col};
+
+const refreshed = DateTime{ .year = 2026, .month = 1, .day = 2, .hour = 3, .minute = 4, .second = 5 };
+const old = DateTime{ .year = 2020, .month = 1, .day = 1, .hour = 0, .minute = 0, .second = 0 };
+
+fn now() DateTime {
+    return refreshed;
+}
+
+threadlocal var serial: usize = 0;
+const revs = [_][]const u8{ "r0", "r1", "r2", "r3", "r4", "r5" };
+
+fn next_rev() []const u8 {
+    serial += 1;
+    return revs[serial - 1];
+}
+
+const Meta = struct { tags: []const []const u8 };
+const CoNote = query.Entity(query.table("co_notes").fields(.{
+    .id = col.bigint().pk(),
+    .title = col.text(),
+    .meta = col.json(Meta),
+    .created_at = col.datetime().default(now),
+    .updated_at = col.datetime().on_update(now),
+    .rev = col.bigint().version(),
+}));
+const CoDoc = query.Entity(query.table("co_docs").fields(.{ .id = col.bigint().pk(), .body = col.text(), .rev = col.text().version_by(next_rev) }));
+
+fn same(x: DateTime, y: DateTime) bool {
+    return x.to_unix() == y.to_unix();
+}
+
+fn columns_case(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = D.session(query.NoSchema, a, &conn, .{});
+    db.drop_table(CoNote) catch {};
+    try db.create_table(CoNote);
+    // 没写的列：default 调函数，版本从 0 起
+    _ = try db.insert(CoNote).values(&.{ .{ .id = 1, .title = "a", .meta = .{ .tags = &.{} }, .updated_at = old }, .{ .id = 2, .title = "b", .meta = .{ .tags = &.{} }, .updated_at = old, .created_at = old } }).execute();
+    const one = try db.find_or_error(CoNote, 1);
+    try #expect(same(one.created_at, refreshed) and same(one.updated_at, old) and one.rev == 0);
+    try #expect(same((try db.find_or_error(CoNote, 2)).created_at, old)); // 给了的照给的
+
+    // 读出来改了再写：不把旧的 updated_at 写回去
+    var row = one;
+    row.title = "a!";
+    try #expect(try db.update(CoNote).entity(row).execute() == 1);
+    const after = try db.find_or_error(CoNote, 1);
+    try #expect(after.title == "a!" and same(after.updated_at, refreshed) and after.rev == 1);
+
+    // 按条件改：updated_at 和版本照样写，拿着旧版本的人改不到
+    try #expect(try db.from(CoNote).where(|n| => n.id == 2).set(.{ .title = "b2" }) == 1);
+    const two = try db.find_or_error(CoNote, 2);
+    try #expect(same(two.updated_at, refreshed) and two.rev == 1 and two.title == "b2");
+    try #expect(try db.from(CoNote).select(|n| => .{ .title = "all" }).all().update() == 2);
+    try #expect((try db.find_or_error(CoNote, 1)).rev == 2 and (try db.find_or_error(CoNote, 2)).rev == 2);
+    try #expect(try db.update(CoNote).entity(two).execute() == 0); // two 的版本是 1，库里已经是 2
+    try #expect(try db.from(CoNote).where(|n| => n.id == 1).update_json(.meta, &.{query.JsonEdit.append(a, &.{"tags"}, "x")}) == 1);
+    const edited = try db.find_or_error(CoNote, 1);
+    try #expect(edited.rev == 3 and edited.meta.tags.len == 1);
+    // 明确给的照给的
+    try #expect(try db.from(CoNote).where(|n| => n.id == 1).set(.{ .updated_at = old, .rev = 9 as i64 }) == 1);
+    const given = try db.find_or_error(CoNote, 1);
+    try #expect(same(given.updated_at, old) and given.rev == 9);
+    // with_version 对着写
+    try #expect(try db.from(CoNote).where(|n| => n.id == 1).with_version(9).set(.{ .title = "v" }) == 1);
+    try #expect((try db.find_or_error(CoNote, 1)).rev == 10);
+
+    // 自己定的版本：插入时第一个，每次改换下一个
+    serial = 0;
+    db.drop_table(CoDoc) catch {};
+    try db.create_table(CoDoc);
+    _ = try db.insert(CoDoc).value(.{ .id = 1, .body = "a" }).execute();
+    const before = try db.find_or_error(CoDoc, 1);
+    try #expect(before.rev == "r0");
+    var changed = before;
+    changed.body = "b";
+    try #expect(try (try db.update(CoDoc).changes(before, changed)).execute() == 1);
+    try #expect((try db.find_or_error(CoDoc, 1)).rev == "r1");
+    try #expect(try db.from(CoDoc).where(|d| => d.id == 1).set(.{ .body = "c" }) == 1);
+    try #expect((try db.find_or_error(CoDoc, 1)).rev == "r2");
+    try #expect(try db.from(CoDoc).where(|d| => d.id == 1).with_version("r2").set(.{ .body = "d" }) == 1);
+    try #expect((try db.find_or_error(CoDoc, 1)).rev == "r3");
+    try #expect(try db.update(CoDoc).entity(before).execute() == 0);
+}
+
+test "自己会写的列：default / on_update / 版本，按主键改和按条件改一样" for d in dbs {
+    switch (d) {
+        .sqlite => try columns_case(Sqlite),
+        .postgres => try columns_case(Postgres),
+        .mysql => try columns_case(Mysql),
+    }
+}
+
+const CoBatch = query.Entity(query.table("co_batch").fields(.{ .id = col.bigint().pk(), .title = col.text(), .updated_at = col.datetime().on_update(now) }));
+
+fn batch_case(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = D.session(query.NoSchema, arena.allocator(), &conn, .{});
+    db.drop_table(CoBatch) catch {};
+    try db.create_table(CoBatch);
+    _ = try db.insert(CoBatch).values(&.{ .{ .id = 1, .title = "a", .updated_at = old }, .{ .id = 2, .title = "b", .updated_at = old } }).execute();
+    const rows = try db.from(CoBatch).order_by(|n| => n.id).to_list();
+    for *r in rows { r.title = "z"; }
+    try #expect(try db.update(CoBatch).entities(rows).execute() == 2);
+    for r in try db.from(CoBatch).to_list() { try #expect(r.title == "z" and same(r.updated_at, refreshed)); }
+}
+
+test "批量改：on_update 的列不写回读出来的旧值" for d in dbs {
+    switch (d) {
+        .sqlite => try batch_case(Sqlite),
+        .postgres => try batch_case(Postgres),
+        .mysql => try batch_case(Mysql),
+    }
+}

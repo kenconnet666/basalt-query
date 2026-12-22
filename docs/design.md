@@ -414,9 +414,10 @@ Java 的每条语句、每个导航各写一遍）：
 
 行为属性（实体字段上，三个库都测过）：
 - `@SoftDelete deleted: bool`：`delete` 不真删、改成 `UPDATE … SET deleted = true`（有 `@Version` 的同时把版本加一）；读（根表、join 的 `ON`、导航的 `LEFT JOIN`、`any` / `count` 的子查询、嵌套投影的子查询）都只看没删的；要真删用 `db.delete(E).entity(row).hard()`（按条件的是 `db.query(q).hard_delete()`）。
-- `@Version rev: u32`：`update` 写 `rev = 旧值 + 1`、`WHERE … AND rev = 旧值`；返回的影响行数是 0 就是别人先改过了（乐观锁冲突）；`delete` 同理。
+- 版本列 `col.bigint().version()`：改时写 `rev = 旧值 + 1`、`WHERE … AND rev = 旧值`；返回的影响行数是 0 就是别人先改过了（乐观锁冲突）；`delete` 同理。自己定下一个版本（UUID、随机串）写 `.version_by(next)`：插入时没给值、每次改都写 `next()`。
 - 回收站：`….select(…).with_deleted()`，这条查询的根表和显式 join 的表里已删的也读出来（导航、`any` / `count`、嵌套投影还是只看没删的；这条查询的 Plan 在运行时翻）。
-- `@InsertOnly`：`update` 不改这一列。`@Default(.{ .by = f })`：insert 时这一列是 0 就调 `f()`。`@OnUpdate(.{ .by = f })`：`update` 时这一列写 `f()` 的值（`f` 是 `fn () i64`）。
+- `.insert_only()`：`update` 不改这一列。`.default(f)`：insert 时没给值（数是 0、文本是空串、可空的是 null、日期全 0；写实体时这一列可以不写）就写 `f()`。`.on_update(f)`：改的时候写 `f()`。`f` 的返回类型就是列的类型（`fn now() DateTime`）。
+- 按条件改（`set`、`update`、`update_json`）同样写 `on_update` 的列、换下一个版本（整数的是 `rev = rev + 1`）；明确给了这一列的照给的，不想动版本写 `.ignore_version()`。（2026-12-22 改：以前按条件改不写这两样，和 easy-query-ts 的默认不一样——移植用例时漏看了原文写着 `.ignoreVersion()`。）
 
 整棵 LINQ 树在**编译期**翻成 Plan（参数留占位，运行时只填参数和 take / skip / 聚合）；字段名、关系名写错是编译错误。
 
