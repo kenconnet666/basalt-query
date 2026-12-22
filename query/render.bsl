@@ -7,7 +7,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin, CteDef, like_pattern};
+import .plan.{Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet, bin, call, CteDef, like_pattern};
 import .crypt.{DataKey, find_key, seal_det};
 import .intercept.{Active, StatementKind, Toggle};
 import .dialect.{Dialect};
@@ -279,7 +279,12 @@ const Printer = struct {
             .like => |l| {
                 self.expr(l.expr);
                 self.put(if (l.negate) " NOT LIKE " else " LIKE ");
-                if (l.param) |i| { // 模式是参数：值转义、加 %；null 是 NULL（条件不成立）
+                if (l.pat) |pe| { // 模式是表达式：前后用方言的拼接加 %
+                    var pat = pe;
+                    if (l.post) pat = call(self.a, .concat, &.{ pat, .{ .lit = .{ .text = "%" } } });
+                    if (l.pre) pat = call(self.a, .concat, &.{ .{ .lit = .{ .text = "%" } }, pat });
+                    self.expr(pat);
+                } else if (l.param) |i| { // 模式是参数：值转义、加 %；null 是 NULL（条件不成立）
                     const v = if (i as usize < self.bound.len) self.bound[i as usize] else Value.null_;
                     if (v == .text) self.param(.{ .text = like_pattern(self.a, v.text, l.pre, l.post) }) else self.put("NULL");
                 } else {

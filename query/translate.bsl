@@ -9,7 +9,7 @@
 import std.core.collections.{List};
 import std.core.mem;
 import std.core.fmt;
-import .plan.{GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, like_param, exists, subquery, in_list};
+import .plan.{GroupMode, InSub, Seal, JsonGet, Hook, Value, Expr, Select, SelectItem, TableRef, Order, Join, JoinKind, BinOp, Func, col_of, int_lit, bin, not, is_null, is_not_null, call, contains, starts_with, ends_with, like_param, like_expr, exists, subquery, in_list};
 import .meta.{Meta, RelMeta, FieldMeta};
 
 pub const NodeKind = enum {
@@ -55,7 +55,7 @@ pub const Node = struct {
 };
 
 /// 关系上固定的条件（query.many(Post, .{ .to = .user_id, .where = big_post })）：owner 实体的 rel 关系用到时，var_ 绑到目标表，cond 并进条件
-pub const RelFilter = struct { owner: []const u8, rel: []const u8, var_: u32, cond: u32 };
+pub const RelFilter = struct { owner: []const u8, rel: []const u8, var_: u32, cond: u32, owner_var: u32 = 0 }; // owner_var：many_on / one_on 的主人那一行的变量（0 是没有）
 
 /// 范围变量（from u in users 的 u）：第 0 个是 from，后面的是 join
 pub const Var = struct { name: []const u8, meta: *const fn () *const Meta, skip: []const []const u8 = &.{} }; // skip：这张表上关掉的拦截器
@@ -264,7 +264,7 @@ const Tr = struct {
                 i += 1;
             }
             cond = and_live(self.a, cond, hook_skipping(self.a, target, pick, r.skip_interceptors));
-            cond = and_live(self.a, cond, try self.filter_cond(base.meta, r.name, .{ .alias = pick, .meta = target })); // 关系上的条件在取之前过滤（不是取到那条再筛）
+            cond = and_live(self.a, cond, try self.filter_cond(base, r.name, .{ .alias = pick, .meta = target })); // 关系上的条件在取之前过滤（不是取到那条再筛）
             // 排序一样时按主键（升序）定下一条；已经按主键排的不重复写
             var tie = true;
             for f in r.order_by {
@@ -279,7 +279,7 @@ const Tr = struct {
             const eq = bin(self.a, .eq, col_of(alias, column_of(target, target.pk[0])), subquery(self.a, sel));
             on = if (on) |o| bin(self.a, .and_, o, eq) else eq;
         }
-        if (r.kind != .one_of_many) on = and_live(self.a, on, try self.filter_cond(base.meta, r.name, .{ .alias = alias, .meta = target })); // 关系上固定的条件进 ON（不满足时导航是空的，不把主表的行滤掉）；one_of_many 的在取的子查询里
+        if (r.kind != .one_of_many) on = and_live(self.a, on, try self.filter_cond(base, r.name, .{ .alias = alias, .meta = target })); // 关系上固定的条件进 ON（不满足时导航是空的，不把主表的行滤掉）；one_of_many 的在取的子查询里
         self.joins.push(.{ .kind = .left, .table = .{ .name = target.table, .alias = alias }, .on = and_live(self.a, on, hook_skipping(self.a, target, alias, r.skip_interceptors)).! });
         self.seen.push(.{ .base = base.alias, .rel = r.name, .alias = alias });
         return .{ .alias = alias, .meta = target };
@@ -380,7 +380,7 @@ const Tr = struct {
             const extra = try self.expr(w);
             cond = if (cond) |c| bin(self.a, .and_, c, extra) else extra;
         }
-        cond = and_live(self.a, cond, try self.filter_cond(base.meta, r.name, .{ .alias = alias, .meta = target })); // 关系上固定的条件
+        cond = and_live(self.a, cond, try self.filter_cond(base, r.name, .{ .alias = alias, .meta = target })); // 关系上固定的条件
         const item: Expr = switch (rd.kind) {
             .exists => int_lit(1),
             .count => .count_star,
@@ -411,11 +411,13 @@ const Tr = struct {
     }
 
     // 关系上固定的条件：owner 的 rel 有的话，它的变量绑到 ent（目标表的这个别名）翻出来；没有给 null
-    fn filter_cond(self: *Tr, owner: *const Meta, rel: []const u8, ent: Entity) !?Expr {
+    fn filter_cond(self: *Tr, owner: Entity, rel: []const u8, ent: Entity) !?Expr {
         for f in self.tree.rel_filters {
-            if (f.owner != owner.name or f.rel != rel) continue;
+            if (f.owner != owner.meta.name or f.rel != rel) continue;
+            const mark = self.bound.items.len;
+            defer self.bound.items = self.bound.items[0..mark];
             self.bound.push(.{ .var_ = f.var_, .ent = ent });
-            defer self.bound.items = self.bound.items[0 .. self.bound.items.len - 1];
+            if (f.owner_var != 0) self.bound.push(.{ .var_ = f.owner_var, .ent = owner }); // many_on / one_on：主人那一行
             return try self.expr(f.cond);
         }
         return null;
@@ -744,6 +746,7 @@ pub fn translate(a: mem.Allocator, tree: *const Tree, params: []const Value) !Se
 fn like_of(t: *Tr, node: Node) !Expr {
     const a = t.a;
     const x = try t.expr(node.a);
+    if (node.n == 1 and t.tree.nodes[node.b].kind != .param) return like_expr(a, x, try t.expr(node.b), node.kind != .starts_with, node.kind != .ends_with); // 模式是另一列
     const text = if (node.n != 1) node.s else blk_text(t, node) ?? return Expr{ .lit = .null_ };
     if (node.n == 1 and t.symbolic) return like_param(a, x, t.tree.nodes[node.b].n as u32, node.kind != .starts_with, node.kind != .ends_with);
     return if (node.kind == .contains) contains(a, x, text) else if (node.kind == .starts_with) starts_with(a, x, text) else ends_with(a, x, text);
@@ -863,7 +866,8 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for n in term.wheres {
         where = bin(a, .and_, where, try t.expr(n));
     }
-    where = and_live(a, where, try t.filter_cond(root, r.name, .{ .alias = alias, .meta = target })).!; // 关系上固定的条件
+    if (r.on) return error.unsupported_navigation; // many_on / one_on 没有外键列：按父行的键取不了（以后再做）
+    where = and_live(a, where, try t.filter_cond(.{ .alias = "", .meta = root }, r.name, .{ .alias = alias, .meta = target })).!; // 关系上固定的条件
     where = and_live(a, where, hook_skipping(a, target, alias, r.skip_interceptors)).!; // 子查询的目标表上拦截器的条件
     var order = List(Order).init(a);
     for o in term.orders {

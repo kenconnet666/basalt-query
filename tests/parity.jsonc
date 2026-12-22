@@ -148,5 +148,8 @@
   "packages/mysql/test/sql.test.ts::renders CREATE TABLE with MySQL types and AUTO_INCREMENT": {"status": "ported", "ours": "mysql 的 exec_test.bsl 按实体建表；query/ddl.bsl", "note": ""},
   "packages/test/test/sqlite.tenant.test.ts::filters the root, joins and subqueries with the current tenant": {"status": "ported", "ours": "三个库的 exec_test.bsl 拦截器：租户（受保护）", "note": "query.Tenant：根表、join、子查询、导航的表都加租户条件"},
   "packages/test/test/sqlite.tenant.test.ts::evaluates the tenant per statement and fills it on insert": {"status": "ported", "ours": "三个库的 exec_test.bsl 拦截器：租户", "note": "Tenant 的 before_insert 填租户"},
-  "packages/test/test/sqlite.tenant.test.ts::still refuses writes whose only condition is the tenant": {"status": "ported", "ours": "三个库的 exec_test.bsl 按条件写：没写 where 报 no_where_condition", "note": "拦截器加的条件不算 where"}
+  "packages/test/test/sqlite.tenant.test.ts::still refuses writes whose only condition is the tenant": {"status": "ported", "ours": "三个库的 exec_test.bsl 按条件写：没写 where 报 no_where_condition", "note": "拦截器加的条件不算 where"},
+  "packages/test/test/relation-on.test.ts::路径左匹配：全部下级与上级": {"status": "ported", "ours": "三个库：many_on / one_on", "note": "query.many_on(Dept, under)、query.one_on(Dept, parent_of)：条件函数收两行，编译器内联；starts_with 的模式可以是另一列"},
+  "packages/test/test/relation-on.test.ts::逗号分隔列：两边都能查、能数、能拼成对象树": {"status": "todo", "ours": "", "note": "逗号分隔列要 inCsv 这类函数；many_on 的嵌套投影（没有外键列）还没做"},
+  "packages/test/src/suite.ts::relations on any condition: manyOn / oneOn (official navigate/dotcolumn, many2many2)": {"status": "ported", "ours": "三个库：many_on / one_on", "note": ""}
 }

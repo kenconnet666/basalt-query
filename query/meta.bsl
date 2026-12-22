@@ -28,6 +28,7 @@ pub const RelMeta = struct {
     order_by: []const []const u8 = &.{}, // one_of_many：按这几个字段排序取第一行
     descending: bool = false,
     path: []const []const u8 = &.{}, // path：沿着这几个关系走到目标
+    on: bool = false, // many_on / one_on：只按条件连
 };
 
 pub const Meta = struct {
@@ -374,6 +375,7 @@ fn build_rels(G: type, E: type) [comptime rel_count(G, E)]RelMeta {
                 .order_by = r.order_by,
                 .descending = r.descending,
                 .path = r.path,
+                .on = r.on,
             };
         }
     }

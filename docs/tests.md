@@ -7,20 +7,20 @@
 
 | 状态 | 数量 |
 |---|---|
-| 待移植 | 159 |
+| 待移植 | 157 |
 | 重写 | 32 |
 | 暂缓 | 81 |
 | 不适合 | 18 |
-| 已移植 | 140 |
+| 已移植 | 142 |
 
 ## 按区域
 
 | 区域 | 默认状态 | 用例数 | 说明 |
 |---|---|---|---|
 | JSON 列 | 重写 | 5 | Standard Schema 校验的 JSON 列；basalt 里是能 json 解析的类型，意图保留 |
-| 共用套件 | 已移植 | 75 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 已移植 | 76 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 共用套件 | 重写 | 1 | basalt 的 x.max(y) / x.min(y) 两边都不可空：可空的列写 (u.age ?? 20).max(20)，不会碰到 NULL |
-| 共用套件 | 待移植 | 48 | 同一批用例在各方言的真库上跑（suite.ts） |
+| 共用套件 | 待移植 | 47 | 同一批用例在各方言的真库上跑（suite.ts） |
 | 分库分表 | 暂缓 | 5 | 分库分表还没规划；做的时候移植 |
 | 列加密 | 暂缓 | 5 | 列加密（@Encrypted）做的时候移植；密码算法本身用 std.crypto |
 | 反向生成 | 不适合 | 2 | eqts pull：从库反向生成实体（我们不做 code-first / 反向生成） |
@@ -56,8 +56,8 @@
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
 | 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
 | 核心 | 不适合 | 4 | 没有按名字的映射表：条件是普通的 lambda，写错字段本来就是编译错误 |
-| 核心 | 已移植 | 46 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
-| 核心 | 待移植 | 52 |  |
+| 核心 | 已移植 | 47 | db.update(E).changes(before, after)：after 是整行（类型检查）；文本按内容、结构体 / 可空 / 切片逐个比 |
+| 核心 | 待移植 | 51 |  |
 | 租户 | 已移植 | 3 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
 | 租户 | 待移植 | 3 |  |
 | 类型检查 | 重写 | 5 | TypeScript 的类型层测试（tsc 通过 / 报错）；basalt 对应的是 sema 用例：写错的写法必须是编译错误（tests/cases/sema 的写法） |
@@ -344,7 +344,7 @@
 | ${name}: extension column types / compares and filters with the extension types | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: extension column types / does exact arithmetic and aggregates on Decimal and bigint | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: extension column types / adds days and diffs dates on @internationalized/date columns | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
-| ${name}: many-to-many and composite relations / relations on any condition: manyOn / oneOn (official navigate/dotcolumn, many2many2) | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
+| ${name}: many-to-many and composite relations / relations on any condition: manyOn / oneOn (official navigate/dotcolumn, many2many2) | 已移植 | 三个库：many_on / one_on |  |
 | ${name}: many-to-many and composite relations / path relations: a de-duplicated bridge over several navigations | 已移植 | sqlite/schema_test.bsl 直达关系 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / filters and counts through the junction table | 已移植 | 三个库的 exec_test.bsl 多对多：经过中间表的 any / 没有 / count | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: many-to-many and composite relations / builds object trees through the junction table, with per-parent limits | 待移植 |  | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -708,8 +708,8 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| sqlite: relations on any condition / 逗号分隔列：两边都能查、能数、能拼成对象树 | 待移植 |  |  |
-| sqlite: relations on any condition / 路径左匹配：全部下级与上级 | 待移植 |  |  |
+| sqlite: relations on any condition / 逗号分隔列：两边都能查、能数、能拼成对象树 | 待移植 |  | 逗号分隔列要 inCsv 这类函数；many_on 的嵌套投影（没有外键列）还没做 |
+| sqlite: relations on any condition / 路径左匹配：全部下级与上级 | 已移植 | 三个库：many_on / one_on | query.many_on(Dept, under)、query.one_on(Dept, parent_of)：条件函数收两行，编译器内联；starts_with 的模式可以是另一列 |
 
 ### `packages/test/test/relation-options.test.ts`（核心）
 

@@ -1809,8 +1809,39 @@ test "挂成树、全部下级 / 上级（递归 CTE）" {
     try #expect(above.len == 3 and above[0] == "root");
 }
 
+const TpDept = query.Entity(query.table("tp_depts").fields(.{ .id = col.bigint().pk(), .path = col.text(), .name = col.text() }));
+
+fn tp_under(d: TpDept, c: TpDept) bool {
+    return c.path.starts_with(d.path) and c.id != d.id;
+}
+
+fn tp_parent(d: TpDept, p: TpDept) bool {
+    return d.path.starts_with(p.path) and p.path.len == d.path.len - 2;
+}
+
+test "任意条件的关系（many_on / one_on）：路径左匹配的下级、上一级" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = open(testing.allocator()) ?? return;
+    defer conn.close();
+    const orm = session(App, a, &conn);
+    orm.drop_table(TpDept) catch {};
+    try orm.create_table(TpDept);
+    _ = try orm.insert(TpDept).values(&.{
+        .{ .id = 1, .path = "/1/", .name = "root" },
+        .{ .id = 2, .path = "/1/2/", .name = "dev" },
+        .{ .id = 3, .path = "/1/2/3/", .name = "web" },
+        .{ .id = 4, .path = "/4/", .name = "other" },
+    }).execute();
+    const rows = try orm.from(TpDept).order_by(|d| => d.id).select(|d| => .{ .n = d.subs.count(), .up = d.parent.name }).to_list();
+    try #expect(rows[0].n == 2 and rows[1].n == 1 and rows[3].n == 0);
+    try #expect(rows[0].up == null and rows[1].up.! == "root" and rows[2].up.! == "dev");
+}
+
 // 这个文件的实体之间的关系
-pub const App = query.Schema(.{ JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, Kinds, Customer }, .{
+pub const App = query.Schema(.{ TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson, RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc, CfGadget, GLine, Kinds, Customer }, .{
+    .TpDept = .{ .subs = query.many_on(TpDept, tp_under), .parent = query.one_on(TpDept, tp_parent) },
     .JtUser = .{ .posts = query.many(JtPost, .{ .to = .user_id }) },
     .AuthorN = .{ .posts = query.many(PostN, .{ .to = .author_id }) },
     .ArticleN = .{ .tags = query.many_to_many(TagN, .{ .through = PostTagN, .through_from = .post_id, .through_to = .tag_id }) },

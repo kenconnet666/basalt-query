@@ -34,7 +34,7 @@ pub const UserRole = query.Entity(query.table("sc_user_roles").fields(.{
     .role_id = col.bigint().pk(),
 }));
 
-pub const App = query.Schema(.{ Company, User, Post, Role, UserRole }, .{
+pub const App = query.Schema(.{ Company, User, Post, Role, UserRole, PDept }, .{
     .Company = .{
         .users = query.many(User, .{ .to = .company_id }),
         .posts = query.path(Post, query.via(.users, .posts)), // 直达：公司的人写的帖子
@@ -51,6 +51,10 @@ pub const App = query.Schema(.{ Company, User, Post, Role, UserRole }, .{
         .any_post = query.one_of_many(Post, .{ .to = .user_id, .order_by = .user_id }), // 排序一样：按主键升序定下一条
     },
     .Role = .{ .users = query.many_to_many(User, .{ .through = UserRole, .through_from = .role_id, .through_to = .user_id }) },
+    .PDept = .{
+        .subs = query.many_on(PDept, under), // 任意条件：路径以我的路径开头的（不含自己）
+        .parent = query.one_on(PDept, parent_of), // 上一级：我的路径以它的开头、长度少一段
+    },
     .Post = .{
         .author = query.one(User, .{ .from = .user_id }),
         .company = query.path(Company, query.via(.author, .company)), // 段段多对一：像多对一一样点列
@@ -578,4 +582,36 @@ test "挂成树（对照 toTree）：父节点不在结果里的是根、只查�
     try #expect(sub.len == 1 and sub[0].node.name == "a" and sub[0].children.len == 1);
     _ = try db.insert(Menu).values(&.{ .{ .id = 6, .parent_id = 7, .name = "x" }, .{ .id = 7, .parent_id = 6, .name = "y" } }).execute();
     if (db.from(Menu).where(|m| => m.id > 0).to_tree(.id, .parent_id)) |_| try #expect(false) else |e| try #expect(e == error.tree_cycle);
+}
+
+// 路径存的部门树：/1/、/1/2/、/1/2/3/
+pub const PDept = query.Entity(query.table("sc_pdepts").fields(.{ .id = col.bigint().pk(), .path = col.text(), .name = col.text() }));
+
+fn under(d: PDept, c: PDept) bool {
+    return c.path.starts_with(d.path) and c.id != d.id;
+}
+
+fn parent_of(d: PDept, p: PDept) bool {
+    return d.path.starts_with(p.path) and p.path.len == d.path.len - 2;
+}
+
+test "任意条件的关系（对照 manyOn / oneOn）：路径左匹配的全部下级、上一级；count / any / 点列" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try db.create_table(PDept);
+    _ = try db.insert(PDept).values(&.{
+        .{ .id = 1, .path = "/1/", .name = "root" },
+        .{ .id = 2, .path = "/1/2/", .name = "dev" },
+        .{ .id = 3, .path = "/1/2/3/", .name = "web" },
+        .{ .id = 4, .path = "/4/", .name = "other" },
+    }).execute();
+    const rows = try db.from(PDept).order_by(|d| => d.id).select(|d| => .{ .name = d.name, .n = d.subs.count(), .up = d.parent.name }).to_list();
+    try #expect(rows[0].n == 2 and rows[1].n == 1 and rows[2].n == 0 and rows[3].n == 0);
+    try #expect(rows[0].up == null and rows[1].up.! == "root" and rows[2].up.! == "dev" and rows[3].up == null);
+    const with_web = try db.from(PDept).where(|d| => d.subs.any(|c| => c.name == "web")).order_by(|d| => d.id).select(|d| => d.name).to_list();
+    try #expect(with_web.len == 2 and with_web[0] == "root" and with_web[1] == "dev");
 }

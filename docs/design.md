@@ -102,6 +102,8 @@ var db = sqlite.session(App, a, &conn);   // 会话从关系图开：db.from(Use
 
 - **固定的条件**（对照 relation filters）：`.shown = query.many(Post, .{ .to = .user_id, .where = published_post })`，`fn published_post(p: Post) bool { return p.published; }`——
   一对多的 any / count / 嵌套投影只算满足的，多对一的条件进 JOIN 的 ON（不满足时导航是 null，主表的行还在）。
+- **任意条件**（对照 manyOn / oneOn）：`.subs = query.many_on(Dept, under)`、`.parent = query.one_on(Dept, parent_of)`，条件函数收两行（`fn under(d: Dept, c: Dept) bool { return c.path.starts_with(d.path) and c.id != d.id; }`）；
+  没有外键列：any / count / 聚合、点列都行，嵌套投影、save 不行。`x.starts_with(另一列)` 是 `LIKE (列 || '%')`（列里的 % _ 不转义）。
 - **合成**（对照 easy-query 的 mergeSchemas / mount）：`query.Merge(Accounts, Content)` 把两组合成一组（各自的、跨组的关系都能用；两组的图里有同一个实体是编译错误）；
   `db.with_schema(G2)` 换一张图，同一个连接、事务、拦截器——在事务里挂上另一组写的也在这个事务里。
 

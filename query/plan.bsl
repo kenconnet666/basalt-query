@@ -180,7 +180,8 @@ pub const InList = struct { expr: Expr, items: []const Expr, negate: bool = fals
 
 /// x LIKE ? ESCAPE '\'：pattern 是已经转义好的文本（用 like_pattern / starts_with 这些造）
 /// LIKE：pattern 是拼好的模式；param 不空时模式是第 param 个参数的文本转义以后前后按 pre / post 加 %（渲染时才有值；值是 null 时整个是 NULL）
-pub const Like = struct { expr: Expr, pattern: []const u8 = "", negate: bool = false, param: ?u32 = null, pre: bool = false, post: bool = false };
+/// pat 不空时模式是这个表达式（列：c.path.starts_with(d.path)），前后按 pre / post 用方言的拼接加 %；值里的 % _ 不转义
+pub const Like = struct { expr: Expr, pattern: []const u8 = "", negate: bool = false, param: ?u32 = null, pre: bool = false, post: bool = false, pat: ?Expr = null };
 
 pub const Exists = struct { sel: Select, negate: bool = false };
 
@@ -361,6 +362,13 @@ fn like_with(a: mem.Allocator, x: Expr, pre: []const u8, s: []const u8, post: []
 pub fn like_param(a: mem.Allocator, x: Expr, param: u32, pre: bool, post: bool) Expr {
     const n = mem.create(a, Like);
     n.* = .{ .expr = x, .param = param, .pre = pre, .post = post };
+    return .{ .like = n };
+}
+
+/// 模式是一个表达式（另一列）：LIKE ('%' || 列 || '%')
+pub fn like_expr(a: mem.Allocator, x: Expr, pat: Expr, pre: bool, post: bool) Expr {
+    const n = mem.create(a, Like);
+    n.* = .{ .expr = x, .pat = pat, .pre = pre, .post = post };
     return .{ .like = n };
 }
 

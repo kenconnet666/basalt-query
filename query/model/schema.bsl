@@ -47,6 +47,20 @@ pub fn via3(a: $A, b: $B, c: $C) Keys {
     return keys3(a, b, c);
 }
 
+/// 任意条件的一对多（对照 easy-query 的 manyOn）：cond 是 `fn (me: Owner, it: T) bool`、体只有一句 return（编译器内联成 SQL）：
+/// `.subs = query.many_on(Dept, under)`，`fn under(d: Dept, c: Dept) bool { return c.path.starts_with(d.path) and c.id != d.id; }`。
+/// 没有外键列：any / count / 聚合、导航都行；嵌套投影、save 不行
+pub fn many_on(T: type, cond: $F) Relation {
+    _ = cond;
+    return .{ .kind = .has_many, .target = T, .on = true };
+}
+
+/// 任意条件的多对一 / 一对一（oneOn）：像多对一一样点列（LEFT JOIN … ON 条件）
+pub fn one_on(T: type, cond: $F) Relation {
+    _ = cond;
+    return .{ .kind = .belongs_to, .target = T, .on = true };
+}
+
 /// 多对一（`.from`：我这边的外键，对方默认是主键）或一对一（`.to`：对方指向我的外键）
 pub fn one(T: type, o: $O) Relation {
     if (comptime #has_field(O, "from")) return .{ .kind = .belongs_to, .target = T, .from = names_of(o, "from"), .to = names_of(o, "to"), .skip_interceptors = skips_of(o) };

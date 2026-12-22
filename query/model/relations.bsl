@@ -23,6 +23,8 @@ pub const Relation = struct {
     descending: bool = false,
     /// path：沿着这几个关系一路走到目标（query.path(Post, query.via(.users, .posts))）
     path: []const []const u8 = &.{},
+    /// many_on / one_on：没有外键列，两边按条件函数连（编译器内联成 SQL）
+    on: bool = false,
 };
 
 /// 一个列名或者几个列名（复合外键）：写 "company_id" 或者 .{ "tenant_id", "id" }
