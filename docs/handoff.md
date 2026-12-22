@@ -51,8 +51,8 @@
 和等用户定的文本模板（`$"{u.name}…"`）都做完了。
 
 1. 逐条核对 Java 清单里的“待核对”（[tests-java.md](tests-java.md)）：写法都有了，期望值还没逐条比；用例写在 `tests/`（三个库各跑一遍），在 `tests/parity_java.jsonc` 的 `tests` 里逐条记。
-2. Java 清单里还缺的写法只剩零散的几样：分段加密的模糊匹配、any_value、ntile / cume_dist / percent_rank、INSERT … SELECT、数组列
-   （换表名 / schema / @链接、日期按格式写成文字、不靠关系的子查询 2026-12-22 做了）。
+2. Java 清单里还缺的写法只剩零散的几样：分段加密的模糊匹配、数组列
+   （换表名 / schema / @链接、日期按格式写成文字、不靠关系的子查询、INSERT … SELECT 2026-12-22 做了）。
 3. [tests.md](tests.md) 里 TS 版剩下的待移植：先 `on_update` 三条，再多态实体、`col.array`、SQL 文本对照、JSON has / length、
    值对象在列表请求里的路径、DISTINCT ON / COLLATE / 锁强度、取消、advisory lock / notify、max_allowed_packet 拆分。
 

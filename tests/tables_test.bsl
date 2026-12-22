@@ -224,3 +224,40 @@ test "不靠关系的子查询：any / all / count / 聚合 / 取一个值引用
         .mysql => try free_case(Mysql),
     }
 }
+
+const IsPost = query.Entity(query.table("is_posts").fields(.{ .id = col.bigint().pk(), .tenant = col.bigint(), .title = col.text(), .score = col.bigint().nullable() }));
+const IsOld = query.Entity(query.table("is_old").fields(.{ .id = col.bigint().pk(), .tenant = col.bigint(), .title = col.text(), .best = col.bigint() }));
+
+// 对应 easy-query 的 InsertSelect：queryable.select(…).into
+fn insert_select_case(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    try D.setup(&conn, "drop table if exists is_posts; drop table if exists is_old; create table is_posts(id bigint primary key, tenant bigint not null, title varchar(40) not null, score bigint); create table is_old(id bigint primary key, tenant bigint not null, title varchar(40) not null, best bigint not null)");
+    const db = D.session(query.NoSchema, a, &conn, .{});
+    _ = try db.insert(IsPost).values(&.{ .{ .id = 1, .tenant = 7, .title = "a", .score = 5 }, .{ .id = 2, .tenant = 7, .title = "b", .score = null }, .{ .id = 3, .tenant = 8, .title = "c", .score = 1 } }).execute();
+    const from: i64 = 2;
+    const n = try db.from(IsPost).where(|p| => p.id >= from).select(|p| => .{ .id = p.id + 10, .title = p.title, .best = p.score ?? 0, .tenant = p.tenant }).insert_into(IsOld);
+    try #expect(n == 2);
+    const rows = try db.from(IsOld).order_by(|o| => o.id).to_list();
+    try #expect(rows.len == 2 and rows[0].id == 12 and rows[0].best == 0 and rows[0].title == "b" and rows[1].tenant == 8);
+    // 分组以后插；拦截器补的列也写进去（查询没选 tenant），读的那边也只读得到这个租户的
+    var tenant = query.Tenant{ .field = "tenant", .value = .{ .int = 7 } };
+    const mine = D.session(query.NoSchema, a, &conn, .{ .interceptors = &.{&tenant as query.Interceptor} });
+    try #expect(try mine.from(IsPost).select(|p| => .{ .id = p.id + 100, .title = p.title, .best = p.score ?? 0 }).insert_into(IsOld) == 2);
+    const got = try db.from(IsOld).where(|o| => o.id > 100).order_by(|o| => o.id).to_list();
+    try #expect(got.len == 2 and got[0].tenant == 7 and got[1].tenant == 7 and got[0].best == 5);
+    // 选了别的租户的值也以拦截器为准
+    try #expect(try mine.from(IsPost).where(|p| => p.id == 1).select(|p| => .{ .id = p.id + 200, .title = p.title, .best = p.id, .tenant = p.tenant + 1 }).insert_into(IsOld) == 1);
+    try #expect((try db.find(IsOld, 201)).!.tenant == 7);
+}
+
+test "INSERT … SELECT：表达式、参数、拦截器补的列" for d in dbs {
+    switch (d) {
+        .sqlite => try insert_select_case(Sqlite),
+        .postgres => try insert_select_case(Postgres),
+        .mysql => try insert_select_case(Mysql),
+    }
+}

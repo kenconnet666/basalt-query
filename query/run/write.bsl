@@ -27,7 +27,8 @@ import .intercept.{Active, Values};
 import ..sql.dialect.{Dialect};
 import ..model.meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
 import ..sql.plan.{Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on, keys_cond};
-import ..sql.render.{Rendered, insert, update, delete, quote_ident};
+import ..sql.render.{Rendered, select, insert, update, delete, quote_ident};
+import ..sql.tables.{table_sql};
 import ..sql.plan.{Select, SelectItem};
 import sql.{value_of};
 
@@ -181,6 +182,54 @@ pub fn insert_stmts(E: type, a: mem.Allocator, d: Dialect, rows: []const E, w: W
     for row in rows { vs.push(try insert_values(E, a, meta, row, w, false)); }
     const ir = try insert_rows(a, meta, vs.items);
     return insert(a, d, .{ .table = meta.table, .columns = ir.columns, .rows = ir.rows, .ic = w.ic });
+}
+
+/// INSERT INTO E (列…) SELECT …（对照 easy-query 的 queryable.select(…).into）：names 是查询选的字段（实体里的同名字段）。
+/// 拦截器的 before_insert 照常：它写的列（租户）成了每行一样的值，查询也选了那一列时以它为准，fill 的只在查询没选时补。
+/// 加密的列不行（值不经过程序，没法加密）；@Default、版本这些要写的在 select 里写明
+pub fn insert_select_stmt(E: type, a: mem.Allocator, d: Dialect, names: []const []const u8, sel: Select, w: WriteCtx) !Rendered {
+    const meta = MetaOf(E).get();
+    if (sel.items.len != names.len) return error.derived_columns_mismatch;
+    var v = Values.init(a, meta);
+    const from_query = "\x00"; // 占位：这一列的值从查询来
+    for n, i in names, [0..) {
+        const fm = meta.field(n) ?? return error.no_such_field;
+        if (fm.enc_key.len != 0 or sel.items[i].enc != null) return error.encrypted_insert_select;
+        v.set(n, .{ .text = from_query });
+    }
+    const act = active_of(w);
+    act.before_insert(&v);
+    var columns = List([]const u8).init(a);
+    defer columns.deinit();
+    var items = List(SelectItem).init(a);
+    for n, i in v.names.items, [0..) {
+        const fm = meta.field(n) ?? return error.no_such_field;
+        const x = v.values.items[i];
+        if (x == .text and x.text.ptr == from_query.ptr) {
+            for s, k in names, [0..) { if (s == n) items.push(.{ .expr = sel.items[k].expr }); }
+        } else {
+            if (fm.enc_key.len != 0) return error.encrypted_insert_select;
+            items.push(.{ .expr = .{ .value = x } });
+        }
+        columns.push(fm.column);
+    }
+    var from = sel;
+    from.items = items.to_owned_slice();
+    from.auto_alias = true;
+    from.ic = w.ic;
+    from.keys = w.keys;
+    const r = try select(a, d, from);
+    var head = List(u8).init(a);
+    head.append_slice("INSERT INTO ");
+    head.append_slice(table_sql(a, d, act.table(meta.table)));
+    head.append_slice(" (");
+    for c, i in columns.items, [0..) {
+        if (i != 0) head.append_slice(", ");
+        head.append_slice(quote_ident(a, d, c));
+    }
+    head.append_slice(") ");
+    head.append_slice(r.sql);
+    return .{ .sql = head.to_owned_slice(), .params = r.params };
 }
 
 /// upsert 的选项（对照 easy-query-ts 的 onConflict().merge() / ignore()、merge 的 onlyIf）

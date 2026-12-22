@@ -375,6 +375,9 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     _ = try db.delete(User).entity(ada).execute();                           // @SoftDelete 的是标记删除；.hard() 真删
     //   每个构建器：.no_interceptor("tenant") / .use_interceptor(…) / .expect_rows(n)（行数不对报 unexpected_rows）
 
+查到的行直接在库里插进另一张表（INSERT … SELECT）：`db.from(Post).where(…).select(|p| => .{ .id = p.id, .title = p.title }).insert_into(OldPost)`——
+字段名、类型对着目标实体编译期检查；拦截器补的列（租户）照样写进去，查询也选了那一列时以拦截器为准；加密的列不行。
+
 按条件写（表达式更新、表达式删除：同 EF Core 的 ExecuteUpdate / ExecuteDelete）：
 
     _ = try db.from(User).where(|u| => u.vip).select(|u| => .{ .score = u.score + 10 }).update();   // select 的字段是要改的列，值是 SET 的表达式

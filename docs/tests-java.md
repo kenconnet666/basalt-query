@@ -7,8 +7,8 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 0 | 649 | 5 | 78 | 0 | 732 |
-| 需要转化 | 0 | 1364 | 16 | 112 | 0 | 1492 |
+| 可移植 | 0 | 653 | 1 | 78 | 0 | 732 |
+| 需要转化 | 0 | 1371 | 9 | 112 | 0 | 1492 |
 | 不合适 | 0 | 0 | 0 | 0 | 180 | 180 |
 
 ## 缺的写法（按卡住的用例数）
@@ -16,16 +16,13 @@
 | 缺什么 | 用例数 |
 |---|---|
 | 加密列的模糊匹配（分段加密） | 8 |
-| 聚合 any_value | 5 |
-| 窗口函数 ntile / cume_dist / percent_rank | 3 |
-| INSERT … SELECT | 3 |
 | 数组列（col.array） | 2 |
 
 ## 按能力
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 0 | 351 | 1 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 0 | 352 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
 | 分组与 having（`query.group`） | 83 | 0 | 83 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 0 | 22 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
 | 显式 join（含 merge 写法）（`query.join`） | 104 | 0 | 104 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
@@ -34,10 +31,10 @@
 | 流式读取（`query.stream`） | 8 | 0 | 7 | 0 | stream()；exec_test 执行钩子 |
 | 无实体的 Map 查询、toMap（`query.map`） | 11 | 0 | 11 | 0 | to_map(.id)；没有实体的查用 db.sql_query(text, 参数, 行类型)：行是结构体，不是按名字取的 Map |
 | 复用查询（cloneQueryable）（`query.reuse`） | 2 | 0 | 2 | 0 | 查询是值，直接复用；schema_test 复用查询不串状态、存下来的会话查询接着写链 |
-| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 0 | 134 | 1 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
+| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 0 | 135 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
 | include 带出导航（`nav.include`） | 37 | 0 | 37 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
 | 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 0 | 55 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
-| 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 0 | 64 | 3 | u.posts.group_join().count()；schema_test groupJoin |
+| 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 0 | 67 | 0 | u.posts.group_join().count()；schema_test groupJoin |
 | 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 0 | 36 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
 | 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 0 | 118 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 0 | 25 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
@@ -48,11 +45,11 @@
 | 数学函数（`func.math`） | 4 | 0 | 4 | 0 | #sqrt / #floor …；schema_test 数学函数 |
 | JSON 函数（`func.json`） | 18 | 0 | 18 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
 | 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 0 | 56 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
-| 窗口函数与分区（`window`） | 45 | 0 | 42 | 3 | query.win；三个库的 窗口函数 |
+| 窗口函数与分区（`window`） | 45 | 0 | 45 | 0 | query.win；三个库的 窗口函数 |
 | CASE WHEN（`expr.case`） | 27 | 0 | 27 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
 | 原生 SQL（`sql.native`） | 56 | 0 | 56 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
 | 行锁（`lock`） | 28 | 0 | 28 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
-| 插入（`write.insert`） | 51 | 0 | 48 | 3 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
+| 插入（`write.insert`） | 51 | 0 | 51 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
 | 更新（`write.update`） | 59 | 0 | 51 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
 | 删除（`write.delete`） | 25 | 0 | 16 | 0 | delete(E).entity、from(…).delete()、hard；exec_test 写入、schema_test 护栏 |
 | 更新 / 删除里用导航（`write.join`） | 10 | 0 | 10 | 0 | 条件里的导航放进主键 IN 的子查询；schema_test 按条件改、删的条件经过导航 |
@@ -190,13 +187,13 @@
 | `notExists` | posts.any(\|p\| => p.user_id == u.id) / count / 聚合 / select(…).first()：posts 是任意的源；tables_test 不靠关系的子查询 |
 | `subQueryable` | posts.any(\|p\| => p.user_id == u.id) / count / 聚合 / select(…).first()：posts 是任意的源；tables_test 不靠关系的子查询 |
 | `subQueryColumn` | posts.any(\|p\| => p.user_id == u.id) / count / 聚合 / select(…).first()：posts 是任意的源；tables_test 不靠关系的子查询 |
-| `anyValue` | 缺：聚合 any_value |
-| `ntileOver` | 缺：窗口函数 ntile / cume_dist / percent_rank |
-| `cumeDistOver` | 缺：窗口函数 ntile / cume_dist / percent_rank |
-| `percentRankOver` | 缺：窗口函数 ntile / cume_dist / percent_rank |
+| `anyValue` | 有没有相关的行（布尔的列）：select 里写 u.posts.any() |
+| `ntileOver` | win.ntile / cume_dist / percent_rank；exec_test 窗口的框 |
+| `cumeDistOver` | win.ntile / cume_dist / percent_rank；exec_test 窗口的框 |
+| `percentRankOver` | win.ntile / cume_dist / percent_rank；exec_test 窗口的框 |
 | `format` | dates.format(a, u.created_at, "yyyy-MM-dd")；exec_test 日期截断 |
 | `dateTimeFormat` | dates.format(a, u.created_at, "yyyy-MM-dd")；exec_test 日期截断 |
-| `into` | 缺：INSERT … SELECT |
+| `into` | db.from(A).select(…).insert_into(B)；tables_test INSERT … SELECT |
 | `stringFormat` | $"…{x}…" |
 | `concat` | $"…{x}…" |
 | `_concat` | $"…{x}…" |
@@ -644,7 +641,7 @@
 | SubJoinTest.java#testSubJoinSumBigDecimalDistinct | 需要转化 | 待核对 |  | `` SELECT IFNULL((SELECT SUM(DISTINCT t2.`age`) FROM `sub_join_book` t1 LEFT JOIN `… `` |
 | SubJoinTest.java#testSubJoinSumBigDecimalDistinct2 | 需要转化 | 待核对 |  | `` SELECT IFNULL((SELECT SUM(DISTINCT t2.`age`) FROM `sub_join_book` t1 LEFT JOIN `… `` |
 | UpdateTest2.java#test11 | 需要转化 | 待核对 |  | `` SELECT t.\ `` |
-| doc/DocTest1.java#test1 | 需要转化 | 缺写法 | 聚合 any_value | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| doc/DocTest1.java#test1 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | doc/DocTest1.java#test2 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | doc/DocTest1.java#testBlog4 | 可移植 | 待核对 |  | `` SELECT t1.`name` AS `value1`,t3.`name` AS `value2` FROM `test_self` t LEFT JOIN … `` |
 | mysql8/CTETest.java#cteTest3 | 可移植 | 待核对 |  | `` WITH `m8_user_temp` AS (SELECT t.`id`,t.`name` FROM `m8_user` t WHERE t.`age` IS… `` |
@@ -1058,7 +1055,7 @@
 | QueryTest12.java#testDoc16 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `relation_user` t WHERE EXISTS(SELECT 1 FROM `relati… `` |
 | QueryTest12.java#testDoc17 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `relation_user` t WHERE EXISTS(SELECT 1 FROM `relati… `` |
 | QueryTest12.java#testDoc22 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `relation_user` t WHERE EXISTS(SELECT 1 FROM `relati… `` |
-| QueryTest16.java#docSub | 需要转化 | 缺写法 | 聚合 any_value | `` SELECT t.`id` AS `value1`,(NOT (EXISTS(SELECT 1 FROM `t_user` t1 WHERE t1.`compa… `` |
+| QueryTest16.java#docSub | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`,(NOT (EXISTS(SELECT 1 FROM `t_user` t1 WHERE t1.`compa… `` |
 | QueryTest16.java#test19 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t WH… `` |
 | QueryTest16.java#test20 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t LE… `` |
 | QueryTest16.java#testSubSum | 可移植 | 待核对 |  | `` SELECT t1.`id` AS `value1`,IFNULL((SELECT SUM(t2.`age`) FROM `t_user` t2 WHERE t… `` |
@@ -1262,8 +1259,8 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| NumberFunctionsTest.java#subQueryORACLE | 可移植 | 缺写法 | 聚合 any_value | `` SELECT NVL(t2.\ `` |
-| NumberFunctionsTest.java#subQueryMySQL | 可移植 | 缺写法 | 聚合 any_value | `` SELECT IFNULL(t2.`__any7__`,?) AS `value1` FROM `t_sys_user` t LEFT JOIN (SELECT… `` |
+| NumberFunctionsTest.java#subQueryORACLE | 可移植 | 待核对 |  | `` SELECT NVL(t2.\ `` |
+| NumberFunctionsTest.java#subQueryMySQL | 可移植 | 待核对 |  | `` SELECT IFNULL(t2.`__any7__`,?) AS `value1` FROM `t_sys_user` t LEFT JOIN (SELECT… `` |
 | QueryTest19.java#test1_3 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t LE… `` |
 | QueryTest22.java#testManyGroup | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t LEFT JOIN (SELECT t1.… `` |
 | QueryTest22.java#testManyGroupx | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t LEFT JOIN (SELECT t1.… `` |
@@ -1274,7 +1271,7 @@
 | QueryTest22.java#testManyGroupJoin3 | 可移植 | 待核对 |  | `` SELECT t.`id` AS `value1`,IFNULL(t2.`__count3__`,0) AS `value2`,IFNULL(t2.`__cou… `` |
 | QueryTest22.java#testManyGroup2 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t LEFT JOIN (SELECT t1.… `` |
 | QueryTest22.java#testManyGroup3 | 可移植 | 待核对 |  | `` SELECT IFNULL(t2.`__count3__`,0) AS `value1`,IFNULL(t2.`__count4__`,0) AS `value… `` |
-| QueryTest22.java#testManyGroup4 | 需要转化 | 缺写法 | 聚合 any_value | `` SELECT IFNULL(t2.`__any2__`,?) AS `value1`,IFNULL(t2.`__none3__`,?) AS `value2` … `` |
+| QueryTest22.java#testManyGroup4 | 需要转化 | 待核对 |  | `` SELECT IFNULL(t2.`__any2__`,?) AS `value1`,IFNULL(t2.`__none3__`,?) AS `value2` … `` |
 | QueryTest22.java#testManyGroup5 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t LEFT JOIN (SELECT t1.… `` |
 | QueryTest22.java#testManyGroup6 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t `` |
 | QueryTest22.java#testManyGroup7 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t `` |
@@ -1952,9 +1949,9 @@
 | fork/functions/WindowSqlTest.java#partitionedWindowIsUnchanged | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`, `` |
 | fork/functions/WindowSqlTest.java#globalWindowWithoutPartition | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`, `` |
 | fork/functions/WindowSqlTest.java#framesFollowOrderBy | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`, `` |
-| fork/functions/WindowSqlTest.java#distributionFunctions | 需要转化 | 缺写法 | 窗口函数 ntile / cume_dist / percent_rank | `` SELECT t.`id` AS `value1`, `` |
-| fork/functions/WindowSqlTest.java#invalidArgumentsAreRejected | 需要转化 | 缺写法 | 窗口函数 ntile / cume_dist / percent_rank | `` SELECT t.`id` AS `value1`, `` |
-| fork/live/WindowLiveTest.java#runningTotalRowNumberAndNtile | 需要转化 | 缺写法 | 窗口函数 ntile / cume_dist / percent_rank | `` CREATE COLUMN TABLE  `` |
+| fork/functions/WindowSqlTest.java#distributionFunctions | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`, `` |
+| fork/functions/WindowSqlTest.java#invalidArgumentsAreRejected | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`, `` |
+| fork/live/WindowLiveTest.java#runningTotalRowNumberAndNtile | 需要转化 | 待核对 |  | `` CREATE COLUMN TABLE  `` |
 
 ### CASE WHEN（`expr.case`）
 
@@ -2132,10 +2129,10 @@
 | pgsql/QueryTest19.java#testUUId | 需要转化 | 待核对 |  |  |
 | fork/dialect/ReturningSqlTest.java#deleteAndUpdateReturning | 需要转化 | 待核对 |  | `` DELETE FROM \ `` |
 | fork/dialect/ReturningSqlTest.java#otherDialectsAreRejected | 需要转化 | 待核对 |  |  |
-| fork/insert/InsertSelectSqlTest.java#mysqlCopiesEntityColumnsPlusExtraColumn | 可移植 | 缺写法 | INSERT … SELECT | `` INSERT INTO `t_fork_post_archive` (`id`,`user_id`,`title`,`amount`,`archived_at`… `` |
+| fork/insert/InsertSelectSqlTest.java#mysqlCopiesEntityColumnsPlusExtraColumn | 可移植 | 待核对 |  | `` INSERT INTO `t_fork_post_archive` (`id`,`user_id`,`title`,`amount`,`archived_at`… `` |
 | fork/insert/InsertSelectSqlTest.java#defaultTargetIsTheEntityTable | 可移植 | 待核对 |  | `` INSERT INTO \ `` |
-| fork/insert/InsertSelectSqlTest.java#hanaUsesQuotedNames | 可移植 | 缺写法 | INSERT … SELECT | `` INSERT INTO \ `` |
-| fork/live/InsertSelectLiveTest.java#copyMatchingRowsWithArchiveTime | 需要转化 | 缺写法 | INSERT … SELECT | `` CREATE COLUMN TABLE  `` |
+| fork/insert/InsertSelectSqlTest.java#hanaUsesQuotedNames | 可移植 | 待核对 |  | `` INSERT INTO \ `` |
+| fork/live/InsertSelectLiveTest.java#copyMatchingRowsWithArchiveTime | 需要转化 | 待核对 |  | `` CREATE COLUMN TABLE  `` |
 | fork/live/ReturningLiveTest.java#deleteAndUpdateReturnRows | 需要转化 | 待核对 |  | `` CREATE TABLE \ `` |
 
 ### 更新（`write.update`）

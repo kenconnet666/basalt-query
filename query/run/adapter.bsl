@@ -23,7 +23,7 @@ import ..model.entity.{Field, tag_names};
 import .tree.{TreeNode, build_tree};
 import .table_request.{TableRequest, TableOptions, TablePage, Columns, plan_table};
 import ..funcs.text.{StrMethods};
-import .write.{fields_by_null, delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
+import .write.{insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved, pk_field, unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan, hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt, changed_fields};
 import .nested.{fetch_nested};
 import ..sql.plan.{SelectItem, Select, Assign, col_ref, col_of, int_lit, bin, keys_cond, Value};
 import ..sql.translate.{hook_of, enc_ad, Tree};
@@ -1016,6 +1016,21 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return expected(self.expect, n);
                         }
 
+                        /// 查到的行直接在库里插进 E（INSERT … SELECT，一条语句）：select 的字段名、类型对着 E 的字段，编译期检查；返回插了几行。
+                        /// `db.from(Post).where(|p| => p.year < 2024).select(|p| => .{ .id = p.id, .title = p.title }).insert_into(OldPost)`
+                        pub fn insert_into(self: Bound(Q), E: type) !u64 {
+                            comptime {
+                                if (Q.has_nested) #compile_error("insert_into: a query with a nested projection can't be inserted");
+                                insert_fields_check(E, Q.Row);
+                            }
+                            const a = self.s.a;
+                            const sel = try self.q.plan(a);
+                            const w = try self.s.wctx(a, sel.toggle);
+                            const n = (try self.s.exec(w, try insert_select_stmt(E, a, d, comptime field_names_any(Q.Row), sel, w))).affected;
+                            try self.s.event(w, .{ .kind = .insert, .table = MetaOf(E).get().table, .affected = n, .rows = n as usize });
+                            return expected(self.expect, n);
+                        }
+
                         /// 按条件真删（不管 @SoftDelete）
                         pub fn hard_delete(self: Bound(Q)) !u64 {
                             var b = self;
@@ -1635,6 +1650,22 @@ fn field_is_optional(T: type, comptime name: []const u8) bool {
 }
 
 // update_set：select 的行是结构体、每个字段实体里都有
+// insert_into：选的每个字段 E 里都有、类型一样（整数之间不分宽窄）；可空的值不能进不可空的字段
+fn insert_fields_check(E: type, Row: type) void {
+    if (#type_kind(Row) != .struct_) #compile_error("insert_into: select the columns to insert: select(|p| => .{ .id = p.id, … })");
+    for f in #fields(Row) {
+        if (!#has_field(E, f.name)) #compile_error("insert_into: " ++ #type_name(E) ++ " has no field '" ++ f.name ++ "'");
+        const T = FieldType(E, f.name);
+        const both = #type_kind(Bare(T)) == .int and #type_kind(Bare(f.type)) == .int;
+        if (Bare(T) != Bare(f.type) and !both) #compile_error("insert_into: '" ++ f.name ++ "' has a different type in " ++ #type_name(E));
+        if (#type_kind(f.type) == .optional and #type_kind(T) != .optional) #compile_error("insert_into: '" ++ f.name ++ "' may be null but the field in " ++ #type_name(E) ++ " is not optional: give a default with '??'");
+    }
+}
+
+fn Bare(T: type) type {
+    return if (#type_kind(T) == .optional) #elem(T) else T;
+}
+
 fn set_fields_check(E: type, Row: type) void {
     if (#type_kind(Row) != .struct_) #compile_error("update_set: select the fields to set: select .{ .age = u.age + 1 }");
     for f in #fields(Row) {
