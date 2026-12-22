@@ -929,6 +929,81 @@ fn ten_tables(db: *const $S) !void {
     try #expect(n.len == 1 and n[0].n == 1);
 }
 
+// QueryTest3：连接的条件里带常量、右连接，空的条件不写，选一列、按条件选值，流式读，按主键
+fn query_test3(db: *const $S, a: mem.Allocator) !void {
+    // query124_5、orTest5：条件都没给值
+    const key = "";
+    const flag = false;
+    const wide = db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .left_join(db.from(Blog), |t, b, c| => t.id == c.id)
+        .left_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+        .where(|t, b, c, d| => key.len == 0 or t.id == key)
+        .select(|t, b, c, d| => t.id);
+    try #expect(try wide.count() == 100 and (try wide.skip(1).take(2).to_list()).len == 2);
+    const page = try db.from(Blog)
+        .where(|b| => !flag or b.title.contains("123") or b.id.contains("123"))
+        .order_by(|b| => b.star)
+        .page(1, 10);
+    try #expect(page.rows.len == 10 and page.total == 100);
+    // query126：左连接多一个条件（写在连进来的那张表上：先筛再左连，和写在 ON 里一样），右连接在最后
+    const right = db.from(Topic)
+        .left_join(db.from(Blog).where(|b| => b.id == "3"), |t, b| => t.id == b.id)
+        .join(db.from(Blog), |t, b, c| => t.id == c.id)
+        .right_join(db.from(Blog), |t, b, c, d| => t.id == d.id)
+        .where(|t, b, c, d| => t.id == "3")
+        .select(|t, b, c, d| => .{ .id = t.id, .title = b.title, .star = c.star, .last = d.id });
+    const one = try right.to_list();
+    try #expect(one.len == 1 and one[0].title.! == "title3" and one[0].star.! == 3 and one[0].last == "3");
+    try #expect((try right.skip(1).take(2).to_list()).len == 0);
+    // testProperty3、testProperty3_1、testSample、queryToList1
+    try #expect((try db.from(Topic).where(|t| => t.id == "3" or t.title.contains("你好")).first()).!.id == "3");
+    try #expect(try db.from(Topic).where(|t| => (t.title ?? "1") == "标题7" or t.title.contains("你好")).count() == 1);
+    try #expect((try db.from(Topic)
+        .where(|t| => t.title.contains("someTitle"))
+        .order_by(|t| => t.create_time)
+        .then_by(|t| => t.id)
+        .to_list()).len == 0 and (try db.from(Topic).to_list()).len == 100);
+    // propertyCaseWhen
+    const named = try db.from(Topic)
+        .where(|t| => t.stars < 103)
+        .order_by(|t| => t.stars)
+        .select(|t| => .{
+            .id = t.id, .word = if (t.title == "标题0") "111" else if (t.title == "标题1") "222" else "333"
+        })
+        .to_list();
+    try #expect(named.len == 3 and named[0].word == "111" and named[1].word == "222" and named[2].word == "333");
+    // queryBasic1、queryBasic2：只选一列
+    const ids = try db.from(Topic).where(|t| => t.id == "1").select(|t| => t.id).to_list();
+    const stars = try db.from(Topic).where(|t| => t.id == "1").select(|t| => t.stars).to_list();
+    try #expect(ids.len == 1 and ids[0] == "1" and stars.len == 1 and stars[0] == 101);
+    // dynamicWhere1：填了几样、一行都对不上
+    try #expect(try by_form(db, .{ .either = "标题", .to = plus_days(500), .over = 1, .status = &.{ 1, 2 } }) == 0
+        and try by_form(db, .{ .either = "标题", .to = plus_days(500), .status = &.{ 1, 2 } }) == 0);
+    // query9_x、query9_1：流式读，一行一行都对
+    var rows = try db.from(Blog).where(|b| => b.star <= 100).order_by(|b| => b.create_time).stream();
+    defer rows.deinit();
+    var i: usize = 0;
+    while (try rows.next()) |b| : (i += 1) {
+        try #expect(b.id == fmt.alloc_print(a, $"{i}")
+            and b.star == i as i32
+            and b.create_time.to_unix() == plus_days(i).to_unix());
+        try #expect(b.title == fmt.alloc_print(a, $"title{i}") and b.order == tenths(i) and b.is_top == (i % 2 == 0));
+    }
+    try #expect(i == 100);
+    // testGenericKey … testGenericKey2：按主键取、再分页
+    const keyed = db.from(Topic).where_key("1");
+    try #expect((try keyed.take(1).to_list())[0].id == "1");
+    const small = try keyed.select(|t| => .{ .id = t.id, .title = t.title }).page(1, 2);
+    try #expect(small.total == 1 and small.rows[0].id == "1");
+    // orderTest1、orderTest2：几列各排各的方向；没有的列报错
+    const sorted = db.from(Blog).select(|b| => .{ .id = b.id, .title = b.title });
+    const by_two = try query.parse_table_request(a, &.{ .{ "sort", "id,-title" }, .{ "pageSize", "3" } });
+    try #expect((try sorted.table(by_two)).rows[2].id == "10");
+    if (sorted.table(try query.parse_table_request(a, &.{.{ "sort", "id1,-title" }}))) |_| try #expect(false)
+    else |e| try #expect(e == error.unknown_column);
+}
+
 // 一个库上建一次数据、依次跑完（几条测试并行跑会抢同一批表）
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -955,6 +1030,7 @@ fn run_all(D: type) !void {
     try by_sort(&db, a);
     try joined_limits(&db);
     try ten_tables(&db);
+    try query_test3(&db, a);
     try updates(&db, a);
 }
 
