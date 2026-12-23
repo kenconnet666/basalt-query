@@ -8,7 +8,7 @@
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
 | 可移植 | 582 | 18 | 0 | 102 | 0 | 702 |
-| 需要转化 | 1197 | 64 | 0 | 133 | 0 | 1394 |
+| 需要转化 | 1200 | 61 | 0 | 133 | 0 | 1394 |
 | 不合适 | 0 | 0 | 0 | 0 | 308 | 308 |
 
 ## 缺的写法（按卡住的用例数）
@@ -20,7 +20,7 @@
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 322 | 5 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 323 | 4 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
 | 分组与 having（`query.group`） | 83 | 78 | 1 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 21 | 1 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
 | 显式 join（含 merge 写法）（`query.join`） | 104 | 99 | 2 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
@@ -30,7 +30,7 @@
 | 无实体的 Map 查询、toMap（`query.map`） | 11 | 0 | 0 | 0 | to_map(.id)；没有实体的查用 db.sql_query(text, 参数, 行类型)：行是结构体，不是按名字取的 Map |
 | 复用查询（cloneQueryable）（`query.reuse`） | 2 | 1 | 0 | 0 | 查询是值，直接复用；schema_test 复用查询不串状态、存下来的会话查询接着写链 |
 | 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 125 | 1 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
-| include 带出导航（`nav.include`） | 37 | 32 | 4 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
+| include 带出导航（`nav.include`） | 37 | 33 | 3 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
 | 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 52 | 0 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
 | 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 65 | 1 | 0 | u.posts.group_join().count()；schema_test groupJoin |
 | 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 29 | 3 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
@@ -57,7 +57,7 @@
 | 追踪与差异更新（`tracking`） | 62 | 59 | 1 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
 | 逻辑删除（`logicDelete`） | 10 | 10 | 0 | 0 | soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧 |
 | 乐观锁版本（`version`） | 13 | 11 | 0 | 0 | version()、按条件改时条件里带版本、ignore_version；exec_test @Version、schema_test 按条件改带版本 |
-| 拦截器（`interceptor`） | 3 | 2 | 1 | 0 | query.Interceptor、use_interceptor / no_interceptor；exec_test 拦截器两条、schema_test 租户 |
+| 拦截器（`interceptor`） | 3 | 3 | 0 | 0 | query.Interceptor、use_interceptor / no_interceptor；exec_test 拦截器两条、schema_test 租户 |
 | 列加密（`column.encryption`） | 8 | 8 | 0 | 0 | encrypted(…) / deterministic / searchable；exec_test @Encrypted 两条、crypt_test。算法是 std.crypto 的 AES-256-GCM（没有 SM4） |
 | 值转换、枚举（`column.converter`） | 4 | 0 | 4 | 0 | 类型里写 DbType / to_db / from_db，枚举列存成员名；exec_test 类型钩子、枚举列 |
 | 建表与迁移（code-first）（`codeFirst`） | 17 | 7 | 10 | 0 | create_tables / plan_sync / sync_tables / drop_tables；schema_test 建表、外键、code-first 同步 |
@@ -691,7 +691,7 @@
 | mysql8/MySQL8Test5.java#interceptorTest4 | 可移植 | 已核对 | tests/exec_test.bsl case_10；no_interceptor / use_interceptor / Toggle.skip_all()，受保护的只能按名字关 | `` SELECT `id`,`name`,`age`,`create_time` FROM `m8_user` `` |
 | mysql8/MySQL8Test5.java#interceptorTest5 | 可移植 | 已核对 | tests/exec_test.bsl case_10；no_interceptor / use_interceptor / Toggle.skip_all()，受保护的只能按名字关 | `` SELECT `id`,`name`,`age`,`create_time` FROM `m8_user` `` |
 | mysql8/MySQL8Test5.java#interceptorTest6 | 可移植 | 已核对 | tests/exec_test.bsl case_10；no_interceptor / use_interceptor / Toggle.skip_all()，受保护的只能按名字关 | `` SELECT `id`,`name`,`age`,`create_time` FROM `m8_user` `` |
-| pgsql/NamedEnumTest.java#test1 | 需要转化 | 待核对 |  | `` SELECT \ `` |
+| pgsql/NamedEnumTest.java#test1 | 需要转化 | 已核对 | tests/java_entity_test.bsl names；col.of(枚举) 按名字存 | `` SELECT \ `` |
 | pgsql/QueryTest.java#query1 | 可移植 | 已核对 | tests/java_query_test.bsl basic、functions；同一份用例在三个库上各跑一遍 | `` SELECT \ `` |
 | pgsql/QueryTest.java#query2 | 可移植 | 已核对 | tests/java_query_test.bsl basic、functions；同一份用例在三个库上各跑一遍 | `` SELECT \ `` |
 | pgsql/QueryTest.java#query3 | 可移植 | 已核对 | tests/java_query_test.bsl basic、functions；同一份用例在三个库上各跑一遍 | `` SELECT 1 FROM \ `` |
@@ -1160,7 +1160,7 @@
 | QueryTest18.java#esss | 需要转化 | 已核对 | tests/java_relation_test.bsl included；一起取出来的行就是切片，排序用标准库 |  |
 | QueryTest2.java#query26 | 需要转化 | 待核对 |  |  |
 | QueryTest28.java#testInterceptor3 | 需要转化 | 已核对 | tests/exec_test.bsl case_10、case_24；no_interceptor；关系上的拦截器跟着关 | `` SELECT `id`,`name` FROM `m8_interceptor` `` |
-| RelationNullValueTest.java#one2oneTest | 需要转化 | 待核对 |  |  |
+| RelationNullValueTest.java#one2oneTest | 需要转化 | 已核对 | tests/java_entity_test.bsl missing；没有行时是 null |  |
 | RelationTest.java#provinceTest | 需要转化 | 已核对 | tests/java_relation_test.bsl include 一层两层 |  |
 | RelationTest.java#provinceTest6 | 需要转化 | 已核对 | tests/java_relation_test.bsl include 一层两层 |  |
 | RelationTest.java#provinceTest7 | 需要转化 | 已核对 | tests/java_relation_test.bsl include 一层两层 |  |
@@ -2442,7 +2442,7 @@
 |---|---|---|---|---|
 | InterceptorTest.java#test1 | 需要转化 | 已核对 | tests/exec_test.bsl；租户、创建人和修改人这类拦截器，按名字关掉 | `` SELECT `id`,`stars`,`title`,`create_time`,`create_by`,`update_time`,`update_by`,… `` |
 | InterceptorTest.java#test2 | 需要转化 | 已核对 | tests/exec_test.bsl；租户、创建人和修改人这类拦截器，按名字关掉 | `` SELECT `id`,`stars`,`title`,`create_time`,`create_by`,`update_time`,`update_by`,… `` |
-| InterceptorTest.java#test3 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time`,`create_by`,`update_time`,`update_by`,… `` |
+| InterceptorTest.java#test3 | 需要转化 | 已核对 | tests/java_entity_test.bsl intercepted；拦截器在会话上给，不用全局注册 | `` SELECT `id`,`stars`,`title`,`create_time`,`create_by`,`update_time`,`update_by`,… `` |
 
 ### 列加密（`column.encryption`）
 

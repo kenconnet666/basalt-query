@@ -2320,5 +2320,8 @@
     "GenericTest2.java#sqlFormat": { "cat": "na", "note": "只是把 SQL 排版打出来，没有断言" },
     "SkipTest.java#test11": { "cat": "na", "note": "量数组和 HashMap 的访问速度，和 ORM 无关" },
     "pgsql/MathQueryTest.java#testPropertyMath": { "ours": "tests/exec_test.bsl 数学函数", "note": "#sqrt / #floor / #round 这些内建；负数的开方、对数写 if (x > 0) … else null" },
+    "InterceptorTest.java#test3": { "ours": "tests/java_entity_test.bsl intercepted", "note": "拦截器在会话上给，不用全局注册" },
+    "pgsql/NamedEnumTest.java#test1": { "ours": "tests/java_entity_test.bsl names", "note": "col.of(枚举) 按名字存" },
+    "RelationNullValueTest.java#one2oneTest": { "ours": "tests/java_entity_test.bsl missing", "note": "没有行时是 null" },
   }
 }
