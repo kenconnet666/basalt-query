@@ -8,7 +8,7 @@
         .week = dates.trunc_date(u.birthday, .week),    // Date：那一周的星期一
     })
 
-单位是字面量（编译期就知道）：year、quarter、month、week（星期一起）、day，DateTime 还有 hour。
+单位是字面量（编译期就知道）：year、quarter、month、week（星期一起）、day，DateTime 还有 hour、minute、second。
 
 按格式写成文字（对照 easy-query 的 createTime().format("yyyy-MM-dd")）：`dates.format(a, u.created_at, "yyyy年MM月")`——
 内存里是 to_text，SQL 里各方言自己写（SQLite strftime、PG to_char、MySQL DATE_FORMAT）。能写在条件、分组键、排序、select 里。
@@ -18,36 +18,36 @@ import std.core.mem;
 import std.core.time.{Date, DateTime, DatePattern};
 import ..model.attrs.{SqlCall};
 
-pub const Unit = enum { year, quarter, month, week, day, hour };
+pub const Unit = enum { year, quarter, month, week, day, hour, minute, second };
 
-/// 截到 unit 的开头（时分秒清零；hour 只清分秒）
+/// 截到 unit 的开头（更小的都清零；second 只去掉秒的小数）
 @SqlCall(.{ .func = "ts_trunc_$2" })
 pub fn trunc(d: DateTime, comptime unit: Unit) DateTime {
     var out = d;
-    if (unit != .hour) {
+    if (unit not in .{ .hour, .minute, .second }) {
         const day = trunc_date(.{ .year = d.year, .month = d.month, .day = d.day }, unit);
         out.year = day.year;
         out.month = day.month;
         out.day = day.day;
         out.hour = 0;
     }
-    out.minute = 0;
-    out.second = 0;
+    if (unit not in .{ .minute, .second }) out.minute = 0;
+    if (unit != .second) out.second = 0;
     return out;
 }
 
-/// 截到 unit 的开头（unit 不能是 hour）
+/// 截到 unit 的开头（unit 不能比一天小）
 @SqlCall(.{ .func = "trunc_$2" })
 pub fn trunc_date(d: Date, comptime unit: Unit) Date {
     comptime {
-        if (unit == .hour) #compile_error("dates.trunc_date: a Date has no hour");
+        if (unit in .{ .hour, .minute, .second }) #compile_error("dates.trunc_date: a Date has no time");
     }
     return switch (unit) {
         .year => .{ .year = d.year, .month = 1, .day = 1 },
         .quarter => .{ .year = d.year, .month = ((d.month - 1) / 3) * 3 + 1, .day = 1 },
         .month => .{ .year = d.year, .month = d.month, .day = 1 },
         .week => Date.from_days(d.to_days() - (d.weekday() as i64)),
-        .day, .hour => d,
+        .day, .hour, .minute, .second => d,
     };
 }
 

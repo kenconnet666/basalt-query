@@ -8,8 +8,8 @@
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
 | 可移植 | 589 | 11 | 0 | 102 | 0 | 702 |
-| 需要转化 | 1214 | 46 | 0 | 133 | 0 | 1393 |
-| 不合适 | 0 | 0 | 0 | 0 | 309 | 309 |
+| 需要转化 | 1217 | 42 | 0 | 133 | 0 | 1392 |
+| 不合适 | 0 | 0 | 0 | 0 | 310 | 310 |
 
 ## 缺的写法（按卡住的用例数）
 
@@ -30,7 +30,7 @@
 | 无实体的 Map 查询、toMap（`query.map`） | 11 | 0 | 0 | 0 | to_map(.id)；没有实体的查用 db.sql_query(text, 参数, 行类型)：行是结构体，不是按名字取的 Map |
 | 复用查询（cloneQueryable）（`query.reuse`） | 2 | 1 | 0 | 0 | 查询是值，直接复用；schema_test 复用查询不串状态、存下来的会话查询接着写链 |
 | 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 126 | 0 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
-| include 带出导航（`nav.include`） | 37 | 34 | 2 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
+| include 带出导航（`nav.include`） | 37 | 35 | 1 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
 | 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 52 | 0 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
 | 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 65 | 1 | 0 | u.posts.group_join().count()；schema_test groupJoin |
 | 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 29 | 3 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
@@ -38,21 +38,21 @@
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 25 | 0 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
 | 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
 | 字符串聚合（joining）（`func.joining`） | 29 | 26 | 0 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
-| 日期函数（`func.date`） | 101 | 82 | 7 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
+| 日期函数（`func.date`） | 101 | 83 | 6 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
 | 字符串函数（`func.string`） | 135 | 114 | 1 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
 | 数学函数（`func.math`） | 4 | 3 | 0 | 0 | #sqrt / #floor …；schema_test 数学函数 |
 | JSON 函数（`func.json`） | 18 | 16 | 0 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
 | 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 50 | 0 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
 | 窗口函数与分区（`window`） | 45 | 44 | 0 | 0 | query.win；三个库的 窗口函数 |
 | CASE WHEN（`expr.case`） | 27 | 27 | 0 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
-| 原生 SQL（`sql.native`） | 56 | 47 | 3 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
+| 原生 SQL（`sql.native`） | 56 | 48 | 2 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
 | 行锁（`lock`） | 28 | 14 | 0 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
 | 插入（`write.insert`） | 51 | 41 | 6 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
 | 更新（`write.update`） | 59 | 41 | 4 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
 | 删除（`write.delete`） | 25 | 15 | 0 | 0 | delete(E).entity、from(…).delete()、hard；exec_test 写入、schema_test 护栏 |
 | 更新 / 删除里用导航（`write.join`） | 10 | 10 | 0 | 0 | 条件里的导航放进主键 IN 的子查询；schema_test 按条件改、删的条件经过导航 |
 | 写哪些列、批量执行（`write.strategy`） | 26 | 18 | 0 | 0 | only(…) / update_only / changes 写明改哪些列；null 的列插入时让库里的默认值生效 |
-| upsert（`write.upsert`） | 13 | 10 | 1 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
+| upsert（`write.upsert`） | 13 | 10 | 0 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
 | 聚合根保存（savable）（`save.aggregate`） | 40 | 32 | 2 | 0 | db.save(E, parent, .rel, children, .{}) / db.remove；三个库的 save。没有追踪上下文：按库里的现状比 |
 | 追踪与差异更新（`tracking`） | 62 | 59 | 1 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
 | 逻辑删除（`logicDelete`） | 10 | 10 | 0 | 0 | soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧 |
@@ -1158,7 +1158,7 @@
 | DirectRelationTest.java#test2 | 需要转化 | 已核对 | tests/java_relation_test.bsl direct | `` SELECT `c1`,`c2`,`c3`,`c4`,`c5` FROM `direct1` `` |
 | QueryTest18.java#test14 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18 | `` SELECT COUNT(*) FROM (SELECT DISTINCT t.`id`,t.`stars`,t1.`create_time` FROM `t_… `` |
 | QueryTest18.java#esss | 需要转化 | 已核对 | tests/java_relation_test.bsl included；一起取出来的行就是切片，排序用标准库 |  |
-| QueryTest2.java#query26 | 需要转化 | 待核对 |  |  |
+| QueryTest2.java#query26 | 需要转化 | 已核对 | tests/java_entity_test.bsl missing；带出一对一：.{ .two = o.two } |  |
 | QueryTest28.java#testInterceptor3 | 需要转化 | 已核对 | tests/exec_test.bsl case_10、case_24；no_interceptor；关系上的拦截器跟着关 | `` SELECT `id`,`name` FROM `m8_interceptor` `` |
 | RelationNullValueTest.java#one2oneTest | 需要转化 | 已核对 | tests/java_entity_test.bsl missing；没有行时是 null |  |
 | RelationTest.java#provinceTest | 需要转化 | 已核对 | tests/java_relation_test.bsl include 一层两层 |  |
@@ -1666,7 +1666,7 @@
 | fork/functions/DateTruncSqlTest.java#postgresUsesDateTrunc | 可移植 | 已核对 | tests/exec_test.bsl；dates.trunc / trunc_date | `` SELECT DATE_TRUNC('quarter', t.\ `` |
 | fork/functions/DateTruncSqlTest.java#mysqlRepeatsTheColumnForWeeks | 可移植 | 已核对 | tests/exec_test.bsl；dates.trunc / trunc_date | `` SELECT DATE_SUB(CAST(DATE_FORMAT(t.`created_at`,'%Y-%m-%d 00:00:00') AS DATETIME… `` |
 | fork/functions/DateTruncSqlTest.java#unsupportedDialectSaysSo | 不合适 | 不移植 | 三个库都有 |  |
-| fork/live/DateTruncLiveTest.java#truncatesToEachUnit | 需要转化 | 待核对 |  | `` CREATE COLUMN TABLE  `` |
+| fork/live/DateTruncLiveTest.java#truncatesToEachUnit | 需要转化 | 已核对 | tests/java_fork_test.bsl truncated；dates.trunc(e.at, .month) | `` CREATE COLUMN TABLE  `` |
 
 ### 字符串函数（`func.string`）
 
@@ -2041,7 +2041,7 @@
 | mysql8/MySQL8Test2.java#testGroupConcat2 | 需要转化 | 已核对 | tests/java_bank_test.bsl wide；join_text_distinct；SQLite 只能用逗号分 | `` SELECT t.`id` AS `value1`,GROUP_CONCAT(DISTINCT t.`content` SEPARATOR ?) AS `val… `` |
 | mysql8/MySQL8Test4.java#testToResultSet | 不合适 | 不移植 | 直接拿 JDBC 的结果集；要逐行读用 stream()，原生 SQL 用 sql_query |  |
 | mysql8/MySQL8Test5.java#testLikeStartsWith | 需要转化 | 已核对 | tests/java_bank_test.bsl odd_text；要找的文字里的 _ 和 % 自动转义 | `` SELECT `column1`,`column2`,`column3` FROM `no_key_table` WHERE `column2` LIKE CO… `` |
-| pgsql/QueryTest18.java#testLikeStartsWith | 需要转化 | 待核对 |  | `` SELECT \ `` |
+| pgsql/QueryTest18.java#testLikeStartsWith | 需要转化 | 已核对 | tests/java_bank_test.bsl；模式里的 % 和 _ 都当普通字 | `` SELECT \ `` |
 | pgsql/QueryTest19.java#concat1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test27；原生 SQL |  |
 
 ### 行锁（`lock`）
@@ -2279,7 +2279,7 @@
 |---|---|---|---|---|
 | GeneralFunctionsTest.java#MySQLInsertIgnore2UpdateKey | 需要转化 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest；on_conflict(.{ .ignore = true }) | `` INSERT INTO `doc_bank_card` (`id`,`code`,`type`) VALUES (?,?,?) ON DUPLICATE KEY… `` |
 | GeneralFunctionsTest.java#MySQLInsertIgnore2UpdateKey2 | 不合适 | 不移植 | 冲突时一列都不改就是 .ignore = true |  |
-| InsertOrUpdateTest.java#test1 | 需要转化 | 待核对 |  | `` MERGE INTO [t_user] t1 USING (SELECT ? AS [column1],? AS [column2],? AS [column3… `` |
+| InsertOrUpdateTest.java#test1 | 不合适 | 不移植 | SQL Server 的 MERGE 写法；同样的 upsert 在三个库的 exec_test | `` MERGE INTO [t_user] t1 USING (SELECT ? AS [column1],? AS [column2],? AS [column3… `` |
 | InsertTest.java#insertDuplicateKeyUpdate1 | 需要转化 | 已核对 | tests/java_query_test.bsl inserts | `` INSERT INTO `t_topic_auto` (`stars`,`title`,`create_time`) VALUES (?,?,?) ON DUP… `` |
 | InsertTest.java#insertDuplicateKeyUpdate2 | 需要转化 | 已核对 | tests/java_query_test.bsl inserts | `` INSERT INTO `t_topic_auto` (`stars`,`title`,`create_time`) VALUES (?,?,?) ON DUP… `` |
 | InsertTest.java#insertTestx | 需要转化 | 已核对 | tests/java_query_test.bsl inserts |  |

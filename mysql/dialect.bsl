@@ -47,7 +47,7 @@ fn func_name(f: Func) ?[]const u8 {
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months,
         .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter,
-        .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text, .collate => null, // 日期截断：func_sql 的模板
+        .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .ts_trunc_minute, .ts_trunc_second, .date_text, .collate => null, // 日期截断：func_sql 的模板
     };
 }
 
@@ -125,6 +125,8 @@ fn mysql_func_sql(f: Func) ?[]const u8 {
         .ts_trunc_week => "CAST(DATE_SUB(DATE($1), INTERVAL WEEKDAY($1) DAY) AS DATETIME)",
         .ts_trunc_day => "CAST(DATE($1) AS DATETIME)",
         .ts_trunc_hour => "CAST(DATE_FORMAT($1, '%Y-%m-%d %H:00:00') AS DATETIME)",
+        .ts_trunc_minute => "CAST(DATE_FORMAT($1, '%Y-%m-%d %H:%i:00') AS DATETIME)",
+        .ts_trunc_second => "CAST(DATE_FORMAT($1, '%Y-%m-%d %H:%i:%s') AS DATETIME)",
         else => null,
     };
 }

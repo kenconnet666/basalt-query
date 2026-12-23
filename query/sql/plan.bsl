@@ -204,7 +204,7 @@ pub const Func = enum {
     minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, day_of_year,
     weekday, substr, concat, sqrt, floor, ceil, round, exp, ln, log2, log10, sin, cos, tan, asin, acos, atan, power,
     atan2, trunc_num, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter,
-    ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, date_text, collate, count, sum, min, max, avg,
+    ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, ts_trunc_minute, ts_trunc_second, date_text, collate, count, sum, min, max, avg,
     count_distinct, sum_distinct, avg_distinct, join_text, join_text_distinct, cast_int, cast_float, cast_text,
     cast_decimal
 }; // cast_*：查询里的 x as 类型

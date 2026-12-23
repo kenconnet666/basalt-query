@@ -181,6 +181,8 @@ pub fn ansi_func_sql(f: Func) ?[]const u8 {
         .ts_trunc_week => "date_trunc('week', $1)",
         .ts_trunc_day => "date_trunc('day', $1)",
         .ts_trunc_hour => "date_trunc('hour', $1)",
+        .ts_trunc_minute => "date_trunc('minute', $1)",
+        .ts_trunc_second => "date_trunc('second', $1)",
         else => null,
     };
 }
@@ -242,7 +244,8 @@ fn ansi_func(f: Func) ?[]const u8 {
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months,
         .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter,
-        .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text, .collate => null, // 日期截断：func_sql 的模板
+        .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .ts_trunc_minute, .ts_trunc_second, .date_text,
+        .collate => null, // 日期截断：func_sql 的模板
     };
 }
 

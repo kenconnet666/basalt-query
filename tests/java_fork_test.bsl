@@ -5,6 +5,8 @@
 import std.core.testing;
 import std.core.mem;
 import query;
+import std.core.time.{DateTime};
+import query.dates;
 import query.{col, win};
 
 const User = query.Entity(query.table("jf_user").fields(.{
@@ -21,7 +23,9 @@ const Pair = query.Entity(query.table("jf_pair").fields(.{
 }));
 const Loose = query.Entity(query.table("jf_loose").fields(.{ .a = col.text().length(32), .b = col.int() }));
 
-const App = query.Schema(.{ User, Post, Pair, Loose }, .{
+const Event = query.Entity(query.table("jf_event").fields(.{ .id = col.int().pk(), .at = col.datetime() }));
+
+const App = query.Schema(.{ User, Post, Pair, Loose, Event }, .{
     .User = .{ .posts = query.many(Post, .{ .to = .user_id }) },
     .Post = .{ .user = query.one(User, .{ .from = .user_id }) },
 });
@@ -104,6 +108,25 @@ fn keys(db: *const $S) !void {
     try #expect(try db.from(Loose).count() == 2 and try db.from(Loose).distinct_rows().count() == 1);
 }
 
+// DateTruncLiveTest.truncatesToEachUnit
+fn truncated(db: *const $S) !void {
+    try db.drop_table(Event);
+    try db.create_table(Event);
+    const at = DateTime{ .year = 2026, .month = 8, .day = 27, .hour = 13, .minute = 45, .second = 56 };
+    _ = try db.insert(Event).values(&.{.{ .id = 1, .at }}).execute();
+    const r = try db.from(Event).select(|e| => .{
+        .year = dates.trunc(e.at, .year), .quarter = dates.trunc(e.at, .quarter), .month = dates.trunc(e.at, .month),
+        .week = dates.trunc(e.at, .week), .day = dates.trunc(e.at, .day), .hour = dates.trunc(e.at, .hour),
+        .minute = dates.trunc(e.at, .minute), .second = dates.trunc(e.at, .second)
+    }).single();
+    try #expect(r.year.month == 1 and r.quarter.month == 7 and r.quarter.day == 1 and r.month.day == 1);
+    try #expect(r.week.day == 24 and r.week.hour == 0 and r.day.day == 27 and r.day.hour == 0);
+    try #expect(r.hour.hour == 13 and r.hour.minute == 0 and r.minute.minute == 45 and r.minute.second == 0);
+    try #expect(r.second.second == 56 and r.second.minute == 45);
+    const august = DateTime{ .year = 2026, .month = 8, .day = 1, .hour = 0, .minute = 0, .second = 0 };
+    try #expect(try db.from(Event).where(|e| => dates.trunc(e.at, .month) == august).count() == 1);
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -121,9 +144,10 @@ fn run_all(D: type) !void {
     try chained(&db);
     try mixed(&db);
     try keys(&db);
+    try truncated(&db);
 }
 
-test "Java fork/live、SQLiteTest、M8Test1 几条：空值相等、累计和、查询套查询再连、按子查询改、两个主键和没有主键的表" for d in dbs {
+test "Java fork/live、SQLiteTest、M8Test1 几条：空值相等、累计和、查询套查询再连、按子查询改、两个主键和没有主键的表、日期截到每一档" for d in dbs {
     switch (d) {
         .sqlite => try run_all(Sqlite),
         .postgres => try run_all(Postgres),

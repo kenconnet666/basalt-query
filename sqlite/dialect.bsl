@@ -46,7 +46,8 @@ fn func_name(f: Func) ?[]const u8 {
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months,
         .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter,
-        .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .date_text, .collate => null, // 日期截断：func_sql 的模板
+        .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .ts_trunc_minute, .ts_trunc_second, .date_text,
+        .collate => null, // 日期截断：func_sql 的模板
     };
 }
 
@@ -94,18 +95,20 @@ fn sqlite_func_sql(f: Func) ?[]const u8 {
         .cast_float => "CAST($1 AS REAL)",
         .cast_text => "CAST($1 AS TEXT)",
         .cast_decimal => "CAST($1 AS NUMERIC)",
-        // 日期截断：日期是 ISO 文本；周从星期一起（%w 是星期日为 0）
+        // 日期截断：日期是 ISO 文本；周从星期一起（%w 是星期日为 0）；ts_ 的写成库里存的样子（T、Z），不然和值比永远不相等
         .trunc_year => "strftime('%Y-01-01', $1)",
         .trunc_quarter => "printf('%s-%02d-01', strftime('%Y', $1), ((CAST(strftime('%m', $1) AS INTEGER) - 1) / 3) * 3 + 1)",
         .trunc_month => "strftime('%Y-%m-01', $1)",
         .trunc_week => "date($1, '-' || ((CAST(strftime('%w', $1) AS INTEGER) + 6) % 7) || ' days')",
         .trunc_day => "date($1)",
-        .ts_trunc_year => "(strftime('%Y-01-01', $1) || ' 00:00:00')",
-        .ts_trunc_quarter => "(printf('%s-%02d-01', strftime('%Y', $1), ((CAST(strftime('%m', $1) AS INTEGER) - 1) / 3) * 3 + 1) || ' 00:00:00')",
-        .ts_trunc_month => "(strftime('%Y-%m-01', $1) || ' 00:00:00')",
-        .ts_trunc_week => "(date($1, '-' || ((CAST(strftime('%w', $1) AS INTEGER) + 6) % 7) || ' days') || ' 00:00:00')",
-        .ts_trunc_day => "(date($1) || ' 00:00:00')",
-        .ts_trunc_hour => "strftime('%Y-%m-%d %H:00:00', $1)",
+        .ts_trunc_year => "(strftime('%Y-01-01', $1) || 'T00:00:00Z')",
+        .ts_trunc_quarter => "(printf('%s-%02d-01', strftime('%Y', $1), ((CAST(strftime('%m', $1) AS INTEGER) - 1) / 3) * 3 + 1) || 'T00:00:00Z')",
+        .ts_trunc_month => "(strftime('%Y-%m-01', $1) || 'T00:00:00Z')",
+        .ts_trunc_week => "(date($1, '-' || ((CAST(strftime('%w', $1) AS INTEGER) + 6) % 7) || ' days') || 'T00:00:00Z')",
+        .ts_trunc_day => "(date($1) || 'T00:00:00Z')",
+        .ts_trunc_hour => "strftime('%Y-%m-%dT%H:00:00Z', $1)",
+        .ts_trunc_minute => "strftime('%Y-%m-%dT%H:%M:00Z', $1)",
+        .ts_trunc_second => "strftime('%Y-%m-%dT%H:%M:%SZ', $1)",
         else => null,
     };
 }

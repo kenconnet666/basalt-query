@@ -2345,5 +2345,9 @@
     "pgsql/QueryTest19.java#testToTreeList3": { "ours": "tests/exec_test.bsl case_37", "note": "with_descendants_in" },
     "testmysql8/MyTest.java#testaa": { "ours": "tests/sync_test.bsl", "note": "没有断言，只是同步三张表" },
     "mysql8/M8CommentTest.java#testPartitionBy": { "ours": "tests/java_include_test.bsl first_few" },
+    "fork/live/DateTruncLiveTest.java#truncatesToEachUnit": { "ours": "tests/java_fork_test.bsl truncated", "note": "dates.trunc(e.at, .month)" },
+    "InsertOrUpdateTest.java#test1": { "cat": "na", "note": "SQL Server 的 MERGE 写法；同样的 upsert 在三个库的 exec_test" },
+    "QueryTest2.java#query26": { "ours": "tests/java_entity_test.bsl missing", "note": "带出一对一：.{ .two = o.two }" },
+    "pgsql/QueryTest18.java#testLikeStartsWith": { "ours": "tests/java_bank_test.bsl", "note": "模式里的 % 和 _ 都当普通字" },
   }
 }
