@@ -2,15 +2,15 @@
 实体的构建链（用户 2026-12-21 定：不用注解，照 easy-query-ts 的 entity + col 的写法；映射写在实体上，Schema 只管关系）：
 
     const col = query.col;
-    pub const User = query.Entity(query.table("t_user").columns(.as_is).fields(.{
+    pub const User = query.table("t_user").columns(.as_is).fields(.{
         .id = col.bigint().pk().auto(),
         .name = col.text().length(50).unique(),
         .nick = col.text().nullable().named("NickName"),
         .home = col.embed(Address).prefix("h_"),
         .rev = col.int().version(),
-    }));
+    });
 
-query.Entity 是类型函数：按链在编译期造出普通的结构体（值照旧写 `.{ .id = 1, … }`），链上的设定变成字段和类型上的属性
+.fields(…) 返回的就是类型：按链在编译期造出普通的结构体（值照旧写 `.{ .id = 1, … }`），链上的设定变成字段和类型上的属性
 （Pk、Auto、Column、Embed、Version……，meta.bsl 照旧读它们）。列名：`.named(…)` 给的，不然按表的命名规则从字段名算
 （.as_is 原样——basalt 的字段本来就是蛇形；.upper_snake 全大写；.camel 驼峰）。
 *//
@@ -71,20 +71,107 @@ pub const TableSpec = struct {
         return t;
     }
 
-    /// 各列：.{ .字段 = col.…() , … }
-    pub fn fields(self: TableSpec, fs: $F) EntitySpec(F) {
-        return .{ .t = self, .fields = fs };
+    /// 各列：.{ .字段 = col.…() , … }；到这里就是实体的类型
+    pub fn fields(comptime self: TableSpec, comptime cols: $F) type {
+        comptime var fs: [#fields(F).len]#StructField = undefined;
+        comptime {
+            for f, i in #fields(F), [0..) {
+                const c = #field(cols, f.name);
+                fs[i] = .{ .name = f.name, .type = ValueOf(f.type) };
+                if (#type_kind(ValueOf(f.type)) == .optional) { // 可空的列：不写就是 null
+                    fs[i].default = null;
+                } else if (has_blank(ValueOf(f.type))
+                        and (c.is_auto
+                            or c.is_version
+                            or c.is_soft_delete
+                            or c.default_by != null
+                            or c.on_update_by != null)) { // 库或者 ORM 会填的：不写就是“没给”
+                    fs[i].default = blank(ValueOf(f.type));
+                }
+                var at: u32 = 0;
+                if (c.is_pk) at = #attr_set(.{Pk{}}, at);
+                if (c.is_auto) at = #attr_set(.{Auto{}}, at);
+                // 列名：.named(…) 给的，不然按表的规则从字段名（蛇形）算——一个个字符拼（编译期跑）
+                var derived: []const u8 = f.name;
+                if (self.rule != .as_is) {
+                    derived = "";
+                    var up = false;
+                    for ch in f.name {
+                        if (self.rule == .camel and ch == '_') {
+                            up = true;
+                            continue;
+                        }
+                        const big = (self.rule == .upper_snake or up) and ch >= 'a' and ch <= 'z';
+                        const one = [1]u8{if (big) ch - 32 else ch};
+                        derived = derived ++ one[0..];
+                        up = false;
+                    }
+                }
+                const name: []const u8 = if (c.col_name.len != 0) c.col_name else derived;
+                if (name.len != f.name.len
+                        or !same(name, f.name)
+                        or c.store != .default
+                        or c.len != 0
+                        or c.is_unique
+                        or c.type_text.len != 0) {
+                    at = #attr_set(
+                        .{Column{
+                            .name = if (same(name, f.name)) "" else name,
+                            .store = c.store,
+                            .length = c.len,
+                            .unique = c.is_unique,
+                            .db_type = c.type_text
+                        }},
+                        at
+                    );
+                }
+                if (c.convert) |cv| {
+                    if (c.is_pk or c.is_version or c.is_embed or c.enc_key != null)
+                        #compile_error("sql_convert: not for a primary key, a version, an embedded value or an encrypted column");
+                    at = #attr_set(.{cv}, at);
+                }
+                if (c.is_embed) at = #attr_set(.{Embed{ .prefix = c.embed_prefix }}, at);
+                if (c.generated_sql) |g| at = #attr_set(.{Generated{ .sql = g }}, at);
+                if (c.enc_key) |k|
+                    at = #attr_set(
+                        .{Encrypted{ .key = k, .deterministic = c.enc_det, .searchable = c.enc_search }},
+                        at
+                    );
+                if (c.is_version) at = #attr_set(.{Version{ .next = c.version_by_fn }}, at);
+                if (c.is_soft_delete) at = #attr_set(.{SoftDelete{}}, at);
+                if (c.is_insert_only) at = #attr_set(.{InsertOnly{}}, at);
+                if (c.default_by) |d| at = #attr_set(.{Default{ .by = d }}, at);
+                if (c.on_update_by) |u| at = #attr_set(.{OnUpdate{ .by = u }}, at);
+                if (c.db_default_sql) |d| at = #attr_set(.{DbDefault{ .sql = d }}, at);
+                if (c.comment_text) |t| at = #attr_set(.{Comment{ .text = t }}, at);
+                if (c.renamed_from_name) |o| at = #attr_set(.{RenamedFrom{ .from = o }}, at);
+                fs[i].attrs = at;
+            }
+        }
+        comptime {
+            if (self.shard) |sh| {
+                var found = false;
+                for f in fs { if (same(f.name, sh.key)) found = true; }
+                if (!found) #compile_error("sharding: the entity has no field '" ++ sh.key ++ "'");
+                if (sh.unit == .mod and sh.count == 0) #compile_error("sharding: by_mod needs at least one table");
+            }
+        }
+        return #Struct(
+            &fs,
+            #attr_set(.{Table{
+                .name = self.name,
+                .indexes = self.index_list,
+                .comment = self.comment_text,
+                .shard = self.shard,
+                .renamed_from = self.old_name
+            }})
+        );
     }
 };
 
 /// 表的描述：query.table("t_user")
 pub fn table(name: []const u8) TableSpec {
     return .{ .name = name };
-}
-
-/// query.Entity 的参数
-pub fn EntitySpec(F: type) type {
-    return struct { t: TableSpec, fields: F };
 }
 
 /// 一列的描述：T 是字段的类型（做在类型参数里：描述本身是普通的值，能当编译期参数）
@@ -317,107 +404,6 @@ fn has_blank(T: type) bool {
 /// 列的描述里字段的类型
 pub fn ValueOf(C: type) type {
     return C.Value;
-}
-
-/// 按构建链造实体
-pub fn Entity(comptime spec: $S) type {
-    comptime var fs: [#fields(FieldsOf(S)).len]#StructField = undefined;
-    comptime {
-        for f, i in #fields(FieldsOf(S)), [0..) {
-            const c = #field(spec.fields, f.name);
-            fs[i] = .{ .name = f.name, .type = ValueOf(f.type) };
-            if (#type_kind(ValueOf(f.type)) == .optional) { // 可空的列：不写就是 null
-                fs[i].default = null;
-            } else if (has_blank(ValueOf(f.type))
-                    and (c.is_auto
-                        or c.is_version
-                        or c.is_soft_delete
-                        or c.default_by != null
-                        or c.on_update_by != null)) { // 库或者 ORM 会填的：不写就是“没给”
-                fs[i].default = blank(ValueOf(f.type));
-            }
-            var at: u32 = 0;
-            if (c.is_pk) at = #attr_set(.{Pk{}}, at);
-            if (c.is_auto) at = #attr_set(.{Auto{}}, at);
-            // 列名：.named(…) 给的，不然按表的规则从字段名（蛇形）算——一个个字符拼（编译期跑）
-            var derived: []const u8 = f.name;
-            if (spec.t.rule != .as_is) {
-                derived = "";
-                var up = false;
-                for ch in f.name {
-                    if (spec.t.rule == .camel and ch == '_') {
-                        up = true;
-                        continue;
-                    }
-                    const big = (spec.t.rule == .upper_snake or up) and ch >= 'a' and ch <= 'z';
-                    const one = [1]u8{if (big) ch - 32 else ch};
-                    derived = derived ++ one[0..];
-                    up = false;
-                }
-            }
-            const name: []const u8 = if (c.col_name.len != 0) c.col_name else derived;
-            if (name.len != f.name.len
-                    or !same(name, f.name)
-                    or c.store != .default
-                    or c.len != 0
-                    or c.is_unique
-                    or c.type_text.len != 0) {
-                at = #attr_set(
-                    .{Column{
-                        .name = if (same(name, f.name)) "" else name,
-                        .store = c.store,
-                        .length = c.len,
-                        .unique = c.is_unique,
-                        .db_type = c.type_text
-                    }},
-                    at
-                );
-            }
-            if (c.convert) |cv| {
-                if (c.is_pk or c.is_version or c.is_embed or c.enc_key != null)
-                    #compile_error("sql_convert: not for a primary key, a version, an embedded value or an encrypted column");
-                at = #attr_set(.{cv}, at);
-            }
-            if (c.is_embed) at = #attr_set(.{Embed{ .prefix = c.embed_prefix }}, at);
-            if (c.generated_sql) |g| at = #attr_set(.{Generated{ .sql = g }}, at);
-            if (c.enc_key) |k|
-                at = #attr_set(.{Encrypted{ .key = k, .deterministic = c.enc_det, .searchable = c.enc_search }}, at);
-            if (c.is_version) at = #attr_set(.{Version{ .next = c.version_by_fn }}, at);
-            if (c.is_soft_delete) at = #attr_set(.{SoftDelete{}}, at);
-            if (c.is_insert_only) at = #attr_set(.{InsertOnly{}}, at);
-            if (c.default_by) |d| at = #attr_set(.{Default{ .by = d }}, at);
-            if (c.on_update_by) |u| at = #attr_set(.{OnUpdate{ .by = u }}, at);
-            if (c.db_default_sql) |d| at = #attr_set(.{DbDefault{ .sql = d }}, at);
-            if (c.comment_text) |t| at = #attr_set(.{Comment{ .text = t }}, at);
-            if (c.renamed_from_name) |o| at = #attr_set(.{RenamedFrom{ .from = o }}, at);
-            fs[i].attrs = at;
-        }
-    }
-    comptime {
-        if (spec.t.shard) |sh| {
-            var found = false;
-            for f in fs { if (same(f.name, sh.key)) found = true; }
-            if (!found) #compile_error("sharding: the entity has no field '" ++ sh.key ++ "'");
-            if (sh.unit == .mod and sh.count == 0) #compile_error("sharding: by_mod needs at least one table");
-        }
-    }
-    return #Struct(
-        &fs,
-        #attr_set(.{Table{
-            .name = spec.t.name,
-            .indexes = spec.t.index_list,
-            .comment = spec.t.comment_text,
-            .shard = spec.t.shard,
-            .renamed_from = spec.t.old_name
-        }})
-    );
-}
-
-fn FieldsOf(S: type) type {
-    for f in #fields(S) {
-        if (f.name == "fields") return f.type;
-    }
-    #compile_error("query.Entity takes query.table(\"…\").fields(.{ … })");
 }
 
 fn same(a: []const u8, b: []const u8) bool {

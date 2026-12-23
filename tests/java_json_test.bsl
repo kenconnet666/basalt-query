@@ -16,13 +16,13 @@ const Extra = struct {
 };
 const Person = struct { name: []const u8, zip: i32 = 0 };
 
-const Doc = query.Entity(query.table("jj_doc").fields(.{
+const Doc = query.table("jj_doc").fields(.{
     .id = col.text().length(32).pk(),
     .name = col.text().length(50),
     .extra = col.json(Extra),
     .people = col.json([]const Person),
     .spare = col.json(Extra).nullable(),
-}));
+});
 
 const App = query.Schema(.{Doc}, .{});
 

@@ -5,19 +5,19 @@ import sqlite;
 import query;
 import query.{col};
 
-const ChUser = query.Entity(query.table("ch_users").fields(.{
+const ChUser = query.table("ch_users").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text(),
     .age = col.int(),
     .dept = col.text(),
-}));
+});
 
-const ChPost = query.Entity(query.table("ch_posts").fields(.{
+const ChPost = query.table("ch_posts").fields(.{
     .id = col.bigint().pk().auto(),
     .user_id = col.bigint(),
     .title = col.text(),
     .published = col.boolean(),
-}));
+});
 
 fn seed(db: *const A.SessionOf(App)) !void {
     try db.create_table(ChUser);

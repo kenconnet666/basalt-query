@@ -12,7 +12,7 @@
     var db = sqlite.session(App, a, &conn);   // db.from(User) 认得 App 里的关系：u.company.name、u.posts.count()
 
 字段名写成枚举字面量（`.company_id`，不是字符串），Schema 在编译期对着实体的字段查：写错是编译错误。几列的键经 `query.keys(.tenant_id, .id)` 给
-（`.{ .a, .b }` 在 basalt 里是字段的简写）。图的键是实体的名字（`const User = query.Entity(…)` 叫 User）。
+（`.{ .a, .b }` 在 basalt 里是字段的简写）。图的键是实体的名字（`const User = query.table(…).fields(…)` 叫 User）。
 关系落成 relations.bsl 的 Relation（种类、目标、两边的列），元数据（meta.bsl）、翻译、写入都按它。
 *//
 

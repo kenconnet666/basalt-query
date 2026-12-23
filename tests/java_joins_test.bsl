@@ -9,16 +9,16 @@ import std.core.fmt;
 import query;
 import query.{col};
 
-const Topic = query.Entity(query.table("jj_topic").fields(.{
+const Topic = query.table("jj_topic").fields(.{
     .id = col.text().length(32).pk(),
     .stars = col.int(),
     .title = col.text().length(50)
-}));
-const Blog = query.Entity(query.table("jj_blog").fields(.{
+});
+const Blog = query.table("jj_blog").fields(.{
     .id = col.text().length(32).pk(),
     .rank = col.int(),
     .deleted = col.boolean().soft_delete()
-}));
+});
 const Site = query.Schema(.{ Topic, Blog }, .{});
 
 const rows = 20;

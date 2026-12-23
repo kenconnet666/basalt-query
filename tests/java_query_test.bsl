@@ -11,7 +11,7 @@ import query;
 import query.{col};
 import query.{text, dates, nums, win};
 
-const Blog = query.Entity(query.table("jt_blog").fields(.{
+const Blog = query.table("jt_blog").fields(.{
     .id = col.text().length(32).pk(),
     .create_time = col.datetime(),
     .create_by = col.text().length(32),
@@ -26,31 +26,31 @@ const Blog = query.Entity(query.table("jt_blog").fields(.{
     .order = col.decimal(d128),
     .is_top = col.boolean(),
     .top = col.boolean(),
-}));
+});
 
-const Topic = query.Entity(query.table("jt_topic").fields(.{
+const Topic = query.table("jt_topic").fields(.{
     .id = col.text().length(32).pk(),
     .stars = col.int(),
     .title = col.text().length(50).nullable(),
     .create_time = col.datetime(),
-}));
+});
 
 // 自增主键的（Java 的 TopicAuto）
-const Auto = query.Entity(query.table("jt_topic_auto").fields(.{
+const Auto = query.table("jt_topic_auto").fields(.{
     .id = col.int().pk().auto(),
     .stars = col.int(),
     .title = col.text().length(50).nullable(),
     .create_time = col.datetime(),
-}));
+});
 
 // 列里放 JSON 的（Java 的 TopicTypeArrayJson）：一个对象、一串对象
 const JsonValue = struct { name: []const u8, age: i32 };
-const JsonTopic = query.Entity(query.table("jt_topic_json").fields(.{
+const JsonTopic = query.table("jt_topic_json").fields(.{
     .id = col.text().length(32).pk(),
     .stars = col.int(),
     .title = col.json(JsonValue).nullable(),
     .title2 = col.json([]const JsonValue),
-}));
+});
 
 // 列是枚举、库里存整数的（Java 的 TopicType、TopicTypeTest1、TopicTypeTest2）
 const Role = enum(i32) {
@@ -58,12 +58,12 @@ const Role = enum(i32) {
 
     pub const DbType = i32;
 };
-const KindTopic = query.Entity(query.table("jt_topic_type").fields(.{
+const KindTopic = query.table("jt_topic_type").fields(.{
     .id = col.text().length(32).pk(),
     .stars = col.int(),
     .title = col.text().length(50).nullable(),
     .kind = col.of(Role),
-}));
+});
 
 const JtApp = query.Schema(.{ Blog, Topic, Auto, JsonTopic, KindTopic }, .{});
 

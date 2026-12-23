@@ -9,8 +9,8 @@ import .my;
 import query.{col};
 import query.{Pk, Auto, Column};
 
-const Person = query.Entity(query.table("persons_t")
-    .fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable() }));
+const Person = query.table("persons_t")
+    .fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable() });
 
 fn open(a: mem.Allocator) ?mysql.Conn {
     return mysql.Conn.connect(a, io.blocking(), io.Address.localhost(53306), .{
@@ -46,22 +46,22 @@ test "端到端：建表、插入、LINQ 查（参数 ?）" {
     try #expect(page.len == 2 and page[0].name == "bob" and page[1].name == "cy");
 }
 
-const PostN = query.Entity(query.table("posts_n")
-    .fields(.{ .id = col.bigint(), .author_id = col.bigint(), .title = col.text() }));
+const PostN = query.table("posts_n")
+    .fields(.{ .id = col.bigint(), .author_id = col.bigint(), .title = col.text() });
 
-const AuthorN = query.Entity(query.table("authors_n").fields(.{
+const AuthorN = query.table("authors_n").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
-}));
+});
 
-const TagN = query.Entity(query.table("tags_n").fields(.{ .id = col.bigint().pk(), .label = col.text() }));
+const TagN = query.table("tags_n").fields(.{ .id = col.bigint().pk(), .label = col.text() });
 
-const PostTagN = query.Entity(query.table("post_tags_n").fields(.{ .post_id = col.bigint(), .tag_id = col.bigint() }));
+const PostTagN = query.table("post_tags_n").fields(.{ .post_id = col.bigint(), .tag_id = col.bigint() });
 
-const ArticleN = query.Entity(query.table("articles_n").fields(.{
+const ArticleN = query.table("articles_n").fields(.{
     .id = col.bigint().pk(),
     .title = col.text(),
-}));
+});
 
 // 类型钩子（文本协议）：Money 在库里是 bigint（分）
 const Money = struct {
@@ -129,19 +129,19 @@ test "写入：insert_one 返回新主键（LAST_INSERT_ID）、update / delete 
     try #expect(left.len == 3 and left[0] == "mug");
 }
 
-const GadgetUp = query.Entity(query.table("gadgets_up").fields(.{
+const GadgetUp = query.table("gadgets_up").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text(),
     .price = col.of(Money),
     .note = col.text().nullable(),
-}));
+});
 
 // 行为属性：@SoftDelete / @Version / @Default / @OnUpdate / @InsertOnly（真库）
 fn clock() i64 {
     return 1700000000;
 }
 
-const Note = query.Entity(query.table("beh_notes").fields(.{
+const Note = query.table("beh_notes").fields(.{
     .id = col.bigint().pk().auto(),
     .title = col.text(),
     .author = col.text().insert_only(),
@@ -149,14 +149,14 @@ const Note = query.Entity(query.table("beh_notes").fields(.{
     .touched = col.bigint().on_update(clock),
     .rev = col.bigint().version(),
     .deleted = col.boolean().soft_delete(),
-}));
+});
 
-const ScopedOrder = query.Entity(query.table("scoped_orders").fields(.{
+const ScopedOrder = query.table("scoped_orders").fields(.{
     .id = col.bigint().pk().auto(),
     .tenant_id = col.bigint(),
     .total = col.bigint(),
     .deleted_by = col.text().nullable(),
-}));
+});
 
 // 删除改成记下删除人、读时过滤掉；写入后数一下
 const MarkDeleted = struct {
@@ -181,59 +181,59 @@ const MarkDeleted = struct {
 };
 
 // 事务的测试单独一张表（测试并行跑，不和别的测试抢 scoped_orders）
-const TxOrder = query.Entity(query.table("tx_orders").fields(.{
+const TxOrder = query.table("tx_orders").fields(.{
     .id = col.bigint().pk().auto(),
     .total = col.bigint(),
-}));
+});
 
-const FnPerson = query.Entity(query.table("fn_people").fields(.{
+const FnPerson = query.table("fn_people").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
     .nick = col.text().nullable(),
     .score = col.bigint(),
-}));
+});
 
-const RetDoc = query.Entity(query.table("ret_docs").fields(.{
+const RetDoc = query.table("ret_docs").fields(.{
     .id = col.bigint().pk().auto(),
     .title = col.text(),
     .status = col.text().auto(), // 库里的默认值
     .created = col.bigint().default(clock),
-}));
+});
 
-const SvPost = query.Entity(query.table("sv_posts")
+const SvPost = query.table("sv_posts")
     .fields(.{
         .id = col.bigint().pk().auto(),
         .user_id = col.bigint().nullable(),
         .title = col.text(),
         .amount = col.bigint()
-    }));
+    });
 
-const SvUser = query.Entity(query.table("sv_users").fields(.{
+const SvUser = query.table("sv_users").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text(),
-}));
+});
 
 const Settings = struct { theme: []const u8, level: i64, tags: []const []const u8 };
-const Pref = query.Entity(query.table("j_prefs").fields(.{
+const Pref = query.table("j_prefs").fields(.{
     .id = col.bigint().pk(),
     .settings = col.json(Settings),
     .extra = col.json(Settings).nullable(),
-}));
+});
 
-const NavUser = query.Entity(query.table("nav_users").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
+const NavUser = query.table("nav_users").fields(.{ .id = col.bigint().pk(), .name = col.text() });
 
-const NavOrder = query.Entity(query.table("nav_orders").fields(.{
+const NavOrder = query.table("nav_orders").fields(.{
     .id = col.bigint().pk(),
     .user_id = col.bigint(),
     .total = col.bigint(),
     .note = col.text(),
-}));
+});
 
-const PersonEnc = query.Entity(query.table("people_enc").fields(.{
+const PersonEnc = query.table("people_enc").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text(),
     .ssn = col.text().encrypted("default"),
-}));
+});
 
 // 只看成年人：dn_users 上加 age >= 18（别的表不加）——根表、连进来的表（条件进 ON）、子查询、嵌套投影都带上
 const Adults = struct {
@@ -249,67 +249,67 @@ const Adults = struct {
     }
 };
 
-const DnCompany = query.Entity(query.table("dn_companies").fields(.{
+const DnCompany = query.table("dn_companies").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
-}));
+});
 
-const DnUser = query.Entity(query.table("dn_users").fields(.{
+const DnUser = query.table("dn_users").fields(.{
     .id = col.bigint().pk(),
     .company_id = col.bigint().nullable(),
     .name = col.text(),
     .age = col.bigint(),
-}));
+});
 
-const DnPost = query.Entity(query.table("dn_posts").fields(.{
+const DnPost = query.table("dn_posts").fields(.{
     .id = col.bigint().pk(),
     .user_id = col.bigint(),
     .title = col.text(),
-}));
+});
 
-const DnComment = query.Entity(query.table("dn_comments")
-    .fields(.{ .id = col.bigint().pk(), .post_id = col.bigint(), .body = col.text() }));
+const DnComment = query.table("dn_comments")
+    .fields(.{ .id = col.bigint().pk(), .post_id = col.bigint(), .body = col.text() });
 
-const MmUser = query.Entity(query.table("mm_users").fields(.{
+const MmUser = query.table("mm_users").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
-}));
+});
 
-const MmRole = query.Entity(query.table("mm_roles").fields(.{
+const MmRole = query.table("mm_roles").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
-}));
+});
 
-const MmUserRole = query.Entity(query.table("mm_user_roles")
-    .fields(.{ .user_id = col.bigint(), .role_id = col.bigint() }));
+const MmUserRole = query.table("mm_user_roles")
+    .fields(.{ .user_id = col.bigint(), .role_id = col.bigint() });
 
 // 复合外键：(tenant_id, member_id) 对 (tenant_id, id)
-const MmMember = query.Entity(query.table("mm_members").fields(.{
+const MmMember = query.table("mm_members").fields(.{
     .tenant_id = col.bigint(),
     .id = col.bigint().pk(),
     .name = col.text(),
-}));
+});
 
-const MmNote = query.Entity(query.table("mm_notes")
-    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .member_id = col.bigint(), .body = col.text() }));
+const MmNote = query.table("mm_notes")
+    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .member_id = col.bigint(), .body = col.text() });
 
-const DetPerson = query.Entity(query.table("det_people").fields(.{
+const DetPerson = query.table("det_people").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
     .email = col.text().encrypted("default").deterministic(),
-}));
+});
 
-const VerDoc = query.Entity(query.table("ver_docs").fields(.{
+const VerDoc = query.table("ver_docs").fields(.{
     .id = col.bigint().pk(),
     .title = col.text(),
     .secret = col.text().encrypted("default"),
     .version = col.bigint().version(),
     .deleted = col.boolean().soft_delete(),
-}));
+});
 
 const GadgetKind = enum { tool, toy };
 
-const CfGadget = query.Entity(query.table("t_cf_gadget").fields(.{
+const CfGadget = query.table("t_cf_gadget").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text().length(40).unique(),
     .price = col.of(d64),
@@ -320,9 +320,9 @@ const CfGadget = query.Entity(query.table("t_cf_gadget").fields(.{
     .seen_at = col.of(time.DateTime),
     .tags = col.json([]const []const u8),
     .photo = col.text().nullable(),
-}));
+});
 
-const GLine = query.Entity(query.table("t_gline").indexes(&.{
+const GLine = query.table("t_gline").indexes(&.{
     .{ .name = "t_gline_lower_sku_idx", .expressions = &.{"lower(sku)"} },
     .{ .name = "t_gline_live_idx", .columns = &.{"sku"}, .where = "qty > 0" },
 }).fields(.{
@@ -331,10 +331,10 @@ const GLine = query.Entity(query.table("t_gline").indexes(&.{
     .qty = col.bigint(),
     .price = col.bigint(),
     .total = col.bigint().generated("qty * price"),
-}));
+});
 
 // MySQL 没有部分索引：同一张表只留表达式索引
-const GLineM = query.Entity(query.table("t_gline")
+const GLineM = query.table("t_gline")
     .indexes(&.{.{ .name = "t_gline_lower_sku_idx", .expressions = &.{"lower(sku)"} }})
     .fields(.{
         .id = col.bigint().pk(),
@@ -342,7 +342,7 @@ const GLineM = query.Entity(query.table("t_gline")
         .qty = col.bigint(),
         .price = col.bigint(),
         .total = col.bigint().generated("qty * price"),
-    }));
+    });
 
 test "生成列（库里算、写的时候不写）、表达式索引、部分索引（MySQL 没有：建表报错、什么都不建）" {
     var arena = mem.Arena.init(testing.allocator());
@@ -371,7 +371,7 @@ test "生成列（库里算、写的时候不写）、表达式索引、部分�
 const Meters = distinct f64;
 const Level = distinct i32;
 
-const Kinds = query.Entity(query.table("t_kinds").fields(.{
+const Kinds = query.table("t_kinds").fields(.{
     .id = col.bigint().pk(),
     .a = col.of(i8),
     .b = col.of(u8),
@@ -390,28 +390,28 @@ const Kinds = query.Entity(query.table("t_kinds").fields(.{
     .fb = col.of(bf16),
     .fx = col.of(f80),
     .fq = col.of(f128).nullable(),
-}));
+});
 
 const PostAddress = struct { city: []const u8, @Column(.{ .name = "postcode" }) zip: ?[]const u8 };
 
-const Customer = query.Entity(query.table("t_customer").fields(.{
+const Customer = query.table("t_customer").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
     .home = col.embed(PostAddress),
     .work = col.embed(PostAddress).prefix("w_").nullable(),
-}));
+});
 
-const JtPost = query.Entity(query.table("jt_posts")
+const JtPost = query.table("jt_posts")
     .fields(.{
         .id = col.bigint().pk().auto(),
         .user_id = col.bigint().nullable(),
         .title = col.text(),
         .amount = col.bigint()
-    }));
-const JtUser = query.Entity(query.table("jt_users").fields(.{ .id = col.bigint().pk().auto(), .name = col.text() }));
+    });
+const JtUser = query.table("jt_users").fields(.{ .id = col.bigint().pk().auto(), .name = col.text() });
 
-const TpDept = query.Entity(query.table("tp_depts")
-    .fields(.{ .id = col.bigint().pk(), .path = col.text(), .name = col.text() }));
+const TpDept = query.table("tp_depts")
+    .fields(.{ .id = col.bigint().pk(), .path = col.text(), .name = col.text() });
 
 fn tp_under(d: TpDept, c: TpDept) bool {
     return c.path.starts_with(d.path) and c.id != d.id;
@@ -421,16 +421,16 @@ fn tp_parent(d: TpDept, p: TpDept) bool {
     return d.path.starts_with(p.path) and p.path.len == d.path.len - 2;
 }
 
-const MfNum = query.Entity(query.table("mf_nums").fields(.{ .id = col.bigint().pk(), .x = col.float() }));
+const MfNum = query.table("mf_nums").fields(.{ .id = col.bigint().pk(), .x = col.float() });
 
-const DdNote = query.Entity(query.table("dd_notes").comment("工单").fields(.{
+const DdNote = query.table("dd_notes").comment("工单").fields(.{
     .id = col.bigint().pk(),
     .title = col.text().comment("标题"),
     .state = col.text().db_default("'draft'"),
-}));
+});
 
-const MyDoc = query.Entity(query.table("my_docs")
-    .fields(.{ .id = col.bigint().pk(), .body = col.text().length(200), .attrs = col.json(Settings) }));
+const MyDoc = query.table("my_docs")
+    .fields(.{ .id = col.bigint().pk(), .body = col.text().length(200), .attrs = col.json(Settings) });
 
 test "MySQL 专属函数：JSON 的包含、成员、路径，全文检索和相关度（对照 MySQL.json、MySQL.match）" {
     var arena = mem.Arena.init(testing.allocator());

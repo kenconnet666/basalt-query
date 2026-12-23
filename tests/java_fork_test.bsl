@@ -9,31 +9,31 @@ import std.core.time.{DateTime};
 import query.dates;
 import query.{col, win};
 
-const User = query.Entity(query.table("jf_user").fields(.{
+const User = query.table("jf_user").fields(.{
     .id = col.text().length(32).pk(), .name = col.text().length(100).nullable(),
-}));
-const Post = query.Entity(query.table("jf_post").fields(.{
+});
+const Post = query.table("jf_post").fields(.{
     .id = col.text().length(32).pk(),
     .user_id = col.text().length(32),
     .title = col.text().length(200),
     .amount = col.bigint(),
-}));
-const Pair = query.Entity(query.table("jf_pair").fields(.{
+});
+const Pair = query.table("jf_pair").fields(.{
     .id1 = col.text().length(32).pk(), .id2 = col.text().length(32).pk(), .note = col.text().length(32),
-}));
-const Loose = query.Entity(query.table("jf_loose").fields(.{ .a = col.text().length(32), .b = col.int() }));
+});
+const Loose = query.table("jf_loose").fields(.{ .a = col.text().length(32), .b = col.int() });
 
-const Event = query.Entity(query.table("jf_event").fields(.{ .id = col.int().pk(), .at = col.datetime() }));
+const Event = query.table("jf_event").fields(.{ .id = col.int().pk(), .at = col.datetime() });
 
-const Job = query.Entity(query.table("jf_job").fields(.{
+const Job = query.table("jf_job").fields(.{
     .id = col.int().pk(), .kind = col.text().length(20), .created_at = col.datetime(),
     .completed_at = col.datetime().nullable(), .due_at = col.datetime(),
-}));
-const Student = query.Entity(query.table("jf_student")
-    .fields(.{ .id = col.int().pk(), .name = col.text().length(20) }));
-const Address = query.Entity(query.table("jf_address").fields(.{
+});
+const Student = query.table("jf_student")
+    .fields(.{ .id = col.int().pk(), .name = col.text().length(20) });
+const Address = query.table("jf_address").fields(.{
     .id = col.int().pk(), .student_id = col.int(), .city = col.text().length(20),
-}));
+});
 
 const App = query.Schema(.{ User, Post, Pair, Loose, Event, Job, Student, Address }, .{
     .Student = .{ .address = query.one(Address, .{ .to = .student_id }) },
@@ -174,7 +174,7 @@ fn picks(db: *const $S) !void {
     const jobs = db.from(Job);
     const heads = [_][]const u8{ "2026-10-01", "2026-09" };
     const some = try jobs.where(|j| => dates.format(db.a, j.created_at, "yyyy-MM-dd").starts_with(heads[0])
-            or dates.format(db.a, j.created_at, "yyyy-MM-dd").starts_with(heads[1]))
+        or dates.format(db.a, j.created_at, "yyyy-MM-dd").starts_with(heads[1]))
         .order_by(|j| => j.id).select(|j| => j.id).to_list();
     try #expect(some.len == 2 and some[0] == 1 and some[1] == 3);
     const rows = try jobs.order_by(|j| => j.id).select(|j| => .{

@@ -7,34 +7,34 @@ import std.core.mem;
 import query;
 import query.{col};
 
-const Class = query.Entity(query.table("jr_class")
-    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) }));
-const Student = query.Entity(query.table("jr_student")
-    .fields(.{ .id = col.text().length(32).pk(), .class_id = col.text().length(32), .name = col.text().length(50) }));
-const StuAddress = query.Entity(query.table("jr_student_address")
+const Class = query.table("jr_class")
+    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) });
+const Student = query.table("jr_student")
+    .fields(.{ .id = col.text().length(32).pk(), .class_id = col.text().length(32), .name = col.text().length(50) });
+const StuAddress = query.table("jr_student_address")
     .fields(.{
         .id = col.text().length(32).pk(),
         .student_id = col.text().length(32),
         .address = col.text().length(50)
-    }));
-const Teacher = query.Entity(query.table("jr_teacher")
-    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) }));
-const ClassTeacher = query.Entity(query.table("jr_class_teacher")
-    .fields(.{ .class_id = col.text().length(32).pk(), .teacher_id = col.text().length(32).pk() }));
-const Province = query.Entity(query.table("jr_province")
-    .fields(.{ .code = col.text().length(32).pk(), .name = col.text().length(50) }));
-const City = query.Entity(query.table("jr_city")
+    });
+const Teacher = query.table("jr_teacher")
+    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) });
+const ClassTeacher = query.table("jr_class_teacher")
+    .fields(.{ .class_id = col.text().length(32).pk(), .teacher_id = col.text().length(32).pk() });
+const Province = query.table("jr_province")
+    .fields(.{ .code = col.text().length(32).pk(), .name = col.text().length(50) });
+const City = query.table("jr_city")
     .fields(.{
         .code = col.text().length(32).pk(),
         .province_code = col.text().length(32),
         .name = col.text().length(50)
-    }));
-const Area = query.Entity(query.table("jr_area")
+    });
+const Area = query.table("jr_area")
     .fields(.{
         .code = col.text().length(32).pk(),
         .city_code = col.text().length(32),
         .name = col.text().length(50)
-    }));
+    });
 
 const School = query.Schema(.{ Class, Student, StuAddress, Teacher, ClassTeacher, Province, City, Area }, .{
     .Class = .{
@@ -63,22 +63,22 @@ const School = query.Schema(.{ Class, Student, StuAddress, Teacher, ClassTeacher
 });
 
 // DirectRelationTest：四段链（第二段、第四段是两列的键），直接从头走到第三、四、五张表
-const Direct1 = query.Entity(query.table("jr_direct1").fields(.{
+const Direct1 = query.table("jr_direct1").fields(.{
     .c1 = col.text().length(32).pk(), .c2 = col.text().length(32), .c3 = col.text().length(32)
-}));
-const Direct2 = query.Entity(query.table("jr_direct2").fields(.{
+});
+const Direct2 = query.table("jr_direct2").fields(.{
     .c7 = col.text().length(32).pk(), .c8 = col.text().length(32), .c9 = col.text().length(32)
-}));
-const Direct3 = query.Entity(query.table("jr_direct3").fields(.{
+});
+const Direct3 = query.table("jr_direct3").fields(.{
     .c11 = col.text().length(32).pk(), .c13 = col.text().length(32), .c14 = col.text().length(32),
     .c15 = col.text().length(32)
-}));
-const Direct4 = query.Entity(query.table("jr_direct4").fields(.{
+});
+const Direct4 = query.table("jr_direct4").fields(.{
     .c16 = col.text().length(32).pk(), .c18 = col.text().length(32), .c20 = col.text().length(32)
-}));
-const Direct5 = query.Entity(query.table("jr_direct5").fields(.{
+});
+const Direct5 = query.table("jr_direct5").fields(.{
     .c21 = col.text().length(32).pk(), .c22 = col.text().length(32), .c23 = col.text().length(32)
-}));
+});
 const Chain = query.Schema(.{ Direct5, Direct4, Direct3, Direct2, Direct1 }, .{
     .Direct1 = .{
         .two = query.one(Direct2, .{ .from = .c1, .to = .c7 }),

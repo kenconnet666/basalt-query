@@ -7,33 +7,33 @@ import std.core.mem;
 import query;
 import query.{col};
 
-const Root = query.Entity(query.table("js_root").fields(.{
+const Root = query.table("js_root").fields(.{
     .id = col.text().length(32).pk(),
     .name = col.text().length(50),
     .code = col.text().length(50)
-}));
-const One = query.Entity(query.table("js_root_one").fields(.{
+});
+const One = query.table("js_root_one").fields(.{
     .id = col.text().length(32).pk(),
     .root_id = col.text().length(32),
     .name = col.text().length(50)
-}));
-const Many = query.Entity(query.table("js_root_many").fields(.{
+});
+const Many = query.table("js_root_many").fields(.{
     .id = col.int().pk().auto(),
     .root_id = col.text().length(32),
     .name = col.text().length(50)
-}));
-const ManyOne = query.Entity(query.table("js_root_many_one").fields(.{
+});
+const ManyOne = query.table("js_root_many_one").fields(.{
     .id = col.int().pk().auto(),
     .many_id = col.int(),
     .name = col.text().length(50)
-}));
-const Tag = query.Entity(query.table("js_tag")
-    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) }));
-const RootTag = query.Entity(query.table("js_root_tag").fields(.{
+});
+const Tag = query.table("js_tag")
+    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) });
+const RootTag = query.table("js_root_tag").fields(.{
     .id = col.int().pk().auto(),
     .root_id = col.text().length(32),
     .tag_id = col.text().length(32)
-}));
+});
 
 const Trees = query.Schema(.{ Root, One, Many, ManyOne, Tag, RootTag }, .{
     .Root = .{

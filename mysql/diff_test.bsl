@@ -10,11 +10,11 @@ import mysql;
 import query;
 import query.{col};
 
-const Person = query.Entity(query.table("diff_people")
-    .fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable(), .city = col.text() }));
+const Person = query.table("diff_people")
+    .fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable(), .city = col.text() });
 
-const Order = query.Entity(query.table("diff_orders")
-    .fields(.{ .id = col.bigint(), .user_id = col.bigint(), .total = col.bigint() }));
+const Order = query.table("diff_orders")
+    .fields(.{ .id = col.bigint(), .user_id = col.bigint(), .total = col.bigint() });
 
 const people = [_]Person{
     .{ .id = 1, .name = "ada", .age = 36, .city = "london" },

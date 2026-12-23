@@ -152,7 +152,7 @@ pub fn MetaIn(G: type, E: type) type {
     };
 }
 
-// 分片键有没有这个字段在 query.Entity 里查过了
+// 分片键有没有这个字段在 .fields(…) 里查过了
 fn shard_rule(E: type) ?Shard {
     if (#attr(E, Table)) |t| return t.shard;
     return null;

@@ -8,35 +8,35 @@ import std.core.time.{Date, DateTime};
 import query;
 import query.{col};
 
-const ShardLog = query.Entity(query.table("t_shard_log")
+const ShardLog = query.table("t_shard_log")
     .sharding(query.by_mod("user_id", 3))
     .indexes(&.{.{ .name = "ix_shard_msg", .columns = &.{"msg"} }})
     .fields(.{
         .id = col.bigint().pk(),
         .user_id = col.bigint(),
         .msg = col.text().length(50),
-    }));
+    });
 
 fn mid_march() Date {
     return .{ .year = 2026, .month = 3, .day = 15 };
 }
 
-const ShardOrder = query.Entity(query.table("t_shard_order")
+const ShardOrder = query.table("t_shard_order")
     .sharding(query.by_month("at", .{ .year = 2026, .month = 1, .day = 1 }).until(mid_march))
     .fields(.{
         .id = col.bigint().pk(),
         .at = col.datetime(),
         .amount = col.bigint(),
-    }));
+    });
 
 // 两个用例并行跑，各用各的表
 const ModApp = query.Schema(.{ShardLog}, .{});
 
-const ShardNote = query.Entity(query.table("t_shard_note").sharding(query.by_mod("user_id", 2)).fields(.{
+const ShardNote = query.table("t_shard_note").sharding(query.by_mod("user_id", 2)).fields(.{
     .id = col.bigint().pk(),
     .user_id = col.bigint(),
     .msg = col.text(),
-}));
+});
 
 const MonthApp = query.Schema(.{ ShardNote, ShardOrder }, .{
     .ShardNote = .{ .orders = query.many(ShardOrder, .{ .to = .id }) },

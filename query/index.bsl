@@ -1,7 +1,7 @@
 //*
 basalt-query：把语言里的链式查询（db.from(User).where(…).select(…)，basalt 仓库的 docs/query.md）翻译成 SQL 的 ORM。这个包是核心（只依赖 std）：
 
-  - 实体的声明（model/：构建链 query.Entity(query.table(…).fields(.{ … }))、列的入口 col、链落成的属性 Table、Pk、Column……）和关系（relations.bsl）；
+  - 实体的声明（model/：构建链 query.table(…).fields(.{ … })、列的入口 col、链落成的属性 Table、Pk、Column……）和关系（relations.bsl）；
   - 拦截器（intercept.bsl：会话上注册，给读、改、删加条件，写入前后补值、记日志；内置 Tenant、Touch，@SoftDelete 也按拦截器开关）；
   - 和方言无关的 SQL 语法树 Plan（plan.bsl）、方言的接口和各方言的常量表（dialect.bsl）、渲染器（render.bsl）。
 
@@ -59,7 +59,7 @@ pub import .ddl.verify.{DbColumn, Problem, Issue, compare_columns};
 pub import sql.{Pool};
 pub import .run.adapter.{Adapter, RowStream};
 pub import .model.meta.{FieldType};
-pub import .model.entity.{Entity, table, NameRule, TableSpec, ColT, Field, tag_names};
+pub import .model.entity.{table, NameRule, TableSpec, ColT, Field, tag_names};
 pub import .model.col;
 pub import .model.schema.{
     Schema, Merge, NoSchema, Keys, keys, keys3, one, many, many_to_many, one_of_many, path, via, via3, via4, many_on,

@@ -7,23 +7,23 @@ import std.core.mem;
 import query;
 import query.{col, win};
 
-const Person = query.Entity(query.table("jm_user")
-    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) }));
-const Role = query.Entity(query.table("jm_role")
-    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50), .level = col.int() }));
-const Menu = query.Entity(query.table("jm_menu")
-    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50), .path = col.text().length(100) }));
-const PersonRole = query.Entity(query.table("jm_user_role")
-    .fields(.{ .user_id = col.text().length(32).pk(), .role_id = col.text().length(32).pk() }));
-const RoleMenu = query.Entity(query.table("jm_role_menu")
-    .fields(.{ .role_id = col.text().length(32).pk(), .menu_id = col.text().length(32).pk() }));
-const Book = query.Entity(query.table("jm_book")
+const Person = query.table("jm_user")
+    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) });
+const Role = query.table("jm_role")
+    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50), .level = col.int() });
+const Menu = query.table("jm_menu")
+    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50), .path = col.text().length(100) });
+const PersonRole = query.table("jm_user_role")
+    .fields(.{ .user_id = col.text().length(32).pk(), .role_id = col.text().length(32).pk() });
+const RoleMenu = query.table("jm_role_menu")
+    .fields(.{ .role_id = col.text().length(32).pk(), .menu_id = col.text().length(32).pk() });
+const Book = query.table("jm_book")
     .fields(.{
         .id = col.text().length(32).pk(),
         .user_id = col.text().length(32),
         .name = col.text().length(50),
         .price = col.int().nullable()
-    }));
+    });
 
 const Site = query.Schema(.{ Person, Role, Menu, PersonRole, RoleMenu, Book }, .{
     .Person = .{

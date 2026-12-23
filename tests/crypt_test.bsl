@@ -8,12 +8,12 @@ import std.core.collections.{List};
 import query;
 import query.{col};
 
-const CrUser = query.Entity(query.table("cr_users").fields(.{
+const CrUser = query.table("cr_users").fields(.{
     .id = col.bigint().pk(),
     .phone = col.text().encrypted("pii").searchable(),
     .address = col.text().encrypted("pii").searchable().nullable(),
     .id_card = col.text().encrypted("pii").deterministic(), // 只能比相等：contains 是编译错误
-}));
+});
 
 fn filled(b: u8) [32]u8 {
     var k: [32]u8 = undefined;

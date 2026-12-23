@@ -8,35 +8,35 @@ import std.core.mem;
 import query;
 import query.{col};
 
-const Province = query.Entity(query.table("ji_province")
-    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) }));
-const City = query.Entity(query.table("ji_city").fields(.{
+const Province = query.table("ji_province")
+    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) });
+const City = query.table("ji_city").fields(.{
     .id = col.text().length(32).pk(),
     .pid = col.text().length(32),
     .name = col.text().length(50),
-}));
-const Area = query.Entity(query.table("ji_area").fields(.{
+});
+const Area = query.table("ji_area").fields(.{
     .id = col.text().length(32).pk(),
     .cid = col.text().length(32),
     .name = col.text().length(50),
-}));
-const Build = query.Entity(query.table("ji_build").fields(.{
+});
+const Build = query.table("ji_build").fields(.{
     .id = col.text().length(32).pk(),
     .aid = col.text().length(32),
     .name = col.text().length(50),
-}));
-const License = query.Entity(query.table("ji_license").fields(.{
+});
+const License = query.table("ji_license").fields(.{
     .id = col.text().length(32).pk(),
     .build_id = col.text().length(32),
     .no = col.text().length(50),
-}));
-const Topic = query.Entity(query.table("ji_topic")
-    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) }));
-const Child = query.Entity(query.table("ji_child").fields(.{
+});
+const Topic = query.table("ji_topic")
+    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) });
+const Child = query.table("ji_child").fields(.{
     .id = col.text().length(32).pk(),
     .topic_id = col.text().length(32),
     .order = col.int(),
-}));
+});
 
 const App = query.Schema(.{ Province, City, Area, Build, License, Topic, Child }, .{
     .Province = .{ .cities = query.many(City, .{ .to = .pid }) },
@@ -54,7 +54,9 @@ fn seed(db: *const $S) !void {
         try db.drop_table(E);
         try db.create_table(E);
     }
-    _ = try db.insert(Province).values(&.{ .{ .id = "p1", .name = "浙江" }, .{ .id = "p2", .name = "没有市" } }).execute();
+    _ = try db.insert(Province)
+        .values(&.{ .{ .id = "p1", .name = "浙江" }, .{ .id = "p2", .name = "没有市" } })
+        .execute();
     _ = try db.insert(City).values(&.{
         .{ .id = "c1", .pid = "p1", .name = "绍兴" }, .{ .id = "c2", .pid = "p1", .name = "杭州" },
     }).execute();
@@ -84,7 +86,8 @@ fn flat(db: *const $S) !void {
         .name = p.name,
         .cities = p.cities.order_by(|c| => c.id).select(|c| => .{
             .name = c.name,
-            .builds = c.builds.order_by(|b| => b.id).select(|b| => .{ .id = b.id, .license = b.license.id, .no = b.license.no }),
+            .builds = c.builds.order_by(|b| => b.id)
+                .select(|b| => .{ .id = b.id, .license = b.license.id, .no = b.license.no }),
         }),
     }).to_list();
     try #expect(rows.len == 2 and rows[0].cities.items.len == 2 and rows[1].cities.items.len == 0);

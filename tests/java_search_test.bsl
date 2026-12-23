@@ -9,14 +9,14 @@ import std.core.time.{DateTime};
 import query;
 import query.{col};
 
-const Person = query.Entity(query.table("jq_user").fields(.{
+const Person = query.table("jq_user").fields(.{
     .user_id = col.text().length(32).pk(),
     .user_name = col.text().length(50),
     .create_time = col.datetime(),
     .delete_time = col.datetime().nullable()
-}));
-const Extra = query.Entity(query.table("jq_user_ext")
-    .fields(.{ .user_id = col.text().length(32).pk(), .mobile = col.text().length(32) }));
+});
+const Extra = query.table("jq_user_ext")
+    .fields(.{ .user_id = col.text().length(32).pk(), .mobile = col.text().length(32) });
 const Site = query.Schema(.{ Person, Extra }, .{});
 
 const today = DateTime{ .year = 2025, .month = 6, .day = 15, .hour = 10, .minute = 0, .second = 0 };

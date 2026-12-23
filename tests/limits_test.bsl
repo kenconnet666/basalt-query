@@ -10,7 +10,7 @@ import query;
 import query.{col};
 import sql;
 
-const LmItem = query.Entity(query.table("lm_items").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
+const LmItem = query.table("lm_items").fields(.{ .id = col.bigint().pk(), .name = col.text() });
 
 fn stop_soon(c: *sql.Canceler) void {
     thread.sleep(time.Duration.from_ms(200));

@@ -12,13 +12,13 @@ import query_sqlite.{sqlite_dialect};
 const Card = struct { card_no: []const u8, holder: ?[]const u8 };
 const Method = union(enum) { card: Card, wechat: struct { open_id: []const u8, fee: i32 }, cash };
 
-const VaPayment = query.Entity(query.table("va_payments")
+const VaPayment = query.table("va_payments")
     .fields(.{
         .id = col.bigint().pk(),
         .amount = col.bigint(),
         .method = col.embed(Method),
         .refund = col.embed(Method).nullable().prefix("r_")
-    }));
+    });
 
 fn label(a: mem.Allocator, m: Method) []const u8 {
     return switch (m) {

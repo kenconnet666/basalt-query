@@ -8,15 +8,15 @@ import query;
 import query.{col};
 import query.text;
 
-const TbPost = query.Entity(query.table("tb_posts")
+const TbPost = query.table("tb_posts")
     .indexes(&.{.{ .name = "tb_posts_user", .columns = &.{"user_id"} }})
     .fields(.{
         .id = col.bigint().pk(),
         .user_id = col.bigint(),
         .title = col.text(),
         .gone = col.boolean().soft_delete()
-    }));
-const TbUser = query.Entity(query.table("tb_users").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
+    });
+const TbUser = query.table("tb_users").fields(.{ .id = col.bigint().pk(), .name = col.text() });
 const TbApp = query.Schema(.{ TbUser, TbPost }, .{
     .TbUser = .{ .posts = query.many(TbPost, .{ .to = .user_id }) },
     .TbPost = .{ .user = query.one(TbUser, .{ .from = .user_id }) },
@@ -109,10 +109,10 @@ test "换表名：会话上（查询、导航、写入、建表、锁行）和�
     }
 }
 
-const ScPost = query.Entity(query.table("sc_posts")
+const ScPost = query.table("sc_posts")
     .indexes(&.{.{ .name = "sc_posts_user", .columns = &.{"user_id"} }})
-    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() }));
-const ScUser = query.Entity(query.table("sc_users").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
+    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() });
+const ScUser = query.table("sc_users").fields(.{ .id = col.bigint().pk(), .name = col.text() });
 const ScApp = query.Schema(.{ ScUser, ScPost }, .{ .ScPost = .{ .user = query.one(ScUser, .{ .from = .user_id }) } });
 
 fn schema_case(D: type) !void {
@@ -231,15 +231,15 @@ fn parts_case(D: type) !void {
     try #expect((try db.query(u.where(|t| => t.id > 0).select(|t| => t.id)).to_list()).len == 2);
 }
 
-const PtPost = query.Entity(query.table("pt_posts")
+const PtPost = query.table("pt_posts")
     .fields(.{
         .id = col.bigint().pk(),
         .user_id = col.bigint(),
         .title = col.text(),
         .gone = col.boolean().soft_delete()
-    }));
-const PtNode = query.Entity(query.table("pt_nodes")
-    .fields(.{ .id = col.bigint().pk(), .parent_id = col.bigint().nullable() }));
+    });
+const PtNode = query.table("pt_nodes")
+    .fields(.{ .id = col.bigint().pk(), .parent_id = col.bigint().nullable() });
 
 test "查询当别的查询的一部分：树、按键筛、去重、自己的开关、UNION 都带着" for d in dbs {
     switch (d) {
@@ -249,14 +249,14 @@ test "查询当别的查询的一部分：树、按键筛、去重、自己的�
     }
 }
 
-const FrUser = query.Entity(query.table("fr_users").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
-const FrPost = query.Entity(query.table("fr_posts")
+const FrUser = query.table("fr_users").fields(.{ .id = col.bigint().pk(), .name = col.text() });
+const FrPost = query.table("fr_posts")
     .fields(.{
         .id = col.bigint().pk(),
         .author = col.text(),
         .score = col.bigint(),
         .gone = col.boolean().soft_delete()
-    }));
+    });
 
 // 对应 easy-query 的 expression().exists(子查询引用外层的行)：两张表之间没有声明关系
 fn free_case(D: type) !void {
@@ -348,15 +348,15 @@ test "不靠关系的子查询：any / all / count / 聚合 / 取一个值引用
     }
 }
 
-const IsPost = query.Entity(query.table("is_posts")
+const IsPost = query.table("is_posts")
     .fields(.{
         .id = col.bigint().pk(),
         .tenant = col.bigint(),
         .title = col.text(),
         .score = col.bigint().nullable()
-    }));
-const IsOld = query.Entity(query.table("is_old")
-    .fields(.{ .id = col.bigint().pk(), .tenant = col.bigint(), .title = col.text(), .best = col.bigint() }));
+    });
+const IsOld = query.table("is_old")
+    .fields(.{ .id = col.bigint().pk(), .tenant = col.bigint(), .title = col.text(), .best = col.bigint() });
 
 // 对应 easy-query 的 InsertSelect：queryable.select(…).into
 fn insert_select_case(D: type) !void {
@@ -414,9 +414,9 @@ test "INSERT … SELECT：表达式、参数、拦截器补的列" for d in dbs 
 }
 
 // 对应 easy-query-ts 的 relation-on.test.ts：逗号分隔列两边都能查、能数、能拼成对象树
-const CsReader = query.Entity(query.table("cs_readers")
-    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .book_ids = col.text() }));
-const CsBook = query.Entity(query.table("cs_books").fields(.{ .id = col.bigint().pk(), .title = col.text() }));
+const CsReader = query.table("cs_readers")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .book_ids = col.text() });
+const CsBook = query.table("cs_books").fields(.{ .id = col.bigint().pk(), .title = col.text() });
 
 fn reads(r: CsReader, b: CsBook) bool {
     return text.csv_has(r.book_ids, b.id);

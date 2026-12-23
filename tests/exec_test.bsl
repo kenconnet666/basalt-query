@@ -17,11 +17,11 @@ import query.nulls;
 import query.grouping;
 import query.{View, Pk, Auto, DataKey, Column};
 
-const Person = query.Entity(query.table("persons_t")
-    .fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable() }));
+const Person = query.table("persons_t")
+    .fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable() });
 
-const VerRow = query.Entity(query.table("ver_t")
-    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.int().nullable() }));
+const VerRow = query.table("ver_t")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.int().nullable() });
 
 fn case_1(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -44,13 +44,13 @@ test "verify：实体和表结构对照" for d in dbs {
     }
 }
 
-const Event = query.Entity(query.table("events_t")
+const Event = query.table("events_t")
     .fields(.{
         .id = col.of(bytes.Uuid).pk(),
         .title = col.text(),
         .day = col.of(time.Date),
         .at = col.of(time.DateTime).nullable()
-    }));
+    });
 
 fn case_2(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -94,13 +94,13 @@ test "查询：Date / DateTime / Uuid 字段和参数" for d in dbs {
     }
 }
 
-const PostN = query.Entity(query.table("posts_n")
-    .fields(.{ .id = col.bigint(), .author_id = col.bigint(), .title = col.text() }));
+const PostN = query.table("posts_n")
+    .fields(.{ .id = col.bigint(), .author_id = col.bigint(), .title = col.text() });
 
-const AuthorN = query.Entity(query.table("authors_n").fields(.{
+const AuthorN = query.table("authors_n").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
-}));
+});
 
 fn case_3(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -163,8 +163,8 @@ test "查询：嵌套投影（一对多的子列表，两条查询）" for d in 
     }
 }
 
-const PersonA = query.Entity(query.table("persons_a")
-    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.int().nullable() }));
+const PersonA = query.table("persons_a")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.int().nullable() });
 
 fn case_4(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -201,8 +201,8 @@ test "查询：聚合 count / sum / min / max / avg / first，和一列的结果
     }
 }
 
-const OrderG = query.Entity(query.table("orders_g")
-    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .total = col.bigint() }));
+const OrderG = query.table("orders_g")
+    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .total = col.bigint() });
 
 fn case_5(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -244,14 +244,14 @@ test "查询：group_by（GROUP BY、HAVING、g.key、聚合）" for d in dbs {
     }
 }
 
-const TagN = query.Entity(query.table("tags_n").fields(.{ .id = col.bigint().pk(), .label = col.text() }));
+const TagN = query.table("tags_n").fields(.{ .id = col.bigint().pk(), .label = col.text() });
 
-const PostTagN = query.Entity(query.table("post_tags_n").fields(.{ .post_id = col.bigint(), .tag_id = col.bigint() }));
+const PostTagN = query.table("post_tags_n").fields(.{ .post_id = col.bigint(), .tag_id = col.bigint() });
 
-const ArticleN = query.Entity(query.table("articles_n").fields(.{
+const ArticleN = query.table("articles_n").fields(.{
     .id = col.bigint().pk(),
     .title = col.text(),
-}));
+});
 
 fn case_6(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -307,13 +307,13 @@ const Money = struct {
     }
 };
 
-const HookItem = query.Entity(query.table("hook_items_t")
+const HookItem = query.table("hook_items_t")
     .fields(.{
         .id = col.bigint().pk(),
         .name = col.text(),
         .price = col.of(Money),
         .sale = col.of(Money).nullable()
-    }));
+    });
 
 fn case_7(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -362,12 +362,12 @@ const Gadget = struct {
     note: ?[]const u8,
 };
 
-const GadgetUp = query.Entity(query.table("gadgets_up").fields(.{
+const GadgetUp = query.table("gadgets_up").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text(),
     .price = col.of(Money),
     .note = col.text().nullable(),
-}));
+});
 
 fn case_8(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -460,7 +460,7 @@ fn clock() i64 {
     return 1700000000;
 }
 
-const Note = query.Entity(query.table("beh_notes").fields(.{
+const Note = query.table("beh_notes").fields(.{
     .id = col.bigint().pk().auto(),
     .title = col.text(),
     .author = col.text().insert_only(),
@@ -468,7 +468,7 @@ const Note = query.Entity(query.table("beh_notes").fields(.{
     .touched = col.bigint().on_update(clock),
     .rev = col.bigint().version(),
     .deleted = col.boolean().soft_delete(),
-}));
+});
 
 fn case_9(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -531,12 +531,12 @@ test "行为属性：软删除读不到、乐观锁冲突返回 0 行、@Default
     }
 }
 
-const ScopedOrder = query.Entity(query.table("scoped_orders").fields(.{
+const ScopedOrder = query.table("scoped_orders").fields(.{
     .id = col.bigint().pk().auto(),
     .tenant_id = col.bigint(),
     .total = col.bigint(),
     .deleted_by = col.text().nullable(),
-}));
+});
 
 // 删除改成记下删除人、读时过滤掉；写入后数一下
 const MarkDeleted = struct {
@@ -607,10 +607,10 @@ test "拦截器：租户只碰本租户的行、按名字关掉；delete_as 改�
 }
 
 // 事务的测试单独一张表（测试并行跑，不和别的测试抢 scoped_orders）
-const TxOrder = query.Entity(query.table("tx_orders").fields(.{
+const TxOrder = query.table("tx_orders").fields(.{
     .id = col.bigint().pk().auto(),
     .total = col.bigint(),
-}));
+});
 
 fn case_11(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -652,12 +652,12 @@ test "事务：隔离级别、savepoint 只回到自己、回滚不留下、lock
     }
 }
 
-const FnPerson = query.Entity(query.table("fn_people").fields(.{
+const FnPerson = query.table("fn_people").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
     .nick = col.text().nullable(),
     .score = col.bigint(),
-}));
+});
 
 fn case_12(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -719,8 +719,8 @@ test "查询：?? / if / % / 字符串和数的方法翻成 SQL（COALESCE、CAS
     }
 }
 
-const DayRow = query.Entity(query.table("dates_t")
-    .fields(.{ .id = col.bigint().pk(), .title = col.text(), .day = col.of(time.Date) }));
+const DayRow = query.table("dates_t")
+    .fields(.{ .id = col.bigint().pk(), .title = col.text(), .day = col.of(time.Date) });
 
 fn case_13(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -769,8 +769,8 @@ test "查询：日期的年月日、add_days、to_days 翻成 SQL" for d in dbs 
     }
 }
 
-const WinPost = query.Entity(query.table("win_posts")
-    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text(), .amount = col.float() }));
+const WinPost = query.table("win_posts")
+    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text(), .amount = col.float() });
 
 fn rolls_up(orm: $S, posts: query.Source(WinPost)) !void {
     const rolled = try orm.query(posts.group_by(|p| => grouping.rollup(.{ .u = p.user_id }))
@@ -1010,12 +1010,12 @@ test "窗口函数：row_number、累计的 sum、lag、count（query.win）" fo
     }
 }
 
-const RetDoc = query.Entity(query.table("ret_docs").fields(.{
+const RetDoc = query.table("ret_docs").fields(.{
     .id = col.bigint().pk().auto(),
     .title = col.text(),
     .status = col.text().auto(), // 库里的默认值
     .created = col.bigint().default(clock),
-}));
+});
 
 fn case_15(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -1043,8 +1043,8 @@ test "insert_returning：读回整行（自增主键、库里的默认值、@Def
     }
 }
 
-const UpUser = query.Entity(query.table("up_users")
-    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.bigint() }));
+const UpUser = query.table("up_users")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.bigint() });
 
 fn case_16(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -1139,18 +1139,18 @@ test "upsert 的选项：merge 指定字段、ignore、only_if_newer（照 easy-
     }
 }
 
-const SvPost = query.Entity(query.table("sv_posts")
+const SvPost = query.table("sv_posts")
     .fields(.{
         .id = col.bigint().pk().auto(),
         .user_id = col.bigint().nullable(),
         .title = col.text(),
         .amount = col.bigint()
-    }));
+    });
 
-const SvUser = query.Entity(query.table("sv_users").fields(.{
+const SvUser = query.table("sv_users").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text(),
-}));
+});
 
 fn case_17(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -1218,10 +1218,10 @@ test "save：父行和子行一起存（新的读回主键、子行外键跟上�
     }
 }
 
-const Stamp = query.Entity(query.table("stamps").fields(.{ .id = col.bigint().pk(), .at = col.of(time.DateTime) }));
+const Stamp = query.table("stamps").fields(.{ .id = col.bigint().pk(), .at = col.of(time.DateTime) });
 
-const TruncDay = query.Entity(query.table("trunc_days")
-    .fields(.{ .id = col.bigint().pk(), .title = col.text(), .day = col.of(time.Date) }));
+const TruncDay = query.table("trunc_days")
+    .fields(.{ .id = col.bigint().pk(), .title = col.text(), .day = col.of(time.Date) });
 
 fn case_18(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -1304,8 +1304,8 @@ test "日期截断：query.dates 的 trunc_date / trunc（年、季度、月、�
     }
 }
 
-const NsUser = query.Entity(query.table("ns_users")
-    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.bigint().nullable() }));
+const NsUser = query.table("ns_users")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.bigint().nullable() });
 
 fn case_19(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -1403,11 +1403,11 @@ const Settings = struct { theme: []const u8, level: i64, tags: []const []const u
 const JProfile = struct { name: []const u8, level: i64 };
 const JProf = struct { profile: JProfile }; // 合并以后读原文看 profile（Settings 里没有这个字段）
 
-const Pref = query.Entity(query.table("j_prefs").fields(.{
+const Pref = query.table("j_prefs").fields(.{
     .id = col.bigint().pk(),
     .settings = col.json(Settings),
     .extra = col.json(Settings).nullable(),
-}));
+});
 
 fn case_20(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -1523,14 +1523,14 @@ test "JSON 列：@Column(.{ .store = .json }) 写成 JSON 文本、读回来解�
     }
 }
 
-const NavUser = query.Entity(query.table("nav_users").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
+const NavUser = query.table("nav_users").fields(.{ .id = col.bigint().pk(), .name = col.text() });
 
-const NavOrder = query.Entity(query.table("nav_orders").fields(.{
+const NavOrder = query.table("nav_orders").fields(.{
     .id = col.bigint().pk(),
     .user_id = col.bigint(),
     .total = col.bigint(),
     .note = col.text(),
-}));
+});
 
 fn case_21(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -1596,7 +1596,7 @@ test "update_only 只改给的列；按条件改、删的条件里有导航（�
 const JItem = struct { sku: []const u8, qty: i64 };
 const JBody = struct { items: []const JItem };
 
-const JOrder = query.Entity(query.table("j_orders").fields(.{ .id = col.bigint().pk(), .body = col.json(JBody) }));
+const JOrder = query.table("j_orders").fields(.{ .id = col.bigint().pk(), .body = col.json(JBody) });
 
 fn case_22(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -1639,11 +1639,11 @@ test "按 JSON 数组的元素过滤：o.body.items.any(|i| => …) / count()（
     }
 }
 
-const PersonEnc = query.Entity(query.table("people_enc").fields(.{
+const PersonEnc = query.table("people_enc").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text(),
     .ssn = col.text().encrypted("default"),
-}));
+});
 
 fn filled_key(b: u8) [32]u8 {
     var k: [32]u8 = undefined;
@@ -1737,26 +1737,26 @@ fn post_card(p: DnPost) PostCard {
     return .{ .title = p.title, .uid = p.user_id };
 }
 
-const DnCompany = query.Entity(query.table("dn_companies").fields(.{
+const DnCompany = query.table("dn_companies").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
-}));
+});
 
-const DnUser = query.Entity(query.table("dn_users").fields(.{
+const DnUser = query.table("dn_users").fields(.{
     .id = col.bigint().pk(),
     .company_id = col.bigint().nullable(),
     .name = col.text(),
     .age = col.bigint(),
-}));
+});
 
-const DnPost = query.Entity(query.table("dn_posts").fields(.{
+const DnPost = query.table("dn_posts").fields(.{
     .id = col.bigint().pk(),
     .user_id = col.bigint(),
     .title = col.text(),
-}));
+});
 
-const DnComment = query.Entity(query.table("dn_comments")
-    .fields(.{ .id = col.bigint().pk(), .post_id = col.bigint(), .body = col.text() }));
+const DnComment = query.table("dn_comments")
+    .fields(.{ .id = col.bigint().pk(), .post_id = col.bigint(), .body = col.text() });
 
 fn case_24(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2016,7 +2016,7 @@ test "条件的组合（and / or / !、可空的导航）；导航套导航的�
     }
 }
 
-const LkUser = query.Entity(query.table("lk_users").fields(.{ .id = col.bigint().pk(), .age = col.bigint() }));
+const LkUser = query.table("lk_users").fields(.{ .id = col.bigint().pk(), .age = col.bigint() });
 
 // 一个线程：自己的连接，事务里先锁 1 号行、再读、睡一会儿、写回 age + 1（不锁的话几个线程读到同一个值，加的数会丢）
 fn BumpLocked(D: type) type {
@@ -2074,28 +2074,28 @@ test "lock：几个事务一起改同一行时排队（先锁再读再写，加�
     }
 }
 
-const MmUser = query.Entity(query.table("mm_users").fields(.{
+const MmUser = query.table("mm_users").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
-}));
+});
 
-const MmRole = query.Entity(query.table("mm_roles").fields(.{
+const MmRole = query.table("mm_roles").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
-}));
+});
 
-const MmUserRole = query.Entity(query.table("mm_user_roles")
-    .fields(.{ .user_id = col.bigint(), .role_id = col.bigint() }));
+const MmUserRole = query.table("mm_user_roles")
+    .fields(.{ .user_id = col.bigint(), .role_id = col.bigint() });
 
 // 复合外键：(tenant_id, member_id) 对 (tenant_id, id)
-const MmMember = query.Entity(query.table("mm_members").fields(.{
+const MmMember = query.table("mm_members").fields(.{
     .tenant_id = col.bigint(),
     .id = col.bigint().pk(),
     .name = col.text(),
-}));
+});
 
-const MmNote = query.Entity(query.table("mm_notes")
-    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .member_id = col.bigint(), .body = col.text() }));
+const MmNote = query.table("mm_notes")
+    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .member_id = col.bigint(), .body = col.text() });
 
 fn case_26(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2153,11 +2153,11 @@ test "多对多：经过中间表的 any / 没有 / count、列表和第一个�
     }
 }
 
-const DetPerson = query.Entity(query.table("det_people").fields(.{
+const DetPerson = query.table("det_people").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
     .email = col.text().encrypted("default").deterministic(),
-}));
+});
 
 fn det_key() [32]u8 {
     var k: [32]u8 = undefined;
@@ -2212,8 +2212,8 @@ test "@Encrypted(.{ .deterministic = true })：同一个值密文一样，能在
 
 const DocStatus = enum { draft, published };
 
-const EnDoc = query.Entity(query.table("en_docs")
-    .fields(.{ .id = col.bigint().pk(), .status = col.of(DocStatus), .prev = col.of(DocStatus).nullable() }));
+const EnDoc = query.table("en_docs")
+    .fields(.{ .id = col.bigint().pk(), .status = col.of(DocStatus), .prev = col.of(DocStatus).nullable() });
 
 fn case_28(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2250,13 +2250,13 @@ test "枚举列：存成员名的文本、读回成员；条件里和 .published
     }
 }
 
-const VerDoc = query.Entity(query.table("ver_docs").fields(.{
+const VerDoc = query.table("ver_docs").fields(.{
     .id = col.bigint().pk(),
     .title = col.text(),
     .secret = col.text().encrypted("default"),
     .version = col.bigint().version(),
     .deleted = col.boolean().soft_delete(),
-}));
+});
 
 fn ver_key() [32]u8 {
     var k: [32]u8 = undefined;
@@ -2326,8 +2326,8 @@ test "@Version：批量改每行带旧版本（加密的列照常加密）、拿
     }
 }
 
-const ExtRow = query.Entity(query.table("ext_rows")
-    .fields(.{ .id = col.bigint().pk(), .amount = col.of(d64), .big = col.bigint() }));
+const ExtRow = query.table("ext_rows")
+    .fields(.{ .id = col.bigint().pk(), .amount = col.of(d64), .big = col.bigint() });
 
 fn case_30(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2371,7 +2371,7 @@ test "十进制列（d64）：往返、和十进制的值比、精确的算式�
 
 const GadgetKind = enum { tool, toy };
 
-const CfGadget = query.Entity(query.table("t_cf_gadget").fields(.{
+const CfGadget = query.table("t_cf_gadget").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text().length(40).unique(),
     .price = col.of(d64),
@@ -2382,7 +2382,7 @@ const CfGadget = query.Entity(query.table("t_cf_gadget").fields(.{
     .seen_at = col.of(time.DateTime),
     .tags = col.json([]const []const u8),
     .photo = col.text().nullable(),
-}));
+});
 
 fn case_31(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2451,7 +2451,7 @@ test "按实体建表（code-first）：各种类型的列往返、可空的列�
     }
 }
 
-const GLine = query.Entity(query.table("t_gline").indexes(&.{
+const GLine = query.table("t_gline").indexes(&.{
     .{ .name = "t_gline_lower_sku_idx", .expressions = &.{"lower(sku)"} },
     .{ .name = "t_gline_live_idx", .columns = &.{"sku"}, .where = "qty > 0" },
 }).fields(.{
@@ -2460,7 +2460,7 @@ const GLine = query.Entity(query.table("t_gline").indexes(&.{
     .qty = col.bigint(),
     .price = col.bigint(),
     .total = col.bigint().generated("qty * price"),
-}));
+});
 
 fn case_32(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2498,7 +2498,7 @@ test "生成列（库里算、写的时候不写）、表达式索引、部分�
 const Meters = distinct f64;
 const Level = distinct i32;
 
-const Kinds = query.Entity(query.table("t_kinds").fields(.{
+const Kinds = query.table("t_kinds").fields(.{
     .id = col.bigint().pk(),
     .a = col.of(i8),
     .b = col.of(u8),
@@ -2517,7 +2517,7 @@ const Kinds = query.Entity(query.table("t_kinds").fields(.{
     .fb = col.of(bf16),
     .fx = col.of(f80),
     .fq = col.of(f128).nullable(),
-}));
+});
 
 fn case_33(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2615,12 +2615,12 @@ test "各种类型：小整数、无符号、宽整数（u64 / i128 / u128 / i25
 
 const PostAddress = struct { city: []const u8, @Column(.{ .name = "postcode" }) zip: ?[]const u8 };
 
-const Customer = query.Entity(query.table("t_customer").fields(.{
+const Customer = query.table("t_customer").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),
     .home = col.embed(PostAddress),
     .work = col.embed(PostAddress).prefix("w_").nullable(),
-}));
+});
 
 fn case_34(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2668,14 +2668,14 @@ test "值对象（@Embed）：展开成带前缀的列，建表、写入、读�
     }
 }
 
-const JtPost = query.Entity(query.table("jt_posts")
+const JtPost = query.table("jt_posts")
     .fields(.{
         .id = col.bigint().pk().auto(),
         .user_id = col.bigint().nullable(),
         .title = col.text(),
         .amount = col.bigint()
-    }));
-const JtUser = query.Entity(query.table("jt_users").fields(.{ .id = col.bigint().pk().auto(), .name = col.text() }));
+    });
+const JtUser = query.table("jt_users").fields(.{ .id = col.bigint().pk().auto(), .name = col.text() });
 
 fn case_35(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2744,8 +2744,8 @@ test "拼文字（join_text）：组里、关系上；分隔符带单引号" for
     }
 }
 
-const DtEv = query.Entity(query.table("dt_events")
-    .fields(.{ .id = col.bigint().pk().auto(), .at = col.datetime(), .day = col.date() }));
+const DtEv = query.table("dt_events")
+    .fields(.{ .id = col.bigint().pk().auto(), .at = col.datetime(), .day = col.date() });
 
 fn case_36(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2788,8 +2788,8 @@ test "日期函数（对照 date functions）：加时分秒 / 月 / 年、差�
     }
 }
 
-const TmMenu = query.Entity(query.table("tm_menus")
-    .fields(.{ .id = col.bigint().pk(), .parent_id = col.bigint().nullable(), .name = col.text() }));
+const TmMenu = query.table("tm_menus")
+    .fields(.{ .id = col.bigint().pk(), .parent_id = col.bigint().nullable(), .name = col.text() });
 
 fn case_37(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2876,12 +2876,12 @@ fn case_37(D: type) !void {
 }
 
 // 中间一层删了：往下、往上都到那里为止；回收站一起看就全在（QueryTest19 的 tree10、tree11）
-const TmDept = query.Entity(query.table("tm_depts")
+const TmDept = query.table("tm_depts")
     .fields(.{
         .id = col.bigint().pk(),
         .parent_id = col.bigint().nullable(),
         .deleted = col.boolean().soft_delete()
-    }));
+    });
 
 fn cut_tree(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -2923,8 +2923,8 @@ test "挂成树、全部下级 / 上级（递归 CTE）" for d in dbs {
     }
 }
 
-const TpDept = query.Entity(query.table("tp_depts")
-    .fields(.{ .id = col.bigint().pk(), .path = col.text(), .name = col.text() }));
+const TpDept = query.table("tp_depts")
+    .fields(.{ .id = col.bigint().pk(), .path = col.text(), .name = col.text() });
 
 fn tp_under(d: TpDept, c: TpDept) bool {
     return c.path.starts_with(d.path) and c.id != d.id;
@@ -2965,7 +2965,7 @@ test "任意条件的关系（many_on / one_on）：路径左匹配的下级、�
     }
 }
 
-const MfNum = query.Entity(query.table("mf_nums").fields(.{ .id = col.bigint().pk(), .x = col.float() }));
+const MfNum = query.table("mf_nums").fields(.{ .id = col.bigint().pk(), .x = col.float() });
 
 fn mf_near(a: f64, b: f64) bool {
     return (a - b).abs() < 1e-9;
@@ -3015,11 +3015,11 @@ test "数学函数：#sqrt / #floor / #ceil / #round / #trunc / #pow / #log / #l
     }
 }
 
-const DdNote = query.Entity(query.table("dd_notes").comment("工单").fields(.{
+const DdNote = query.table("dd_notes").comment("工单").fields(.{
     .id = col.bigint().pk(),
     .title = col.text().comment("标题"),
     .state = col.text().db_default("'draft'"),
-}));
+});
 
 fn case_40(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -3054,11 +3054,11 @@ test "建表：库里的默认值（db_default）、表和列的注释" for d in
     }
 }
 
-const FkCompany = query.Entity(query.table("fk_companies").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
-const FkUser = query.Entity(query.table("fk_users")
-    .fields(.{ .id = col.bigint().pk(), .company_id = col.bigint().nullable(), .name = col.text() }));
-const FkPost = query.Entity(query.table("fk_posts")
-    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() }));
+const FkCompany = query.table("fk_companies").fields(.{ .id = col.bigint().pk(), .name = col.text() });
+const FkUser = query.table("fk_users")
+    .fields(.{ .id = col.bigint().pk(), .company_id = col.bigint().nullable(), .name = col.text() });
+const FkPost = query.table("fk_posts")
+    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() });
 // 被引用的表列在前面：公司 → 用户 → 帖子
 const FkApp = query.Schema(.{ FkCompany, FkUser, FkPost }, .{
     .FkUser = .{
@@ -3093,13 +3093,13 @@ test "外键：create_tables(.{ .foreign_keys = true })、引用不存在的行�
     }
 }
 
-const SyA1 = query.Entity(query.table("sy_sync_a").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
-const SyA2 = query.Entity(query.table("sy_sync_a")
-    .fields(.{ .id = col.bigint().pk(), .title = col.text().renamed_from("name"), .note = col.text().nullable() }));
-const SyA3 = query.Entity(query.table("sy_sync_a").fields(.{ .id = col.bigint().pk(), .title = col.bigint() }));
-const SyB = query.Entity(query.table("sy_sync_b").renamed_from("sy_sync_a")
+const SyA1 = query.table("sy_sync_a").fields(.{ .id = col.bigint().pk(), .name = col.text() });
+const SyA2 = query.table("sy_sync_a")
+    .fields(.{ .id = col.bigint().pk(), .title = col.text().renamed_from("name"), .note = col.text().nullable() });
+const SyA3 = query.table("sy_sync_a").fields(.{ .id = col.bigint().pk(), .title = col.bigint() });
+const SyB = query.table("sy_sync_b").renamed_from("sy_sync_a")
     .indexes(&.{.{ .name = "ix_sy_abc", .columns = &.{"abc"} }})
-    .fields(.{ .id = col.bigint().pk(), .title = col.text().renamed_from("name"), .abc = col.int().nullable() }));
+    .fields(.{ .id = col.bigint().pk(), .title = col.text().renamed_from("name"), .abc = col.int().nullable() });
 const SyS4 = query.Schema(.{SyB}, .{});
 const SyS1 = query.Schema(.{SyA1}, .{});
 const SyS2 = query.Schema(.{SyA2}, .{});
@@ -3150,10 +3150,10 @@ test "code-first 同步：建表、再比没事；表和列改名 RENAME、可�
 }
 
 // 同步补索引、外键、注释：旧版本什么都没有，新版本的子表多一列（带索引）、按标题的索引、引用父表的外键、注释
-const SxCo = query.Entity(query.table("sx_co").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
-const SxItem1 = query.Entity(query.table("sx_item")
-    .fields(.{ .id = col.bigint().pk(), .co_id = col.bigint(), .title = col.text().length(40) }));
-const SxItem2 = query.Entity(query.table("sx_item").comment("条目").indexes(&.{
+const SxCo = query.table("sx_co").fields(.{ .id = col.bigint().pk(), .name = col.text() });
+const SxItem1 = query.table("sx_item")
+    .fields(.{ .id = col.bigint().pk(), .co_id = col.bigint(), .title = col.text().length(40) });
+const SxItem2 = query.table("sx_item").comment("条目").indexes(&.{
     .{ .name = "sx_item_title_idx", .columns = &.{"title"} },
     .{ .name = "sx_item_rank_idx", .columns = &.{"rank_no"} },
 }).fields(.{
@@ -3161,7 +3161,7 @@ const SxItem2 = query.Entity(query.table("sx_item").comment("条目").indexes(&.
     .co_id = col.bigint(),
     .title = col.text().length(40).comment("标题"),
     .rank_no = col.int().nullable()
-}));
+});
 const SxOld = query.Schema(.{ SxCo, SxItem1 }, .{});
 const SxNew = query.Schema(.{ SxCo, SxItem2 }, .{ .SxItem2 = .{ .co = query.one(SxCo, .{ .from = .co_id }) } });
 
@@ -3204,13 +3204,13 @@ test "code-first 同步：已有的表补上索引（含建在新列上的）、
 }
 
 // 库里的默认值：可空的字段是 null 时不写，库里填
-const DvRow = query.Entity(query.table("dv_rows").fields(.{
+const DvRow = query.table("dv_rows").fields(.{
     .id = col.bigint().pk().auto(),
     .title = col.text(),
     .state = col.text().length(20).nullable().db_default("'draft'"),
     .score = col.int().nullable().db_default("7"),
     .note = col.text().nullable(),
-}));
+});
 
 fn case_44(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -3263,8 +3263,8 @@ test "插入时库里的默认值生效（对照 inserts rows grouped by the col
     }
 }
 
-const TfUser = query.Entity(query.table("tf_users")
-    .fields(.{ .id = col.bigint().pk().auto(), .name = col.text().length(40) }));
+const TfUser = query.table("tf_users")
+    .fields(.{ .id = col.bigint().pk().auto(), .name = col.text().length(40) });
 
 /// 自己写的方言函数：只有 PostgreSQL 有写法
 @query.SqlFn(.{ .postgres = "MD5($1)" })
@@ -3368,8 +3368,8 @@ test "文字函数：标准库的字符串方法和 query.text（对照 runs str
     }
 }
 
-const PgDoc = query.Entity(query.table("pf_docs")
-    .fields(.{ .id = col.bigint().pk(), .body = col.text().length(200), .attrs = col.json(Settings) }));
+const PgDoc = query.table("pf_docs")
+    .fields(.{ .id = col.bigint().pk(), .body = col.text().length(200), .attrs = col.json(Settings) });
 
 // 这个文件的实体之间的关系
 pub const App = query.Schema(.{
@@ -3416,11 +3416,11 @@ pub const App = query.Schema(.{
     });
 
 // 关系接在非主键的列上：书按作者名字挂
-const KnAuthor = query.Entity(query.table("kn_authors")
-    .fields(.{ .id = col.bigint().pk().auto(), .name = col.text().length(40) }));
+const KnAuthor = query.table("kn_authors")
+    .fields(.{ .id = col.bigint().pk().auto(), .name = col.text().length(40) });
 
-const KnBook = query.Entity(query.table("kn_books")
-    .fields(.{ .id = col.bigint().pk().auto(), .author_name = col.text().length(40), .title = col.text().length(40) }));
+const KnBook = query.table("kn_books")
+    .fields(.{ .id = col.bigint().pk().auto(), .author_name = col.text().length(40), .title = col.text().length(40) });
 
 const KnApp = query.Schema(.{ .KnAuthor = KnAuthor, .KnBook = KnBook }, .{ .KnAuthor = .{ .books = query.many(KnBook, .{
     .from = .name,
@@ -3477,13 +3477,13 @@ test "save_children：只给父行的主键，关联列从库里的行取；不�
     }
 }
 
-const NpUser = query.Entity(query.table("np_users")
+const NpUser = query.table("np_users")
     .fields(.{
         .id = col.bigint().pk().auto(),
         .name = col.text().length(40),
         .age = col.int().nullable(),
         .city = col.text().length(40).nullable()
-    }));
+    });
 
 fn case_47(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());

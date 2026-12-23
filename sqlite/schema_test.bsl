@@ -1,4 +1,4 @@
-// 不用注解：实体是构建链（query.Entity(query.table(…).fields(.{ … }))），关系图是 query.Schema（用户 2026-12-21 定）；
+// 不用注解：实体是构建链（query.table(…).fields(.{ … })），关系图是 query.Schema（用户 2026-12-21 定）；
 // 会话从关系图开，导航、嵌套投影、多对多、one_of_many、写一对多的子行都按图找关系
 import std.core.testing;
 import std.core.mem;
@@ -8,33 +8,33 @@ import query;
 import query.text;
 import query.{col};
 
-pub const Company = query.Entity(query.table("sc_companies").fields(.{
+pub const Company = query.table("sc_companies").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text(),
-}));
+});
 
-pub const User = query.Entity(query.table("sc_users").fields(.{
+pub const User = query.table("sc_users").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text().length(40),
     .company_id = col.bigint().nullable(),
-}));
+});
 
-pub const Post = query.Entity(query.table("sc_posts").fields(.{
+pub const Post = query.table("sc_posts").fields(.{
     .id = col.bigint().pk().auto(),
     .user_id = col.bigint(),
     .title = col.text(),
     .published = col.boolean(),
-}));
+});
 
-pub const Role = query.Entity(query.table("sc_roles").fields(.{
+pub const Role = query.table("sc_roles").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text(),
-}));
+});
 
-pub const UserRole = query.Entity(query.table("sc_user_roles").fields(.{
+pub const UserRole = query.table("sc_user_roles").fields(.{
     .user_id = col.bigint().pk(),
     .role_id = col.bigint().pk(),
-}));
+});
 
 pub const App = query.Schema(.{
     Company, User, Post, Role, UserRole, PDept, KStaff, KBadge, MNum, TnCustomer, TnOrder, TrEv, DdTicket
@@ -297,11 +297,11 @@ test "直达关系（path）：一对多的 count / 嵌套投影、多对一的�
     try #expect(peers[0].n == 2 and peers[1].n == 2); // ada：admin、dev 两条路都到 ada 自己，只算一次
 }
 
-pub const Note = query.Entity(query.table("sc_notes").fields(.{
+pub const Note = query.table("sc_notes").fields(.{
     .id = col.bigint().pk().auto(),
     .body = col.text(),
     .deleted = col.boolean().soft_delete(),
-}));
+});
 
 test "护栏：max_rows（没写 take 的读超了报错）、hard_delete = .forbid（没有逻辑删除的要显式 hard）" {
     var arena = mem.Arena.init(testing.allocator());
@@ -332,11 +332,11 @@ test "护栏：max_rows（没写 take 的读超了报错）、hard_delete = .for
     try #expect(try db.from(Note).where(|n| => n.id == 1).delete() == 1); // 有逻辑删除的照常（是标记删除）
 }
 
-pub const VDoc = query.Entity(query.table("sc_vdocs").fields(.{
+pub const VDoc = query.table("sc_vdocs").fields(.{
     .id = col.bigint().pk().auto(),
     .title = col.text(),
     .rev = col.of(i64).version(),
-}));
+});
 
 test "只改变了的列（对照 changes(before, after)）：没变不发语句、主键不能变、带版本时按 before 的版本定位" {
     var arena = mem.Arena.init(testing.allocator());
@@ -400,10 +400,10 @@ const TItem = struct { name: []const u8, qty: i64 };
 const TProfile = struct { age: i64, tags: []const []const u8 };
 const TExtra = struct { code: []const u8, success: bool, profile: TProfile, items: []const TItem };
 
-pub const Topic = query.Entity(query.table("sc_topics").fields(.{
+pub const Topic = query.table("sc_topics").fields(.{
     .id = col.bigint().pk().auto(),
     .extra = col.json(TExtra),
-}));
+});
 
 test "JSON 列（对照 json functions）：按路径取字段、下标取数组的元素、数组长度、条件、数组里的对象" {
     var arena = mem.Arena.init(testing.allocator());
@@ -570,11 +570,11 @@ test "提交以后的钩子出错：数据已经提交，错误给调用方，�
 
 const Addr = struct { city: []const u8, street: []const u8 };
 
-pub const Shop = query.Entity(query.table("sc_shops").fields(.{
+pub const Shop = query.table("sc_shops").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text(),
     .addr = col.embed(Addr),
-}));
+});
 
 test "值对象（对照 embed）：按条件改时只给其中几项；整行改；按值对象的路径筛、排" {
     var arena = mem.Arena.init(testing.allocator());
@@ -700,11 +700,11 @@ test "原生 SQL（对照 db.sql）：值是参数、切片展开、Ident 加引
     else |e| try #expect(e == error.placeholder_count);
 }
 
-pub const Menu = query.Entity(query.table("sc_menus").fields(.{
+pub const Menu = query.table("sc_menus").fields(.{
     .id = col.bigint().pk(),
     .parent_id = col.bigint().nullable(),
     .name = col.text(),
-}));
+});
 
 test "挂成树（对照 toTree）：父节点不在结果里的是根、只查出一部分也行；有环报 tree_cycle" {
     var arena = mem.Arena.init(testing.allocator());
@@ -758,8 +758,8 @@ test "挂成树（对照 toTree）：父节点不在结果里的是根、只查�
 }
 
 // 路径存的部门树：/1/、/1/2/、/1/2/3/
-pub const PDept = query.Entity(query.table("sc_pdepts")
-    .fields(.{ .id = col.bigint().pk(), .path = col.text(), .name = col.text() }));
+pub const PDept = query.table("sc_pdepts")
+    .fields(.{ .id = col.bigint().pk(), .path = col.text(), .name = col.text() });
 
 fn under(d: PDept, c: PDept) bool {
     return c.path.starts_with(d.path) and c.id != d.id;
@@ -839,10 +839,10 @@ test "按键填充（对照 fillMany / fillOne）：不声明关系，一批键�
 }
 
 // 按文本的编号关联：编号是空串、全空白的不去查子项
-pub const KStaff = query.Entity(query.table("sc_kstaff")
-    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .code = col.text() }));
-pub const KBadge = query.Entity(query.table("sc_kbadges")
-    .fields(.{ .id = col.bigint().pk(), .staff_code = col.text(), .label = col.text() }));
+pub const KStaff = query.table("sc_kstaff")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .code = col.text() });
+pub const KBadge = query.table("sc_kbadges")
+    .fields(.{ .id = col.bigint().pk(), .staff_code = col.text(), .label = col.text() });
 
 const StmtSpy = struct {
     count: usize = 0,
@@ -1023,7 +1023,7 @@ test "可空的导航、关系上的聚合（带条件的 count）、嵌套的�
     try #expect(full[1].company == null and full[1].posts.items.len == 1);
 }
 
-pub const MNum = query.Entity(query.table("sc_mnums").fields(.{ .id = col.bigint().pk(), .x = col.float() }));
+pub const MNum = query.table("sc_mnums").fields(.{ .id = col.bigint().pk(), .x = col.float() });
 
 fn near(a: f64, b: f64) bool {
     return (a - b).abs() < 1e-9;
@@ -1176,10 +1176,10 @@ test "groupJoin（对照 easy-query）：同一个关系上的几个聚合共用
     try #expect(hit.len == 3 and hit[0].n == 1 and hit[1].n == 1 and hit[2].n == 0);
 }
 
-pub const TnCustomer = query.Entity(query.table("sc_tn_customers")
-    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .name = col.text() }));
-pub const TnOrder = query.Entity(query.table("sc_tn_orders")
-    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .customer_id = col.bigint() }));
+pub const TnCustomer = query.table("sc_tn_customers")
+    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .name = col.text() });
+pub const TnOrder = query.table("sc_tn_orders")
+    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .customer_id = col.bigint() });
 
 test "租户（对照 tenant()）：连进来的表的租户条件在它的 ON 里；right join 时前面的表的条件挪进 ON、右表自己的在 WHERE" {
     var arena = mem.Arena.init(testing.allocator());
@@ -1350,7 +1350,7 @@ test "列表请求（对照 Queryable.table）：表头筛选按列的类型读�
     else |e| try #expect(e == error.bad_value);
 }
 
-pub const TrEv = query.Entity(query.table("sc_tr_events").fields(.{ .id = col.bigint().pk(), .at = col.datetime() }));
+pub const TrEv = query.table("sc_tr_events").fields(.{ .id = col.bigint().pk(), .at = col.datetime() });
 
 test "列表请求的区间：日期时间列上只写了日期按整天算，零点按偏移（day_offset_minutes）；缺一端不限" {
     var arena = mem.Arena.init(testing.allocator());
@@ -1475,12 +1475,12 @@ test "列表请求的白名单（对照 table() 的 filterable / sortable）：�
     else |e| try #expect(e == error.not_sortable_column);
 }
 
-pub const DdTicket = query.Entity(query.table("sc_dd_tickets").comment("工单").fields(.{
+pub const DdTicket = query.table("sc_dd_tickets").comment("工单").fields(.{
     .id = col.bigint().pk(),
     .title = col.text().comment("标题"),
     .code = col.text().db_default("'T-' || abs(random() % 1000)"),
     .state = col.text().db_default("'draft'"),
-}));
+});
 
 test "建表：库里的默认值（db_default）、注释（SQLite 没有注释，不写）" {
     var arena = mem.Arena.init(testing.allocator());
@@ -1497,11 +1497,11 @@ test "建表：库里的默认值（db_default）、注释（SQLite 没有注释
     try #expect(t.state == "draft" and t.code.starts_with("T-"));
 }
 
-const FkCompany = query.Entity(query.table("fk_companies").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
-const FkUser = query.Entity(query.table("fk_users")
-    .fields(.{ .id = col.bigint().pk(), .company_id = col.bigint().nullable(), .name = col.text() }));
-const FkPost = query.Entity(query.table("fk_posts")
-    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() }));
+const FkCompany = query.table("fk_companies").fields(.{ .id = col.bigint().pk(), .name = col.text() });
+const FkUser = query.table("fk_users")
+    .fields(.{ .id = col.bigint().pk(), .company_id = col.bigint().nullable(), .name = col.text() });
+const FkPost = query.table("fk_posts")
+    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() });
 // 被引用的表列在前面：公司 → 用户 → 帖子
 const FkApp = query.Schema(.{ FkCompany, FkUser, FkPost }, .{
     .FkUser = .{
@@ -1531,10 +1531,10 @@ test "外键：create_tables(.{ .foreign_keys = true }) 按 Schema 的先后建�
 }
 
 // code-first 同步：同一张表的三个版本
-const SyncA1 = query.Entity(query.table("sc_sync_a").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
-const SyncA2 = query.Entity(query.table("sc_sync_a")
-    .fields(.{ .id = col.bigint().pk(), .title = col.text().renamed_from("name"), .note = col.text().nullable() }));
-const SyncA3 = query.Entity(query.table("sc_sync_a").fields(.{ .id = col.bigint().pk(), .title = col.bigint() }));
+const SyncA1 = query.table("sc_sync_a").fields(.{ .id = col.bigint().pk(), .name = col.text() });
+const SyncA2 = query.table("sc_sync_a")
+    .fields(.{ .id = col.bigint().pk(), .title = col.text().renamed_from("name"), .note = col.text().nullable() });
+const SyncA3 = query.table("sc_sync_a").fields(.{ .id = col.bigint().pk(), .title = col.bigint() });
 const SyncS1 = query.Schema(.{SyncA1}, .{});
 const SyncS2 = query.Schema(.{SyncA2}, .{});
 const SyncS3 = query.Schema(.{SyncA3}, .{});
@@ -1569,8 +1569,8 @@ test "code-first 同步（对照 planSync / syncTables）：没有的表建出�
 }
 
 // 不在 Schema 里的实体（对照 ad-hoc entities）：照样能建表、查、写，只是没有关系
-const AdHocLog = query.Entity(query.table("sc_adhoc_logs")
-    .fields(.{ .id = col.bigint().pk(), .msg = col.text(), .level = col.int() }));
+const AdHocLog = query.table("sc_adhoc_logs")
+    .fields(.{ .id = col.bigint().pk(), .msg = col.text(), .level = col.int() });
 
 test "不在 Schema 里的实体（对照 ad-hoc entities）也能建表、查、写，类型由列推出" {
     var arena = mem.Arena.init(testing.allocator());
@@ -1644,10 +1644,10 @@ test "按条件改、删的条件经过导航（对照 joins navigations in writ
 }
 
 // 同步补索引、外键、注释：旧版本什么都没有，新版本的子表多一列（带索引）、按标题的索引、引用父表的外键、注释
-const SxCo = query.Entity(query.table("sc_sx_co").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
-const SxItem1 = query.Entity(query.table("sc_sx_item")
-    .fields(.{ .id = col.bigint().pk(), .co_id = col.bigint(), .title = col.text().length(40) }));
-const SxItem2 = query.Entity(query.table("sc_sx_item").comment("条目").indexes(&.{
+const SxCo = query.table("sc_sx_co").fields(.{ .id = col.bigint().pk(), .name = col.text() });
+const SxItem1 = query.table("sc_sx_item")
+    .fields(.{ .id = col.bigint().pk(), .co_id = col.bigint(), .title = col.text().length(40) });
+const SxItem2 = query.table("sc_sx_item").comment("条目").indexes(&.{
     .{ .name = "sc_sx_item_title_idx", .columns = &.{"title"} },
     .{ .name = "sc_sx_item_rank_idx", .columns = &.{"rank_no"} },
 }).fields(.{
@@ -1655,7 +1655,7 @@ const SxItem2 = query.Entity(query.table("sc_sx_item").comment("条目").indexes
     .co_id = col.bigint(),
     .title = col.text().length(40).comment("标题"),
     .rank_no = col.int().nullable()
-}));
+});
 const SxOld = query.Schema(.{ SxCo, SxItem1 }, .{});
 const SxNew = query.Schema(.{ SxCo, SxItem2 }, .{ .SxItem2 = .{ .co = query.one(SxCo, .{ .from = .co_id }) } });
 
@@ -1688,13 +1688,13 @@ test "code-first 同步：已有的表补上索引（含建在新列上的）、
 }
 
 // 库里的默认值：可空的字段是 null 时不写，库里填
-const DvRow = query.Entity(query.table("sc_dv").fields(.{
+const DvRow = query.table("sc_dv").fields(.{
     .id = col.bigint().pk().auto(),
     .title = col.text(),
     .state = col.text().length(20).nullable().db_default("'draft'"),
     .score = col.int().nullable().db_default("7"),
     .note = col.text().nullable(),
-}));
+});
 
 test "插入时库里的默认值生效（对照 inserts rows grouped by the columns they set）：null 的字段用默认值，没有默认值的照常是 NULL；upsert、return_entity 一样" {
     var arena = mem.Arena.init(testing.allocator());
@@ -1778,8 +1778,8 @@ test "存下来的会话查询接着写链：条件、投影、导航、修饰�
     try #expect((try nested.take(1).to_list()).len == 1 and (try nested.where_key(2).to_list())[0].name == "bob");
 }
 
-const TfUser = query.Entity(query.table("tf_users")
-    .fields(.{ .id = col.bigint().pk().auto(), .name = col.text().length(40) }));
+const TfUser = query.table("tf_users")
+    .fields(.{ .id = col.bigint().pk().auto(), .name = col.text().length(40) });
 
 /// 自己写的方言函数：只有 PostgreSQL 有写法
 @query.SqlFn(.{ .postgres = "MD5($1)" })

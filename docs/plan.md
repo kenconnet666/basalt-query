@@ -67,7 +67,7 @@
 - 2026-12-21 起：**实体改成构建链（第 ④ 步，用户定）**——不用注解；映射（表名、列名、命名规则）写在实体的链上，`query.Schema` 只描述关系图；
   字段引用用枚举字面量（`.to = .user_id`）。写法见 design.md 第 5.1、5.2 节，端到端的用例 `sqlite/schema_test.bsl`。
   - 4a（做完）编译器：`#Struct` 带字段 / 类型的属性、`#attr_set(.{ … }, 已有的)`、编译期参数可以是一串调用（解释器算）——构建链在编译期落成现有的属性。
-  - 4b（做完）`query/model/`：entity.bsl（`query.Entity` + `table(…).columns(.as_is / .upper_snake / .camel).indexes(…)`）、col.bsl（`col.bigint()…` 的入口）；
+  - 4b（做完）`query/model/`：entity.bsl（`table(…).columns(.as_is / .upper_snake / .camel).indexes(…)`）、col.bsl（`col.bigint()…` 的入口）；
     plan 构造表达式的 col / int / text 改名 col_ref / int_lit / text_lit；表名改成编译期拼字符串。
   - 4c（做完）关系图：schema.bsl（`query.Schema`、`one` / `many` / `many_to_many` / `one_of_many`、`keys`）；关系图作类型参数一路带着
     （`SessionOf(App)` → `From(Src(App, E, …))` → `MetaIn(App, E)`），会话 `sqlite.session(App, a, &conn)`；编译器从数据源的 `Schema` 按常量找关系的目标。

@@ -1,17 +1,17 @@
-// 实体的构建链（query.Entity(query.table(…).fields(.{ … }))）在编译期变成属性：表名、主键、列名、命名规则、函数值（docs/design.md 第 5 节）
+// 实体的构建链（query.table(…).fields(.{ … })）在编译期变成属性：表名、主键、列名、命名规则、函数值（docs/design.md 第 5 节）
 
 import .col;
 
 const Money = distinct i64;
 
-pub const User = Entity(table("users").fields(.{
+pub const User = table("users").fields(.{
     .id = col.bigint().pk().auto(),
     .name = col.text().length(50).unique(),
     .born = col.int().nullable().named("birth_year"),
     .deleted = col.boolean().soft_delete(),
     .rev = col.of(u32).version(),
     .balance = col.of(Money),
-}));
+});
 
 fn column_count(E: type) usize {
     var n: usize = 0;
@@ -60,15 +60,15 @@ test "元数据：列名、长度、唯一" {
     try #expect(seen == 2);
 }
 
-const Order = Entity(table("T_ORDER").columns(.upper_snake).fields(.{
+const Order = table("T_ORDER").columns(.upper_snake).fields(.{
     .order_id = col.bigint().pk(),
     .total_price = col.float(),
-}));
+});
 
-const Item = Entity(table("item").columns(.camel).fields(.{
+const Item = table("item").columns(.camel).fields(.{
     .item_id = col.bigint().pk(),
     .unit_name = col.text().named("UNIT"),
-}));
+});
 
 test "命名规则" {
     const o = MetaOf(Order).get();
@@ -81,11 +81,11 @@ fn now() i64 {
     return 1234;
 }
 
-const Event = Entity(table("event").fields(.{
+const Event = table("event").fields(.{
     .id = col.bigint().pk(),
     .created_at = col.bigint().default(now),
     .updated_at = col.bigint().on_update(now),
-}));
+});
 
 test "属性里放函数" {
     var calls: i64 = 0;

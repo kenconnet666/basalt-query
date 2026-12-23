@@ -25,16 +25,16 @@ fn next_rev() []const u8 {
 }
 
 const Meta = struct { tags: []const []const u8 };
-const CoNote = query.Entity(query.table("co_notes").fields(.{
+const CoNote = query.table("co_notes").fields(.{
     .id = col.bigint().pk(),
     .title = col.text(),
     .meta = col.json(Meta),
     .created_at = col.datetime().default(now),
     .updated_at = col.datetime().on_update(now),
     .rev = col.bigint().version(),
-}));
-const CoDoc = query.Entity(query.table("co_docs")
-    .fields(.{ .id = col.bigint().pk(), .body = col.text(), .rev = col.text().version_by(next_rev) }));
+});
+const CoDoc = query.table("co_docs")
+    .fields(.{ .id = col.bigint().pk(), .body = col.text(), .rev = col.text().version_by(next_rev) });
 
 fn same(x: DateTime, y: DateTime) bool {
     return x.to_unix() == y.to_unix();
@@ -113,8 +113,8 @@ test "自己会写的列：default / on_update / 版本，按主键改和按条�
     }
 }
 
-const CoBatch = query.Entity(query.table("co_batch")
-    .fields(.{ .id = col.bigint().pk(), .title = col.text(), .updated_at = col.datetime().on_update(now) }));
+const CoBatch = query.table("co_batch")
+    .fields(.{ .id = col.bigint().pk(), .title = col.text(), .updated_at = col.datetime().on_update(now) });
 
 fn batch_case(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -152,9 +152,9 @@ const hex_write = query.SqlFn{
     .postgres = "upper(encode(convert_to($1, 'UTF8'), 'hex'))",
     .mysql = "HEX($1)"
 };
-const CvContact = query.Entity(query.table("cv_contacts")
-    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .phone = col.text().sql_convert(hex_read, hex_write) }));
-const CvRaw = query.Entity(query.table("cv_contacts").fields(.{ .id = col.bigint().pk(), .phone = col.text() }));
+const CvContact = query.table("cv_contacts")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .phone = col.text().sql_convert(hex_read, hex_write) });
+const CvRaw = query.table("cv_contacts").fields(.{ .id = col.bigint().pk(), .phone = col.text() });
 
 fn convert_case(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -204,8 +204,8 @@ test "库里转换的列（sql_convert）：写入套 write，读出、条件、
 }
 
 const EbAddr = struct { province: []const u8, city: []const u8 };
-const EbShop = query.Entity(query.table("eb_shops")
-    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .address = col.embed(EbAddr) }));
+const EbShop = query.table("eb_shops")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .address = col.embed(EbAddr) });
 
 fn embed_case(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -247,8 +247,8 @@ test "列表请求：按值对象的路径筛、排（address.city）" for d in 
 }
 
 const TkLevel = enum { low, mid, high };
-const TkToken = query.Entity(query.table("tk_tokens")
-    .fields(.{ .id = col.uuid().pk(), .owner = col.uuid().nullable(), .hits = col.of(u32), .level = col.of(TkLevel) }));
+const TkToken = query.table("tk_tokens")
+    .fields(.{ .id = col.uuid().pk(), .owner = col.uuid().nullable(), .hits = col.of(u32), .level = col.of(TkLevel) });
 const TkApp = query.Schema(.{TkToken}, .{});
 
 // 对应 easy-query-ts 的 suite：stores uuids and enums …（枚举我们存成员名，不建库里的枚举类型）
@@ -293,15 +293,15 @@ test "UUID 和枚举：写入、按主键读、当条件（== 和 in）、同步
     }
 }
 
-const RtNote = query.Entity(query.table("rt_notes").fields(.{
+const RtNote = query.table("rt_notes").fields(.{
     .id = col.int().pk(),
     .owner = col.text().length(20),
     .secret = col.text().encrypted("pii").nullable(),
     .size = col.int(),
     .seen = col.int().version()
-}));
-const RtDraft = query.Entity(query.table("rt_drafts")
-    .fields(.{ .id = col.int().pk(), .title = col.text().length(20), .gone = col.boolean().soft_delete() }));
+});
+const RtDraft = query.table("rt_drafts")
+    .fields(.{ .id = col.int().pk(), .title = col.text().length(20), .gone = col.boolean().soft_delete() });
 const RtApp = query.Schema(.{ RtNote, RtDraft }, .{});
 
 fn key_of(b: u8) [32]u8 {

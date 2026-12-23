@@ -7,25 +7,26 @@ import std.core.mem;
 import query;
 import query.{col};
 
-const Doc = query.Entity(query.table("jn_doc").fields(.{
+const Doc = query.table("jn_doc").fields(.{
     .id = col.text().length(32).pk(),
     .stars = col.int(),
     .title = col.text().length(50),
     .create_by = col.text().length(32),
     .update_by = col.text().length(32),
     .tenant_id = col.text().length(32),
-}));
+});
 
 const Kind = enum { book, movie, music };
-const Upper = query.Entity(query.table("jn_upper").fields(.{
+const Upper = query.table("jn_upper").fields(.{
     .ID = col.text().length(32).pk(),
     .Stars = col.int(),
     .SQLText = col.text().length(50).named("sql_text"),
     .kind = col.of(Kind),
-}));
+});
 
-const One = query.Entity(query.table("jn_one").fields(.{ .id = col.text().length(32).pk(), .two_id = col.text().length(32).nullable() }));
-const Two = query.Entity(query.table("jn_two").fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(32) }));
+const One = query.table("jn_one")
+    .fields(.{ .id = col.text().length(32).pk(), .two_id = col.text().length(32).nullable() });
+const Two = query.table("jn_two").fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(32) });
 
 const App = query.Schema(.{ Doc, Upper, One, Two }, .{ .One = .{ .two = query.one(Two, .{ .from = .two_id }) } });
 
@@ -56,7 +57,14 @@ const Current = struct {
 
 // InterceptorTest.test3
 fn intercepted(db: *const $S, who: *Current) !void {
-    const doc = Doc{ .id = "12345", .title = "12345", .stars = 12345, .create_by = "", .update_by = "", .tenant_id = "" };
+    const doc = Doc{
+        .id = "12345",
+        .title = "12345",
+        .stars = 12345,
+        .create_by = "",
+        .update_by = "",
+        .tenant_id = ""
+    };
     try #expect(try db.insert(Doc).values(&.{doc}).execute() == 1);
     const first = (try db.find(Doc, "12345")).!;
     try #expect(first.create_by == "xiaoming" and first.update_by == "xiaoming" and first.tenant_id == "abc");
@@ -80,7 +88,8 @@ fn intercepted(db: *const $S, who: *Current) !void {
 // UpperPropertyTest、NamedEnumTest
 fn names(db: *const $S) !void {
     try #expect(try db.insert(Upper).values(&.{
-        .{ .ID = "a", .Stars = 1, .SQLText = "select", .kind = .book }, .{ .ID = "b", .Stars = 2, .SQLText = "", .kind = .music },
+        .{ .ID = "a", .Stars = 1, .SQLText = "select", .kind = .book },
+        .{ .ID = "b", .Stars = 2, .SQLText = "", .kind = .music },
     }).execute() == 2);
     const books = try db.from(Upper).where(|u| => u.kind == .book).to_list();
     try #expect(books.len == 1 and books[0].ID == "a" and books[0].SQLText == "select" and books[0].kind == .book);

@@ -12,17 +12,17 @@ import query_mysql.{mysql_dialect};
 import query_postgres.{postgres_dialect};
 import query_sqlite.{sqlite_dialect};
 
-const SqUser = query.Entity(query.table("t_user")
+const SqUser = query.table("t_user")
     .fields(.{
         .id = col.bigint().pk(),
         .name = col.text(),
         .age = col.int().nullable(),
         .company_id = col.bigint().nullable(),
         .created_at = col.datetime()
-    }));
-const SqCompany = query.Entity(query.table("t_company").fields(.{ .id = col.bigint().pk(), .name = col.text() }));
-const SqPost = query.Entity(query.table("t_post")
-    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() }));
+    });
+const SqCompany = query.table("t_company").fields(.{ .id = col.bigint().pk(), .name = col.text() });
+const SqPost = query.table("t_post")
+    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() });
 const SqApp = query.Schema(.{ SqCompany, SqUser, SqPost }, .{ .SqUser = .{ .company = query.one(
     SqCompany,
     .{ .from = .company_id }
@@ -134,7 +134,7 @@ test "SQLite 的文本：参数按列的类型写、原生 SQL 展开切片和�
         and raw.params[3] == .null_);
 }
 
-const SqDoc = query.Entity(query.table("t_gdoc").indexes(&.{
+const SqDoc = query.table("t_gdoc").indexes(&.{
     .{ .name = "t_gdoc_attrs_gin", .columns = &.{"attrs"}, .using = "gin" },
     .{ .name = "t_gdoc_live", .columns = &.{"qty"}, .where = "qty > 0" },
 }).fields(.{
@@ -143,10 +143,10 @@ const SqDoc = query.Entity(query.table("t_gdoc").indexes(&.{
     .qty = col.int(),
     .total = col.int().generated("qty * 2"),
     .code = col.text().db_type("VARCHAR(20)")
-}));
-const SqTag = query.Entity(query.table("t_gtags")
+});
+const SqTag = query.table("t_gtags")
     .indexes(&.{.{ .name = "t_gtags_sku", .columns = &.{"sku"}, .using = "hash" }})
-    .fields(.{ .id = col.bigint().pk(), .sku = col.text().length(20) }));
+    .fields(.{ .id = col.bigint().pk(), .sku = col.text().length(20) });
 
 test "建表的文本：索引的种类（PG 在列前、MySQL 在列后、SQLite 没有）、部分索引、生成列、照写的类型" {
     var arena = mem.Arena.init(testing.allocator());
@@ -165,8 +165,8 @@ test "建表的文本：索引的种类（PG 在列前、MySQL 在列后、SQLit
         == "CREATE INDEX `t_gtags_sku` ON `t_gtags` (`sku`) USING hash");
 }
 
-const SqTagged = query.Entity(query.table("t_tagged")
-    .fields(.{ .id = col.bigint().pk(), .tags = col.array([]const u8), .scores = col.array(?i32).nullable() }));
+const SqTagged = query.table("t_tagged")
+    .fields(.{ .id = col.bigint().pk(), .tags = col.array([]const u8), .scores = col.array(?i32).nullable() });
 
 test "数组列的文本：元素的类型加 []；别的库建表报不支持" {
     var arena = mem.Arena.init(testing.allocator());
@@ -249,8 +249,8 @@ fn forms_case(D: type) !void {
         .to_list()).len == 2);
 }
 
-const SqLive = query.Entity(query.table("sq_posts")
-    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() }));
+const SqLive = query.table("sq_posts")
+    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text() });
 
 test "真库上：按包大小拆的插入、COLLATE、DISTINCT ON、锁强度、优化器提示" for d in dbs {
     switch (d) {
@@ -260,8 +260,8 @@ test "真库上：按包大小拆的插入、COLLATE、DISTINCT ON、锁强度�
     }
 }
 
-const PbRow = query.Entity(query.table("pb_rows")
-    .fields(.{ .id = col.bigint().pk(), .n = col.bigint(), .title = col.text() }));
+const PbRow = query.table("pb_rows")
+    .fields(.{ .id = col.bigint().pk(), .n = col.bigint(), .title = col.text() });
 
 fn group_case(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());

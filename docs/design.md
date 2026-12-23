@@ -44,7 +44,7 @@ ORM 只对这个契约写：`query.Adapter(C, 方言)`（`query/run/adapter.bsl`
 
 ## 5. 实体怎么声明（2026-12-21 改成构建链，用户定：不用注解，照 easy-query-ts 的 entity + col；映射写在实体上，关系图写在 Schema 里）
 
-**一句话：`query.Entity(query.table(…).fields(.{ … }))` 是类型函数，按链在编译期造出普通的结构体**（值照旧写 `.{ .id = 1, … }`、`#fields` 照旧能列）；
+**一句话：`query.table(…).fields(.{ … })` 就是一个类型：按链在编译期造出普通的结构体**（用户 2026-12-23 定：去掉外面的 `query.Entity(…)` 一层）（值照旧写 `.{ .id = 1, … }`、`#fields` 照旧能列）；
 链上的设定变成字段和类型上的“库定义的属性”（`model/attrs.bsl`：Table、Pk、Auto、Column、Embed、SoftDelete、Version、Default、OnUpdate、InsertOnly、Encrypted、Generated），
 ORM 其余部分（meta.bsl、写入、建表）照旧读属性。编译器那边要的两样：编译期参数可以是一串调用（交给编译期的解释器算）、`#Struct` 带字段 / 类型的属性（`#attr_set`）。
 手写结构体加属性（`@Table(…) const User = struct { @Pk id: i64, … }`）也照旧能用（底层就是它），不推荐。
@@ -53,7 +53,7 @@ ORM 其余部分（meta.bsl、写入、建表）照旧读属性。编译器那�
 
 ```zig
 const col = query.col;
-pub const User = query.Entity(query.table("t_user").columns(.as_is).fields(.{
+pub const User = query.table("t_user").columns(.as_is).fields(.{
     .id = col.bigint().pk().auto(),               // 主键 + 库里生成（插入时不写，回填）；几列都 .pk() 是复合主键；没有 .pk() 时名叫 id 的字段是主键
     .name = col.text().length(50).unique(),       // VARCHAR(50) UNIQUE
     .born = col.int().nullable().named("birth_year"), // 可空（字段的类型变成 ?i32）、列名单给
@@ -68,7 +68,7 @@ pub const User = query.Entity(query.table("t_user").columns(.as_is).fields(.{
     .updated_at = col.bigint().on_update(now),    // 更新时调
     .secret = col.text().encrypted("pii"),        // AES-256-GCM（.deterministic() 时能当相等的条件，.searchable() 时还能 contains / starts_with / ends_with）
     .total = col.float().generated("price * qty"),// 生成列
-}));
+});
 ```
 
 - **列的入口**（`col.`）：`int`（i32）、`bigint`（i64）、`float`（f64）、`boolean`、`text`、`bytes`、`date`、`datetime`、`uuid`、`decimal(T)`、`json(T)`、`embed(T)`、`of(T)`、`stored(T, store)`。
@@ -95,7 +95,7 @@ var db = sqlite.session(App, a, &conn);   // 会话从关系图开：db.from(Use
 
 - 字段名是**枚举字面量**（`.company_id`，basalt 的 enum literal：没有类型可落时只在编译期有，`#tag_name` 读名字）；几列的键 `query.keys(.tenant_id, .id)`
   （`.{ .a, .b }` 在 basalt 里是字段的简写，不能当一串枚举字面量）。建元数据时对着两边实体的字段查：写错、关系名和字段重名都是编译错误。
-- 图的键是实体的名字：`const User = query.Entity(…)` 造的类型叫 `User`（编译器给 `#Struct` 造的类型起第一个别名）；Schema 查键都是列出的实体。
+- 图的键是实体的名字：`const User = query.table(…).fields(…)` 造的类型叫 `User`（编译器给 `#Struct` 造的类型起第一个别名）；Schema 查键都是列出的实体。
 - 实现（自己定的）：关系图是类型参数一路带着——`SessionOf(App)` → `From(Src(App, User, …))` → 元数据 `MetaIn(App, User)`（导航到的目标也按 App）；
   编译器翻链式查询时从数据源类型的 `Schema` 声明拿图，按 `Schema.graph.<实体>.<关系>.target` 找目标类型（图是编译期的常量，取字段在检查时折掉）。
   `query.NoSchema`（空的图）时照旧读手写结构体上的 `pub const relations`（下面的旧写法，测试换完以后去掉）。

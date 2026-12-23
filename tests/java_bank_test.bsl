@@ -8,16 +8,16 @@ import std.core.time.{DateTime};
 import query;
 import query.{col, dates, win};
 
-const User = query.Entity(query.table("jb_user")
+const User = query.table("jb_user")
     .fields(.{
         .id = col.text().length(32).pk(),
         .name = col.text().length(50),
         .phone = col.text().length(20),
         .age = col.int()
-    }));
-const Bank = query.Entity(query.table("jb_bank")
-    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50), .created_at = col.datetime() }));
-const Card = query.Entity(query.table("jb_card")
+    });
+const Bank = query.table("jb_bank")
+    .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50), .created_at = col.datetime() });
+const Card = query.table("jb_card")
     .fields(.{
         .id = col.text().length(32).pk(),
         .uid = col.text().length(32),
@@ -25,7 +25,7 @@ const Card = query.Entity(query.table("jb_card")
         .kind = col.text().length(20),
         .bank_id = col.text().length(32),
         .opened_at = col.datetime()
-    }));
+    });
 
 const Banks = query.Schema(.{ User, Bank, Card }, .{
     .User = .{ .cards = query.many(Card, .{ .to = .uid }) },

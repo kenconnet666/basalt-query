@@ -9,20 +9,20 @@ import std.core.time.{DateTime};
 import query;
 import query.{col};
 
-const Topic = query.Entity(query.table("jl_topic").fields(.{
+const Topic = query.table("jl_topic").fields(.{
     .id = col.text().length(32).pk(),
     .stars = col.int(),
     .title = col.text().length(50),
     .deleted = col.boolean().soft_delete()
-}));
+});
 // 删的时间和谁删的
-const Timed = query.Entity(query.table("jl_topic_custom").fields(.{
+const Timed = query.table("jl_topic_custom").fields(.{
     .id = col.text().length(32).pk(),
     .stars = col.int(),
     .topic_id = col.text().length(32),
     .deleted_at = col.datetime().nullable().soft_delete(),
     .deleted_user = col.text().length(32).nullable()
-}));
+});
 const Site = query.Schema(.{ Topic, Timed }, .{
     .Topic = .{ .timed = query.many(Timed, .{ .to = .topic_id }) }
 });
