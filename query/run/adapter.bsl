@@ -12,7 +12,7 @@ SQLite / MySQL 看 Exec.last_insert_id）、SQL 怎么写。
 import std.core.mem;
 import std.core.time;
 import std.core.fmt;
-import std.core.collections.{List, HashMap};
+import std.core.collections.{List, HashMap, Set};
 import sql;
 import ..sql.dialect.{Dialect};
 import ..sql.render.{Rendered, select, returning};
@@ -1491,6 +1491,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             self: Bound(Q), comptime key: Field(Q.Row)
                         ) !HashMap(FieldType(Q.Row, #tag_name(key)), Q.Row) {
                             return map_by(self.s.a, Q.Row, try self.to_list(), #tag_name(key));
+                        }
+
+                        /// 选出来的值收成集合（去掉重复的，没有先后）：`.select(|u| => u.dept).to_set()`，用完 deinit(a)。
+                        /// 只要“有没有”时比 to_list 再自己去重省事；要在库里去重、还要先后的用 distinct_rows()
+                        pub fn to_set(self: Bound(Q)) !Set(Q.Row) {
+                            var out = Set(Q.Row){};
+                            for r in try self.to_list() { _ = out.put(self.s.a, r); }
+                            return out;
                         }
 
                         /// 查询计划（方言能看的在 SELECT 前面加 EXPLAIN …），结果拆成一行一行的文字；不支持报 explain_unsupported

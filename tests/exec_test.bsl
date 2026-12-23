@@ -1898,6 +1898,9 @@ fn case_24(D: type) !void {
         .to_map(.name);
     defer by_name.deinit(a);
     try #expect(by_name.get("bob").!.age == 17 and by_name.get("nobody") == null);
+    var ages = try orm.query(users.select(|u| => u.age >= 18)).to_set(); // 收成集合：只剩不一样的
+    defer ages.deinit(a);
+    try #expect(ages.len() == 2 and ages.contains(true) and ages.contains(false));
     // 视图：整个 select、嵌套投影里、另一个对象里都能用
     const cards = try orm.query(dn_posts.order_by(|p| => p.id).select(|p| => post_card(p))).to_list();
     try #expect(cards.len == 2 and cards[0].title == "hi" and cards[1].uid == 2);

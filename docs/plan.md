@@ -1,5 +1,16 @@
 # basalt-query 计划
 
+**现在的状态（2026-12-23）**：下面的表和逐日的记录是做过的事；要找“还差什么”看这一段。
+
+- **Java 版 easy-query 的 2404 条用例对完了**（`docs/tests-java.md`，对应表 `tests/parity_java.jsonc`）：已核对 1854、不移植 315、暂缓 235，没有待核对的。
+- **暂缓的 235 条都是大项，等定了先后再做**：
+  - 别的数据库的方言约 190 条：SQL Server 70、达梦 51、HANA 21、DuckDB 16、Oracle、ClickHouse、人大金仓。每一样都要先有那个库的驱动（现在只有 SQLite、PostgreSQL、MySQL 的），
+    DuckDB 是能嵌进来的 C 库，最容易；SQL Server、Oracle 要自己写线上协议；
+  - 分库 45 条：几个库之间路由、归并（分表做了：`query.by_mod` / `by_year` / `by_month` / `by_day`）；
+  - 二级缓存：没规划。
+- **零散的、还没做的**：直达关系（`query.path`）各段上的条件；只更新值对象的几个子字段、值对象套值对象；视图里写导航、视图里套列表；复合外键的嵌套投影（要单列外键）；
+  一条查询最多连十张表；`tools/bump.py`。
+
 | 步 | 内容 | 状态 |
 |---|---|---|
 | 0 | 仓库、设计（分层、方言怎么分） | ✅（2026-12-20） |
@@ -13,9 +24,9 @@
 - 2026-12-20：`MetaOf`（实体元数据）、`translate`（节点树 → Plan：列、导航 LEFT JOIN、LIKE、参数、orderby/分页，`query/sql/translate.bsl`）、PG 和 MySQL 的方言做了；下一步编译器那边把检查完的 query 序列化成这棵树（basalt 仓库 `selfhost/front/sema/query.bsl`）。
 - 2026-12-20：LINQ 在 SQL 数据源上跑通（`query.Source(E)`：编译器把 from/where/orderby/select 翻成节点树，`run_query` 收，`sqlite.fetch` 跑，结果类型从 select 推）；迁移的文件解析、校验和、执行计划、`migrate.up/status`、SQLite 的 Migrator 做了（子包依赖名是 `migrate`，带点的包名没法当模块路径导入）。
 - 2026-12-20：SQLite、PostgreSQL、MySQL 三个数据库的执行适配（`all` / `run` / `fetch`）都对着真数据库跑通了 LINQ 查询、参数、`take` / `skip`；`Query.take / skip`、字段名编译期检查（basalt 的 `query_sql.bsl`）做了。PG / MySQL 的迁移 Backend、`verify`、CI 还没做。
-- 2026-12-20：迁移三个数据库的 Backend 都做了并对真库测过（SQLite：事务；PG：咨询锁 + 事务；MySQL：`GET_LOCK`、DDL 不回滚、失败留 success = false）；`migrate.split_statements`（MySQL 一次只收一条）；历史表名可配。还没做：`verify`、`basalt-migrate` 命令行、CI、`tools/bump.py`。
+- 2026-12-20：迁移三个数据库的 Backend 都做了并对真库测过（SQLite：事务；PG：咨询锁 + 事务；MySQL：`GET_LOCK`、DDL 不回滚、失败留 success = false）；`migrate.split_statements`（MySQL 一次只收一条）；历史表名可配。`verify`、`basalt-migrate` 命令行、CI 后来都做了；还没做：`tools/bump.py`（发版本时改版本号的脚本）。
 - CI 的卡点：测试要带 SQL 数据源改写的编译器（basalt master，2026-12-20 合进），而 basalt 只发布过种子（旧版）。做法二选一：basalt 发一个带它的种子 / 编译器包，或者 CI 里先取 basalt master 现编。要数据库的测试带 `db` 标签、连不上就跳过，CI 用 services 起 PG / MySQL。
-- 2026-12-20：SQL 数据源里 has_many 的 `any(|p| => 条件)` / `count()` 做了（translate 的 exists / count 节点 → 相关子查询，SQLite 真库测过）。还没做：many_to_many、显式 join、select 里的嵌套投影。
+- 2026-12-20：SQL 数据源里 has_many 的 `any(|p| => 条件)` / `count()` 做了（translate 的 exists / count 节点 → 相关子查询，SQLite 真库测过）。（many_to_many、显式 join、select 里的嵌套投影后来都做了）。
 - 2026-12-20：`verify`（实体对照表结构，只读）做了：核心 `compare_columns` + 三个库各读自己的列清单（SQLite 的 PRAGMA、PG / MySQL 的 information_schema），真库测过。
 - 2026-12-20：`migrate.load_dir`（读目录、方言覆盖、重复版本报错）和命令行 `cli/`（`basalt-migrate up|status --db <网址> --dir <目录>`；SQLite / PG / MySQL 都跑过，退出码 0 / 1 迁移有问题 / 2 用法 / 3 连不上或执行出错）。网址的主机只认 IP 和 localhost（`Address.parse` 不解析主机名）。
 - 2026-12-21：驱动换到 basalt-sql-drive（三个驱动仓库和 basalt 的 std.db 并成一个仓库）；执行收成一份照统一契约（`sql.Conn`）写的泛型 `query.Adapter(C, 方言)`，三个适配包的 exec.bsl 从各一百四五十行变成一行一个转发；`Value` / `value_of` / `own_row` / `Pool` 挪到 `sql` 包。
@@ -39,9 +50,9 @@
   - `orderby` 的键是 `?T` 时：SQL 可以（NULL 排最前或最后看数据库：SQLite / MySQL 最前、PostgreSQL 最后）；内存里 `?T` 没有 `<`，是编译错误，要先 `where … != null` 或取值。
   - `left join` 的变量在 `orderby` 的键里：内存里不做空值传播（要写 `o?.id`），SQL 里照常。
   - SQL 对 `orderby` 键相同的几行不定先后；内存里是源的顺序。
-- 2026-12-21：行为属性做了（实体字段上的 `@SoftDelete`：delete 改成更新、读的各处自动过滤；`@Version`：乐观锁；`@InsertOnly` / `@Default` / `@OnUpdate`），`Meta` 记 `soft_delete` / `version` 的字段下标；SQLite / PostgreSQL / MySQL 真库测过。还没做：`@Encrypted`、`@Scope`（租户这类实体级的自动条件）、`noInterceptor(.soft_delete)`（单条查询里绕开软删除）。
+- 2026-12-21：行为属性做了（实体字段上的 `@SoftDelete`：delete 改成更新、读的各处自动过滤；`@Version`：乐观锁；`@InsertOnly` / `@Default` / `@OnUpdate`），`Meta` 记 `soft_delete` / `version` 的字段下标；SQLite / PostgreSQL / MySQL 真库测过。（`@Encrypted`、`@Scope`、单条查询里绕开软删除后来都做了）。
 - 2026-12-21：`Query.with_deleted()`（回收站：绕开 @SoftDelete 的读侧过滤，`Tree.include_deleted`），三个真库测过。`@Scope` 要把用户的函数翻进查询（语言侧内联函数调用），还没做；`@Encrypted` 没做。
-- 2026-12-21：查询里调用户的函数（体是一句 return 的，编译器内联成 SQL；设计文档 5.3 的可复用条件）。`@Scope` 做了（用户定：值挂在会话上、条件按列）：`@Scope(.{ .field, .key })` + `A.scoped(conn, 作用域)`，读（根表、联接、导航、子查询、嵌套投影）自动加条件，insert 填作用域的值，按主键 / 按条件的 update、delete 带条件；不带作用域报 `scope_missing`；不支持 upsert。SQLite / PostgreSQL / MySQL 真库测过。还没做：`@Encrypted`。
+- 2026-12-21：查询里调用户的函数（体是一句 return 的，编译器内联成 SQL；设计文档 5.3 的可复用条件）。`@Scope` 做了（用户定：值挂在会话上、条件按列）：`@Scope(.{ .field, .key })` + `A.scoped(conn, 作用域)`，读（根表、联接、导航、子查询、嵌套投影）自动加条件，insert 填作用域的值，按主键 / 按条件的 update、delete 带条件；不带作用域报 `scope_missing`；不支持 upsert。SQLite / PostgreSQL / MySQL 真库测过。（`@Encrypted` 后来做了）。
 - 2026-12-21：`@Scope` 去掉，换成拦截器（用户定，照 easy-query-ts；设计文档 5.3.1）：`query.Interceptor` 接口（filter、before_insert、before_update、delete_as、after_write、enabled、protected），
   内置 `Tenant`、`Touch`，`@SoftDelete` 也按拦截器开关（`"softDelete"`）；会话 `session(&conn, .{ .interceptors, .keys })`，开关在会话和语句上（`with_interceptors`、`no_interceptor`、`use_interceptor`），名字写错报 `unknown_interceptor`。
   Plan 在每个表引用处留占位、渲染时展开，没有拦截器时 SQL 不变。`@Encrypted` 也做了：AES-256-GCM（随机 nonce，存 `enc1:` + base64，附加数据是 表.列），密钥挂在会话上，只能直接选出来（当条件、排序报 `encrypted_column_in_sql`）。
@@ -57,7 +68,7 @@
 - 2026-12-21：嵌套投影每个父行最多 n 条：`.posts = (from p in u.posts orderby … select …).take(n)`，翻成子查询里 `ROW_NUMBER() OVER (PARTITION BY 外键 ORDER BY …)`、
   外面套派生表取 `rn <= n`（参照 easy-query-ts 的 per-parent limit、linq2db；三家都有窗口函数）。三个真库测过。
 - 2026-12-21：窗口函数 `query.win`（query/funcs/win.bsl）：`row_number` / `rank` / `dense_rank` / `count` / `sum` / `avg` / `min` / `max` / `lag` / `lead` + `win.over().partition_by(…).order_by(…)`；
-  编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。还没做：列加密上的 like（可分段的加密）。
+  编译器认这个模块的调用记进 `Tree.windows`，Plan 的 `Expr.window` 渲染成 `函数(值) OVER (…)`。三个真库测过。`first_value` / `last_value` 也有了（last_value 要整个分区写 `.rows(.unbounded_preceding, .unbounded_following)`）。框也做了：`.rows(.{ .preceding = 1 }, .current_row)` / `.range(…)`，边界 unbounded_preceding / preceding = n / current_row / following = n / unbounded_following（n 是字面量）。查询值当数据源也做了（见下）。只在一张表上关也做了：数据源上写 `users.skipping("softDelete")`（from 和 join 的源都行，可以连着写）。（列加密上的 like 后来做了：`.searchable()`）。
 - 2026-12-21：`insert_returning(a, conn, E, row) !E`（会话上也有）：插一行、按主键读回整行（自增主键、库里的默认值、`@Default` 的值，加密的列解密）。三家都按主键再读一次（PG 的主键本来就用 RETURNING 拿），写法一样。三个真库测过。
 - 关系上固定的条件（做完，对照 relation filters / Java 版导航的 extraFilter）：`query.many(Post, .{ .to = .user_id, .where = published_post })`，条件是一句 return 的函数；
   编译器从 Schema 的写法里找到它、第一次用到这个关系时内联成节点（专用的范围变量，32 起）记进 Tree.rel_filters；运行时一对多的 any / count / 嵌套投影并进子查询的条件，
@@ -85,7 +96,7 @@
 - 2026-12-21：查询改成链式（用户定：去掉 `from … select`，改成 easy-query-ts 式的链，方案 B：编译器翻译调用链）。① 编译器把 SQL 数据源上的子句链
   （where / order_by / then_by / join / left_join / right_join / cross_join / group_by / select）拼成查询、照旧翻成节点树，lambda 里关系上的链是嵌套投影、
   别的源上的是子查询，`(….select(…)).where(…)` 是派生表；ORM 加 `db.from(E)`（带会话的源）、分组以后的 `Grouped`、Bound 上的运行时修饰。
-  ② 三个包的执行测试（约 800 条查询）用脚本改成链，三个真库全过。还没做：差分测试里内存那一半（等 std.seq 补齐，第 ③ 步）、实体的构建链（第 ④ 步）。
+  ② 三个包的执行测试（约 800 条查询）用脚本改成链，三个真库全过。还没做：差分测试里内存那一半（等 std.seq 补齐，第 ③ 步）（实体的构建链后来做了）。
 - 2026-12-21：接口重构（用户定的，对照 easy-query-ts 的 db 和 Java 的 client）：会话拿着分配器（`sqlite.session(a, &conn)`）；读的出口在 `db.query(q)` 上
   （to_list / first / single / count / page / to_map / to_sql……）；写实体是 `db.insert(E)` / `db.update(E)` / `db.delete(E)` 的构建器 + `execute()`
   （values / value / on_conflict / return_id / return_entity；entity / entities / only / ignore_version；hard；每个都有拦截器的开关和 expect_rows）；
@@ -106,17 +117,17 @@
   部分索引 MySQL 报 partial_index_unsupported——先渲染完所有语句再执行，不建半截）。三个真库测过。
 - 2026-12-21：出口方法补齐、改名（用户：fetch / scalar / fetch_one 的叫法别扭；对照 LINQ、easy-query java / ts）：`to_list`（原 fetch）、`first`（取一行，原 fetch_one）/ `first_or_error`、
   `single`（0 行 no_rows、多于一行 many_rows；聚合的查询照原样跑）、`find` / `find_or_error`（按主键，带拦截器的条件）、`count` / `any` / `sum` / `min` / `max` / `avg`（直接给值，原 scalar(q.count())）、
-  `to_map(…, "字段")`（HashMap）、`to_sql`（只渲染不执行）；会话上同名。还没做：`q.all(条件)` / `none`（要编译器翻 lambda：先写 `!any(!条件)`）、to_set、to_tree。三个真库测过。
+  `to_map(…, "字段")`（HashMap）、`to_sql`（只渲染不执行）；会话上同名。关系上的 `all(条件)`、`to_tree`、`to_set`（2026-12-23）后来都做了；`none` 写 `!any(条件)`。三个真库测过。
 - 2026-12-21：按实体建表 / 删表（code-first：`create_table(a, conn, E)` / `drop_table`，query/ddl/ddl.bsl）：列的类型按字段的类型定（Dialect.type_name），
   可空的字段可以是 NULL、别的 NOT NULL，`@Pk @Auto` 是各家的自增主键（Dialect.auto_pk），多列主键写 PRIMARY KEY (…)，`@Column(.{ .length, .unique })`，
   JSON 列、加密的列、枚举、十进制、日期时间、UUID 都有对应的类型。顺手修了 MySQL 驱动：DateTime 参数写成不带时区的 UTC（DATETIME 不认 Z）。
-  还没做：同步（比对库里的表、改表）、索引、外键、注释、生成列、库里的默认值、@Embed。三个真库测过。
+  （同步、索引、外键、注释、生成列、库里的默认值、@Embed 后来都做了，见 `query/ddl/`）。三个真库测过。
 - 2026-12-21：视图（对照 easy-query 的 defineView）：`@View` 的结构体 + 体是一句 return 的函数 `fn post_card(p: Post) PostCard { return .{ … }; }`，
   select 里 `post_card(p)`（整个 select、嵌套投影里、另一个对象里）——编译器内联、展开成各列，ORM 的解码按 @View 的字段读回。
   还没做：视图里写导航（函数体照常类型检查，实体上没有关系的字段）、视图里套列表。三个真库测过。
 - 2026-12-21：按条件改（update_where / update_set）也把改之前的整行交给 wants_before 的拦截器：同一个事务里先按同一个条件读，
   拦截器的条件按改的语句展开（`Select.as_kind`），读到的就是要改的那些行。拦截器的过滤补了测试：根表、导航连进来的表（条件进 ON）、
-  关系上的 count、嵌套投影都带上。还没做：delete_where 的改之前的行（只有查询、不知道实体的类型；要驱动能把一列读成 sql.Value）。三个真库测过。
+  关系上的 count、嵌套投影都带上。（按条件删、改时把动到的行读回来后来做了：`delete_returning` / `update_returning` / `set_returning`）。三个真库测过。
 - 2026-12-21：include（整行带上关联的行）：`select .{ .user = u, .company = u.company, .posts = from p in u.posts select p }`——编译器把整个实体展开成它的每一列，
   ORM 用自己的行解码（`query/run/decode.bsl`：同驱动的 decode_owned，再认实体：标了 @Table 的结构体按字段接着读，`?实体` 看主键是 NULL 就是 null；
   JSON 列的类型是普通结构体，照旧一列）。三个真库测过。

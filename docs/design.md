@@ -340,7 +340,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     // 拼文字（GROUP_CONCAT / string_agg）：组里 g.join_text(|p| => p.title, "|")、关系上 u.posts.join_text(|p| => p.title, "、")
     // 空值过滤（对照 easy-query 的 where(条件, …)）：只看参数的条件在运行时按这次的值折掉——name 是 null 时这一截没了，SQL 里也不写
     const found = try db.from(User).where(|u| => (name == null or u.name == name) and (!only_vip or u.vip)).to_list();
-    //   first / first_or_error / single / count / any / sum / min / max / avg / count_distinct / page(i, n) / to_map(.id) / stream / explain / to_sql
+    //   first / first_or_error / single / count / any / sum / min / max / avg / count_distinct / page(i, n) / to_map(.id) / to_set / stream / explain / to_sql
     //   运行时的修饰接在后面：take(n) / skip(n) / distinct_rows() / with_deleted() / no_interceptor("tenant") / for_update()
     const pairs = try db.from(User).join(db.from(Post), |u, p| => u.id == p.user_id).where(|u, p| => p.published).select(|u, p| => .{ u.name, p.title }).to_list();
     //   连接的条件不限一个相等：left_join(db.from(Post), |u, p| => u.id == p.user_id and p.published)（整个进 ON；要用连进来的表自己的导航就先再连一次）
