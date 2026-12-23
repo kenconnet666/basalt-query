@@ -148,6 +148,27 @@ fn moves(db: *const $S) !void {
     _ = try s.save_children(Root, "a", .one, &.{one}, .{});
     _ = try s.save_children(Root, "b", .one, &.{one}, .{ .adopt = true });
     try #expect((try s.from(One).where(|o| => o.id == "o9").to_list())[0].root_id == "b");
+    // M8Save3Test 的 testOwnershipChange1、3：两个根互换；下面再一层的也换（子行带着自己的一起走）
+    const two = One{ .id = "o8", .root_id = "", .name = "second" };
+    _ = try s.save_children(Root, "a", .one, &.{two}, .{});
+    _ = try s.save_children(Root, "a", .one, &.{one}, .{ .adopt = true });
+    _ = try s.save_children(Root, "b", .one, &.{two}, .{ .adopt = true });
+    const now = try s.from(One)
+        .where(|o| => o.id == "o8" or o.id == "o9")
+        .order_by(|o| => o.id)
+        .select(|o| => o.root_id)
+        .to_list();
+    try #expect(now.len == 2 and now[0] == "b" and now[1] == "a");
+    const pair = try s.save(Root, .{ .id = "c", .name = "c", .code = "c" }, .many, &.{
+        .{ .id = 0, .root_id = "", .name = "m1" }, .{ .id = 0, .root_id = "", .name = "m2" }
+    }, .{});
+    const m1 = pair.children[0].id;
+    const m2 = pair.children[1].id;
+    const low = (try s.save_children(Many, m1, .one, &.{.{ .id = 0, .many_id = 0, .name = "low" }}, .{}))[0];
+    _ = try s.save_children(Many, m2, .one, &.{.{ .id = low.id, .many_id = 0, .name = "renamed" }}, .{ .adopt = true });
+    const moved = try s.from(ManyOne).where(|x| => x.id == low.id).to_list();
+    try #expect(moved.len == 1 and moved[0].many_id == m2 and moved[0].name == "renamed");
+    try #expect(try s.from(ManyOne).where(|x| => x.many_id == m1).count() == 0);
 }
 
 // test2One1 … 4：一对一的去掉、换一行、改名；多给了报错

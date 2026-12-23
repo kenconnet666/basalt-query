@@ -4,6 +4,7 @@
 *//
 import std.core.testing;
 import std.core.mem;
+import std.core.collections.{List};
 import query;
 import query.{col};
 
@@ -70,6 +71,39 @@ fn crypt_case(D: type) !void {
         and try db.from(CrUser).where(|u| => u.phone.contains("2323")).count() == 0);
     const phones = try db.from(CrUser).where(|u| => u.id == 1).select(|u| => u.phone).to_list();
     try #expect(phones[0] == "19876543210");
+    try round_trips(&db, arena.allocator());
+}
+
+// StringCharSegmentTest2、3，StringCharSegmentSm4Test2：随便什么字（中文、表情、空的）加密再读出来还是它，随便取一段都搜得到
+fn round_trips(db: *const $S, a: mem.Allocator) !void {
+    const pieces = [_][]const u8{
+        "a", "Z", "7", " ", "'", "\\", "%", "_", "\n", "\x01", "é", "中", "哈", "✅", "❤\u{FE0F}", "👨‍👩‍👧",
+        "\u{10FFFF}"
+    };
+    var seed: u32 = 20261222;
+    var rows: [60]CrUser = undefined;
+    for *r, i in &rows, [0..) {
+        var s = List(u8).init(a);
+        for _ in [0..i) {
+            seed = seed *% 1103515245 +% 12345;
+            s.append_slice(pieces[(seed >> 16) as usize % pieces.len]);
+        }
+        r.* = .{ .id = 100 + i as i64, .phone = s.to_owned_slice(), .address = null, .id_card = "x" };
+    }
+    try #expect(try db.insert(CrUser).values(&rows).execute() == rows.len);
+    const back = try db.from(CrUser).where(|u| => u.id >= 100).order_by(|u| => u.id).to_list();
+    try #expect(back.len == rows.len);
+    for *r, i in back, [0..) { try #expect(r.phone == rows[i].phone); }
+    for i in ([_]usize{ 20, 35, 59 }) {
+        const whole = rows[i].phone;
+        var lo = whole.len / 3; // 从一个字的开头到另一个字的开头
+        while (whole[lo] & 0xc0 == 0x80) lo += 1;
+        var hi = whole.len * 2 / 3;
+        while (whole[hi] & 0xc0 == 0x80) hi += 1;
+        const part = whole[lo..hi];
+        const found = try db.from(CrUser).where(|u| => u.phone.contains(part)).select(|u| => u.id).to_list();
+        try #expect(found.contains(rows[i].id));
+    }
 }
 
 test "能搜索的加密列：相等、包含、开头、结尾，中文，改了以后按新的搜，太短的报错" for d in dbs {
