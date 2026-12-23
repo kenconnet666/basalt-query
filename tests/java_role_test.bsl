@@ -1,11 +1,11 @@
 //*
-对照 Java 版 mysql8/ManyJoinTest 里多对多的那些：用户 ↔ 角色 ↔ 菜单（两层都经中间表），用户 → 书。
+对照 Java 版 mysql8/ManyJoinTest 里多对多的那些和 CTETest：用户 ↔ 角色 ↔ 菜单（两层都经中间表），用户 → 书。
 哪条对哪个 Java 用例写在 parity_java.jsonc。
 *//
 import std.core.testing;
 import std.core.mem;
 import query;
-import query.{col};
+import query.{col, win};
 
 const Person = query.Entity(query.table("jm_user")
     .fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(50) }));
@@ -160,6 +160,33 @@ fn carried(db: *const $S) !void {
     try #expect(rows[2].roles.items.len == 0);
 }
 
+// CTETest：起了名字的查询当表用，两个连起来；名字下面照样能走关系；窗口函数的列在外面筛
+fn named(db: *const $S) !void {
+    const first = try db.from(Person).where(|p| => p.id != "3").cte("jm_first");
+    const later = try db.from(Person).where(|p| => p.id != "1").cte("jm_later");
+    const one = try db.query(first.where(|p| => p.name.contains("甲")).select(|p| => .{ .name = p.name, .id = p.id }))
+        .to_list();
+    try #expect(one.len == 1 and one[0].id == "1");
+    const both = try db.query(first.left_join(later, |p, q| => p.id == q.id)
+        .where(|p, q| => p.name != "没有")
+        .order_by(|p, q| => p.id)
+        .select(|p, q| => .{ .a = p.name, .b = q.name })).to_list();
+    try #expect(both.len == 2 and both[0].b == null and both[1].b.! == "乙");
+    const sql = try db.query(first.join(later, |p, q| => p.id == q.id).select(|p, q| => p.id)).to_sql();
+    try #expect(sql.sql.starts_with("WITH ") and sql.sql.count(" AS (") == 2);
+    // cteTest4、cteTest5：名字下面走关系
+    const admins = try db.query(first.where(|p| => p.roles.any(|x| => x.name.contains("管理")))).to_list();
+    try #expect(admins.len == 1 and admins[0].id == "1");
+    try #expect((try db.query(first.where(|p| => p.roles.any(|x| => x.menus.any(|m| => m.path.contains("/admin")))))
+        .to_list()).len == 1);
+    // cteTest6：排第几在里面算、外面筛
+    const ranked = try db.from(Role)
+        .select(|x| => .{ .id = x.id, .name = x.name, .nth = win.row_number(win.over().order_by_desc(x.level)) })
+        .cte("jm_ranked");
+    const second = try db.query(ranked.where(|x| => x.nth == 2)).to_list();
+    try #expect(second.len == 1 and second[0].id == "r2");
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -170,9 +197,10 @@ fn run_all(D: type) !void {
     try picks(&db);
     try either(&db);
     try carried(&db);
+    try named(&db);
 }
 
-test "Java ManyJoinTest：多对多上先筛再数、加、取第一个、取一段，角色的菜单，一起取出两层" for d in dbs {
+test "Java ManyJoinTest、CTETest：多对多上先筛再数、加、取第一个、取一段，角色的菜单，一起取出两层；起了名字的查询" for d in dbs {
     switch (d) {
         .sqlite => try run_all(Sqlite),
         .postgres => try run_all(Postgres),

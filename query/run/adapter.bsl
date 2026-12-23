@@ -1292,7 +1292,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 起个名字（WITH 名字 AS (…)）：返回的能当数据源、join 进来，见 Query.cte
-                        pub fn cte(self: Bound(Q), name: []const u8) !Cte(Q.Row) {
+                        pub fn cte(self: Bound(Q), name: []const u8) !Cte(Q.Schema, Q.Row) {
                             return self.q.cte(self.s.a, name);
                         }
 

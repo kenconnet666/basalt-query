@@ -18,7 +18,7 @@ import ..sql.plan.{
 };
 import .write.{pk_columns};
 import sql.{value_of};
-import ..model.meta.{Meta, MetaOf, MetaIn, RelTarget, PkType, KeyOf, key_values};
+import ..model.meta.{Meta, MetaIn, RelTarget, PkType, KeyOf, key_values};
 import ..model.schema.{NoSchema};
 import ..sql.render.{raw_args};
 import ..sql.tables.{TableAt, RawSource};
@@ -111,7 +111,7 @@ pub fn Query(G: type, R: type, E: type) type {
 
         /// 起个名字（WITH 名字 AS (…)，对照 easy-query 的 db.with）：当数据源、join 进来时写成名字，定义提到语句最前面；
         /// 现在就计划好（带着它自己的源、join 的查询），所以 CTE 能一层层建在别的 CTE 上。a 要活到用完它的查询执行完
-        pub fn cte(self: Query(G, R, E), a: mem.Allocator, name: []const u8) !Cte(R) {
+        pub fn cte(self: Query(G, R, E), a: mem.Allocator, name: []const u8) !Cte(G, R) {
             comptime {
                 if (#type_kind(R) != .struct_) #compile_error("a CTE selects named columns: select .{ .n = … }");
                 if (has_nested) #compile_error("a query with a nested projection can't be a CTE");
@@ -575,90 +575,97 @@ pub fn Shapes(E: type) type {
 }
 
 /// 起了名字的查询（Query.cte / recursive 给的）：当数据源（big.where(…)）、join 进来（.join(totals, |u, t| => …)）时写成名字
-pub fn Cte(R: type) type {
+pub fn Cte(G: type, R: type) type {
     return struct {
         def: *const CteDef,
+        pub const Schema = G; // 结果行是实体时关系照样按它找
         pub const Row = R;
         pub const Entity = R;
         pub const Methods = ColMethods;
         pub const skips: []const []const u8 = &.{};
 
         pub fn meta() *const Meta {
-            return MetaOf(R).get();
+            return MetaIn(G, R).get();
         }
 
-        pub fn param(self: Cte(R), v: $T) Value {
+        pub fn param(self: Cte(G, R), v: $T) Value {
             _ = self;
             return value_of(v);
         }
 
-        pub fn shape(self: Cte(R)) Shapes(R) {
+        pub fn shape(self: Cte(G, R)) Shapes(R) {
             _ = self;
             return .{};
         }
 
-        pub fn own_table(self: Cte(R)) FreeAt {
+        pub fn own_table(self: Cte(G, R)) FreeAt {
             return .{ .sub = self.as_sub() };
         }
 
-        pub fn as_sub(self: Cte(R)) SubPlan {
+        pub fn as_sub(self: Cte(G, R)) SubPlan {
             return .{
                 .base = self.def.sel,
                 .params = &.{},
                 .names = self.def.names,
-                .meta = Cte(R).meta,
+                .meta = Cte(G, R).meta,
                 .cte = self.def
             };
         }
 
-        pub fn left(self: Cte(R)) LeftQuery(Cte(R)) {
+        /// 结果行是实体时沿它的关系导航：给 lambda 里的字段推类型
+        pub fn rel(self: Cte(G, R), comptime name: []const u8) Src(G, RelTarget(G, R, name), false, &.{}) {
+            _ = self;
+            return .{};
+        }
+
+        pub fn left(self: Cte(G, R)) LeftQuery(Cte(G, R)) {
             return .{ .q = self };
         }
 
-        pub fn grouped_by(self: Cte(R), f: Fn(R) $K2) GroupSrc(NoSchema, R, K2) {
+        pub fn grouped_by(self: Cte(G, R), f: Fn(R) $K2) GroupSrc(G, R, K2) {
             _ = f;
             return .{ .sub = self.as_sub() };
         }
 
-        pub fn group_join(self: Cte(R), joins: $J, f: $F) GroupSrcs(NoSchema, R, Cte(R), J, #return_type(F)) {
+        pub fn group_join(self: Cte(G, R), joins: $J, f: $F) GroupSrcs(G, R, Cte(G, R), J, #return_type(F)) {
             _ = f;
             return .{ .sub = self.as_sub(), .at = places(.{}, joins), .subs = subs_of(joins) };
         }
 
         /// (查询).join(另一个源, |x, o| => …)：这条查询是派生表，接着连
         pub fn run_join(
-            self: Cte(R),
+            self: Cte(G, R),
             comptime tree: Tree,
             params: []const Value,
             joins: $J,
             f: $F,
             subs: []const SubPlan = &.{},
             frees: []const FreeAt = &.{}
-        ) Query(NoSchema, #return_type(F), R) {
+        ) Query(G, #return_type(F), R) {
             _ = f;
-            return joined_query(NoSchema, R, Cte(R), self.as_sub(), tree, params, joins, subs, frees, #return_type(F));
+            return joined_query(G, R, Cte(G, R), self.as_sub(), tree, params, joins, subs, frees, #return_type(F));
         }
 
         pub fn run_query(
-            self: Cte(R),
+            self: Cte(G, R),
             comptime tree: Tree,
             params: []const Value,
             f: Fn(R) $R2,
             subs: []const SubPlan = &.{},
             frees: []const FreeAt = &.{}
-        ) Query(NoSchema, R2, R) {
+        ) Query(G, R2, R) {
             _ = f;
             comptime {
-                const code = tree_problem(tree, &.{Cte(R).meta});
+                const code = tree_problem(tree, &.{Cte(G, R).meta});
                 if (code != 0) #compile_error(problem_message(code));
             }
             return with_subs(
-                Query(NoSchema, R2, R),
+                Query(G, R2, R),
                 .{
                     .tree = tree,
-                    .base = comptime base_plan(tree, &.{Cte(R).meta}),
+                    .base = comptime base_plan(tree, &.{Cte(G, R).meta}),
                     .params = params,
-                    .metas = comptime &.{Cte(R).meta},
+                    .metas = comptime &.{Cte(G, R).meta},
                     .sub = self.as_sub()
                 },
                 subs,
@@ -670,13 +677,15 @@ pub fn Cte(R: type) type {
 
 /// 递归的 CTE（WITH RECURSIVE，对照 easy-query 的 withRecursive）：锚点 UNION ALL 递归部分，递归部分的源是它自己——
 /// `try query.recursive(a, "seq", companies.where(|c| => c.id == 1).select(|c| => .{ .n = c.id }), |s| => s.where(|x| => x.n < 5).select(|x| => .{ .n = x.n + 1 }))`
-pub fn recursive(a: mem.Allocator, name: []const u8, anchor: $Q, step: Fn(Cte(Q.Row)) $Q2) !Cte(Q.Row) {
+pub fn recursive(
+    a: mem.Allocator, name: []const u8, anchor: $Q, step: Fn(Cte(Q.Schema, Q.Row)) $Q2
+) !Cte(Q.Schema, Q.Row) {
     comptime {
         if (Q2.Row != Q.Row) #compile_error("recursive: the recursive part selects the same row type as the anchor");
     }
     const def = mem.create(a, CteDef);
-    def.* = .{ .name = name, .sel = try anchor.plan(a), .names = comptime source_columns(NoSchema, Q.Row) };
-    const me = Cte(Q.Row){ .def = def };
+    def.* = .{ .name = name, .sel = try anchor.plan(a), .names = comptime source_columns(Q.Schema, Q.Row) };
+    const me = Cte(Q.Schema, Q.Row){ .def = def };
     const rec = step(me);
     def.step = try rec.plan(a);
     return me;

@@ -444,7 +444,7 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
 
 多行插入除了按参数个数拆，也按一条语句的字节数拆：会话的 `max_packet`（MySQL 默认按 4 MB；服务器的 `max_allowed_packet` 更小时要给）。
 
-接上别的查询：`.union_all(q2)` / `.union_distinct(q2)`（接了以后写的 take / skip / page / count 管整条）、`.cte("名字")`（起了名字的查询当数据源、join 进来）。
+接上别的查询：`.union_all(q2)` / `.union_distinct(q2)`（接了以后写的 take / skip / page / count 管整条）、`.cte("名字")`（起了名字的查询当数据源、join 进来；选的是整个实体时照样能走它的关系）。
 
 其他：`db.save(P, parent, .rel, children, .{})` / `db.save_children(P, key, .rel, children, .{})`（只给父行的主键、不动父行；关联列不是主键时从库里那行取）
 （一对多、一对一都行；列表里没有的按 `.removed` 留着 / 删掉 / 断开，同一个键给了两行报 `duplicate_save_key`，别的父行的子行默认报 `owned_by_another`、写 `.adopt = true` 才改归过来）、
