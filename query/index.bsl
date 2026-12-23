@@ -22,6 +22,7 @@ pub import .ddl.sync.{SyncPlan, SyncOptions, DbCol, DbFkCol};
 pub import .funcs.win;
 pub import .funcs.dates;
 pub import .funcs.nulls;
+pub import .funcs.nums;
 pub import .funcs.text;
 pub import .funcs.grouping;
 pub import .ddl.ddl.{

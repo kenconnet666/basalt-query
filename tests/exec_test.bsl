@@ -807,6 +807,7 @@ fn case_14(D: type) !void {
         .running = win.sum(p.amount, win.over().partition_by(p.user_id).order_by(p.id)),
         .prev = win.lag(p.title, win.over().order_by(p.id)),
         .total = win.count(win.over()),
+        .any = win.lag(p.id, win.over()), // 不排序也行：次序由库定
     })).to_list();
     try #expect(rows.len == 4);
     try #expect(rows[0].rn == 2 and rows[1].rn == 1 and rows[2].rn == 2 and rows[3].rn == 1);
@@ -2816,9 +2817,74 @@ fn case_37(D: type) !void {
         and (try root.with_descendants(.id, .parent_id, .{ .levels = 0 }).to_list()).len == 1
         and try root.with_descendants(.id, .parent_id, .{}).count() == 4
         and (try root.with_descendants(.id, .parent_id, .{}).skip(1).take(2).to_list())[1].id == 3);
+    // 树接着用（QueryTest19 的 tree7 … tree12、testToTreeList…）：连自己和别的表、分组、放进 IN、直接当子查询、选成别的样子再挂成树
+    const whole = root.with_descendants(.id, .parent_id, .{});
+    const with_up = try whole.left_join(orm.from(TmMenu), |m, p| => m.parent_id == p.id).order_by(|m, p| => m.id)
+        .select(|m, p| => .{ .name = m.name, .up = p.name }).to_list();
+    try #expect(with_up.len == 4 and with_up[0].up == null and with_up[2].name == "a1" and with_up[2].up.! == "a");
+    const sizes = try whole.group_by(|m| => m.parent_id)
+        .select(|g| => .{ .parent = g.key, .n = g.count() })
+        .order_by_desc(|x| => x.n)
+        .then_by(|x| => x.parent)
+        .to_list();
+    try #expect(sizes.len == 3 and sizes[0].parent.! == 1 and sizes[0].n == 2);
+    const under_a = orm.from(TmMenu).where(|m| => m.name == "a").with_descendants(.id, .parent_id, .{});
+    try #expect(try orm.from(TmMenu).where(|m| => m.id in under_a.select(|x| => x.id)).count() == 2);
+    try #expect(try orm.from(TmMenu).where(|m| => !under_a.any(|x| => x.id == m.id)).count() == 2);
+    try #expect((try orm.from(TmMenu)
+        .where(|m| => m.name in .{ "a", "b" })
+        .order_by(|m| => m.id)
+        .with_descendants(.id, .parent_id, .{})
+        .to_tree(.id, .parent_id)).len == 2);
+    const slim = try whole.select(|m| => .{ .id = m.id, .parent_id = m.parent_id, .title = $"{m.id}-{m.name}" })
+        .to_tree(.id, .parent_id);
+    try #expect(slim.len == 1
+        and slim[0].node.title == "1-root"
+        and slim[0].children.len == 2
+        and slim[0].children[0].children[0].node.title == "3-a1");
     const up = orm.from(TmMenu).where(|m| => m.name == "a1").order_by(|m| => m.id).select(|m| => m.id);
     try #expect((try up.with_ancestors(.id, .parent_id, .{}).to_list()).len == 3
         and (try up.with_ancestors(.id, .parent_id, .{ .levels = 1 }).to_list())[0] == 2);
+}
+
+// 中间一层删了：往下、往上都到那里为止；回收站一起看就全在（QueryTest19 的 tree10、tree11）
+const TmDept = query.Entity(query.table("tm_depts")
+    .fields(.{
+        .id = col.bigint().pk(),
+        .parent_id = col.bigint().nullable(),
+        .deleted = col.boolean().soft_delete()
+    }));
+
+fn cut_tree(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const orm = D.session(App, a, &conn, .{});
+    orm.drop_table(TmDept) catch {};
+    try orm.create_table(TmDept);
+    _ = try orm.insert(TmDept).values(&.{
+        .{ .id = 1, .parent_id = null, .deleted = false }, .{ .id = 2, .parent_id = 1, .deleted = false },
+        .{ .id = 3, .parent_id = 2, .deleted = false }, .{ .id = 4, .parent_id = 1, .deleted = false }
+    }).execute();
+    const all = orm.from(TmDept);
+    _ = try all.where(|x| => x.id == 2).delete();
+    const root = all.where(|x| => x.id == 1);
+    try #expect(try root.with_descendants(.id, .parent_id, .{}).count() == 2
+        and try root.with_descendants(.id, .parent_id, .{ .levels = 5 }).count() == 2);
+    try #expect(try all.where(|x| => x.id == 3).with_ancestors(.id, .parent_id, .{}).count() == 1);
+    try #expect(try all.where(|x| => x.id > 0).descendants_of(.id, .parent_id, 1 as i64).count() == 2);
+    try #expect(try all.where(|x| => x.id > 0).descendants_of(.id, .parent_id, 2 as i64).count() == 0);
+    try #expect(try all.with_deleted().where(|x| => x.id == 1).with_descendants(.id, .parent_id, .{}).count() == 4);
+}
+
+test "树：删掉的那一层不过去" for d in dbs {
+    switch (d) {
+        .sqlite => try cut_tree(Sqlite),
+        .postgres => try cut_tree(Postgres),
+        .mysql => try cut_tree(Mysql),
+    }
 }
 
 test "挂成树、全部下级 / 上级（递归 CTE）" for d in dbs {

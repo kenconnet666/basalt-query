@@ -138,6 +138,12 @@ pub const ColMethods = struct {
         return x.sign();
     }
 
+    // PostgreSQL 的 ROUND 带位数的只收 numeric
+    @SqlFn(.{ .postgres = "ROUND(CAST($1 AS NUMERIC), CAST($2 AS INTEGER))", .sql = "ROUND($1, $2)" })
+    pub fn round_to(x: $T, digits: i32) T {
+        return x.round_to(digits);
+    }
+
     @SqlFn(.{ .sql = "CASE WHEN $1 < $2 THEN -1 WHEN $1 > $2 THEN 1 WHEN $1 = $2 THEN 0 END" })
     pub fn compare(s: []const u8, other: []const u8) i32 {
         return s.compare(other);

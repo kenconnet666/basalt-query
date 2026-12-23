@@ -12,6 +12,7 @@ import std.core.mem;
 import ..funcs.text.{ColMethods};
 import std.core.collections.{List};
 import ..sql.plan.{
+    Hook,
     Order, Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, InList, Expr, fold_params, keys_cond,
     bin, col_of
 };
@@ -1261,11 +1262,13 @@ fn tree_cond(a: mem.Allocator, m: *const Meta, base: *const Select, tf: TreeOf) 
         else bin(a, .eq, col_of("eq_t1", kc), col_of("eq_t2", "p"));
     const zero: Expr = .{ .lit = .{ .int = 0 } };
     const one: Expr = .{ .lit = .{ .int = 1 } };
+    // 走的每一步都按这张表上的拦截器来：删掉的那一层不过去，它下面的也就到不了
+    const live = if (base.where) |w| hook_on(w, root.alias) else null;
     // 起点：一个节点，或者查询自己的条件（连着它用到的连接、参数）挑出来的行
     var start = Select{
         .items = &.{},
         .from = .{ .name = m.table, .of = m, .alias = "eq_t0", .at = root.at },
-        .where = bin(a, .eq, col_of("eq_t0", kc), .{ .value = tf.at })
+        .where = and_hook(a, bin(a, .eq, col_of("eq_t0", kc), .{ .value = tf.at }), live, "eq_t0")
     };
     var from_alias: []const u8 = "eq_t0";
     if (tf.whole) {
@@ -1275,6 +1278,7 @@ fn tree_cond(a: mem.Allocator, m: *const Meta, base: *const Select, tf: TreeOf) 
         start.offset = null;
         from_alias = root.alias;
     }
+    const near = if (tf.levels) |n| bin(a, .lt, col_of("eq_t2", "d"), .{ .lit = .{ .int = n as i64 } }) else null;
     const deep = tf.levels != null;
     start.items = mem.dupe(a, SelectItem, &.{
         .{ .expr = col_of(from_alias, kc) }, .{ .expr = col_of(from_alias, pc) }, .{ .expr = zero }
@@ -1290,7 +1294,7 @@ fn tree_cond(a: mem.Allocator, m: *const Meta, base: *const Select, tf: TreeOf) 
             })[0..if (deep) 3 else 2],
             .from = .{ .name = m.table, .of = m, .alias = "eq_t1", .at = root.at },
             .joins = mem.dupe(a, Join, &.{.{ .kind = .inner, .table = self_ref, .on = link }}),
-            .where = if (tf.levels) |n| bin(a, .lt, col_of("eq_t2", "d"), .{ .lit = .{ .int = n as i64 } }) else null
+            .where = and_hook(a, near, live, "eq_t1")
         },
     };
     const sub = mem.create(a, Select);
@@ -1303,6 +1307,24 @@ fn tree_cond(a: mem.Allocator, m: *const Meta, base: *const Select, tf: TreeOf) 
     const in: Expr = .{ .in_list = l };
     if (tf.self_too) return in;
     return bin(a, .and_, in, bin(a, .ne, col_of(alias, kc), .{ .value = tf.at }));
+}
+
+// 条件的 AND 链里，叫 alias 的那张表的拦截器占位
+fn hook_on(w: Expr, alias: []const u8) ?*const Hook {
+    return switch (w) {
+        .hook => |h| if (h.alias == alias) h else null,
+        .bin => |b| if (b.op == .and_) hook_on(b.lhs, alias) ?? hook_on(b.rhs, alias) else null,
+        else => null,
+    };
+}
+
+// 那个占位换到 alias 上，接在 w 后面
+fn and_hook(a: mem.Allocator, w: ?Expr, h: ?*const Hook, alias: []const u8) ?Expr {
+    const x = h ?? return w;
+    const own = mem.create(a, Hook);
+    own.* = x.*;
+    own.alias = alias;
+    return and_cond(a, w, .{ .hook = own });
 }
 
 fn and_cond(a: mem.Allocator, w: ?Expr, x: Expr) Expr {

@@ -9,7 +9,7 @@ import std.core.time.{DateTime};
 import std.core.collections.{List};
 import query;
 import query.{col};
-import query.{text, dates, win};
+import query.{text, dates, nums, win};
 
 const Blog = query.Entity(query.table("jt_blog").fields(.{
     .id = col.text().length(32).pk(),
@@ -2136,6 +2136,97 @@ fn query_test11(db: *const $S, a: mem.Allocator) !void {
     try #expect(turned[0] == 1 and turned[1] == 3 and turned[2] == 0);
 }
 
+// 计算属性：一句 return 的函数，条件、排序、分组、连接里都能用
+fn weight(b: Blog) i32 { return b.star * 2 + 1; }
+fn short_title(b: Blog) []const u8 { return b.title[0..6]; }
+
+// pgsql/QueryTest19、QueryTest15、QueryTest27：聚合之间的算式、随机排、计算属性、派生表上的或、连同一张表几次
+fn query_test27(db: *const $S, a: mem.Allocator) !void {
+    const blogs = db.from(Blog);
+    const topics = db.from(Topic);
+    // testItem：100 - (和 + 和) * 100 / 和，留三位；除数是 0 时是 null
+    const rates = try blogs.group_by(|b| => b.status).order_by(|g| => g.key).select(|g| => .{
+        .kind = g.key,
+        .rate = (100 - ((g.sum(|b| => b.score)
+            ?? 0) + (g.sum(|b| => b.order) ?? 0)) * 100 / (g.sum(|b| => if (b.star == 0) null
+            else b.star as d128) ?? 1)).round_to(3),
+        .none = if (g.sum(|b| => b.star) == 0) null else g.count()
+    }).to_list();
+    for r in rates {
+        var score: d128 = 0;
+        var order: d128 = 0;
+        var star: d128 = 0;
+        for b in try blogs.where(|b| => b.status == r.kind).to_list() {
+            score += b.score;
+            order += b.order;
+            star += b.star as d128;
+        }
+        const gap = r.rate - (100 - (score + order) * 100 / star);
+        try #expect(gap < 0.001 and gap > -0.001 and r.none.! >= 34);
+    }
+    // testRandom、updateTable：随机排、随机抽
+    const mixed = try topics.order_by(|t| => nums.random()).select(|t| => t.stars).to_list();
+    var sorted = true;
+    for i in [1..mixed.len) { sorted = sorted and mixed[i - 1] < mixed[i]; }
+    try #expect(mixed.len == 100 and !sorted);
+    for x in try topics.take(20).select(|t| => nums.random()).to_list() { try #expect(x >= 0 and x < 1); }
+    // test1 … test6：计算属性
+    try #expect(try blogs.where(|b| => weight(b) > 100 and weight(b) in [101..111]).count() == 6);
+    try #expect((try blogs.order_by_desc(|b| => weight(b))
+        .take(1)
+        .select(|b| => .{ .w = weight(b), .t = short_title(b) })
+        .first()).!.w == 199);
+    const heads = try blogs.where(|b| => weight(b) < 200)
+        .group_by(|b| => short_title(b))
+        .select(|g| => .{ .head = g.key, .n = g.count(), .top = g.max(|b| => weight(b)) })
+        .order_by_desc(|x| => x.n)
+        .then_by(|x| => x.head)
+        .to_list();
+    try #expect(heads.len == 10 and heads[0].head == "title1" and heads[0].n == 11 and heads[0].top.! == 39);
+    try #expect(try blogs.join(topics, |b, t| => weight(b) == t.stars - 100)
+        .where(|b, t| => short_title(b) == "title4")
+        .order_by(|b, t| => weight(b))
+        .count() == 11);
+    // testSubqueryAnonymous、testDerivedTable1 … 4、testMapChain：选好再筛，条件带着或
+    const view = blogs.left_join(blogs, |b, t| => b.id == t.id)
+        .select(|b, t| => .{ .score = b.score, .status = t.status, .order = b.order * 10, .top = b.top });
+    try #expect(try view.where(|o| => o.status == 0 and o.order == 36).count() == 1);
+    try #expect(try view.where(|o| => o.status == 0 or o.order == 12).count() == 35);
+    // testaaaa54、testaaaa541：先筛再连两次自己
+    const own = blogs.where(|b| => b.title.contains("title1"));
+    try #expect(try own.left_join(blogs, |a, b| => a.title == b.title)
+        .left_join(blogs, |a, b, c| => c.id == b.id)
+        .where(|a, b, c| => c.star != null)
+        .count() == 11);
+    // tes123txxx、testa、test123：日期写成文字再比
+    try #expect(try topics.where(|t| => dates.format(a, t.create_time, "yyyy年MM月dd日") == "2020年01月02日")
+        .count() == 1);
+    const months = try topics.where(|t| => dates.format(a, t.create_time, "yyyy-MM") >= "2020-02"
+        and dates.format(a, t.create_time, "yyyy-MM") <= "2020-03")
+        .group_by(|t| => dates.format(a, t.create_time, "yyyy-MM"))
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .month = g.key, .n = g.count() })
+        .to_list();
+    try #expect(months.len == 2 and months[0].month == "2020-02" and months[0].n == 29 and months[1].n == 31);
+    // testOrderCase、testCaseWhenLazy
+    const by_case = try topics.where(|t| => t.stars < 104)
+        .order_by(|t| => if (t.stars >= 103) 2 else if (t.stars <= 101) 3 else 4)
+        .then_by(|t| => t.stars)
+        .select(|t| => .{ .s = t.stars, .is = if (t.title == "标题3") "1" else "2" })
+        .to_list();
+    try #expect(by_case[0].s == 103 and by_case[0].is == "1" and by_case[1].s == 100 and by_case[3].s == 102);
+    // testJoining … testJoining4：拼好的再连
+    const glued = blogs.group_by(|b| => b.title)
+        .select(|g| => .{ .title = g.key, .all = g.join_text(|b| => b.content, ",") });
+    try #expect(try blogs.left_join(glued, |b, j| => b.content == j.all)
+        .where(|b, j| => j.title == "title5")
+        .count() == 1);
+    // testCountSubQueryCount
+    try #expect(try blogs.where(|b| => b.star <= topics.count(|t| => t.stars == b.star + 100)).count() == 2);
+    // concat1：原生 SQL 读一列
+    try #expect((try db.sql_query("select ? as aa", .{"ab"}, []const u8))[0] == "ab");
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -2172,6 +2263,7 @@ fn run_all(D: type) !void {
     try query_test23(&db, a);
     try query_test24(&db, a);
     try query_test11(&db, a);
+    try query_test27(&db, a);
     try updates(&db, a);
     try updates_matching(&db, a);
     try deletes(&db, a);

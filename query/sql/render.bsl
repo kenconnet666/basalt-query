@@ -1203,6 +1203,7 @@ fn collect_ctes(out: *List(*const CteDef), sel: Select, self_ref: ?*const CteDef
     for u in sel.unions {
         collect_ctes(out, u.sel.*, self_ref);
     }
+    for x in sel.subs { collect_ctes(out, x, self_ref); } // x in 另一条查询
     for x in sel.slots { if (x.query) |q| collect_table(out, q.*, self_ref); }
     if (sel.where) |w| collect_expr(out, w, self_ref); // 条件里的子查询（x IN (SELECT … FROM cte)）用到的也提到顶上的 WITH
 }

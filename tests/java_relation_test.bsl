@@ -124,6 +124,8 @@ fn names(rows: []const Class) usize { // 班级的号按位记：1、2、4
     return n;
 }
 
+fn student_count(c: $U) i64 { return c.students.count(); }
+
 // schoolTest1 … schoolTest8_1、testSub …：条件里走关系
 fn school(db: *const $S, a: mem.Allocator) !void {
     try #expect(names(try db.from(Class).where(|c| => c.students.any(|s| => s.name.contains("小明"))).to_list()) == 1);
@@ -164,6 +166,22 @@ fn school(db: *const $S, a: mem.Allocator) !void {
         .to_list();
     try #expect(lower[0].c.! == "CLASS2" and lower[0].at.! == "地址2");
     try #expect((try db.from(Student).where(|s| => s.id == "5").select(|s| => s.address.address).to_list())[0] == null);
+    // MySQL8Test3 的 testFlatElement …、testGroupJoin4：省 → 市 → 区两层都有一个满足
+    const with_keqiao = try db.from(Province)
+        .where(|p| => p.cities.any(|c| => c.name == "绍兴市" and c.areas.any(|x| => x.name == "柯桥区")))
+        .to_list();
+    try #expect(with_keqiao.len == 1 and with_keqiao[0].name == "浙江省");
+    try #expect(try db.from(Province)
+        .where(|p| => p.cities.any(|c| => c.areas.any(|x| => x.name == "没有这个区")))
+        .count() == 0);
+    // QueryTest15 的 testSubqueryAnonymous、testCaseSubAggregate：计算属性里数关系的行，选出来、当条件
+    const sizes = try db.from(Class)
+        .where(|c| => student_count(c) > 0)
+        .order_by(|c| => c.id)
+        .select(|c| => .{ .id = c.id, .n = student_count(c) })
+        .to_list();
+    for x in sizes { try #expect(x.n == try db.from(Student).where(|s| => s.class_id == x.id).count()); }
+    try #expect(sizes.len == 3);
 }
 
 // testOneToOne、provinceTest …：把关系的行一起取出来（include），一层、两层、带条件、分页
