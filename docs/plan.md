@@ -237,3 +237,6 @@
   外键也做了：`db.create_tables(.{ .foreign_keys = true })` / `db.drop_tables()`（按 Schema 列的先后，被引用的要列在前面，编译期查）。code-first 同步也做了（`db.plan_sync` / `sync_tables`：建没有的表、RENAME 改名的列、ADD 可空或有默认值的新列，补缺的索引和外键，类型 / 可空 / 注释 / 多的列、SQLite 上缺的外键列进 differences）。插入时库里的默认值也生效了：有 `db_default` 的字段值是 null 就用默认值（PG / MySQL 写 DEFAULT；SQLite 的 VALUES 不认，挨着的、写的列一样的行合成一条；要真的存 NULL 就插入以后再改）。
 - 2026-12-21：方言函数做成通用的一套 `@SqlFn(.{ .sqlite, .postgres, .mysql, .sql })`（自己定的：对照 easy-query-ts 的 dialectFn + 各方言的函数表，但不要登记表——声明就是函数，
   编译器翻成带模板的节点、渲染时才挑方言，用户自己的函数和库里的走同一条路）。`query.text` 和标准库的字符串方法（数据源的 `Methods`）都用它。三个真库测过。
+- 2026-12-22：按条件改、删能把那些行读回来（`set_returning` / `update_returning` / `delete_returning`，PostgreSQL、SQLite 的 `RETURNING`；加密、JSON 的列照样解开，软删除给标记以后的样子）。
+  四个按条件写的方法合成一个 `change`（`SetValues` / `SetComputed` / `SetJson` 只管给语句）；`update_json` 顺带补上了 `after_write` 要的改之前的行。
+  想改进：`.set(.{ .age = 10 })` 里的数字要写 `10 as i32`，该照实体的字段定类型（要语言配合）。

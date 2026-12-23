@@ -78,6 +78,7 @@ fn tables_case(D: type) !void {
         .select(|o, n| => .{ .old = o.title, .new = n.title })
         .to_list();
     try #expect(pairs.len == 1 and pairs[0].old == "old" and pairs[0].new == "new c2");
+    try #expect(try db24.from(TbPost).as_table("tb_posts").count() == 1); // 引用处换的压过会话上换的
     const by_user = try db.from(TbPost)
         .as_table("tb_posts_24")
         .group_by(|p| => p.user_id)

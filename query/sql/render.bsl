@@ -1372,6 +1372,26 @@ pub fn quote_ident(a: mem.Allocator, d: Dialect, name: []const u8) []const u8 {
     return out.to_owned_slice();
 }
 
+/// 写语句后面接上 RETURNING：把动到的行读回来。items 的列不带别名（只有一张表）
+pub fn returning(a: mem.Allocator, d: Dialect, r: Rendered, items: []const SelectItem) !Rendered {
+    var p = Printer{
+        .a = a,
+        .d = &d,
+        .out = List(u8).init(a),
+        .params = List(Value).init(a),
+        .numbered = .init(a),
+        .inlined = .init(a)
+    };
+    p.put(r.sql);
+    p.put(" RETURNING ");
+    for x, i in items, [0..) {
+        if (i != 0) p.put(", ");
+        p.expr(x.expr);
+    }
+    const out = try finish(&p);
+    return .{ .sql = out.sql, .params = r.params };
+}
+
 /// UPDATE "t" AS t0 SET "a" = <表达式>, … [FROM …] [WHERE …]
 pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
     var p = Printer{

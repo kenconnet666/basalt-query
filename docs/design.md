@@ -402,6 +402,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     _ = try db.from(User).where(|u| => u.vip).select(|u| => .{ .score = u.score + 10 }).update();   // select 的字段是要改的列，值是 SET 的表达式
     _ = try db.from(User).where(|u| => u.age < 18).set(.{ .status = "minor" });                    // 改成给的值，字段名对着实体编译期检查
     _ = try db.from(User).where(|u| => u.age < 18).delete();                                       // @SoftDelete 的是标记删除；.hard_delete() 真删
+    const gone = try db.from(User).where(|u| => u.age < 18).delete_returning();                     // 把动到的行读回来：[]User，一条语句（RETURNING）；set_returning、update_returning 同样。MySQL 没有，是编译错误
     _ = try db.from(User).all().delete();                                                           // 没写 where 要加 all()，不然报 no_where_condition
 
 运行时换表名、schema（对照 easy-query 的 asTable / asSchema / asTableLink，`query/sql/tables.bsl`；自己定的：主要写在会话上——导航、子查询、写入、建表一次全换，

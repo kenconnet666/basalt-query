@@ -7,9 +7,9 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 548 | 59 | 0 | 102 | 0 | 709 |
-| 需要转化 | 1135 | 131 | 0 | 133 | 0 | 1399 |
-| 不合适 | 0 | 0 | 0 | 0 | 296 | 296 |
+| 可移植 | 568 | 34 | 0 | 102 | 0 | 704 |
+| 需要转化 | 1151 | 114 | 0 | 133 | 0 | 1398 |
+| 不合适 | 0 | 0 | 0 | 0 | 302 | 302 |
 
 ## 缺的写法（按卡住的用例数）
 
@@ -21,7 +21,7 @@
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
 | 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 312 | 15 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
-| 分组与 having（`query.group`） | 83 | 74 | 7 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
+| 分组与 having（`query.group`） | 83 | 76 | 3 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 21 | 1 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
 | 显式 join（含 merge 写法）（`query.join`） | 104 | 98 | 3 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
 | union / union all（`query.union`） | 18 | 18 | 0 | 0 | union_all / union_distinct；exec_test |
@@ -29,29 +29,29 @@
 | 流式读取（`query.stream`） | 8 | 6 | 0 | 0 | stream()；exec_test 执行钩子 |
 | 无实体的 Map 查询、toMap（`query.map`） | 11 | 0 | 0 | 0 | to_map(.id)；没有实体的查用 db.sql_query(text, 参数, 行类型)：行是结构体，不是按名字取的 Map |
 | 复用查询（cloneQueryable）（`query.reuse`） | 2 | 1 | 0 | 0 | 查询是值，直接复用；schema_test 复用查询不串状态、存下来的会话查询接着写链 |
-| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 121 | 5 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
+| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 125 | 1 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
 | include 带出导航（`nav.include`） | 37 | 27 | 9 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
 | 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 50 | 2 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
-| 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 63 | 3 | 0 | u.posts.group_join().count()；schema_test groupJoin |
+| 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 64 | 2 | 0 | u.posts.group_join().count()；schema_test groupJoin |
 | 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 24 | 8 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
 | 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 114 | 4 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 24 | 1 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
 | 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
-| 字符串聚合（joining）（`func.joining`） | 29 | 23 | 3 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
-| 日期函数（`func.date`） | 101 | 79 | 12 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
-| 字符串函数（`func.string`） | 135 | 108 | 8 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
+| 字符串聚合（joining）（`func.joining`） | 29 | 26 | 0 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
+| 日期函数（`func.date`） | 101 | 81 | 9 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
+| 字符串函数（`func.string`） | 135 | 110 | 6 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
 | 数学函数（`func.math`） | 4 | 3 | 0 | 0 | #sqrt / #floor …；schema_test 数学函数 |
-| JSON 函数（`func.json`） | 18 | 0 | 18 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
-| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 45 | 5 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
-| 窗口函数与分区（`window`） | 45 | 35 | 10 | 0 | query.win；三个库的 窗口函数 |
+| JSON 函数（`func.json`） | 18 | 1 | 17 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
+| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 48 | 2 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
+| 窗口函数与分区（`window`） | 45 | 40 | 5 | 0 | query.win；三个库的 窗口函数 |
 | CASE WHEN（`expr.case`） | 27 | 26 | 1 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
 | 原生 SQL（`sql.native`） | 56 | 46 | 4 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
 | 行锁（`lock`） | 28 | 13 | 1 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
-| 插入（`write.insert`） | 51 | 35 | 13 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
-| 更新（`write.update`） | 59 | 38 | 7 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
+| 插入（`write.insert`） | 51 | 39 | 8 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
+| 更新（`write.update`） | 59 | 40 | 5 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
 | 删除（`write.delete`） | 25 | 15 | 0 | 0 | delete(E).entity、from(…).delete()、hard；exec_test 写入、schema_test 护栏 |
 | 更新 / 删除里用导航（`write.join`） | 10 | 10 | 0 | 0 | 条件里的导航放进主键 IN 的子查询；schema_test 按条件改、删的条件经过导航 |
-| 写哪些列、批量执行（`write.strategy`） | 26 | 17 | 2 | 0 | only(…) / update_only / changes 写明改哪些列；null 的列插入时让库里的默认值生效 |
+| 写哪些列、批量执行（`write.strategy`） | 26 | 18 | 0 | 0 | only(…) / update_only / changes 写明改哪些列；null 的列插入时让库里的默认值生效 |
 | upsert（`write.upsert`） | 13 | 10 | 1 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
 | 聚合根保存（savable）（`save.aggregate`） | 40 | 32 | 2 | 0 | db.save(E, parent, .rel, children, .{}) / db.remove；三个库的 save。没有追踪上下文：按库里的现状比 |
 | 追踪与差异更新（`tracking`） | 62 | 58 | 4 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
@@ -62,7 +62,7 @@
 | 值转换、枚举（`column.converter`） | 4 | 0 | 4 | 0 | 类型里写 DbType / to_db / from_db，枚举列存成员名；exec_test 类型钩子、枚举列 |
 | 建表与迁移（code-first）（`codeFirst`） | 17 | 6 | 11 | 0 | create_tables / plan_sync / sync_tables / drop_tables；schema_test 建表、外键、code-first 同步 |
 | 取 SQL 和参数、内部对象（`sql.context`） | 83 | 0 | 0 | 0 | 测的是 Java 版的内部对象（表达式上下文、服务容器、反射、代理类），不是 ORM 的行为 |
-| 换表名（asTable）（`table.rename`） | 27 | 11 | 8 | 0 | db.with_table(E, .{ .name = … })（会话上全换：查询、导航、写入、建表）、from(E).as_table(…)（一处引用）；tables_test 换表名、换 schema。o -> o + 后缀 自己拼好传进来 |
+| 换表名（asTable）（`table.rename`） | 27 | 17 | 1 | 0 | db.with_table(E, .{ .name = … })（会话上全换：查询、导航、写入、建表）、from(E).as_table(…)（一处引用）；tables_test 换表名、换 schema。o -> o + 后缀 自己拼好传进来 |
 | 换 schema（asSchema）（`table.schema`） | 25 | 23 | 0 | 0 | db.in_schema(…)（全部）、db.with_table(E, .{ .schema = … })、from(E).in_schema(…)；tables_test 换表名、换 schema |
 | 跨库链接（asTableLink）（`table.link`） | 13 | 11 | 0 | 0 | db.table_link(…)、from(E).table_link(…)；tables_test 换表名的 SQL |
 | search 扩展（`search`） | 45 | 43 | 0 | 0 | parse_search_request；schema_test search 的参数约定 |
@@ -793,10 +793,10 @@
 | mysql8/M8BankTest.java#testUserAutoSubQueryToGroupJoin3_1 | 可移植 | 已核对 | tests/java_bank_test.bsl grouped | `` SELECT t.`name` AS `value1`,COUNT((CASE WHEN t2.`__any2__` = ? THEN ? ELSE NULL … `` |
 | mysql8/M8BankTest.java#testUserAutoSubQueryToGroupJoin3 | 可移植 | 已核对 | tests/java_bank_test.bsl grouped | `` SELECT t.`name` AS `value1`,COUNT((CASE WHEN IFNULL(t2.`__any2__`,?) = ? THEN ? … `` |
 | mysql8/M8Test1.java#test23 | 不合适 | 不移植 | 原件给投影出来的类配了关系；我们的结果行是当场写的结构体，接着连一次用户表就行（java_bank_test counts） | `` SELECT t1.`uid` AS `uid`,t1.`count` AS `count` FROM (SELECT t.`uid` AS `uid`,COU… `` |
-| fork/functions/GroupingSqlTest.java#postgresRollupAndCube | 需要转化 | 待核对 |  | `` SELECT t.\ `` |
-| fork/functions/GroupingSqlTest.java#mysqlWithRollupAndNoCube | 可移植 | 待核对 |  |  |
-| fork/functions/GroupingSqlTest.java#plainGroupByIsUnchanged | 可移植 | 待核对 |  |  |
-| fork/functions/GroupingSqlTest.java#rollupNeedsGroupBy | 可移植 | 待核对 |  |  |
+| fork/functions/GroupingSqlTest.java#postgresRollupAndCube | 需要转化 | 已核对 | tests/exec_test.bsl cubes；grouping.rollup / cube；MySQL 上 cube 报不支持 | `` SELECT t.\ `` |
+| fork/functions/GroupingSqlTest.java#mysqlWithRollupAndNoCube | 可移植 | 已核对 | tests/exec_test.bsl cubes；grouping.rollup / cube；MySQL 上 cube 报不支持 |  |
+| fork/functions/GroupingSqlTest.java#plainGroupByIsUnchanged | 不合适 | 不移植 | rollup 就写在 group_by 里，没有单独的一步 |  |
+| fork/functions/GroupingSqlTest.java#rollupNeedsGroupBy | 不合适 | 不移植 | rollup 就写在 group_by 里，没有单独的一步 |  |
 | fork/live/GroupingLiveTest.java#rollupAddsGrandTotal | 需要转化 | 待核对 |  | `` CREATE COLUMN TABLE  `` |
 
 ### 分页结果（`query.page`）
@@ -1024,13 +1024,13 @@
 | GeneralFunctionsTest.java#maxMinORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT MAX(t.\ `` |
 | GeneralFunctionsTest.java#countFilterMySQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest；g.count(\|b\| => 条件) | `` SELECT COUNT(t.`id`) AS `value1`,COUNT(DISTINCT t.`title`) AS `value2`,COUNT((CA… `` |
 | GeneralFunctionsTest.java#minMaxFilterMySQL | 可移植 | 已核对 | tests/java_query_test.bsl GeneralFunctionsTest；if (…) x else null | `` SELECT MAX(t.`score`) AS `value1`,MAX((CASE WHEN t.`title` <> ? THEN t.`score` E… `` |
-| NumberFunctionsTest.java#avgMySQL | 可移植 | 待核对 |  | `` SELECT AVG(t.`score`) AS `value1`,AVG(DISTINCT t.`score`) AS `value2`,AVG(DISTIN… `` |
+| NumberFunctionsTest.java#avgMySQL | 可移植 | 已核对 | tests/java_bank_test.bsl；sum_distinct / avg_distinct，带条件的写 where | `` SELECT AVG(t.`score`) AS `value1`,AVG(DISTINCT t.`score`) AS `value2`,AVG(DISTIN… `` |
 | NumberFunctionsTest.java#avgMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT AVG(t.[score]) AS [value1],AVG(DISTINCT t.[score]) AS [value2],AVG(DISTIN… `` |
-| NumberFunctionsTest.java#avgPGSQL | 可移植 | 待核对 |  | `` SELECT AVG(t.\ `` |
+| NumberFunctionsTest.java#avgPGSQL | 可移植 | 已核对 | tests/java_bank_test.bsl；sum_distinct / avg_distinct，带条件的写 where | `` SELECT AVG(t.\ `` |
 | NumberFunctionsTest.java#avgORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT AVG(t.\ `` |
-| NumberFunctionsTest.java#sumMySQL | 需要转化 | 待核对 |  | `` SELECT SUM(t.`score`) AS `value1`,SUM(DISTINCT t.`score`) AS `value2`,SUM(DISTIN… `` |
+| NumberFunctionsTest.java#sumMySQL | 需要转化 | 已核对 | tests/java_bank_test.bsl；sum_distinct / avg_distinct，带条件的写 where | `` SELECT SUM(t.`score`) AS `value1`,SUM(DISTINCT t.`score`) AS `value2`,SUM(DISTIN… `` |
 | NumberFunctionsTest.java#sumMSSQL | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT SUM(t.[score]) AS [value1],SUM(DISTINCT t.[score]) AS [value2],SUM(DISTIN… `` |
-| NumberFunctionsTest.java#sumPGSQL | 需要转化 | 待核对 |  | `` SELECT SUM(t.\ `` |
+| NumberFunctionsTest.java#sumPGSQL | 需要转化 | 已核对 | tests/java_bank_test.bsl；sum_distinct / avg_distinct，带条件的写 where | `` SELECT SUM(t.\ `` |
 | NumberFunctionsTest.java#sumORACLE | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT SUM(t.\ `` |
 | QueryTest.java#query61 | 需要转化 | 已核对 | tests/java_query_test.bsl 子查询 |  |
 | QueryTest.java#query63 | 需要转化 | 已核对 | tests/java_query_test.bsl 子查询；相关子查询当一列：db.from(E).count(\|b\| => …) | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time`,(SELECT COUNT(t1.`id`) FROM `t… `` |
@@ -1258,7 +1258,7 @@
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
 | NumberFunctionsTest.java#subQueryORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT NVL(t2.\ `` |
-| NumberFunctionsTest.java#subQueryMySQL | 可移植 | 待核对 |  | `` SELECT IFNULL(t2.`__any7__`,?) AS `value1` FROM `t_sys_user` t LEFT JOIN (SELECT… `` |
+| NumberFunctionsTest.java#subQueryMySQL | 可移植 | 已核对 | tests/java_bank_test.bsl having；关系上的 count / any / 没有，group_join | `` SELECT IFNULL(t2.`__any7__`,?) AS `value1` FROM `t_sys_user` t LEFT JOIN (SELECT… `` |
 | QueryTest19.java#test1_3 | 可移植 | 已核对 | tests/java_relation_test.bsl school；多对多的 any、没有 | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t LE… `` |
 | QueryTest22.java#testManyGroup | 需要转化 | 已核对 | tests/java_bank_test.bsl many_groups；要不要合成分组的 LEFT JOIN 写在那一处（group_join()），不是整条查询的开关 | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t LEFT JOIN (SELECT t1.… `` |
 | QueryTest22.java#testManyGroupx | 需要转化 | 已核对 | tests/java_bank_test.bsl many_groups；要不要合成分组的 LEFT JOIN 写在那一处（group_join()），不是整条查询的开关 | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t LEFT JOIN (SELECT t1.… `` |
@@ -1543,10 +1543,10 @@
 | QueryTest19.java#testaaa | 需要转化 | 已核对 | tests/java_query_test.bsl writes_elsewhere |  |
 | QueryTest22.java#testSelectAnyElement2 | 可移植 | 已核对 | tests/java_bank_test.bsl few | `` SELECT (SELECT GROUP_CONCAT(t1.`code` SEPARATOR ?) FROM `doc_bank_card` t1 WHERE… `` |
 | QueryTest26.java#joiningTest | 需要转化 | 已核对 | tests/java_query_test.bsl query_test11 |  |
-| StringFunctionsTest.java#joining2MySQL | 可移植 | 待核对 |  | `` SELECT t.`code` AS `value1`,GROUP_CONCAT(DISTINCT (CASE WHEN t.`type` = ? THEN t… `` |
-| StringFunctionsTest.java#joiningMySQL | 可移植 | 待核对 |  | `` SELECT t.`code` AS `value1`,GROUP_CONCAT(DISTINCT (CASE WHEN t.`type` = ? THEN t… `` |
+| StringFunctionsTest.java#joining2MySQL | 可移植 | 已核对 | tests/java_bank_test.bsl；join_text / join_text_distinct，组里、关系上，带条件 | `` SELECT t.`code` AS `value1`,GROUP_CONCAT(DISTINCT (CASE WHEN t.`type` = ? THEN t… `` |
+| StringFunctionsTest.java#joiningMySQL | 可移植 | 已核对 | tests/java_bank_test.bsl；join_text / join_text_distinct，组里、关系上，带条件 | `` SELECT t.`code` AS `value1`,GROUP_CONCAT(DISTINCT (CASE WHEN t.`type` = ? THEN t… `` |
 | StringFunctionsTest.java#joiningMSSQL | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT t.[code] AS [value1],STRING_AGG(DISTINCT (CASE WHEN t.[type] = ? THEN t1.… `` |
-| StringFunctionsTest.java#joiningPGSQL | 可移植 | 待核对 |  | `` SELECT t.\ `` |
+| StringFunctionsTest.java#joiningPGSQL | 可移植 | 已核对 | tests/java_bank_test.bsl；join_text / join_text_distinct，组里、关系上，带条件 | `` SELECT t.\ `` |
 | StringFunctionsTest.java#joiningORACLE | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT t.\ `` |
 | mysql8/MySQL8Test2.java#testGroupConcat1 | 可移植 | 已核对 | tests/java_bank_test.bsl wide；join_text_distinct；SQLite 只能用逗号分 | `` SELECT t.`id` AS `value1`,GROUP_CONCAT(DISTINCT t.`title` SEPARATOR ?) AS `value… `` |
 | mysql8/MySQL8Test5.java#testManyLimit1_1 | 可移植 | 已核对 | tests/java_bank_test.bsl joined_text、few；多对多 tests/java_role_test.bsl picks；先排再取一段再拼：.order_by(…).take(n).join_text(…) | `` SELECT t.`id` AS `value1`,t4.`__joining2__` AS `value2` FROM `m8_user` t LEFT JO… `` |
@@ -1663,9 +1663,9 @@
 | pgsql/QueryTest.java#test123 | 可移植 | 已核对 | tests/java_query_test.bsl date_parts | `` SELECT \ `` |
 | pgsql/QueryTest.java#testDuration | 需要转化 | 已核对 | tests/java_query_test.bsl date_parts |  |
 | pgsql/QueryTest19.java#datetimeformat | 可移植 | 已核对 | tests/java_query_test.bsl date_parts | `` SELECT t.\ `` |
-| fork/functions/DateTruncSqlTest.java#postgresUsesDateTrunc | 可移植 | 待核对 |  | `` SELECT DATE_TRUNC('quarter', t.\ `` |
-| fork/functions/DateTruncSqlTest.java#mysqlRepeatsTheColumnForWeeks | 可移植 | 待核对 |  | `` SELECT DATE_SUB(CAST(DATE_FORMAT(t.`created_at`,'%Y-%m-%d 00:00:00') AS DATETIME… `` |
-| fork/functions/DateTruncSqlTest.java#unsupportedDialectSaysSo | 可移植 | 待核对 |  |  |
+| fork/functions/DateTruncSqlTest.java#postgresUsesDateTrunc | 可移植 | 已核对 | tests/exec_test.bsl；dates.trunc / trunc_date | `` SELECT DATE_TRUNC('quarter', t.\ `` |
+| fork/functions/DateTruncSqlTest.java#mysqlRepeatsTheColumnForWeeks | 可移植 | 已核对 | tests/exec_test.bsl；dates.trunc / trunc_date | `` SELECT DATE_SUB(CAST(DATE_FORMAT(t.`created_at`,'%Y-%m-%d 00:00:00') AS DATETIME… `` |
+| fork/functions/DateTruncSqlTest.java#unsupportedDialectSaysSo | 不合适 | 不移植 | 三个库都有 |  |
 | fork/live/DateTruncLiveTest.java#truncatesToEachUnit | 需要转化 | 待核对 |  | `` CREATE COLUMN TABLE  `` |
 
 ### 字符串函数（`func.string`）
@@ -1679,8 +1679,8 @@
 | GenericTest2.java#StringCharSegmentTest3 | 可移植 | 已核对 | tests/crypt_test.bsl round_trips；我们用 AES-256-GCM，随机的字、中文、表情来回一样，取一段搜得到 |  |
 | GenericTest2.java#easySm4EncryptionIdCardTest | 不合适 | 不移植 | SM4：我们只有 AES-256-GCM 一种 |  |
 | InsertTest.java#insertTest | 可移植 | 已核对 | tests/java_query_test.bsl inserts |  |
-| MathQueryTest.java#testPropertyMath | 需要转化 | 待核对 |  | `` SELECT t.`test_value` AS `test_value`,ABS(t.`test_value`) AS `test_abs`,SIGN(t.`… `` |
-| MathQueryTest.java#testPropertyMath2 | 需要转化 | 待核对 |  | `` SELECT t.`test_value` AS `test_value`,ABS(t.`test_value`) AS `test_abs`,SIGN(t.`… `` |
+| MathQueryTest.java#testPropertyMath | 需要转化 | 已核对 | tests/exec_test.bsl；查询里直接写 #sqrt / #floor / #round … | `` SELECT t.`test_value` AS `test_value`,ABS(t.`test_value`) AS `test_abs`,SIGN(t.`… `` |
+| MathQueryTest.java#testPropertyMath2 | 需要转化 | 已核对 | tests/exec_test.bsl；查询里直接写 #sqrt / #floor / #round … | `` SELECT t.`test_value` AS `test_value`,ABS(t.`test_value`) AS `test_abs`,SIGN(t.`… `` |
 | MyTest1.java#testDraft1 | 可移植 | 已核对 | tests/java_query_test.bsl my_test1；分组的键和别的列的最长长度一起选 | `` SELECT t.`content` AS `value1`,CHAR_LENGTH(t.`content`) AS `value2` FROM `t_blog… `` |
 | MyTest1.java#testDraft1_1 | 可移植 | 已核对 | tests/java_query_test.bsl my_test1；分组的键和别的列的最长长度一起选 | `` SELECT t.`content` AS `value1`,CHAR_LENGTH(t.`content`) AS `value2` FROM `t_blog… `` |
 | MyTest1.java#testDraft2 | 需要转化 | 已核对 | tests/java_query_test.bsl my_test1；分组的键和别的列的最长长度一起选 | `` SELECT t.`content` AS `value1`,CHAR_LENGTH(t.`content`) AS `value2` FROM `t_blog… `` |
@@ -1833,7 +1833,7 @@
 | pgsql/JsonTest.java#testJsonField4 | 需要转化 | 待核对 |  |  |
 | pgsql/JsonTest.java#testJsonField5 | 需要转化 | 待核对 |  |  |
 | pgsql/JsonTest.java#testJsonField6 | 需要转化 | 待核对 |  |  |
-| fork/functions/SmallFixesSqlTest.java#jsonArraySize | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`age`,`company_id`,`attrs`,`created_at` FROM `t_fork_user` WH… `` |
+| fork/functions/SmallFixesSqlTest.java#jsonArraySize | 需要转化 | 已核对 | tests/exec_test.bsl case_22；o.body.items.count() | `` SELECT `id`,`name`,`age`,`company_id`,`attrs`,`created_at` FROM `t_fork_user` WH… `` |
 | fork/json/JsonValueConverterTest.java#decodesWithTheDeclaredGenericType | 需要转化 | 待核对 |  |  |
 | fork/json/JsonValueConverterTest.java#nullAndBlankStayNull | 需要转化 | 待核对 |  |  |
 | fork/json/JsonValueConverterTest.java#columnIsBoundToTheConverter | 需要转化 | 待核对 |  |  |
@@ -1896,9 +1896,9 @@
 | mysql8/ManyJoinTest.java#testElement7 | 需要转化 | 已核对 | tests/java_bank_test.bsl combined；element(i) 写 select(…).at(i)，没有给 null | `` SELECT t3.`type` AS `value1`,t3.`code` AS `value2` FROM `doc_user` t LEFT JOIN (… `` |
 | pgsql/QueryTest.java#query10 | 需要转化 | 已核对 | tests/java_query_test.bsl basic、functions；同一份用例在三个库上各跑一遍 | `` SELECT COALESCE(t.\ `` |
 | pgsql/QueryTest.java#testNullDefault | 可移植 | 已核对 | tests/java_query_test.bsl query_test18 | `` SELECT \ `` |
-| fork/functions/NullSafeSqlTest.java#nullSafeEqualsPerDialect | 可移植 | 待核对 |  | `` SELECT t.`id` FROM `t_fork_user` t WHERE (t.`name` <=> ?) `` |
-| fork/functions/NullSafeSqlTest.java#nullSafeEqualsBetweenColumns | 可移植 | 待核对 |  | `` SELECT t.`id` FROM `t_fork_post` t INNER JOIN `t_fork_user` t1 ON (t1.`id` <=> t… `` |
-| fork/functions/NullSafeSqlTest.java#nullIf | 可移植 | 待核对 |  | `` SELECT NULLIF(t.`name`, ?) AS `value1` FROM `t_fork_user` t `` |
+| fork/functions/NullSafeSqlTest.java#nullSafeEqualsPerDialect | 可移植 | 已核对 | tests/exec_test.bsl；nulls.same | `` SELECT t.`id` FROM `t_fork_user` t WHERE (t.`name` <=> ?) `` |
+| fork/functions/NullSafeSqlTest.java#nullSafeEqualsBetweenColumns | 可移植 | 已核对 | tests/exec_test.bsl；nulls.same | `` SELECT t.`id` FROM `t_fork_post` t INNER JOIN `t_fork_user` t1 ON (t1.`id` <=> t… `` |
+| fork/functions/NullSafeSqlTest.java#nullIf | 可移植 | 已核对 | tests/exec_test.bsl；写 if (x == v) null else x | `` SELECT NULLIF(t.`name`, ?) AS `value1` FROM `t_fork_user` t `` |
 | fork/live/NullSafeLiveTest.java#nullMatchesNullAndEmptyBecomesNull | 需要转化 | 待核对 |  | `` CREATE COLUMN TABLE  `` |
 
 ### 窗口函数与分区（`window`）
@@ -1943,11 +1943,11 @@
 | pgsql/QueryTest.java#testPartitionBy15 | 需要转化 | 已核对 | tests/java_query_test.bsl windows；整行和窗口函数的值一起选出来，再按两边一起筛 | `` SELECT t1.\ `` |
 | pgsql/QueryTest.java#testPartitionBy16 | 需要转化 | 已核对 | tests/java_query_test.bsl windows；整行和窗口函数的值一起选出来，再按两边一起筛 | `` SELECT t1.\ `` |
 | pgsql/QueryTest.java#testPartitionBy16_1 | 需要转化 | 已核对 | tests/java_query_test.bsl windows；整行和窗口函数的值一起选出来，再按两边一起筛 | `` SELECT t1.\ `` |
-| fork/functions/SmallFixesSqlTest.java#offsetWindowHasSpaceBeforeOrderBy | 可移植 | 待核对 |  |  |
-| fork/functions/WindowSqlTest.java#partitionedWindowIsUnchanged | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`, `` |
-| fork/functions/WindowSqlTest.java#globalWindowWithoutPartition | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`, `` |
-| fork/functions/WindowSqlTest.java#framesFollowOrderBy | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`, `` |
-| fork/functions/WindowSqlTest.java#distributionFunctions | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`, `` |
+| fork/functions/SmallFixesSqlTest.java#offsetWindowHasSpaceBeforeOrderBy | 可移植 | 已核对 | tests/exec_test.bsl；lag / lead |  |
+| fork/functions/WindowSqlTest.java#partitionedWindowIsUnchanged | 需要转化 | 已核对 | tests/exec_test.bsl；query.win：分区、排序、rows / range、ntile / percent_rank / cume_dist | `` SELECT t.`id` AS `value1`, `` |
+| fork/functions/WindowSqlTest.java#globalWindowWithoutPartition | 需要转化 | 已核对 | tests/exec_test.bsl；query.win：分区、排序、rows / range、ntile / percent_rank / cume_dist | `` SELECT t.`id` AS `value1`, `` |
+| fork/functions/WindowSqlTest.java#framesFollowOrderBy | 需要转化 | 已核对 | tests/exec_test.bsl；query.win：分区、排序、rows / range、ntile / percent_rank / cume_dist | `` SELECT t.`id` AS `value1`, `` |
+| fork/functions/WindowSqlTest.java#distributionFunctions | 需要转化 | 已核对 | tests/exec_test.bsl；query.win：分区、排序、rows / range、ntile / percent_rank / cume_dist | `` SELECT t.`id` AS `value1`, `` |
 | fork/functions/WindowSqlTest.java#invalidArgumentsAreRejected | 需要转化 | 待核对 |  | `` SELECT t.`id` AS `value1`, `` |
 | fork/live/WindowLiveTest.java#runningTotalRowNumberAndNtile | 需要转化 | 待核对 |  | `` CREATE COLUMN TABLE  `` |
 
@@ -2125,11 +2125,11 @@
 | pgsql/QueryTest.java#testDraft9 | 需要转化 | 已核对 | tests/java_query_test.bsl date_parts |  |
 | pgsql/QueryTest.java#testDraft9_1 | 需要转化 | 已核对 | tests/java_query_test.bsl date_parts |  |
 | pgsql/QueryTest19.java#testUUId | 需要转化 | 已核对 | tests/columns_test.bsl uuid |  |
-| fork/dialect/ReturningSqlTest.java#deleteAndUpdateReturning | 需要转化 | 待核对 |  | `` DELETE FROM \ `` |
-| fork/dialect/ReturningSqlTest.java#otherDialectsAreRejected | 需要转化 | 待核对 |  |  |
-| fork/insert/InsertSelectSqlTest.java#mysqlCopiesEntityColumnsPlusExtraColumn | 可移植 | 待核对 |  | `` INSERT INTO `t_fork_post_archive` (`id`,`user_id`,`title`,`amount`,`archived_at`… `` |
-| fork/insert/InsertSelectSqlTest.java#defaultTargetIsTheEntityTable | 可移植 | 待核对 |  | `` INSERT INTO \ `` |
-| fork/insert/InsertSelectSqlTest.java#hanaUsesQuotedNames | 可移植 | 待核对 |  | `` INSERT INTO \ `` |
+| fork/dialect/ReturningSqlTest.java#deleteAndUpdateReturning | 需要转化 | 已核对 | tests/columns_test.bsl returning_case；set_returning / update_returning / delete_returning；MySQL 上是编译错误 | `` DELETE FROM \ `` |
+| fork/dialect/ReturningSqlTest.java#otherDialectsAreRejected | 需要转化 | 已核对 | tests/columns_test.bsl returning_case；set_returning / update_returning / delete_returning；MySQL 上是编译错误 |  |
+| fork/insert/InsertSelectSqlTest.java#mysqlCopiesEntityColumnsPlusExtraColumn | 可移植 | 已核对 | tests/tables_test.bsl insert_select_case；select 出目标的字段再 insert_into | `` INSERT INTO `t_fork_post_archive` (`id`,`user_id`,`title`,`amount`,`archived_at`… `` |
+| fork/insert/InsertSelectSqlTest.java#defaultTargetIsTheEntityTable | 可移植 | 已核对 | tests/tables_test.bsl insert_select_case；select 出目标的字段再 insert_into | `` INSERT INTO \ `` |
+| fork/insert/InsertSelectSqlTest.java#hanaUsesQuotedNames | 不合适 | 不移植 | 没有 HANA 方言 | `` INSERT INTO \ `` |
 | fork/live/InsertSelectLiveTest.java#copyMatchingRowsWithArchiveTime | 需要转化 | 待核对 |  | `` CREATE COLUMN TABLE  `` |
 | fork/live/ReturningLiveTest.java#deleteAndUpdateReturnRows | 需要转化 | 待核对 |  | `` CREATE TABLE \ `` |
 
@@ -2166,8 +2166,8 @@
 | UpdateTest.java#updateTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest |  |
 | UpdateTest.java#updateTest4 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest |  |
 | UpdateTest.java#updateTest10 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；expect_rows，报 unexpected_rows |  |
-| UpdateTest.java#updateTest11 | 需要转化 | 待核对 |  | `` UPDATE `t_topic_type` SET `stars` = ? WHERE `topic_type` = ? `` |
-| UpdateTest.java#updateTest11_1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic_type` SET `stars` = ? WHERE `topic_type` = ? `` |
+| UpdateTest.java#updateTest11 | 需要转化 | 已核对 | tests/exec_test.bsl；枚举列当条件 | `` UPDATE `t_topic_type` SET `stars` = ? WHERE `topic_type` = ? `` |
+| UpdateTest.java#updateTest11_1 | 需要转化 | 已核对 | tests/exec_test.bsl；枚举列当条件 | `` UPDATE `t_topic_type` SET `stars` = ? WHERE `topic_type` = ? `` |
 | UpdateTest.java#updateTest12 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；whereColumns 写成条件 |  |
 | UpdateTest.java#updateTest12_1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；whereColumns：matching(&.{ .列 }, 旧值) | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? AND `stars` = … `` |
 | UpdateTest.java#updateTest12_2 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；whereColumns：matching(&.{ .列 }, 旧值) | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? AND `stars` = … `` |
@@ -2259,7 +2259,7 @@
 | InsertTest.java#mapInsertTest2 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的 | `` INSERT INTO `aaaaa` (`id`,`name`,`name1`) VALUES (?,?,?) `` |
 | InsertTest.java#mapInsertTest3 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的 | `` INSERT INTO `aaaaa` (`id`,`name`,`name1`,`name2`) VALUES (?,?,?,?) `` |
 | InsertTest.java#testIncrement | 需要转化 | 已核对 | tests/java_query_test.bsl inserts；return_ids()：一批的主键照次序给 |  |
-| InsertTest1.java#tesInsertMapKey2 | 需要转化 | 待核对 |  | `` INSERT INTO \ `` |
+| InsertTest1.java#tesInsertMapKey2 | 不合适 | 不移植 | 没有按 Map 写入、没有 Oracle 方言 | `` INSERT INTO \ `` |
 | UpdateTest.java#updateTest8 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；set / only_null | `` UPDATE `t_topic` SET `title` = ? WHERE `id` = ? `` |
 | UpdateTest.java#updateTest9 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest；not_null | `` UPDATE `t_topic` SET `stars` = ?,`create_time` = ? WHERE `id` = ? `` |
 | UpdateTest.java#mapUpdateTest2 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的，写错列名是编译错误；真要动态的写原生 SQL | `` UPDATE `aaa` SET `name` = ? WHERE `id` = ? `` |
@@ -2269,7 +2269,7 @@
 | UpdateTest.java#updateTestBatch | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest |  |
 | UpdateTest.java#updateTestBatch1 | 需要转化 | 已核对 | tests/java_query_test.bsl UpdateTest |  |
 | UpdateTest.java#updateTestBatch2 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching |  |
-| UpdateTest.java#testColumnConfigure1 | 需要转化 | 待核对 |  | `` INSERT INTO `xxxxx` (`id`,`stars`,`title`,`create_time`) VALUES (?,ifnull(`stars… `` |
+| UpdateTest.java#testColumnConfigure1 | 需要转化 | 已核对 | tests/columns_test.bsl；写入时套表达式：sql_convert | `` INSERT INTO `xxxxx` (`id`,`stars`,`title`,`create_time`) VALUES (?,ifnull(`stars… `` |
 | UpdateTest.java#mapUpdateTest511 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的，写错列名是编译错误；真要动态的写原生 SQL |  |
 | mysql8/MySQL8Test3.java#batchTest | 需要转化 | 已核对 | tests/java_query_test.bsl inserts；return_ids 照写的次序给 |  |
 
@@ -2580,7 +2580,7 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| InsertTest1.java#testColumnConfigure2 | 需要转化 | 待核对 |  | `` INSERT INTO `xxx` (`id`,`stars`) VALUES (?,ifnull(`stars`,0)+?) `` |
+| InsertTest1.java#testColumnConfigure2 | 需要转化 | 已核对 | tests/columns_test.bsl；写入时套表达式：sql_convert | `` INSERT INTO `xxx` (`id`,`stars`) VALUES (?,ifnull(`stars`,0)+?) `` |
 | QueryTest.java#query24 | 可移植 | 已核对 | tests/java_query_test.bsl 按主键和范围；from(E).as_table | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest.java#query25 | 可移植 | 已核对 | tests/java_query_test.bsl 按主键和范围；from(E).as_table | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest.java#query81 | 可移植 | 已核对 | tests/java_query_test.bsl query_test_rest | `` SELECT COUNT(*) FROM (SELECT DISTINCT t.`id`,t.`create_time`,t.`update_time`,t.`… `` |
@@ -2601,12 +2601,12 @@
 | UpdateTest.java#testColumnConfigure2 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的，写错列名是编译错误；真要动态的写原生 SQL | `` UPDATE `xxxxx` SET `stars` = ifnull(`stars`,0)+? WHERE `id` = ? `` |
 | UpdateTest.java#testColumnConfigure3 | 不合适 | 不移植 | 列名和类型都不知道的 Map：实体是编译期定的，写错列名是编译错误；真要动态的写原生 SQL | `` UPDATE `xxxxx` SET `id` = ?,`stars` = ? WHERE `id` = ? `` |
 | fork/live/TableNameMappingLiveTest.java#includeAndImplicitSubqueryReadArchiveTables | 可移植 | 待核对 |  |  |
-| fork/mapping/TableNameMappingSqlTest.java#mainTableJoinAndSubqueriesFollowTheMapping | 可移植 | 待核对 |  | `` SELECT t.`id` AS `value1`,(SELECT COUNT(*) FROM `t_fork_post_archive` t3 WHERE t… `` |
-| fork/mapping/TableNameMappingSqlTest.java#onlyMappedEntitiesChange | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`age`,t.`company_id`,t.`attrs`,t.`created_at` FROM `t_f… `` |
-| fork/mapping/TableNameMappingSqlTest.java#explicitAsTableWins | 可移植 | 待核对 |  | `` SELECT `id`,`name`,`age`,`company_id`,`attrs`,`created_at` FROM `t_fork_user_202… `` |
-| fork/mapping/TableNameMappingSqlTest.java#scopesNestAndRestore | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`age`,t.`company_id`,t.`attrs`,t.`created_at` FROM `t_f… `` |
-| fork/mapping/TableNameMappingSqlTest.java#mappedTableNameIsReadable | 可移植 | 待核对 |  |  |
-| fork/mapping/TableNameMappingSqlTest.java#emptyMappingChangesNothing | 可移植 | 待核对 |  | `` SELECT `id`,`name`,`age`,`company_id`,`attrs`,`created_at` FROM `t_fork_user` `` |
+| fork/mapping/TableNameMappingSqlTest.java#mainTableJoinAndSubqueriesFollowTheMapping | 可移植 | 已核对 | tests/tables_test.bsl tables_case；换表名挂在会话上（with_table 给新会话），不是线程上的作用域 | `` SELECT t.`id` AS `value1`,(SELECT COUNT(*) FROM `t_fork_post_archive` t3 WHERE t… `` |
+| fork/mapping/TableNameMappingSqlTest.java#onlyMappedEntitiesChange | 可移植 | 已核对 | tests/tables_test.bsl tables_case；换表名挂在会话上（with_table 给新会话），不是线程上的作用域 | `` SELECT t.`id`,t.`name`,t.`age`,t.`company_id`,t.`attrs`,t.`created_at` FROM `t_f… `` |
+| fork/mapping/TableNameMappingSqlTest.java#explicitAsTableWins | 可移植 | 已核对 | tests/tables_test.bsl tables_case；换表名挂在会话上（with_table 给新会话），不是线程上的作用域 | `` SELECT `id`,`name`,`age`,`company_id`,`attrs`,`created_at` FROM `t_fork_user_202… `` |
+| fork/mapping/TableNameMappingSqlTest.java#scopesNestAndRestore | 可移植 | 已核对 | tests/tables_test.bsl tables_case；换表名挂在会话上（with_table 给新会话），不是线程上的作用域 | `` SELECT t.`id`,t.`name`,t.`age`,t.`company_id`,t.`attrs`,t.`created_at` FROM `t_f… `` |
+| fork/mapping/TableNameMappingSqlTest.java#mappedTableNameIsReadable | 不合适 | 不移植 | 换成什么是调用方自己给的，不用再读回来 |  |
+| fork/mapping/TableNameMappingSqlTest.java#emptyMappingChangesNothing | 可移植 | 已核对 | tests/tables_test.bsl tables_case；换表名挂在会话上（with_table 给新会话），不是线程上的作用域 | `` SELECT `id`,`name`,`age`,`company_id`,`attrs`,`created_at` FROM `t_fork_user` `` |
 
 ### 换 schema（asSchema）（`table.schema`）
 

@@ -15,7 +15,7 @@ import std.core.fmt;
 import std.core.collections.{List, HashMap};
 import sql;
 import ..sql.dialect.{Dialect};
-import ..sql.render.{Rendered, select, quote_ident};
+import ..sql.render.{Rendered, select, returning};
 import ..sql.tables.{TableAt, TableMap};
 import ..sql.render;
 import ..model.meta.{
@@ -480,13 +480,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const stmts = try insert_stmts(E, a, d, rows, w);
                     if (C.returning) {
                         if (meta.pk.len != 1) return error.no_single_primary_key;
-                        const col = quote_ident(
-                            a, d, (meta.field(meta.pk[0]) ?? return error.no_single_primary_key).column
-                        );
-                        for st in stmts {
-                            const text = fmt.alloc_print(a, $"{st.sql} RETURNING {col}");
-                            out.append_slice(try self.returned(w, .{ .sql = text, .params = st.params }, PkType(E)));
-                        }
+                        const f = meta.field(meta.pk[0]) ?? return error.no_single_primary_key;
+                        const items = [_]SelectItem{.{ .expr = col_ref(f.column) }};
+                        for st in stmts { out.append_slice(try self.returned(w, st, PkType(E), &items)); }
                         return out.to_owned_slice();
                     }
                     const pkf = comptime pk_field(E);
@@ -511,12 +507,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return out.to_owned_slice();
                 }
 
-                // 写并读回来（RETURNING）：和 exec 一样看只读、限时，报给拦截器的 on_execute
-                fn returned(self: *const Session, w: WriteCtx, r: Rendered, Row: type) ![]Row {
+                // 写并把动到的行读回来（RETURNING items）：和 exec 一样看只读、限时，报给拦截器的 on_execute
+                fn returned(
+                    self: *const Session, w: WriteCtx, r0: Rendered, Row: type, items: []const SelectItem
+                ) ![]Row {
                     if (self.writes_off) return error.read_only_session;
+                    const r = try returning(self.a, d, r0, items);
                     if (self.kept(r)) return error.dry_run_returns_nothing;
                     const t0 = time.Instant.now();
-                    const rows = sql.all(self.a, self.armed(), r.sql, r.params, Row) catch |e| {
+                    const rows = all_decrypted(self.a, self.armed(), r, Row, items, self.keys) catch |e| {
                         if (w.ic) |ic|
                             ic.on_execute(&.{
                                 .sql = r.sql,
@@ -1507,23 +1506,32 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         pub fn delete(self: Bound(Q)) !u64 {
                             if (self.s.hard_delete == .forbid and !has_soft_delete(Q.Target))
                                 return error.hard_delete_forbidden; // 要真删写 .hard_delete()
-                            return self.delete_rows();
+                            return self.delete_as(u64);
                         }
 
-                        fn delete_rows(self: Bound(Q)) !u64 {
+                        /// 同 delete，把删掉的那些行读回来（一条语句：RETURNING）。@SoftDelete 的实体给标记以后的样子；没有 RETURNING 的库（MySQL）是编译错误
+                        pub fn delete_returning(self: Bound(Q)) ![]Q.Target {
+                            if (self.s.hard_delete == .forbid and !has_soft_delete(Q.Target))
+                                return error.hard_delete_forbidden;
+                            return self.delete_as([]Q.Target);
+                        }
+
+                        // Out：u64 是删了几行，[]E 是删掉的那些行
+                        fn delete_as(self: Bound(Q), Out: type) !Out {
                             const a = self.s.a;
                             try self.q.check_bulk();
                             const sel = try self.q.plan(a);
                             const w = try self.s.wctx(a, sel.toggle);
-                            var n: u64 = 0;
+                            var got = Touched(Q.Target, Out).init(a);
                             var soft = false;
                             for one in split_where(a, sel, w) {
                                 const dp = try delete_where_plan(Q.Target, a, d, one, w);
-                                n += (try self.s.exec(w, dp.r)).affected;
+                                try got.run(&self.s, w, dp.r);
                                 soft = dp.soft;
                             }
-                            try self.s.event(w, .{ .kind = .delete, .table = sel.from.name, .affected = n, .soft });
-                            return expected(self.expect, n);
+                            try self.s.event(w, .{ .kind = .delete, .table = sel.from.name, .affected = got.n, .soft });
+                            _ = try expected(self.expect, got.n);
+                            return got.out();
                         }
 
                         /// 查到的行直接在库里插进 E（INSERT … SELECT，一条语句）：select 的字段名、类型对着 E 的字段，编译期检查；返回插了几行。
@@ -1555,76 +1563,123 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         pub fn hard_delete(self: Bound(Q)) !u64 {
                             var b = self;
                             b.q = self.q.no_interceptor(soft_delete_name);
-                            return b.delete_rows();
+                            return b.delete_as(u64);
                         }
 
                         /// 按条件改、值是表达式：`db.query(users.where(|u| => u.name == "alice").select(|u| => .{ .age = u.age + 1 })).update()`——
                         /// select 的字段名是要改的字段（实体里要有），值是 SET 的表达式（这张表自己的列、参数、函数）；返回改了几行
                         pub fn update(self: Bound(Q)) !u64 {
+                            return self.change(u64, self.computed());
+                        }
+
+                        /// 同 update，把改过的那些行读回来（改完的样子，一条语句：RETURNING）；没有 RETURNING 的库（MySQL）是编译错误
+                        pub fn update_returning(self: Bound(Q)) ![]Q.Target {
+                            return self.change([]Q.Target, self.computed());
+                        }
+
+                        fn computed(_: Bound(Q)) SetComputed(Q.Target) {
+                            comptime set_fields_check(Q.Target, Q.Row);
+                            comptime shard_key_kept(Q.Target, Q.Row);
+                            return .{ .names = comptime field_names_any(Q.Row) };
+                        }
+
+                        // 按条件改的公共部分。Out：u64 是改了几行，[]E 是改过的那些行；how 给一条语句
+                        fn change(self: Bound(Q), Out: type, how: $H) !Out {
                             const E = Q.Target;
-                            comptime set_fields_check(E, Q.Row);
-                            comptime shard_key_kept(E, Q.Row);
                             const a = self.s.a;
                             try self.q.check_bulk();
                             var sel = try self.q.plan(a);
                             var w = try self.s.wctx(a, sel.toggle);
                             try self.versioned(&sel, &w);
                             const before = try self.s.before_where(a, E, sel, w);
-                            var n: u64 = 0;
-                            for one in split_where(a, sel, w) {
-                                n += (try self.s.exec(
-                                    w, try update_set_stmt(E, a, d, comptime field_names_any(Q.Row), one, w)
-                                )).affected;
-                            }
+                            var got = Touched(E, Out).init(a);
+                            for one in split_where(a, sel, w) { try got.run(&self.s, w, try how.stmt(a, one, w)); }
                             try self.s.event(w, .{
                                 .kind = .update,
                                 .table = sel.from.name,
-                                .affected = n,
+                                .affected = got.n,
                                 .before = before
                             });
-                            return self.lock_checked(n);
+                            _ = try self.lock_checked(got.n);
+                            return got.out();
                         }
 
                         /// 按条件改成给的值：`db.query(users.where(|u| => u.age < 18)).set(.{ .status = "minor" })`；返回改了几行
                         pub fn set(self: Bound(Q), sets: $S) !u64 {
-                            const E = Q.Target;
-                            comptime shard_key_kept(E, S);
-                            const a = self.s.a;
-                            try self.q.check_bulk();
-                            var sel = try self.q.plan(a);
-                            var w = try self.s.wctx(a, sel.toggle);
-                            try self.versioned(&sel, &w);
-                            const before = try self.s.before_where(a, E, sel, w);
-                            var n: u64 = 0;
-                            for one in split_where(a, sel, w) {
-                                n += (try self.s.exec(w, try update_where_stmt(E, a, d, sets, one, w))).affected;
-                            }
-                            try self.s.event(w, .{
-                                .kind = .update,
-                                .table = sel.from.name,
-                                .affected = n,
-                                .before = before
-                            });
-                            return self.lock_checked(n);
+                            comptime shard_key_kept(Q.Target, S);
+                            return self.change(u64, SetValues(Q.Target, S){ .sets });
+                        }
+
+                        /// 同 set，把改过的那些行读回来（改完的样子，一条语句：RETURNING）；没有 RETURNING 的库（MySQL）是编译错误
+                        pub fn set_returning(self: Bound(Q), sets: $S) ![]Q.Target {
+                            comptime shard_key_kept(Q.Target, S);
+                            return self.change([]Q.Target, SetValues(Q.Target, S){ .sets });
                         }
 
                         /// 按条件改 JSON 列 field 的几处（json_set / jsonb_set / JSON_SET，一条 UPDATE），返回改了几行
                         pub fn update_json(
                             self: Bound(Q), comptime which: Field(Q.Target), edits: []const JsonEdit
                         ) !u64 {
-                            const field = comptime #tag_name(which);
-                            const E = Q.Target;
-                            const a = self.s.a;
-                            try self.q.check_bulk();
-                            var sel = try self.q.plan(a);
-                            var w = try self.s.wctx(a, sel.toggle);
-                            try self.versioned(&sel, &w);
-                            var n: u64 = 0;
-                            for one in split_where(a, sel, w) {
-                                n += (try self.s.exec(w, try update_json_stmt(E, a, d, field, edits, one, w))).affected;
+                            return self.change(u64, SetJson(Q.Target, comptime #tag_name(which)){ .edits });
+                        }
+                    };
+                }
+
+                // 按条件写时一条条语句的结果合起来。Out 是 u64：动了几行；是 []E：动到的那些行（语句后面接 RETURNING）
+                fn Touched(E: type, Out: type) type {
+                    const reads_back = Out != u64;
+                    if (reads_back and !d.caps.returning)
+                        #compile_error("this database has no RETURNING: in a transaction, read the rows with .lock(.update) first, then write");
+                    return struct {
+                        n: u64 = 0,
+                        rows: List(E),
+
+                        fn init(a: mem.Allocator) Self {
+                            return .{ .rows = List(E).init(a) };
+                        }
+
+                        fn run(self: *Self, s: *const Session, w: WriteCtx, r: Rendered) !void {
+                            if (reads_back) {
+                                self.rows.append_slice(try s.returned(w, r, E, entity_items(s.a, MetaOf(E).get())));
+                                self.n = self.rows.len();
+                            } else {
+                                self.n += (try s.exec(w, r)).affected;
                             }
-                            try self.s.event(w, .{ .kind = .update, .table = sel.from.name, .affected = n });
-                            return self.lock_checked(n);
+                        }
+
+                        fn out(self: *Self) Out {
+                            return if (reads_back) self.rows.to_owned_slice() else self.n;
+                        }
+                    };
+                }
+
+                // 按条件改的三种 SET：给的值、select 里的表达式、JSON 列的几处
+                fn SetValues(E: type, S: type) type {
+                    return struct {
+                        sets: S,
+
+                        fn stmt(self: *const Self, a: mem.Allocator, one: Select, w: WriteCtx) !Rendered {
+                            return update_where_stmt(E, a, d, self.sets, one, w);
+                        }
+                    };
+                }
+
+                fn SetComputed(E: type) type {
+                    return struct {
+                        names: []const []const u8,
+
+                        fn stmt(self: *const Self, a: mem.Allocator, one: Select, w: WriteCtx) !Rendered {
+                            return update_set_stmt(E, a, d, self.names, one, w);
+                        }
+                    };
+                }
+
+                fn SetJson(E: type, comptime field: []const u8) type {
+                    return struct {
+                        edits: []const JsonEdit,
+
+                        fn stmt(self: *const Self, a: mem.Allocator, one: Select, w: WriteCtx) !Rendered {
+                            return update_json_stmt(E, a, d, field, self.edits, one, w);
                         }
                     };
                 }

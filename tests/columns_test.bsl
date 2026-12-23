@@ -292,3 +292,64 @@ test "UUID 和枚举：写入、按主键读、当条件（== 和 in）、同步
         .mysql => try token_case(Mysql),
     }
 }
+
+const RtNote = query.Entity(query.table("rt_notes").fields(.{
+    .id = col.int().pk(),
+    .owner = col.text().length(20),
+    .secret = col.text().encrypted("pii").nullable(),
+    .size = col.int(),
+    .seen = col.int().version()
+}));
+const RtDraft = query.Entity(query.table("rt_drafts")
+    .fields(.{ .id = col.int().pk(), .title = col.text().length(20), .gone = col.boolean().soft_delete() }));
+const RtApp = query.Schema(.{ RtNote, RtDraft }, .{});
+
+fn key_of(b: u8) [32]u8 {
+    var k: [32]u8 = undefined;
+    for *x in &k { x.* = b; }
+    return k;
+}
+
+// 对应 Java 版 fork/dialect/ReturningSqlTest：UPDATE / DELETE … RETURNING（PostgreSQL、SQLite）
+fn returning_case(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const keys = [_]query.DataKey{.{ .name = "pii", .key = comptime key_of(7) }};
+    const db = D.session(RtApp, arena.allocator(), &conn, .{ .keys = &keys });
+    db.drop_tables() catch {};
+    try db.create_tables(.{});
+    _ = try db.insert(RtNote).values(&.{
+        .{ .id = 1, .owner = "amy", .secret = "密", .size = 1, .seen = 1 },
+        .{ .id = 2, .owner = "amy", .secret = null, .size = 2, .seen = 1 },
+        .{ .id = 3, .owner = "bob", .secret = "x", .size = 3, .seen = 1 }
+    }).execute();
+    // 给的值、表达式：读回来是改完的样子，加密的列解开，版本列加过一
+    const amy = db.from(RtNote).where(|n| => n.owner == "amy");
+    const set = try amy.set_returning(.{ .size = 10 as i32 });
+    try #expect(set.len == 2 and set[0].size == 10 and set[1].size == 10 and set[0].seen == 2);
+    for n in set { try #expect(if (n.id == 1) n.secret.! == "密" else n.secret == null); }
+    const more = try db.from(RtNote)
+        .where(|n| => n.size > 5)
+        .select(|n| => .{ .size = n.size + n.id })
+        .update_returning();
+    try #expect(more.len == 2 and more[0].size + more[1].size == 23);
+    try #expect((try db.from(RtNote).where(|n| => n.id == 99).set_returning(.{ .size = 0 as i32 })).len == 0);
+    // 只动排在前面的一行
+    const first = try db.from(RtNote).order_by_desc(|n| => n.id).take(1).delete_returning();
+    try #expect(first.len == 1 and first[0].owner == "bob" and first[0].secret.! == "x");
+    try #expect(try db.from(RtNote).count() == 2);
+    // 软删除：标记以后的样子；行还在
+    _ = try db.insert(RtDraft).values(&.{.{ .id = 1, .title = "t", .gone = false }}).execute();
+    const gone = try db.from(RtDraft).where(|x| => x.id == 1).delete_returning();
+    try #expect(gone.len == 1 and gone[0].gone and try db.from(RtDraft).count() == 0);
+}
+
+test "按条件改、删，把那些行读回来（RETURNING）：给的值、表达式、只动前几行、软删除、加密的列" for d in dbs {
+    switch (d) {
+        .sqlite => try returning_case(Sqlite),
+        .postgres => try returning_case(Postgres),
+        .mysql => {}, // 没有 RETURNING：写了是编译错误
+    }
+}
