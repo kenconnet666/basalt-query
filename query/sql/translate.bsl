@@ -768,7 +768,7 @@ const Tr = struct {
     }
 
     // 直达关系的条件：EXISTS (SELECT 1 FROM 第一段 s0 [JOIN 中间表] JOIN 第二段 s1 ON … WHERE s0 连着父行 AND 最后一段的主键 = 目标 t 的主键)；
-    // 经几条路到同一行只算一次（外层从目标表出发，路径只当条件）。中间各段的拦截器条件照常
+    // 经几条路到同一行只算一次（外层从目标表出发，路径只当条件）。中间各段的拦截器条件、各段自己固定的条件照常
     fn path_cond(self: *Tr, base: Entity, r: *const RelMeta, t_alias: []const u8, target: *const Meta) !Expr {
         const a = self.a;
         var cur = base;
@@ -837,6 +837,8 @@ const Tr = struct {
                 }
             }
             where = and_live(a, where, hook_skipping(a, nt, na, s.skip_interceptors));
+            // 这一段自己的条件（query.many(Post, .{ …, .where = published })）：经直达关系走过它也算。段都是内连接，放 WHERE 和放 ON 一样
+            where = and_live(a, where, try self.filter_cond(cur, s.name, .{ .alias = na, .meta = nt }));
             cur = .{ .alias = na, .meta = nt };
         }
         if (cur.meta != target) return error.unsupported_navigation; // 走到的不是声明的目标
@@ -1546,6 +1548,7 @@ fn plan_nested_path(
     var from: ?TableRef = null;
     var joins = List(Join).init(a);
     var fk: ?Expr = null;
+    var fixed: ?Expr = null; // 路上各段自己固定的条件（段都是内连接，放 WHERE 就行）
     for seg, si in r.path, [0..) {
         const s = cur_meta.rel(seg) ?? return error.unknown_member;
         if (s.kind == .path) return error.unsupported_navigation;
@@ -1616,6 +1619,10 @@ fn plan_nested_path(
             }
             joins.push(.{ .kind = .inner, .table = .{ .name = nt.table, .of = nt, .alias = na }, .on = on.! });
         }
+        fixed = and_live(
+            a, fixed,
+            try t.filter_cond(.{ .alias = cur_alias, .meta = cur_meta }, s.name, .{ .alias = na, .meta = nt })
+        );
         cur_meta = nt;
         cur_alias = na;
     }
@@ -1634,6 +1641,7 @@ fn plan_nested_path(
         where = bin(a, .and_, where, try t.expr(n));
     }
     where = and_live(a, where, hook_skipping(a, cur_meta, cur_alias, r.skip_interceptors)).!;
+    where = and_live(a, where, fixed).!;
     var order = List(Order).init(a);
     for o in term.orders {
         order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });

@@ -43,6 +43,7 @@ pub const App = query.Schema(.{
         .Company = .{
             .users = query.many(User, .{ .to = .company_id }),
             .posts = query.path(Post, query.via(.users, .posts)), // 直达：公司的人写的帖子
+            .shown = query.path(Post, query.via(.users, .shown)), // 路上那一段带着条件（只算发布了的）：走直达也算
         },
         .User = .{
             .company = query.one(Company, .{ .from = .company_id }),
@@ -78,6 +79,7 @@ pub const App = query.Schema(.{
         .Post = .{
             .author = query.one(User, .{ .from = .user_id }),
             .company = query.path(Company, query.via(.author, .company)), // 段段多对一：像多对一一样点列
+            .globex = query.path(Company, query.via(.author, .globex)), // 第二段带着条件：不满足时是空的
         },
     });
 
@@ -489,6 +491,34 @@ test "关系上固定的条件（对照 relation filters）：一对多的 count
     try #expect(rows[0].co == null and rows[1].shown == 1); // ada 的公司是 acme：条件不满足，导航是空的，这一行还在
     try #expect(try db.from(User).where(|u| => u.shown.any(|p| => p.title == "a2")).count() == 0);
     try #expect(try db.from(User).where(|u| => u.posts.any(|p| => p.title == "a2")).count() == 1);
+}
+
+test "直达关系：路上各段自己的条件照样算（一对多的段进子查询，多对一的段进 JOIN 的 ON）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, a, &conn);
+    try seed(&db);
+
+    const per = try db.from(Company)
+        .select(|c| => .{
+            .all = c.posts.count(),
+            .shown = c.shown.count(),
+            .titles = c.shown.order_by(|p| => p.title).select(|p| => p.title)
+        })
+        .to_list();
+    try #expect(per.len == 1 and per[0].all == 2 and per[0].shown == 1);
+    try #expect(per[0].titles.items.len == 1 and per[0].titles.items[0] == "a1");
+    try #expect(try db.from(Company).where(|c| => c.shown.any(|p| => p.title == "a2")).count() == 0); // a2 没发布
+    try #expect(try db.from(Company).where(|c| => c.posts.any(|p| => p.title == "a2")).count() == 1);
+    // 段段多对一：ada 的公司是 acme，不是 globex——经条件那一段走到的是空的，这一行还在
+    const cos = try db.from(Post)
+        .order_by(|p| => p.id)
+        .select(|p| => .{ .title = p.title, .co = p.company.name, .globex = p.globex.name })
+        .to_list();
+    try #expect(cos.len == 3 and (cos[0].co ?? "") == "acme" and cos[0].globex == null and cos[2].co == null);
 }
 
 test "one_of_many：关系上的条件在取之前过滤；排序一样时按主键定下一条" {
