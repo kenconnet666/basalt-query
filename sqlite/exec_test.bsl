@@ -1548,3 +1548,25 @@ pub const App = query.Schema(.{
             .to = query.keys(.tenant_id, .member_id)
         }) },
     });
+
+const Prefs = struct { theme: []const u8, @Column(.{ .store = .json }) tags: []const []const u8 };
+
+const Profile = query.table("t_profile").fields(.{ .id = col.bigint().pk(), .prefs = col.embed(Prefs) });
+
+test "值对象的子字段带存法（JSON 列）：整个写、按条件只改这一个子字段，都照声明的存法写" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var db = try sqlite.Db.open(":memory:");
+    defer db.close();
+    const orm = session(App, a, &db);
+    try orm.create_table(Profile);
+    _ = try orm.insert(Profile)
+        .values(&.{.{ .id = 1, .prefs = .{ .theme = "dark", .tags = &.{ "a", "b" } } }})
+        .execute();
+    const ps = query.SourceIn(App, Profile){};
+    const two: []const []const u8 = &.{ "x", "y", "z" };
+    try #expect(try orm.query(ps.where(|p| => p.id == 1)).set(.{ .prefs = .{ .tags = two } }) == 1);
+    const got = (try orm.find(Profile, 1)).!;
+    try #expect(got.prefs.theme == "dark" and got.prefs.tags.len == 3 and got.prefs.tags[2] == "z");
+}

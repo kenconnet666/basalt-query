@@ -2661,6 +2661,18 @@ fn case_34(D: type) !void {
     try #expect(try orm.update(Customer).entity(bob).execute() == 1);
     const again = (try orm.find(Customer, 2)).!;
     try #expect(again.work.!.city == "Milan" and again.work.!.zip.! == "20100" and again.home.city == "Rome");
+    // 按条件只改值对象的几个子字段：写了哪几个改哪几个，别的子字段不动
+    try #expect(try orm.query(cs.where(|c| => c.id == 1)).set(.{ .home = .{ .zip = "75002" } }) == 1);
+    try #expect(try orm.query(cs.where(|c| => c.home.city == "Rome"))
+        .set(.{ .work = .{ .city = "Turin" }, .name = "rob" }) == 1);
+    const part = try orm.query(cs.order_by(|c| => c.id).select(|c| => c)).to_list();
+    try #expect(part[0].home.city == "Paris" and part[0].home.zip.! == "75002" and part[0].work.!.city == "Lyon");
+    try #expect(part[1].name == "rob" and part[1].work.!.city == "Turin" and part[1].work.!.zip.! == "20100");
+    // 整个值对象照旧：给全了的每列都写，null 的每列都是 NULL
+    try #expect(try orm.query(cs.where(|c| => c.id == 2))
+        .set(.{ .work = null, .home = PostAddress{ .city = "Bari", .zip = "70100" } }) == 1);
+    const whole = (try orm.find(Customer, 2)).!;
+    try #expect(whole.work == null and whole.home.city == "Bari" and whole.home.zip.! == "70100");
 }
 
 test "值对象（@Embed）：展开成带前缀的列，建表、写入、读回、按字段查、更新；可空的值对象每列都是 NULL 时读回 null" for d in dbs {

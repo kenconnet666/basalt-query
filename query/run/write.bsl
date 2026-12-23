@@ -30,7 +30,7 @@ import .intercept.{Active, Values};
 import .arrays.{array_text};
 import .source.{field_names};
 import ..sql.dialect.{Dialect};
-import ..model.meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
+import ..model.meta.{MetaOf, Meta, EmbedOf, FieldType, is_embed, KeyOf, key_values};
 import ..sql.plan.{
     read_col, write_value, insert_value, Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin,
     in_list, case_on,
@@ -61,21 +61,30 @@ fn field_value(E: type, comptime name: []const u8, a: mem.Allocator, x: $T) Valu
 
 // 一个字段的值写进 Values：值对象（@Embed）拆成它的每个子字段（名字是 字段.子字段），null 的值对象每列都是 NULL；别的照 field_value
 fn set_field(E: type, v: *Values, comptime name: []const u8, a: mem.Allocator, x: $T) void {
-    if (comptime is_embed(E, name)) return set_embed(v, name, a, x);
+    if (comptime is_embed(E, name)) return set_embed(EmbedOf(FieldType(E, name)), v, name, a, x);
     v.set(name, field_value(E, name, a, x));
 }
 
-// 对任何类型都成立（见 meta.embed_width）：不是结构体的照一列写
-fn set_embed(v: *Values, comptime name: []const u8, a: mem.Allocator, x: $T) void {
-    if (comptime #type_kind(EmbedOf(T)) == .union_) {
+// D 是值对象声明的类型，x 是给的值：D 自己（可空的 null 是每列都 NULL），或者只写了几个子字段的匿名结构体
+// （按条件改：`.set(.{ .home = .{ .zip = "75002" } })` 只改 zip，别的子字段不动）。子字段的存法（JSON、二进制）照 D 上写的，
+// 写了 D 没有的子字段是编译错误。对任何类型都成立（见 meta.embed_width）：不是结构体的照一列写
+fn set_embed(D: type, v: *Values, comptime name: []const u8, a: mem.Allocator, x: $T) void {
+    if (comptime #type_kind(D) == .union_) {
         set_variants(v, name, a, x);
-    } else if (comptime #type_kind(EmbedOf(T)) != .struct_) {
+    } else if (comptime #type_kind(D) != .struct_) {
         v.set(name, value_of(x));
     } else if (comptime #type_kind(T) == .optional) {
-        if (x) |y| return set_embed(v, name, a, y);
-        for sf in #fields(EmbedOf(T)) { v.set(name ++ "." ++ sf.name, .null_); }
+        if (x) |y| return set_embed(D, v, name, a, y);
+        for sf in #fields(D) { v.set(name ++ "." ++ sf.name, .null_); }
+    } else if (comptime #type_kind(T) == .struct_) {
+        comptime {
+            for sf in #fields(T) {
+                if (!#has_field(D, sf.name)) #compile_error("the value object has no such field");
+            }
+        }
+        for sf in #fields(T) { v.set(name ++ "." ++ sf.name, field_value(D, sf.name, a, #field(x, sf.name))); }
     } else {
-        for sf in #fields(T) { v.set(name ++ "." ++ sf.name, field_value(T, sf.name, a, #field(x, sf.name))); }
+        for sf in #fields(D) { v.set(name ++ "." ++ sf.name, .null_); } // 字面量 null
     }
 }
 
