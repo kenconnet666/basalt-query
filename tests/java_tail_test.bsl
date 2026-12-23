@@ -1,6 +1,6 @@
 //*
 Java 版零散的几条：库里的现在时刻、按表名映射连着关系一起读归档表、改不到的大字段、SQL 片段当条件和列、自连三次再拼文字、
-树往下往上走时带着第几层。
+树往下往上走时带着第几层、拦截器一条语句只问一次。
 *//
 import std.core.testing;
 import std.core.mem;
@@ -103,6 +103,9 @@ fn segments(db: *const $S) !void {
     try #expect(hit.len == 1 and hit[0].id == "2");
     const stars = try db.from(Topic).order_by(|t| => t.id).select(|t| => .{ .title = as_text(t.stars) }).to_list();
     try #expect(stars.len == 2 and stars[0].title == "5" and stars[1].title == "2");
+    // QueryTest3.testOrder1：排序里也能用
+    const by_text = try db.from(Topic).order_by_desc(|t| => as_text(t.stars)).select(|t| => t.id).to_list();
+    try #expect(by_text.len == 2 and by_text[0] == "1");
 }
 
 // UpdateTest.aaaa：自己连自己三次，拼出一列
@@ -150,6 +153,30 @@ fn trees(db: *const $S) !void {
     try #expect(above[2].id == 21 and above[2].deep == 1 and above[5].id == 222 and above[5].deep == 0);
 }
 
+// M8BankTest.testaa1：按条件改、删、数，一条语句里拦截器的条件只问一次
+const Counter = struct {
+    calls: usize = 0,
+
+    pub fn name(_: *Counter) []const u8 {
+        return "counter";
+    }
+
+    pub fn filter(self: *Counter, f: *query.Filter) void {
+        _ = f;
+        self.calls += 1;
+    }
+};
+
+fn counted(D: type, conn: *D.Conn, a: mem.Allocator) !void {
+    var n = Counter{};
+    const db = D.session(App, a, conn, .{ .interceptors = &.{&n as query.Interceptor} });
+    _ = try db.from(Topic).where(|t| => t.id == "no such").set(.{ .stars = 1 });
+    try #expect(n.calls == 1);
+    _ = try db.from(Topic).where(|t| => t.id == "no such").delete();
+    try #expect(n.calls == 2);
+    try #expect(try db.from(Topic).where(|t| => t.id == "no such").count() == 0 and n.calls == 3);
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -165,6 +192,7 @@ fn run_all(D: type) !void {
     try segments(&db);
     try joined(&db);
     try trees(&db);
+    try counted(D, &conn, a);
 }
 
 test "Java 零散几条：库里的现在时刻、归档表连着关系读、不改大字段、SQL 片段、自连三次、树带着第几层" for d in dbs {

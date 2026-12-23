@@ -326,6 +326,16 @@ fn included(db: *const $S) !void {
         .where(|p| => p.code == "33")
         .select(|p| => .{ .cities = p.cities.select(|c| => c.code) })
         .to_list())[0].cities.items.len == 2);
+    // provinceTest61：一起取出来的市再按别的表筛（Java 是连上那张表再加条件）
+    const areas = db.from(Area);
+    const picky = try db.from(Province)
+        .where(|p| => p.code == "33")
+        .select(|p| => .{
+            .cities = p.cities.where(|c| => areas.any(|x| => x.city_code == c.code and x.name.contains("柯桥")))
+                .select(|c| => c.name)
+        })
+        .to_list();
+    try #expect(picky.len == 1 and picky[0].cities.items.len == 1 and picky[0].cities.items[0] == "绍兴市");
 }
 
 // provinceTest2 … provinceTest4：按键填充；provinceVoTest：分组里的条件求和、分页
