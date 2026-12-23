@@ -36,7 +36,8 @@ import ..sql.plan.{Expr, read_col, SelectItem, Select, Assign, col_ref, col_of, 
 import ..sql.translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
 import .source.{
-    Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, GroupSrcs, Levels, LeftQuery, SubPlan, appended
+    Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, GroupSrcs, Levels, LeftQuery, SubPlan, FreeAt,
+    Shapes, appended
 };
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
@@ -840,7 +841,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 /// 读的出口（同 easy-query 的 toList / firstOrNull / singleOrNull / count / any / sum / toPageResult / toMap / toSQL）和按条件写的出口
                 /// （同 EF Core 的 ExecuteDelete / ExecuteUpdate：delete、update、set、update_json）。读到的行、渲染的 SQL 都拷进会话的分配器
                 /// db.from(E) 给的：链式查询的数据源（带着会话）。编译器在它上面认 Entity / run_query（同 query.Source），
-                /// 翻译时调的 param / rel / nav_of / left / nest / group_by 这些转给里面的源；run_query 给带着会话的 Bound
+                /// 翻译时调的 param / rel / shape / left / nest / group_by 这些转给里面的源；run_query 给带着会话的 Bound
                 pub fn From(S: type) type {
                     return struct {
                         s: Session,
@@ -864,7 +865,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return .{ .s = self.s, .src = self.src.skipping(name) };
                         }
 
-                        pub fn own_table(self: From(S)) TableAt {
+                        pub fn own_table(self: From(S)) FreeAt {
                             return self.src.own_table();
                         }
 
@@ -903,45 +904,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.src.rel(name);
                         }
 
-                        pub fn nav_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
-                            return self.src.nav_of(f);
-                        }
-
-                        pub fn nav_req_of(self: From(S), f: Fn(Entity) $R) R {
-                            return self.src.nav_req_of(f);
-                        }
-
-                        // posts.sum(|p| => …) 这些直接用在别的查询里：只为推类型，见 Src 的同名方法
-                        pub fn sum_distinct_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
-                            return self.src.sum_distinct_of(f);
-                        }
-
-                        pub fn avg_distinct_of(self: From(S), f: Fn(Entity) $R) ?f64 {
-                            return self.src.avg_distinct_of(f);
-                        }
-
-                        pub fn sum_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
-                            return self.src.sum_of(f);
-                        }
-
-                        pub fn min_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
-                            return self.src.min_of(f);
-                        }
-
-                        pub fn max_of(self: From(S), f: Fn(Entity) $R) Opt(R) {
-                            return self.src.max_of(f);
-                        }
-
-                        pub fn avg_of(self: From(S), f: Fn(Entity) $R) ?f64 {
-                            return self.src.avg_of(f);
-                        }
-
-                        pub fn join_text_of(self: From(S), f: Fn(Entity) $R) ?[]const u8 {
-                            return self.src.join_text_of(f);
-                        }
-
-                        pub fn join_text_distinct_of(self: From(S), f: Fn(Entity) $R) ?[]const u8 {
-                            return self.src.join_text_distinct_of(f);
+                        pub fn shape(self: From(S)) Shapes(Entity) {
+                            return self.src.shape();
                         }
 
                         pub fn nest(self: From(S), f: Fn(Entity) $R) Nested(R, S.Base) {
@@ -967,7 +931,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             params: []const Value,
                             f: Fn(Entity) $R,
                             subs: []const SubPlan = &.{},
-                            frees: []const TableAt = &.{}
+                            frees: []const FreeAt = &.{}
                         ) Bound(Query(S.Schema, R, S.Base)) {
                             return .{ .s = self.s, .q = self.src.run_query(tree, params, f, subs, frees) };
                         }
@@ -979,7 +943,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             joins: $J,
                             f: $F,
                             subs: []const SubPlan = &.{},
-                            frees: []const TableAt = &.{}
+                            frees: []const FreeAt = &.{}
                         ) Bound(Query(S.Schema, #return_type(F), S.Base)) {
                             return .{ .s = self.s, .q = self.src.run_join(tree, params, joins, f, subs, frees) };
                         }
@@ -1061,6 +1025,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         pub const Methods = ColMethods;
                         pub const Row = Q.Row;
                         pub const Schema = Q.Schema;
+                        pub const skips = Q.skips;
 
                         pub fn meta() *const Meta {
                             return Q.meta();
@@ -1096,7 +1061,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             params: []const Value,
                             f: Fn(Entity) $R,
                             subs: []const SubPlan = &.{},
-                            frees: []const TableAt = &.{}
+                            frees: []const FreeAt = &.{}
                         ) Bound(Query(Q.Schema, R, Q.Row)) {
                             var q = self.q.run_query(tree, params, f, subs, frees);
                             q.sub = self.as_sub(); // 内层带着 UNION、自己的源也是查询的，在这里当场计划好
@@ -1110,7 +1075,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             joins: $J,
                             f: $F,
                             subs: []const SubPlan = &.{},
-                            frees: []const TableAt = &.{}
+                            frees: []const FreeAt = &.{}
                         ) Bound(Query(Q.Schema, #return_type(F), Q.Row)) {
                             var q = self.q.run_join(tree, params, joins, f, subs, frees);
                             q.sub = self.as_sub();
@@ -1300,6 +1265,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// 按条件写时明确要整张表（没写 where 的 delete / update 要它）
                         pub fn all(self: Bound(Q)) Bound(Q) {
                             return self.with_q(self.q.all());
+                        }
+
+                        pub fn shape(self: Bound(Q)) Shapes(Q.Row) {
+                            return self.q.shape();
+                        }
+
+                        /// 子查询直接读这条查询（first.any(|b| => …)）：换成它的派生表
+                        pub fn own_table(self: Bound(Q)) FreeAt {
+                            return .{ .sub = self.as_sub() };
                         }
 
                         /// x in 子查询：子查询的计划（编译器在外层查询里取它）

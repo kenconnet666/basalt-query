@@ -385,6 +385,15 @@ const Tr = struct {
     }
 
     // 二元运算；== / != 的一边是确定性加密的列时，另一边的值加密了再比
+    // 同一种值的两个（a ?? b、if 的两支）：枚举的成员照另一边写成名字还是数
+    fn alike(self: *Tr, x: u32, y: u32) ![]const Expr {
+        const number = self.as_number;
+        self.as_number = !self.in_json(x) and !self.in_json(y);
+        defer self.as_number = number;
+        const l = try self.expr(x);
+        return mem.dupe(self.a, Expr, &.{ l, try self.expr(y) });
+    }
+
     fn bin_node(self: *Tr, node: Node) !Expr {
         if (node.op != .eq and node.op != .ne)
             return bin(self.a, node.op, try self.expr(node.a), try self.expr(node.b));
@@ -935,9 +944,10 @@ const Tr = struct {
             .not => not(a, try self.expr(node.a)),
             .is_null => is_null(a, try self.expr(node.a)),
             .is_not_null => is_not_null(a, try self.expr(node.a)),
-            .call => call(a, node.func, if (node.a == node.b) &.{try self.expr(node.a)} else &.{
-                try self.expr(node.a), try self.expr(node.b)
-            }),
+            .call => if (node.func == .coalesce) call(a, .coalesce, try self.alike(node.a, node.b))
+                else call(a, node.func, if (node.a == node.b) &.{try self.expr(node.a)} else &.{
+                    try self.expr(node.a), try self.expr(node.b)
+                }),
             .contains, .starts_with, .ends_with => try like_of(self, node),
             .group_key => try self.used_key(if (node.n == 0) self.tree.group - 1
                 else self.tree.group_keys[(node.n - 1) as usize]),
@@ -952,7 +962,7 @@ const Tr = struct {
             .substr => call(a, .substr, if (node.n == 0) &.{ try self.expr(node.a), try self.expr(node.b) } else &.{
                 try self.expr(node.a), try self.expr(node.b), try self.expr((node.n - 1) as u32)
             }),
-            .cond => case_when(a, try self.expr(node.a), try self.expr(node.b), try self.expr(node.n as u32)),
+            .cond => blk_cond(a, try self.expr(node.a), try self.alike(node.b, node.n as u32)),
             .agg => if (node.func == .count and node.n == 1) call(a, .count, &.{case_when(
                 a,
                 try self.expr(node.a),
@@ -1677,7 +1687,7 @@ fn column_of(m: *const Meta, name: []const u8) []const u8 {
 
 // ---------------------------------------------------------------- 编译期校验（不分配）
 
-// 一个节点解出来的：meta 有值是个实体（可以接着取字段），meta 空且 code 是 0 是一列；code 不是 0 是出错（6 是还没绑定：下一遍再试）
+// 一个节点解出来的：meta 有值是个实体（可以接着取字段），meta 空且 code 是 0 是一列；code 不是 0 是出错（见 check_tree）
 // json：是 JSON 列（或它里面的路径），接着取字段不算错；embed 不空：是这个实体（meta）的值对象，接着取它的字段
 const Resolved = struct {
     meta: ?*const Meta,
@@ -1688,21 +1698,16 @@ const Resolved = struct {
     tagged: bool = false
 }; // variant：多态的值对象里的一个变体；tagged：多态的值对象本身（它的标签能当值用）
 
-// jb：绑到 JSON 数组元素上的内层变量（o.body.items.any(|i| => …) 的 i），它下面的字段不查
-fn resolve(tree: *const Tree, bound: *[8]?*const Meta, jb: *const [8]bool, n: u32) Resolved {
+fn resolve(tree: *const Tree, n: u32) Resolved {
     const node = tree.nodes[n];
     if (node.kind == .var_) {
         const v = node.n as usize;
         if (v < tree.vars.len) return .{ .meta = tree.vars[v].meta(), .code = 0 };
         if (v >= 32) return .{ .meta = null, .code = 0, .json = true }; // 关系上固定的条件的变量（32 起）：条件函数在声明时查过了，这里不查
-        if (v < 8) {
-            if (jb[v]) return .{ .meta = null, .code = 0, .json = true };
-            if (bound[v] != null) return .{ .meta = bound[v], .code = 0 };
-        }
-        return .{ .meta = null, .code = 6 };
+        return inner_row(tree, n, node.n);
     }
     if (node.kind == .field) {
-        const base = resolve(tree, bound, jb, node.a);
+        const base = resolve(tree, node.a);
         if (base.code != 0) return base;
         if (base.json) return .{ .meta = null, .code = 0, .json = true }; // JSON 列里接着取路径：字段名不查（JSON 里有什么编译期不知道）
         const m = base.meta ?? return .{ .meta = null, .code = 2 };
@@ -1746,62 +1751,53 @@ fn path_to_one(m: *const Meta, r: *const RelMeta) bool {
     return true;
 }
 
+// 节点 at 用的内层变量 v 是哪个子查询的一行。并排的子查询用同一个编号；子查询里面的节点都排在它自己前面，所以往后找最近的那个就是
+fn inner_row(tree: *const Tree, at: u32, v: i64) Resolved {
+    for node in tree.nodes[at + 1 ..] {
+        if (is_sub(node.kind) and node.n == v) return rows_read(tree, node.s, node.a);
+        if (node.kind != .scalar_sub) continue;
+        const term = &tree.scalars[node.n as usize];
+        if (term.var_ as i64 == v) return rows_read(tree, term.rel, term.owner);
+    }
+    for term in tree.nested { if (term.var_ as i64 == v) return rows_read(tree, term.rel, term.owner); } // 嵌套投影：编号各不相同
+    return .{ .meta = null, .code = 2 };
+}
+
+fn is_sub(k: NodeKind) bool {
+    return k == .exists or k == .count or k == .rel_agg;
+}
+
+// 子查询读的是什么：节点 owner 的关系 rel，或者（rel 是空的）Tree.frees 的第 owner 个；JSON 列里的数组给 json
+fn rows_read(tree: *const Tree, rel: []const u8, owner: u32) Resolved {
+    if (rel.len == 0) return .{ .meta = tree.frees[owner].meta(), .code = 0 };
+    const from = resolve(tree, owner);
+    if (from.code != 0 or from.json) return from;
+    const m = from.meta ?? return .{ .meta = null, .code = 2 };
+    const r = m.rel(rel) ?? return .{ .meta = null, .code = 1 };
+    if (r.kind != .has_many and r.kind != .many_to_many and r.kind != .path) return .{ .meta = null, .code = 4 };
+    return .{ .meta = r.target(), .code = 0 };
+}
+
 /// 编译期校验一棵树（tree.vars 已经填好各范围变量的实体）：字段名、关系名、导航的方式对不对。不分配，编译期能跑。
 /// 0 是对得上；1 字段或关系名不存在；2 在不是实体的东西上取字段；4 一对多 / 多对多的关系不能直接导航（用 any / count）；
 /// 5 整个值对象（@Embed）当一个值用
 pub fn check_tree(tree: *const Tree) u8 {
-    var bound: [8]?*const Meta = undefined;
-    var jb: [8]bool = undefined;
-    for i in [0..8) {
-        bound[i] = null;
-        jb[i] = false;
+    for term in tree.nested { // 没用到内层的列也要查：关系名、是不是一对多
+        const r = rows_read(tree, term.rel, term.owner);
+        if (r.code != 0) return r.code;
     }
-    // any / count 的内层变量绑到关系的目标上；内层的节点排在外层前面，嵌套时要多走几遍
-    for _ in [0..4) {
-        for term in tree.nested {
-            const owner = resolve(tree, &bound, &jb, term.owner);
-            if (owner.code == 6) continue;
-            if (owner.code != 0) return owner.code;
-            const m = owner.meta ?? return 2;
-            const r = m.rel(term.rel) ?? return 1;
-            if (r.kind != .has_many and r.kind != .many_to_many and r.kind != .path) return 4;
-            if (term.var_ < 8) bound[term.var_ as usize] = r.target();
-        }
-        for term in tree.scalars {
-            if (term.rel.len == 0) {
-                if (term.var_ < 8) bound[term.var_ as usize] = tree.frees[term.owner].meta();
-                continue;
-            }
-            const owner = resolve(tree, &bound, &jb, term.owner);
-            if (owner.code == 6) continue;
-            if (owner.code != 0) return owner.code;
-            const m = owner.meta ?? return 2;
-            const r = m.rel(term.rel) ?? return 1;
-            if (r.kind != .has_many and r.kind != .many_to_many and r.kind != .path) return 4;
-            if (term.var_ < 8) bound[term.var_ as usize] = r.target();
-        }
-        for node in tree.nodes {
-            if (node.kind != .exists and node.kind != .count and node.kind != .rel_agg) continue;
-            if (node.s.len == 0) {
-                if (node.n < 8) bound[node.n as usize] = tree.frees[node.a].meta();
-                continue;
-            }
-            const owner = resolve(tree, &bound, &jb, node.a);
-            if (owner.code == 6) continue;
-            if (owner.code != 0) return owner.code;
-            if (owner.json) { // JSON 列里的数组：内层变量是元素
-                if (node.n < 8) jb[node.n as usize] = true;
-                continue;
-            }
-            const m = owner.meta ?? return 2;
-            const r = m.rel(node.s) ?? return 1;
-            if (r.kind != .has_many and r.kind != .many_to_many and r.kind != .path) return 4;
-            if (node.n < 8) bound[node.n as usize] = r.target();
-        }
+    for term in tree.scalars {
+        const r = rows_read(tree, term.rel, term.owner);
+        if (r.code != 0) return r.code;
+    }
+    for node in tree.nodes {
+        if (!is_sub(node.kind)) continue;
+        const r = rows_read(tree, node.s, node.a);
+        if (r.code != 0) return r.code;
     }
     for node, i in tree.nodes, [0..) {
         if (node.kind != .field) continue;
-        const r = resolve(tree, &bound, &jb, i as u32);
+        const r = resolve(tree, i as u32);
         if (r.code != 0 and r.code != 4) return r.code; // 4：先走了一对多的关系当字段用——下面单独报
         if (r.code == 4) return 4;
         if (r.embed.len != 0 and !(r.tagged and r.variant.len == 0) and !taken_further(tree, i as u32)) return 5; // 整个值对象当一个值用（比较、单独选）
@@ -1815,6 +1811,10 @@ fn taken_further(tree: *const Tree, n: u32) bool {
         if (node.kind == .field and node.a == n) return true;
     }
     return false;
+}
+
+fn blk_cond(a: mem.Allocator, c: Expr, xs: []const Expr) Expr {
+    return case_when(a, c, xs[0], xs[1]);
 }
 
 fn blk_in_sub(a: mem.Allocator, e: Expr, idx: u32, negate: bool) Expr {

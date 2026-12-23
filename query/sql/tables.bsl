@@ -11,6 +11,7 @@
 import std.core.mem;
 import std.core.collections.{List};
 import .dialect.{Dialect};
+import .plan.{TableRef};
 
 /// 表在哪：空的一项不改
 pub const TableAt = struct {
@@ -18,6 +19,7 @@ pub const TableAt = struct {
     schema: []const u8 = "",
     link: []const u8 = "", // 表名后面的 @链接（Oracle 的 db link）
     raw: ?*const RawSource = null, // 不是表，是一段查询：(…) 别名
+    query: ?*const TableRef = null, // 不是表，是另一条查询（派生表、CTE）：子查询直接读一条查询时
     hint: []const u8 = "", // 跟在别名后面的一段 SQL（USE INDEX (…)、INDEXED BY …）：原样写进去
 
     pub fn empty(self: *const TableAt) bool {
@@ -25,7 +27,8 @@ pub const TableAt = struct {
             and self.schema.len == 0
             and self.link.len == 0
             and self.hint.len == 0
-            and self.raw == null;
+            and self.raw == null
+            and self.query == null;
     }
 
     /// t 写了的盖住这一份的；名字带着 schema（"audit.t_log"）时拆开
@@ -44,6 +47,7 @@ pub const TableAt = struct {
         if (t.link.len != 0) out.link = t.link;
         if (t.hint.len != 0) out.hint = t.hint;
         if (t.raw != null) out.raw = t.raw;
+        if (t.query != null) out.query = t.query;
         return out;
     }
 };

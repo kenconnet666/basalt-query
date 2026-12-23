@@ -165,7 +165,7 @@
 - 2026-12-21：两层的嵌套投影（用户 → 帖子（带作者的导航）→ 评论）：一层一条 `IN` 子查询；有下一层的子查询多选子行自己的主键（驱动加 `decode_keyed2_owned`），
   `fetch_nested` 改成按类型递归的 `attach`；`Nested(R, E)` 带上子行的实体；`plan_nested` 的基可以是外一层嵌套投影的变量（`var_meta`）。三个真库测过。
 - 2026-12-21：select 里的多对一导航（`u.company.name`，LEFT JOIN，`?T`）、关系上的聚合（`u.posts.count()` / `count(|p| => …)` / `sum` / `min` / `max` / `avg`，标量子查询）、
-  套着的对象（`.stats = .{ … }` 拆成列，驱动的 `sql.decode` 按新内建 `#is_anon` 拼回）：编译器在 lambda 里换成只为推类型的替身（`Src.nav_of` / `sum_of`……），ORM 加 `rel_agg` 节点。
+  套着的对象（`.stats = .{ … }` 拆成列，驱动的 `sql.decode` 按新内建 `#is_anon` 拼回）：编译器在 lambda 里换成只为推类型的替身（`Shapes` 的 `nav_of` / `sum_of`……），ORM 加 `rel_agg` 节点。
   原来这些在 select 里都只报一个“推不出类型”。三个真库测过（easy-query-ts 的 selects nullable navigations, aggregates and nested objects）。
 - 2026-12-21：嵌套投影的 where / orderby / select 读外层的行（`from p in u.posts where p.title == u.name`）原来到运行时才 prepare 失败，编译器改成编译错误（S002，指在外层的变量上；
   对照 easy-query-ts 的 rejects outer navigations inside toList filters）。顺手：实参本身报过错时泛型调用不再跟一个“推不出类型”（S026）。

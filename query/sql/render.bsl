@@ -59,6 +59,7 @@ const Printer = struct {
     stmt_kind: ?StatementKind = null, // update / delete 语句：占位按这种语句展开（按条件改的条件是从查询翻来的）
     subs: []const Select = &.{}, // x in 子查询 的子查询（Select.subs）
     slots: []const TableAt = &.{}, // 子查询直接读的源换成的表（Select.slots）
+    now: ?*const Select = null, // 正在写哪一层 SELECT
     scope: ?Expr = null, // 正在写的这一层的 where（分了表的按它裁剪）
     unioned: bool = false, // 写过分了表的 UNION ALL：不能锁行
     keys: []const DataKey = &.{}, // 会话上的数据密钥（Expr.seal 用）
@@ -79,6 +80,27 @@ const Printer = struct {
 
     fn ident(self: *Printer, name: []const u8) void {
         push_ident(&self.out, self.d, name);
+    }
+
+    // 子查询直接读的源是一条查询时，换成它的派生表
+    fn settled(self: *Printer, t: TableRef) TableRef {
+        if (t.slot == 0 or t.slot > self.slots.len) return t;
+        var q = (self.slots[t.slot - 1].query ?? return t).*;
+        q.alias = t.alias;
+        return q;
+    }
+
+    // 这一层里叫 alias 的那张表是不是另一条查询（派生表、CTE）
+    fn reads_query(self: *Printer, alias: []const u8) bool {
+        const sel = self.now ?? return false;
+        const is = |p: *Printer, t: TableRef, alias: []const u8| => {
+            if (t.alias != alias) return false;
+            const x = p.settled(t);
+            return x.sub != null or x.cte != null;
+        };
+        if (is(self, sel.from, alias)) return true;
+        for j in sel.joins { if (is(self, j.table, alias)) return true; }
+        return false;
     }
 
     // 实体的表：会话上换的、这一处引用自己换的都算上
@@ -272,7 +294,7 @@ const Printer = struct {
         const out = self.out.items.len;
         const params = self.params.items.len;
         self.recording = true;
-        for g in sel.group { self.expr(g); }
+        for g in sel.group { self.group_term(g); }
         self.recording = false;
         self.out.items = self.out.items[0..out];
         self.params.items = self.params.items[0..params];
@@ -396,7 +418,8 @@ const Printer = struct {
     }
 
     // on：连接的条件（inner / left join 的）
-    fn table(self: *Printer, t: TableRef, on: ?Expr) void {
+    fn table(self: *Printer, t0: TableRef, on: ?Expr) void {
+        const t = self.settled(t0);
         if (t.json_array) |j| { // JSON 数组的元素当表：每个元素一行，列叫 value
             for seg in j.path {
                 if (!safe_json_key(seg)) {
@@ -986,6 +1009,7 @@ const Printer = struct {
 
     // 拦截器的占位按这条语句生效的拦截器展开成条件（AND 起来）；没有给 null
     fn expand(self: *Printer, h: *const Hook) ?Expr {
+        if (self.reads_query(h.alias)) return null; // 里面那条查询自己加过（或者说了不加：with_deleted）
         var act = if (self.ic) |x| x.* else Active{ .toggle = self.toggle };
         for n in h.skip { act.toggle.add_skip(n); }
         return act.filters(self.a, h.meta, h.alias, self.stmt_kind ?? h.kind);
@@ -1106,6 +1130,15 @@ const Printer = struct {
         self.from_tail(sel);
     }
 
+    // 按常量分组是全部一组。直接写常量不行：整数会被当成“第几列”（MySQL 的参数也是），PostgreSQL 不收别的常量
+    fn group_term(self: *Printer, g: Expr) void {
+        const fixed = g == .lit or ((g == .param or g == .value) and self.d.placeholder == .question);
+        if (!fixed) return self.expr(g);
+        self.put("(");
+        self.expr(g);
+        self.put(" IS NULL)");
+    }
+
     fn joins(self: *Printer, js: []const Join) void {
         for j in js {
             self.put(switch (j.kind) {
@@ -1121,6 +1154,8 @@ const Printer = struct {
     }
 
     fn from_tail(self: *Printer, sel: Select) void {
+        const above = mem.replace(&self.now, &sel);
+        defer self.now = above;
         self.put(" FROM ");
         const scope = self.scope; // 分片键的条件只看这一层的
         self.scope = sel.where;
@@ -1139,7 +1174,7 @@ const Printer = struct {
             if (std_style) self.put(if (sel.group_mode == .rollup) "ROLLUP(" else "CUBE(");
             for g, i in sel.group, [0..) {
                 if (i != 0) self.put(", ");
-                self.expr(g);
+                self.group_term(g);
             }
             if (std_style) self.put(")");
             if (sel.group_mode == .rollup and self.d.grouping == .mysql) self.put(" WITH ROLLUP");
@@ -1168,6 +1203,7 @@ fn collect_ctes(out: *List(*const CteDef), sel: Select, self_ref: ?*const CteDef
     for u in sel.unions {
         collect_ctes(out, u.sel.*, self_ref);
     }
+    for x in sel.slots { if (x.query) |q| collect_table(out, q.*, self_ref); }
     if (sel.where) |w| collect_expr(out, w, self_ref); // 条件里的子查询（x IN (SELECT … FROM cte)）用到的也提到顶上的 WITH
 }
 

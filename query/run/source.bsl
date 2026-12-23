@@ -47,6 +47,9 @@ pub fn Query(G: type, R: type, E: type) type {
         cut_member: bool = false, // 接 UNION 以前就写了 take / skip（只截第一个成员，SQL 里没这种写法）；接了以后写的管整条
         subqs: [4]SubPlan = undefined, // x in 子查询 的子查询（run_query 的最后一个参数给；最多 4 个）
         nsubqs: u8 = 0,
+        free_subs: [max_slots]SubPlan = undefined, // 子查询直接读的源是一条查询的（first.any(|b| => …)）：下标同 late.slots，is_query 说是不是
+        is_query: [max_slots]bool = .{ false, false, false, false },
+        reads_queries: bool = false,
         sub: ?SubPlan = null, // 数据源是另一条查询（posts.select(…).where(…)）：内层的计划，plan 时当派生表
         join_subs: JoinSubs = .{}, // 显式 join 进来的是另一条查询（join(stats, …)）的那几个，plan 时当派生表
         params: []const Value,
@@ -78,6 +81,15 @@ pub fn Query(G: type, R: type, E: type) type {
         }
 
         // 这条查询当别的查询的一部分（派生表、UNION 的成员）：编译期的计划、自己的参数、take / skip
+        pub fn shape(self: Query(G, R, E)) Shapes(R) {
+            _ = self;
+            return .{};
+        }
+
+        pub fn own_table(self: Query(G, R, E)) FreeAt {
+            return .{ .sub = self.as_sub() };
+        }
+
         pub fn as_sub(self: Query(G, R, E)) SubPlan {
             return .{
                 .base = self.base,
@@ -90,7 +102,7 @@ pub fn Query(G: type, R: type, E: type) type {
                 .late = self.late,
                 .meta = self.metas[0],
                 .has_unions = self.nunions != 0,
-                .nested_source = self.sub != null or self.join_subs.len != 0 or self.nsubqs != 0
+                .nested_source = self.sub != null or self.join_subs.len != 0 or self.nsubqs != 0 or self.reads_queries
             };
         }
 
@@ -399,7 +411,7 @@ pub fn Query(G: type, R: type, E: type) type {
             params: []const Value,
             f: Fn(R) $R2,
             subs: []const SubPlan = &.{},
-            frees: []const TableAt = &.{}
+            frees: []const FreeAt = &.{}
         ) Query(G, R2, R) {
             _ = f;
             comptime {
@@ -429,15 +441,28 @@ pub fn Query(G: type, R: type, E: type) type {
             joins: $J,
             f: $F,
             subs: []const SubPlan = &.{},
-            frees: []const TableAt = &.{}
+            frees: []const FreeAt = &.{}
         ) Query(G, #return_type(F), R) {
             _ = f;
             return joined_query(G, R, Query(G, R, E), self.as_sub(), tree, params, joins, subs, frees, #return_type(F));
         }
 
+        // 子查询直接读的源各换成了什么
+        fn slots(self: *const Query(G, R, E), a: mem.Allocator) ![]const TableAt {
+            const out = mem.dupe(a, TableAt, self.late.slots[0..self.late.nslots]);
+            for *at, i in out, [0..) {
+                if (!self.is_query[i]) continue;
+                const t = mem.create(a, TableRef);
+                t.* = try self.free_subs[i].derived(a, "");
+                at.* = .{ .query = t };
+            }
+            return out;
+        }
+
         pub fn plan(self: *const Query(G, R, E), a: mem.Allocator) !Select {
             var sel = try self.late.settle(a, self.base, self.params, self.toggle, self.metas[0]);
             sel.lock = self.lock;
+            sel.slots = try self.slots(a);
             if (self.sub) |s| sel.from = try s.derived(a, sel.from.alias);
             if (self.join_subs.len != 0) { // join 进来的查询：那张表换成派生表（别名同第 k 个范围变量）
                 const joins = mem.dupe(a, Join, sel.joins);
@@ -504,11 +529,29 @@ pub fn Query(G: type, R: type, E: type) type {
         /// 第 ti 个嵌套投影的子查询（keys 是主查询读到的父键）
         pub fn plan_nested(self: *const Query(G, R, E), a: mem.Allocator, ti: usize, keys: []const Value) !Select {
             const t = self.with_vars(a);
-            if (self.late.nslots > max_slots) return error.too_many_subqueries;
             var sel = try plan_nested(a, &t, ti, keys, self.params);
-            sel.slots = mem.dupe(a, TableAt, self.late.slots[0..self.late.nslots]);
+            sel.slots = try self.slots(a);
             return sel;
         }
+    };
+}
+
+/// select 里的导航、子查询、关系上的聚合在 lambda 里的替身，只为推结果的类型（值是 SQL 算的，这些方法不会真的跑）：
+/// 编译器把 u.company.name 换成 源.rel("company").shape().nav_of(|c| => c.name)，u.posts.max(|p| => p.score) 换成 …max_of(…)。
+/// 没有行时是 null 的都是 ?R。每个源（表、查询、CTE）都用 shape() 给出这一份；E 是它的一行
+pub fn Shapes(E: type) type {
+    return struct {
+        pub fn nav_of(_: Self, f: Fn(E) $R) Opt(R) { _ = f; return null; }
+        /// 一路都是 required 的关系（INNER JOIN）：不可空
+        pub fn nav_req_of(_: Self, f: Fn(E) $R) R { _ = f; return undefined; }
+        pub fn sum_of(_: Self, f: Fn(E) $R) Opt(R) { _ = f; return null; }
+        pub fn sum_distinct_of(_: Self, f: Fn(E) $R) Opt(R) { _ = f; return null; }
+        pub fn min_of(_: Self, f: Fn(E) $R) Opt(R) { _ = f; return null; }
+        pub fn max_of(_: Self, f: Fn(E) $R) Opt(R) { _ = f; return null; }
+        pub fn avg_of(_: Self, f: Fn(E) $R) ?f64 { _ = f; return null; }
+        pub fn avg_distinct_of(_: Self, f: Fn(E) $R) ?f64 { _ = f; return null; }
+        pub fn join_text_of(_: Self, f: Fn(E) $R) ?[]const u8 { _ = f; return null; }
+        pub fn join_text_distinct_of(_: Self, f: Fn(E) $R) ?[]const u8 { _ = f; return null; }
     };
 }
 
@@ -528,6 +571,15 @@ pub fn Cte(R: type) type {
         pub fn param(self: Cte(R), v: $T) Value {
             _ = self;
             return value_of(v);
+        }
+
+        pub fn shape(self: Cte(R)) Shapes(R) {
+            _ = self;
+            return .{};
+        }
+
+        pub fn own_table(self: Cte(R)) FreeAt {
+            return .{ .sub = self.as_sub() };
         }
 
         pub fn as_sub(self: Cte(R)) SubPlan {
@@ -557,7 +609,7 @@ pub fn Cte(R: type) type {
             joins: $J,
             f: $F,
             subs: []const SubPlan = &.{},
-            frees: []const TableAt = &.{}
+            frees: []const FreeAt = &.{}
         ) Query(NoSchema, #return_type(F), R) {
             _ = f;
             return joined_query(NoSchema, R, Cte(R), self.as_sub(), tree, params, joins, subs, frees, #return_type(F));
@@ -569,7 +621,7 @@ pub fn Cte(R: type) type {
             params: []const Value,
             f: Fn(R) $R2,
             subs: []const SubPlan = &.{},
-            frees: []const TableAt = &.{}
+            frees: []const FreeAt = &.{}
         ) Query(NoSchema, R2, R) {
             _ = f;
             comptime {
@@ -903,7 +955,7 @@ const max_tables = 10;
 fn joined_query(
     G: type, R: type, S: type, first: SubPlan, comptime tree: Tree, params: []const Value, joins: $J,
     subs: []const SubPlan,
-    frees: []const TableAt, Out: type
+    frees: []const FreeAt, Out: type
 ) Query(G, Out, R) {
     comptime {
         const code = tree_problem(tree, Tables(S, J).metas);
@@ -982,7 +1034,10 @@ fn subs_of(joins: $J) JoinSubs {
     return out;
 }
 
-const max_slots = 4;
+const max_slots = 4; // 子查询直接读的源最多几个（同一个名字用几次算一个）
+
+/// 子查询直接读的源（posts.any(|p| => …)）是什么：一张表（换没换过），或者另一条查询
+pub const FreeAt = struct { at: TableAt = .{}, sub: ?SubPlan = null };
 
 // 按它筛的那个字段的列；库里转换的列不能当键（要比的是转换以后的值）
 fn one_key(a: mem.Allocator, m: *const Meta, field: []const u8) ?[]const []const u8 {
@@ -1033,7 +1088,6 @@ const Late = struct {
             sel.distinct_on = keys;
             sel.order = order.to_owned_slice();
         }
-        if (self.nslots > max_slots) return error.too_many_subqueries;
         sel.slots = mem.dupe(a, TableAt, self.slots[0..self.nslots]);
         if (sel.where) |w| sel.where = fold_params(a, w, params); // 空值过滤：只看参数的条件按这次的值折掉
         if (sel.having) |h| sel.having = fold_params(a, h, params);
@@ -1138,10 +1192,14 @@ pub fn appended(xs: []const []const u8, x: []const u8) []const []const u8 {
 }
 
 // run_* 收到的子查询（x in 子查询）、子查询直接读的源换成的表记进 Query
-fn with_subs(Q: type, q: Q, subs: []const SubPlan, frees: []const TableAt) Q {
+fn with_subs(Q: type, q: Q, subs: []const SubPlan, frees: []const FreeAt) Q {
     var out = q;
     for f, i in frees, [0..) {
-        if (i < max_slots) out.late.slots[i] = f;
+        out.late.slots[i] = f.at;
+        const sub = f.sub ?? continue;
+        out.free_subs[i] = sub;
+        out.is_query[i] = true;
+        out.reads_queries = true;
     }
     out.late.nslots = frees.len as u8;
     for u, i in subs, [0..) {
@@ -1286,8 +1344,8 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
             return .{ .at = self.at };
         }
 
-        pub fn own_table(self: Src(G, E, opt, skip)) TableAt {
-            return self.at;
+        pub fn own_table(self: Src(G, E, opt, skip)) FreeAt {
+            return .{ .at = self.at };
         }
 
         /// 只这一处引用读另一张结构一样的表（对照 easy-query 的 asTable）：分表、按月的日志；整个会话都换用 db.with_table
@@ -1328,70 +1386,9 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
             return .{};
         }
 
-        /// select 里经过多对一关系的字段（u.company.name）的替身：编译器换成 源.rel("company").nav_of(|t| => t.name)，只为推类型；
-        /// 是 ?R（LEFT JOIN：没有关联的行时是 null）
-        pub fn nav_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
+        pub fn shape(self: Src(G, E, opt, skip)) Shapes(Entity) {
             _ = self;
-            _ = f;
-            return null;
-        }
-
-        pub fn sum_distinct_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
-            _ = self;
-            _ = f;
-            return null;
-        }
-
-        pub fn avg_distinct_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) ?f64 {
-            _ = self;
-            _ = f;
-            return null;
-        }
-
-        /// select 里关系上的聚合的替身（编译器换进 lambda 的体，只为推结果的类型；值是标量子查询算的）：
-        /// u.posts.sum(|p| => p.amount) / min / max 是 ?R（没有相关的行时是 null），avg 是 ?f64
-        pub fn sum_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
-            _ = self;
-            _ = f;
-            return null;
-        }
-
-        pub fn min_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
-            _ = self;
-            _ = f;
-            return null;
-        }
-
-        /// 同 nav_of，一路都是 required 的关系（INNER JOIN）：不可空
-        pub fn nav_req_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) R {
-            _ = self;
-            _ = f;
-            return undefined;
-        }
-
-        /// select 里关系上的 join_text 的替身（推类型）：?[]const u8
-        pub fn join_text_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) ?[]const u8 {
-            _ = self;
-            _ = f;
-            return null;
-        }
-
-        pub fn join_text_distinct_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) ?[]const u8 {
-            _ = self;
-            _ = f;
-            return null;
-        }
-
-        pub fn max_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) Opt(R) {
-            _ = self;
-            _ = f;
-            return null;
-        }
-
-        pub fn avg_of(self: Src(G, E, opt, skip), f: Fn(Entity) $R) ?f64 {
-            _ = self;
-            _ = f;
-            return null;
+            return .{};
         }
 
         /// 嵌套投影的占位：结果行里这个字段的类型是 Nested(子查询每行的类型)，值由适配器的第二条查询填
@@ -1427,7 +1424,7 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
             params: []const Value,
             f: Fn(Entity) $R,
             subs: []const SubPlan = &.{},
-            frees: []const TableAt = &.{}
+            frees: []const FreeAt = &.{}
         ) Query(G, R, E) {
             _ = f;
             comptime {
@@ -1456,7 +1453,7 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
             joins: $J,
             f: $F,
             subs: []const SubPlan = &.{},
-            frees: []const TableAt = &.{}
+            frees: []const FreeAt = &.{}
         ) Query(G, #return_type(F), E) {
             _ = f;
             comptime {
@@ -1484,7 +1481,7 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
 
 // join 进来的源换的表（查询、CTE 没有）
 fn place_of(o: $O) TableAt {
-    if (#has_method(O, "own_table")) return o.own_table();
+    if (comptime (#has_method(O, "own_table") and !#has_method(O, "as_sub"))) return o.own_table().at;
     return .{};
 }
 
@@ -1514,11 +1511,14 @@ fn problem_message(code: u8) []const u8 {
         return "this query navigates a relation in a way SQL can't (use any / count for one-to-many and many-to-many)";
     if (code == 5)
         return "this query uses a whole embedded value object (@Embed) as one value: compare or select its fields (c.home.city), or select the whole entity";
+    if (code == 7)
+        return "the subqueries of one query read at most 4 different sources directly (posts.any(…)); use relations, or join them";
     return "this query doesn't match its entities";
 }
 
 /// 编译期校验一棵树：对着实体的元数据查字段名、关系名（translate.check_tree，不分配）；给 0 是对得上，别的是哪一类对不上（调用处的 comptime 块按它报编译错误）
 fn tree_problem(tree: Tree, metas: []const MetaFn) u8 {
+    if (tree.frees.len > max_slots) return 7;
     var t = tree;
     var vars: [max_tables]Var = undefined;
     for m, i in metas, [0..) {

@@ -1991,6 +1991,151 @@ fn query_test24(db: *const $S, a: mem.Allocator) !void {
     try #expect(tri[0].head == "标题" and tri[0].same.! == "0");
 }
 
+// QueryTest11、QueryTest26：条件先写好再当子查询、取一段再连再选再连、枚举带默认值、个数和列比、逗号分隔的列
+fn query_test11(db: *const $S, a: mem.Allocator) !void {
+    const topics = db.from(Topic);
+    const blogs = db.from(Blog);
+    // testx、testx6、testx7、testx8、testx10
+    const first = blogs.where(|b| => b.id == "1");
+    try #expect(try topics.where(|t| => first.where(|b| => b.id == t.id).any()).count() == 1);
+    try #expect(try topics.where(|t| => !first.where(|b| => b.id == t.id).any()).count() == 99);
+    // 取好的一段、分好组的、起了名字的也行；数个数、取一个值一样
+    const top3 = blogs.order_by_desc(|b| => b.star).take(3);
+    const per = blogs.group_by(|b| => b.status).select(|g| => .{ .status = g.key, .n = g.count() });
+    try #expect(try topics.where(|t| => top3.any(|b| => b.id == t.id) and first.count() == 1).count() == 3);
+    const seen = (try topics.where(|t| => t.id == "98").select(|t| => .{
+        .n = top3.count(|b| => b.id == t.id),
+        .title = top3.where(|b| => b.id == t.id).select(|b| => b.title).first(),
+        .most = per.max(|p| => p.n)
+    }).first()).!;
+    try #expect(seen.n == 1 and seen.title.! == "title98" and seen.most.! == 66);
+    // 回收站里的：里面说了不管软删除，外面不再滤掉
+    _ = try blogs.where(|b| => b.id == "7").delete();
+    const binned = blogs.with_deleted().where(|b| => b.deleted);
+    try #expect(try topics.where(|t| => binned.any(|b| => b.id == t.id)).count() == 1);
+    try #expect(try topics.join(binned, |t, b| => t.id == b.id).count() == 1);
+    _ = try blogs.with_deleted().where(|b| => b.id == "7").select(|b| => .{ .deleted = false }).update();
+    const ids = blogs.where(|b| => b.star in [3..5]).select(|b| => b.id);
+    try #expect(try topics.where(|t| => t.id in ids).count() == 3
+        and try topics.where(|t| => !(t.id in ids)).count() == 97);
+    const page = try topics.join(blogs, |t, b| => t.id == b.id).where(|t, b| => b.title != "").group_by(|t, b| => b.id)
+        .order_by(|g| => g.key).select(|g| => .{ .id = g.key, .score = g.sum(|t, b| => b.score) }).page(1, 20);
+    try #expect(page.total == 100 and page.rows.len == 20 and page.rows[0].score.! == 1.2);
+    // testx9：取一段再连、选好再连
+    const some = topics.order_by(|t| => t.stars).take(10).select(|t| => .{ .id = t.id, .stars = t.stars });
+    const one = some.join(blogs, |t, b| => t.id == b.id).select(|t, b| => .{ .url = t.id, .title = b.title });
+    const two = try one.join(blogs, |x, b| => x.url == b.id)
+        .order_by(|x, b| => b.star)
+        .select(|x, b| => .{ .id = x.url, .content = x.title, .star = b.star })
+        .to_list();
+    try #expect(two.len == 10 and two[9].id == "9" and two[9].content == "title9" and two[9].star == 9);
+    // testx5、testx23、testx24：子查询的和、个数，当一列、和列比、和常量比
+    const sums = try topics.where(|t| => t.stars < 103).order_by(|t| => t.stars).select(|t| => .{
+        .id = t.id, .star = blogs.where(|b| => b.id == t.id).sum(|b| => b.star), .n = blogs.count(|b| => b.id == t.id)
+    }).to_list();
+    try #expect(sums.len == 3 and sums[2].star.! == 2 and sums[2].n == 1);
+    try #expect(try blogs.where(|b| => b.star == topics.count(|t| => t.id == b.id)).count() == 1 // 1 号
+        and try blogs.where(|b| => 0 == topics.count(|t| => t.id == b.id)).count() == 0);
+    // testx15 … testx18：两个外面的时刻比、一头加减几个月
+    const end = plus_days(90);
+    try #expect(try topics.where(|t| => begin <= t.create_time and t.create_time <= end.add_months(-1)).count() == 60
+        and try topics.where(|t| => end <= end.add_months(-3)).count() == 0
+        and try topics.where(|t| => end >= end.add_months(-3)).count() == 100);
+    // testx20：三个聚合合成一份
+    const t1 = topics.where(|t| => t.stars < 110)
+        .group_by(|t| => "type1")
+        .select(|g| => .{ .kind = g.key, .n = g.count() });
+    const t2 = topics.where(|t| => t.stars < 120)
+        .group_by(|t| => "type2")
+        .select(|g| => .{ .kind = g.key, .n = g.count() });
+    const t3 = topics.where(|t| => t.stars < 130)
+        .group_by(|t| => "type3")
+        .select(|g| => .{ .kind = g.key, .n = g.count() });
+    const all = try t1.union_all(t2).union_all(t3).to_list();
+    try #expect(all.len == 3 and all[0].n + all[1].n + all[2].n == 60);
+    const whole = try topics.group_by(|t| => 1 as i32)
+        .select(|g| => .{ .n = g.count(), .one = g.key, .top = g.max(|t| => t.stars) })
+        .to_list();
+    try #expect(whole.len == 1 and whole[0].n == 100 and whole[0].one == 1 and whole[0].top.! == 199);
+    try #expect((try topics.where(|t| => t.stars < 0)
+        .group_by(|t| => true)
+        .select(|g| => g.count())
+        .to_list()).len == 0);
+    // testx21：按年、月分组再排
+    const months = try blogs.group_by(|b| => .{ .y = b.create_time.year, .m = b.create_time.month })
+        .order_by(|g| => g.key.y)
+        .then_by_desc(|g| => g.key.m)
+        .select(|g| => .{ .y = g.key.y, .m = g.key.m, .n = g.count() }).to_list();
+    try #expect(months.len == 4 and months[0].m == 4 and months[3].m == 1 and months[3].n == 31);
+    // testx11 … testx13、testx27、testx28：枚举当整数、在几个里、没有时的默认值
+    _ = try db.insert(KindTopic)
+        .values(&.{
+            .{ .id = "1", .stars = 1, .title = null, .kind = .student },
+            .{ .id = "2", .stars = 2, .title = null, .kind = .classer }
+        })
+        .execute();
+    const mine = db.from(KindTopic).where(|k| => k.id in .{ "1", "2" });
+    try #expect((try mine.order_by(|k| => k.id).select(|k| => k.kind as i32).to_list())[1] == 9);
+    try #expect(try mine.where(|k| => k.kind as i32 in db.from(KindTopic)
+        .where(|x| => x.id == "2")
+        .select(|x| => x.kind as i32))
+        .count() == 1);
+    const wanted = [_]Role{ .classer, .teacher };
+    try #expect(try mine.where(|k| => k.kind in wanted[0..]).count() == 1);
+    try #expect(try topics.where(|t| => t.stars < 105)
+        .left_join(mine, |t, k| => t.id == k.id)
+        .where(|t, k| => (k?.kind ?? .teacher) == .teacher)
+        .count() == 3);
+    try #expect(try topics.where(|t| => t.stars < 105)
+        .left_join(mine, |t, k| => t.id == k.id)
+        .where(|t, k| => (k?.kind ?? .teacher) in wanted[0..])
+        .count() == 4);
+    const kinds = try topics.where(|t| => t.stars < 103)
+        .left_join(mine, |t, k| => t.id == k.id)
+        .order_by(|t, k| => t.stars)
+        .select(|t, k| => .{
+            .kind = k?.kind ?? .teacher,
+            .odd = if (t.stars == 101) .classer else k?.kind ?? .student
+        })
+        .to_list();
+    try #expect(kinds[0].kind == .teacher
+        and kinds[2].kind == .classer
+        and kinds[1].kind == .student
+        and kinds[1].odd == .classer
+        and kinds[0].odd == .student);
+    _ = try mine.delete();
+    // testx14、testx22、testx26：取一截再判断；布尔取反
+    try #expect(try topics.where(|t| => t.id[0..1] == "1" and t.id[0..1].trim() != "" and t.id.len != 0).count() == 11
+        and try blogs.where(|b| => (!b.deleted) == false).count() == 0);
+    const row = (try blogs.where(|b| => b.id == "12")
+        .select(|b| => .{
+            .same = b.id == "12",
+            .other = b.id[0..1] == b.title.to_lower_ascii(a),
+            .text = b.content ?? b.title[1..2]
+        })
+        .first()).!;
+    try #expect(row.same and !row.other and row.text == "content12");
+    // testFindInSet、testSetConstant、joiningTest、switchCase
+    _ = try topics.where(|t| => t.id == "4").select(|t| => .{ .title = "103,104" }).update();
+    try #expect(try blogs.where(|b| => b.id in topics.where(|t| => text.csv_has(t.title ?? "", 104))
+        .select(|t| => t.id))
+        .count() == 1);
+    _ = try topics.where(|t| => t.id == "4").select(|t| => .{ .title = "标题4" }).update();
+    const same = try topics.select(|t| => .{ .id = "123" }).to_list();
+    try #expect(same.len == 100 and same[50].id == "123");
+    const glued = try blogs.where(|b| => b.star < 3).group_by(|b| => b.deleted).select(|g| => .{
+        .low = g.join_text(|b| => if (b.score == 0) $"{b.content}{b.url}" else null, "|"),
+        .high = g.join_text(|b| => if (b.score == 1.2) $"{b.id}{b.top}" else null, "|")
+    }).to_list();
+    try #expect(glued[0].low == null and glued[0].high.!.count("|") == 2);
+    const turned = try blogs.where(|b| => b.star < 5)
+        .order_by(|b| => if (b.star == 3) b.title else if (b.star == 1) "a" else "z")
+        .then_by(|b| => b.star)
+        .select(|b| => b.star)
+        .to_list();
+    try #expect(turned[0] == 1 and turned[1] == 3 and turned[2] == 0);
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -2026,6 +2171,7 @@ fn run_all(D: type) !void {
     try my_test1(&db);
     try query_test23(&db, a);
     try query_test24(&db, a);
+    try query_test11(&db, a);
     try updates(&db, a);
     try updates_matching(&db, a);
     try deletes(&db, a);

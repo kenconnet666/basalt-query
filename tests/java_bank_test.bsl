@@ -416,6 +416,36 @@ fn wide(db: *const $S) !void {
     try #expect(ordered[0] == "u2" and ordered[2] == "u3");
 }
 
+// QueryTest26 的 testRelationOn、test11、test22、test23、testAAA：连接条件里走关系；分好组的再连；按关系上的条件改、删
+fn by_relation(db: *const $S) !void {
+    const all = db.from(Card);
+    const same = try all.left_join(db.from(User), |c, u| => c.user.name == u.name and c.bank.name == "工商银行")
+        .where(|c, u| => c.user.name.contains("小"))
+        .order_by(|c, u| => c.id)
+        .select(|c, u| => .{ .id = c.id, .name = u.name })
+        .to_list();
+    try #expect(same.len == 5 and same[0].name.! == "小明" and same[1].name == null and same[3].name.! == "小红");
+    try #expect(try all.where(|c| => (c.bank.name == "工商银行" or c.bank.name.contains("建设"))
+        and c.bank.name.contains("商"))
+        .count() == 3);
+    const per = all.group_by(|c| => c.uid).select(|g| => .{ .uid = g.key, .n = g.count() });
+    const named = try per.join(db.from(User), |x, u| => x.uid == u.id)
+        .where(|x, u| => u.name.contains("明"))
+        .select(|x, u| => .{ .name = u.name, .n = x.n })
+        .to_list();
+    try #expect(named.len == 1 and named[0].n == 3);
+    // 并排的两个子查询读不同的实体
+    const both = try db.from(User)
+        .where(|u| => u.cards.any(|c| => c.code == "321") and db.from(Bank).any(|b| => b.created_at > day(2000, 1)))
+        .to_list();
+    try #expect(ids(both) == 2);
+    try #expect(try all.where(|c| => c.user.name == "小红" and c.bank.name == "建设银行")
+        .select(|c| => .{ .code = "655" })
+        .update() == 1);
+    try #expect(try all.where(|c| => c.code == "655").count() == 1);
+    try #expect(try all.where(|c| => c.user.name == "小红").delete() == 2 and try all.count() == 3);
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -435,6 +465,7 @@ fn run_all(D: type) !void {
     try many_groups(&db);
     try wide(&db);
     try combined(&db);
+    try by_relation(&db); // 会改数据：放最后
 }
 
 test "Java M8BankTest、SubJoinTest：卡 → 用户、银行；关系上判断、数数、取前几张、第一张；每个用户带着卡和银行；聚合里再走一步" for d in dbs {
