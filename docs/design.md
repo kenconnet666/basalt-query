@@ -462,6 +462,7 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
 出错的语句会被忘掉重新准备）。
 
 行为属性（实体字段上，三个库都测过）：
+- 按条件改时值也能从多对一的关系上来：`db.from(Card).where(|c| => c.user.name == "小红").select(|c| => .{ .kind = c.bank.name ?? "无" }).update()`——值换成取值的子查询（`UPDATE … FROM` / `JOIN` 三家写法不一样，自己定的）。MySQL 不许子查询读正在改的那张表，关系指回自己的表时它会报错。
 - `@SoftDelete deleted_at: ?DateTime`（`?Date`）也行：记下删除的时间（UTC），空的是没删，条件写 `IS NULL`；不能是空的时间列是编译错误。谁删的用拦截器的 `delete_as` 补。
 - `@SoftDelete deleted: bool`：`delete` 不真删、改成 `UPDATE … SET deleted = true`（有 `@Version` 的同时把版本加一）；读（根表、join 的 `ON`、导航的 `LEFT JOIN`、`any` / `count` 的子查询、嵌套投影的子查询）都只看没删的；要真删用 `db.delete(E).entity(row).hard()`（按条件的是 `db.query(q).hard_delete()`）。
 - 版本列 `col.bigint().version()`：改时写 `rev = 旧值 + 1`、`WHERE … AND rev = 旧值`；返回的影响行数是 0 就是别人先改过了（乐观锁冲突）；`delete` 同理。自己定下一个版本（UUID、随机串）写 `.version_by(next)`：插入时没给值、每次改都写 `next()`。

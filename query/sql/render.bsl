@@ -1174,6 +1174,8 @@ const Printer = struct {
     fn from_tail(self: *Printer, sel: Select) void {
         const above = mem.replace(&self.now, &sel);
         defer self.now = above;
+        if (sel.from.name.len == 0 and sel.from.sub == null and sel.from.cte == null and sel.from.json_array == null)
+            return; // SELECT 1：没有表
         self.put(" FROM ");
         const scope = self.scope; // 分片键的条件只看这一层的
         self.scope = sel.where;

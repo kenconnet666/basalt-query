@@ -7,8 +7,8 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 543 | 66 | 0 | 102 | 0 | 711 |
-| 需要转化 | 1087 | 180 | 0 | 133 | 0 | 1400 |
+| 可移植 | 544 | 65 | 0 | 102 | 0 | 711 |
+| 需要转化 | 1120 | 147 | 0 | 133 | 0 | 1400 |
 | 不合适 | 0 | 0 | 0 | 0 | 293 | 293 |
 
 ## 缺的写法（按卡住的用例数）
@@ -20,7 +20,7 @@
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 309 | 18 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 312 | 15 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
 | 分组与 having（`query.group`） | 83 | 74 | 7 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 21 | 1 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
 | 显式 join（含 merge 写法）（`query.join`） | 104 | 98 | 3 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
@@ -43,18 +43,18 @@
 | 数学函数（`func.math`） | 4 | 3 | 0 | 0 | #sqrt / #floor …；schema_test 数学函数 |
 | JSON 函数（`func.json`） | 18 | 0 | 18 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
 | 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 45 | 5 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
-| 窗口函数与分区（`window`） | 45 | 32 | 13 | 0 | query.win；三个库的 窗口函数 |
+| 窗口函数与分区（`window`） | 45 | 35 | 10 | 0 | query.win；三个库的 窗口函数 |
 | CASE WHEN（`expr.case`） | 27 | 26 | 1 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
 | 原生 SQL（`sql.native`） | 56 | 46 | 4 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
 | 行锁（`lock`） | 28 | 13 | 1 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
 | 插入（`write.insert`） | 51 | 34 | 14 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
-| 更新（`write.update`） | 59 | 34 | 11 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
+| 更新（`write.update`） | 59 | 38 | 7 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
 | 删除（`write.delete`） | 25 | 15 | 0 | 0 | delete(E).entity、from(…).delete()、hard；exec_test 写入、schema_test 护栏 |
-| 更新 / 删除里用导航（`write.join`） | 10 | 0 | 10 | 0 | 条件里的导航放进主键 IN 的子查询；schema_test 按条件改、删的条件经过导航 |
+| 更新 / 删除里用导航（`write.join`） | 10 | 10 | 0 | 0 | 条件里的导航放进主键 IN 的子查询；schema_test 按条件改、删的条件经过导航 |
 | 写哪些列、批量执行（`write.strategy`） | 26 | 17 | 2 | 0 | only(…) / update_only / changes 写明改哪些列；null 的列插入时让库里的默认值生效 |
-| upsert（`write.upsert`） | 13 | 4 | 7 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
+| upsert（`write.upsert`） | 13 | 9 | 2 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
 | 聚合根保存（savable）（`save.aggregate`） | 40 | 27 | 8 | 0 | db.save(E, parent, .rel, children, .{}) / db.remove；三个库的 save。没有追踪上下文：按库里的现状比 |
-| 追踪与差异更新（`tracking`） | 62 | 48 | 14 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
+| 追踪与差异更新（`tracking`） | 62 | 56 | 6 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
 | 逻辑删除（`logicDelete`） | 10 | 10 | 0 | 0 | soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧 |
 | 乐观锁版本（`version`） | 13 | 11 | 0 | 0 | version()、按条件改时条件里带版本、ignore_version；exec_test @Version、schema_test 按条件改带版本 |
 | 拦截器（`interceptor`） | 3 | 0 | 3 | 0 | query.Interceptor、use_interceptor / no_interceptor；exec_test 拦截器两条、schema_test 租户 |
@@ -63,7 +63,7 @@
 | 建表与迁移（code-first）（`codeFirst`） | 17 | 5 | 12 | 0 | create_tables / plan_sync / sync_tables / drop_tables；schema_test 建表、外键、code-first 同步 |
 | 取 SQL 和参数、内部对象（`sql.context`） | 83 | 0 | 0 | 0 | 测的是 Java 版的内部对象（表达式上下文、服务容器、反射、代理类），不是 ORM 的行为 |
 | 换表名（asTable）（`table.rename`） | 27 | 11 | 8 | 0 | db.with_table(E, .{ .name = … })（会话上全换：查询、导航、写入、建表）、from(E).as_table(…)（一处引用）；tables_test 换表名、换 schema。o -> o + 后缀 自己拼好传进来 |
-| 换 schema（asSchema）（`table.schema`） | 25 | 22 | 1 | 0 | db.in_schema(…)（全部）、db.with_table(E, .{ .schema = … })、from(E).in_schema(…)；tables_test 换表名、换 schema |
+| 换 schema（asSchema）（`table.schema`） | 25 | 23 | 0 | 0 | db.in_schema(…)（全部）、db.with_table(E, .{ .schema = … })、from(E).in_schema(…)；tables_test 换表名、换 schema |
 | 跨库链接（asTableLink）（`table.link`） | 13 | 10 | 1 | 0 | db.table_link(…)、from(E).table_link(…)；tables_test 换表名的 SQL |
 | search 扩展（`search`） | 45 | 43 | 0 | 0 | parse_search_request；schema_test search 的参数约定 |
 | 分库分表（`sharding`） | 48 | 0 | 0 | 0 | 分表做了（query.by_mod / by_year / by_month / by_day，tests/shard_test.bsl）；分库（几个库之间路由、归并）还没做，这些用例大多两样混着 |
@@ -639,9 +639,9 @@
 | SubJoinTest.java#testSubJoinSumBigDecimalDistinct | 需要转化 | 已核对 | tests/java_bank_test.bsl through；没有行时 sum / avg 给 null（Java 版包一层 IFNULL 成 0）：要 0 写 ?? 0 | `` SELECT IFNULL((SELECT SUM(DISTINCT t2.`age`) FROM `sub_join_book` t1 LEFT JOIN `… `` |
 | SubJoinTest.java#testSubJoinSumBigDecimalDistinct2 | 需要转化 | 已核对 | tests/java_bank_test.bsl through；没有行时 sum / avg 给 null（Java 版包一层 IFNULL 成 0）：要 0 写 ?? 0 | `` SELECT IFNULL((SELECT SUM(DISTINCT t2.`age`) FROM `sub_join_book` t1 LEFT JOIN `… `` |
 | UpdateTest2.java#test11 | 需要转化 | 待核对 |  | `` SELECT t.\ `` |
-| doc/DocTest1.java#test1 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| doc/DocTest1.java#test2 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| doc/DocTest1.java#testBlog4 | 可移植 | 待核对 |  | `` SELECT t1.`name` AS `value1`,t3.`name` AS `value2` FROM `test_self` t LEFT JOIN … `` |
+| doc/DocTest1.java#test1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test_rest；find_or_error、按主键取 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| doc/DocTest1.java#test2 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test_rest；find_or_error、按主键取 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| doc/DocTest1.java#testBlog4 | 可移植 | 已核对 | tests/java_relation_test.bsl two_steps；隔着两层的关系选出来 | `` SELECT t1.`name` AS `value1`,t3.`name` AS `value2` FROM `test_self` t LEFT JOIN … `` |
 | mysql8/CTETest.java#cteTest3 | 可移植 | 已核对 | tests/java_role_test.bsl named；起名的查询能连、能走关系；原件的“视图实体”就是一条起了名的查询 | `` WITH `m8_user_temp` AS (SELECT t.`id`,t.`name` FROM `m8_user` t WHERE t.`age` IS… `` |
 | mysql8/IncludeConditionTest.java#testInclude1 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`version` FROM `my_task` `` |
 | mysql8/IncludeConditionTest.java#testInclude2 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`version` FROM `my_task` WHERE `id` = ? `` |
@@ -1912,9 +1912,9 @@
 | QueryTest26.java#testChunk5 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test3；一行行读用 stream()，不攒在内存里 |  |
 | QueryTest26.java#testChunk6 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test3；一行行读用 stream()，不攒在内存里 |  |
 | QueryTest26.java#testChunk7 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test3；一行行读用 stream()，不攒在内存里 |  |
-| doc/DocTest1.java#testBlog1 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`title`,t.`topic`,t.`url`,t.`star`,t.`publish_time`,t.`score`,t.… `` |
-| doc/DocTest1.java#testBlog2 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,t1.`title`,t1.`topic`,t1.`url`,t1.`star`,t1.`publish_time`,t1.`sc… `` |
-| doc/DocTest1.java#testBlog3 | 需要转化 | 待核对 |  | `` SELECT t1.`id`,t1.`title`,t1.`topic`,t1.`url`,t1.`star`,t1.`publish_time`,t1.`sc… `` |
+| doc/DocTest1.java#testBlog1 | 需要转化 | 已核对 | tests/java_bank_test.bsl ranked_rows | `` SELECT t.`id`,t.`title`,t.`topic`,t.`url`,t.`star`,t.`publish_time`,t.`score`,t.… `` |
+| doc/DocTest1.java#testBlog2 | 需要转化 | 已核对 | tests/java_bank_test.bsl ranked_rows | `` SELECT t1.`id`,t1.`title`,t1.`topic`,t1.`url`,t1.`star`,t1.`publish_time`,t1.`sc… `` |
+| doc/DocTest1.java#testBlog3 | 需要转化 | 已核对 | tests/java_bank_test.bsl ranked_rows | `` SELECT t1.`id`,t1.`title`,t1.`topic`,t1.`url`,t1.`star`,t1.`publish_time`,t1.`sc… `` |
 | mysql8/ManyJoinTest.java#test111 | 需要转化 | 已核对 | tests/java_bank_test.bsl combined |  |
 | mysql8/MySQL8Test3.java#nextTest | 需要转化 | 已核对 | tests/exec_test.bsl win；没有前后行时的默认值写 ?? | `` SELECT t.`type` AS `value1`,LAG(t.`type`, 1) OVER (ORDER BY t.`type` ASC,t.`code… `` |
 | mysql8/MySQL8Test3.java#nextTest1 | 需要转化 | 已核对 | tests/exec_test.bsl win；没有前后行时的默认值写 ?? | `` SELECT t.`type` AS `value1`,LAG(t.`type`, 1) OVER (ORDER BY t.`type` ASC,t.`code… `` |
@@ -2188,10 +2188,10 @@
 | UpdateTest.java#testUpdateIdNull1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；同一列写两遍是编译错误（Java 最后一个算数） | `` UPDATE `t_topic` SET `title` = CONCAT(SUBSTR(`title`,2,10),LOWER(`id`)) WHERE `i… `` |
 | UpdateTest.java#updateEntityWhere | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；另外的条件写进 matching，或者写成条件更新 | `` UPDATE `t_blog` SET `create_time` = ?,`update_time` = ?,`create_by` = ?,`update_… `` |
 | UpdateTest1.java#updateNoSet | 需要转化 | 已核对 | tests/java_query_test.bsl deletes |  |
-| UpdateTest1.java#updateTestUpdate | 需要转化 | 待核对 |  |  |
-| UpdateTest1.java#updateTestUpdate1 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `stars` = ?,`title` = ?,`create_time` = ? WHERE `id` = ? `` |
-| UpdateTest1.java#updateTestUpdate3 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? `` |
-| UpdateTest2.java#testUpdateNull | 需要转化 | 待核对 |  | `` UPDATE \ `` |
+| UpdateTest1.java#updateTestUpdate | 需要转化 | 已核对 | tests/java_query_test.bsl updates；按条件改一列、整行改、只写变了的、只写点名的列 |  |
+| UpdateTest1.java#updateTestUpdate1 | 需要转化 | 已核对 | tests/java_query_test.bsl updates；按条件改一列、整行改、只写变了的、只写点名的列 | `` UPDATE `t_topic` SET `stars` = ?,`title` = ?,`create_time` = ? WHERE `id` = ? `` |
+| UpdateTest1.java#updateTestUpdate3 | 需要转化 | 已核对 | tests/java_query_test.bsl updates；按条件改一列、整行改、只写变了的、只写点名的列 | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? `` |
+| UpdateTest2.java#testUpdateNull | 需要转化 | 已核对 | tests/java_query_test.bsl updates；只写不空的 | `` UPDATE \ `` |
 | UpdateTest2.java#update1 | 需要转化 | 待核对 |  |  |
 | UpdateTest2.java#testUpdateValueTest | 需要转化 | 待核对 |  | `` UPDATE \ `` |
 | mysql8/M8BankTest.java#testaa1 | 需要转化 | 待核对 |  |  |
@@ -2231,16 +2231,16 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| UpdateDeleteJoinTest.java#testUpdateJoin1 | 需要转化 | 待核对 |  | `` UPDATE `doc_bank_card` t INNER JOIN `doc_user` t1 ON t1.`id` = t.`uid` SET t.`ty… `` |
-| UpdateDeleteJoinTest.java#testUpdateJoin2 | 需要转化 | 待核对 |  | `` UPDATE `doc_bank_card` t INNER JOIN `doc_bank` t1 ON t1.`id` = t.`bank_id` INNER… `` |
-| UpdateDeleteJoinTest.java#testDeleteJoin1 | 需要转化 | 待核对 |  | `` DELETE t FROM `doc_bank_card` t INNER JOIN `doc_user` t1 ON t1.`id` = t.`uid` WH… `` |
-| UpdateDeleteJoinTest.java#testDeleteJoin2 | 需要转化 | 待核对 |  | `` DELETE t FROM `doc_bank_card` t INNER JOIN `doc_user` t1 ON t1.`id` = t.`uid` WH… `` |
-| pgsql/DeleteUpdateJoinTest.java#testUpdateJoin1 | 需要转化 | 待核对 |  | `` UPDATE \ `` |
-| pgsql/DeleteUpdateJoinTest.java#testUpdateJoin2 | 需要转化 | 待核对 |  | `` UPDATE \ `` |
-| pgsql/DeleteUpdateJoinTest.java#testUpdateJoin3 | 需要转化 | 待核对 |  |  |
-| pgsql/DeleteUpdateJoinTest.java#testUpdateJoin4 | 需要转化 | 待核对 |  |  |
-| pgsql/DeleteUpdateJoinTest.java#testDeleteJoin1 | 需要转化 | 待核对 |  | `` DELETE FROM \ `` |
-| pgsql/DeleteUpdateJoinTest.java#testDeleteJoin2 | 需要转化 | 待核对 |  | `` DELETE FROM \ `` |
+| UpdateDeleteJoinTest.java#testUpdateJoin1 | 需要转化 | 已核对 | tests/java_bank_test.bsl through_relations；改用子查询，三个库一样 | `` UPDATE `doc_bank_card` t INNER JOIN `doc_user` t1 ON t1.`id` = t.`uid` SET t.`ty… `` |
+| UpdateDeleteJoinTest.java#testUpdateJoin2 | 需要转化 | 已核对 | tests/java_bank_test.bsl through_relations；改用子查询，三个库一样 | `` UPDATE `doc_bank_card` t INNER JOIN `doc_bank` t1 ON t1.`id` = t.`bank_id` INNER… `` |
+| UpdateDeleteJoinTest.java#testDeleteJoin1 | 需要转化 | 已核对 | tests/java_bank_test.bsl through_relations；改用子查询，三个库一样 | `` DELETE t FROM `doc_bank_card` t INNER JOIN `doc_user` t1 ON t1.`id` = t.`uid` WH… `` |
+| UpdateDeleteJoinTest.java#testDeleteJoin2 | 需要转化 | 已核对 | tests/java_bank_test.bsl through_relations；改用子查询，三个库一样 | `` DELETE t FROM `doc_bank_card` t INNER JOIN `doc_user` t1 ON t1.`id` = t.`uid` WH… `` |
+| pgsql/DeleteUpdateJoinTest.java#testUpdateJoin1 | 需要转化 | 已核对 | tests/java_bank_test.bsl through_relations；值和条件都从关系上来；改用子查询，三个库一样 | `` UPDATE \ `` |
+| pgsql/DeleteUpdateJoinTest.java#testUpdateJoin2 | 需要转化 | 已核对 | tests/java_bank_test.bsl through_relations；值和条件都从关系上来；改用子查询，三个库一样 | `` UPDATE \ `` |
+| pgsql/DeleteUpdateJoinTest.java#testUpdateJoin3 | 需要转化 | 已核对 | tests/java_bank_test.bsl through_relations；值和条件都从关系上来；改用子查询，三个库一样 |  |
+| pgsql/DeleteUpdateJoinTest.java#testUpdateJoin4 | 需要转化 | 已核对 | tests/java_bank_test.bsl through_relations；值和条件都从关系上来；改用子查询，三个库一样 |  |
+| pgsql/DeleteUpdateJoinTest.java#testDeleteJoin1 | 需要转化 | 已核对 | tests/java_bank_test.bsl through_relations；值和条件都从关系上来；改用子查询，三个库一样 | `` DELETE FROM \ `` |
+| pgsql/DeleteUpdateJoinTest.java#testDeleteJoin2 | 需要转化 | 已核对 | tests/java_bank_test.bsl through_relations；值和条件都从关系上来；改用子查询，三个库一样 | `` DELETE FROM \ `` |
 
 ### 写哪些列、批量执行（`write.strategy`）
 
@@ -2285,11 +2285,11 @@
 | InsertTest.java#insertTestx | 需要转化 | 已核对 | tests/java_query_test.bsl inserts |  |
 | InsertTest1.java#inertTest2 | 需要转化 | 待核对 |  | `` INSERT INTO `t_topic_abc` (`id`,`stars`,`title`,`create_time`) VALUES (?,?,?,?) … `` |
 | QueryTest14.java#testxxxxx | 不合适 | 不移植 | 换成 Oracle 的方言看 SQL | `` MERGE INTO \ `` |
-| pgsql/InsertTest.java#insertTest2 | 需要转化 | 待核对 |  |  |
-| pgsql/InsertTest.java#insertDuplicateKeyIgnore2 | 需要转化 | 待核对 |  | `` INSERT INTO \ `` |
-| pgsql/InsertTest.java#insertDuplicateKeyUpdate2 | 需要转化 | 待核对 |  | `` INSERT INTO \ `` |
-| pgsql/InsertTest.java#insertDuplicateKeyUpdate2_1 | 需要转化 | 待核对 |  | `` INSERT INTO \ `` |
-| pgsql/InsertTest.java#insertDuplicateKeyUpdate3 | 需要转化 | 待核对 |  | `` INSERT INTO \ `` |
+| pgsql/InsertTest.java#insertTest2 | 需要转化 | 已核对 | tests/exec_test.bsl case_16；on_conflict 的 ignore、merge、按哪几列 |  |
+| pgsql/InsertTest.java#insertDuplicateKeyIgnore2 | 需要转化 | 已核对 | tests/exec_test.bsl case_16；on_conflict 的 ignore、merge、按哪几列 | `` INSERT INTO \ `` |
+| pgsql/InsertTest.java#insertDuplicateKeyUpdate2 | 需要转化 | 已核对 | tests/exec_test.bsl case_16；on_conflict 的 ignore、merge、按哪几列 | `` INSERT INTO \ `` |
+| pgsql/InsertTest.java#insertDuplicateKeyUpdate2_1 | 需要转化 | 已核对 | tests/exec_test.bsl case_16；on_conflict 的 ignore、merge、按哪几列 | `` INSERT INTO \ `` |
+| pgsql/InsertTest.java#insertDuplicateKeyUpdate3 | 需要转化 | 已核对 | tests/exec_test.bsl case_16；on_conflict 的 ignore、merge、按哪几列 | `` INSERT INTO \ `` |
 
 ### 聚合根保存（savable）（`save.aggregate`）
 
@@ -2357,13 +2357,13 @@
 | QueryTest27.java#testDiff2 | 需要转化 | 已核对 | tests/java_query_test.bsl updates；变了哪几列：db.update(E).changes(before, after) |  |
 | QueryTest28.java#testQueryAggregate | 需要转化 | 已核对 | tests/java_query_test.bsl query_test11；整张表当一组：group_by( | `` SELECT COUNT(*) AS `value1`,SUM((CASE WHEN t.`title` LIKE CONCAT('%',?,'%') THEN… `` |
 | QueryTest28.java#testQueryAggregate1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test11；整张表当一组：group_by( | `` SELECT COUNT(*) AS `value1`,SUM((CASE WHEN t.`title` LIKE CONCAT('%',?,'%') THEN… `` |
-| QueryTest6.java#joinTest1 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
-| QueryTest6.java#joinTest2 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
-| QueryTest6.java#joinTest3 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
-| QueryTest6.java#joinTest4 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
-| QueryTest6.java#joinTest5 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
-| QueryTest6.java#joinTest6 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
-| QueryTest6.java#joinTest7 | 需要转化 | 待核对 |  | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
+| QueryTest6.java#joinTest1 | 需要转化 | 已核对 | tests/java_joins_test.bsl join2 … join10；条件给不给、排序、分组、去重、拦截器开关各有单独的用例 | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
+| QueryTest6.java#joinTest2 | 需要转化 | 已核对 | tests/java_joins_test.bsl join2 … join10；条件给不给、排序、分组、去重、拦截器开关各有单独的用例 | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
+| QueryTest6.java#joinTest3 | 需要转化 | 已核对 | tests/java_joins_test.bsl join2 … join10；条件给不给、排序、分组、去重、拦截器开关各有单独的用例 | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
+| QueryTest6.java#joinTest4 | 需要转化 | 已核对 | tests/java_joins_test.bsl join2 … join10；条件给不给、排序、分组、去重、拦截器开关各有单独的用例 | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
+| QueryTest6.java#joinTest5 | 需要转化 | 已核对 | tests/java_joins_test.bsl join2 … join10；条件给不给、排序、分组、去重、拦截器开关各有单独的用例 | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
+| QueryTest6.java#joinTest6 | 需要转化 | 已核对 | tests/java_joins_test.bsl join2 … join10；条件给不给、排序、分组、去重、拦截器开关各有单独的用例 | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
+| QueryTest6.java#joinTest7 | 需要转化 | 已核对 | tests/java_joins_test.bsl join2 … join10；条件给不给、排序、分组、去重、拦截器开关各有单独的用例 | `` SELECT DISTINCT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t RIGHT JOIN `t_t… `` |
 | QueryTest7.java#joinTest1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7；分组前的排序是编译错误（SQL 里没有意义） | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
 | QueryTest7.java#joinTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7；分组前的排序是编译错误（SQL 里没有意义） | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
 | QueryTest7.java#joinTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7；分组前的排序是编译错误（SQL 里没有意义） | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t INNER JOIN `t_topic` t1 … `` |
@@ -2400,7 +2400,7 @@
 | UpdateTest.java#updateTrackParameterTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；几行各带旧值：一行一次 | `` UPDATE `aaaxxx` SET `title` = ? WHERE `id` = ? AND `title` = ? `` |
 | UpdateTest.java#updateTrackParameterTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl updates_matching；几行各带旧值：一行一次 | `` UPDATE `aaaxxx` SET `stars` = ?,`create_time` = ? WHERE `id` = ? AND `title` = ? `` |
 | UpdateTest1.java#updateTest51 | 需要转化 | 已核对 | tests/java_query_test.bsl deletes |  |
-| UpdateTest1.java#updateTestUpdate2 | 需要转化 | 待核对 |  | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? `` |
+| UpdateTest1.java#updateTestUpdate2 | 需要转化 | 已核对 | tests/java_query_test.bsl updates；按条件改一列、整行改、只写变了的、只写点名的列 | `` UPDATE `t_topic` SET `title` = ?,`create_time` = ? WHERE `id` = ? `` |
 | mysql8/ManyJoinTest.java#testManyJoinGroup1 | 需要转化 | 已核对 | tests/java_role_test.bsl carried |  |
 
 ### 逻辑删除（`logicDelete`）
@@ -2636,7 +2636,7 @@
 | UpdateTest1.java#testUpdate3 | 需要转化 | 已核对 | tests/java_query_test.bsl deletes | `` UPDATE `_abc`.`t_topic_abc` SET `title` = ?,`stars` = ? WHERE `id` = ? AND `star… `` |
 | UpdateTest1.java#testUpdate4 | 需要转化 | 已核对 | tests/java_query_test.bsl deletes | `` UPDATE `_abc`.`t_blog_abc` SET `is_top` = (NOT (`is_top`)) WHERE `deleted` = ? A… `` |
 | UpdateTest1.java#testUpdate5 | 需要转化 | 已核对 | tests/java_query_test.bsl deletes | `` UPDATE `_abc`.`t_blog_abc` SET `title` = (CASE WHEN `title` = ? THEN ? ELSE ? EN… `` |
-| pgsql/InsertTest.java#insertTest1 | 需要转化 | 待核对 |  | `` INSERT INTO \ `` |
+| pgsql/InsertTest.java#insertTest1 | 需要转化 | 已核对 | tests/exec_test.bsl case_16；on_conflict 的 ignore、merge、按哪几列 | `` INSERT INTO \ `` |
 
 ### 跨库链接（asTableLink）（`table.link`）
 

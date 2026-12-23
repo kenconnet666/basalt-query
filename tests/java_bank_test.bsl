@@ -583,6 +583,46 @@ fn odd_text(db: *const $S) !void {
     try #expect(held.len == 3 and held[0].cards.items.len == 3 and held[2].cards.items.len == 0);
 }
 
+// DocTest1 的 testBlog1 … 3：整行带上排第几，外面按它筛，再只要那一行；DeleteUpdateJoinTest：按关系上的列改、删，值也从关系上来
+fn ranked_rows(db: *const $S) !void {
+    const by_kind = db.from(Card).where(|c| => c.opened_at > day(1999, 1)).select(|c| => .{
+        .card = c,
+        .late = win.row_number(win.over().partition_by(c.kind).order_by_desc(c.opened_at)),
+        .early = win.row_number(win.over().partition_by(c.kind).order_by(c.opened_at))
+    });
+    const all = try by_kind.to_list();
+    try #expect(all.len == 5);
+    const picked = try by_kind.where(|x| => x.late <= 1 and x.early <= 5)
+        .order_by(|x| => x.card.id)
+        .select(|x| => x.card)
+        .to_list();
+    try #expect(picked.len == 2 and picked[0].id == "c3" and picked[1].id == "c5" and picked[1].code == "654");
+}
+
+fn through_relations(db: *const $S) !void {
+    var tx = try db.begin(.{}); // 改完放弃：别的用例还要原来的数据
+    defer tx.rollback();
+    const t = &tx.session;
+    try #expect(try t.from(Card)
+        .where(|c| => c.user.name.contains("小红"))
+        .select(|c| => .{ .kind = c.bank.name })
+        .update() == 2);
+    const kinds = try t.from(Card).order_by(|c| => c.id).select(|c| => c.kind).to_list();
+    try #expect(kinds[3] == "工商银行" and kinds[4] == "建设银行" and kinds[0] == "储蓄卡");
+    // 没连上的：默认值照样算；两个关系拼在一起
+    try #expect(try t.from(Card).where(|c| => c.id == "c1").set(.{ .bank_id = "没有" }) == 1);
+    try #expect(try t.from(Card).where(|c| => c.id == "c1" or c.id == "c2")
+        .select(|c| => .{ .kind = c.bank.name ?? "无", .code = c.user.phone ?? c.code }).update() == 2);
+    const now = try t.from(Card).where(|c| => c.uid == "u1").order_by(|c| => c.id).to_list();
+    try #expect(now[0].kind == "无"
+        and now[1].kind == "建设银行"
+        and now[0].code == "12345"
+        and now[2].kind == "信用卡");
+    try #expect(try t.from(Card).where(|c| => c.id == "c1").set(.{ .bank_id = "1" }) == 1);
+    try #expect(try t.from(Card).where(|c| => c.user.name == "小明" and c.bank.name == "工商银行").delete() == 2);
+    try #expect(try t.from(Card).count() == 3);
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -606,6 +646,8 @@ fn run_all(D: type) !void {
     try by_owner(&db);
     try some_card(&db);
     try odd_text(&db);
+    try ranked_rows(&db);
+    try through_relations(&db);
     try by_relation(&db); // 会改数据：放最后
 }
 

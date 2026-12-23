@@ -33,7 +33,7 @@ import ..sql.dialect.{Dialect};
 import ..model.meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
 import ..sql.plan.{
     read_col, write_value, Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on,
-    keys_cond, is_null
+    keys_cond, is_null, reads, Join
 };
 import ..sql.render.{Rendered, select, insert, update, delete, quote_ident};
 import ..sql.tables.{table_sql, table_at, TableAt};
@@ -889,8 +889,38 @@ pub fn update_where_stmt(E: type, a: mem.Allocator, d: Dialect, sets: $S, sel: S
 }
 
 /// 按条件改、值是表达式（对照 easy-query 的 update().set(u => ({ age: u.age.plus(1) }))）：sel 是 `….where(…).select(|u| => .{ .age = u.age + 1 })` 的计划，
+// SET 的值用到了连进来的表（.kind = c.bank.name）：UPDATE 自己不带 JOIN（三家写法不一样），换成一个取值的子查询——
+// `(SELECT t1.name FROM (SELECT 1 AS one) o LEFT JOIN bank t1 ON t1.id = t0.bank_id)`。前面垫一行：没连上时式子照样算（b.name ?? "无"）
+fn from_relation(a: mem.Allocator, e: Expr, sel: Select) Expr {
+    var need = List(Join).init(a);
+    var i = sel.joins.len;
+    while (i > 0) { // 从后往前：后面的连接用到的前面那几张也要
+        i -= 1;
+        const j = sel.joins[i];
+        var used = reads(e, j.table.alias);
+        for *x in need.items { used = used or reads(x.on, j.table.alias); }
+        if (used) need.insert(0, j);
+    }
+    if (need.len() == 0) return e;
+    const one = mem.create(a, Select);
+    one.* = .{
+        .items = mem.dupe(a, SelectItem, &.{.{ .expr = .{ .lit = .{ .int = 1 } }, .alias = "one" }}),
+        .from = .{ .name = "" }
+    };
+    const q = mem.create(a, Select);
+    q.* = .{
+        .items = mem.dupe(a, SelectItem, &.{.{ .expr = e }}),
+        .from = .{ .name = "", .alias = "o", .sub = one },
+        .joins = need.to_owned_slice(),
+        .bound = sel.bound,
+        .subs = sel.subs,
+        .slots = sel.slots
+    };
+    return .{ .subquery = q };
+}
+
 /// names 是 select 的字段名（要改的字段），值翻成 SET 的表达式（UPDATE t t0 SET age = t0.age + 1 …）；拦截器补的值（@Version、@OnUpdate、before_update 设的）接在后面。
-/// 加密的列不能这样改（表达式过不了加密）；SET 里只能读这张表自己的列（条件里可以有导航：照 update_where 放进主键 IN 的子查询）
+/// 加密的列不能这样改（表达式过不了加密）；值里、条件里都能走多对一的关系（值是取值的子查询，条件照 update_where 放进主键 IN 的子查询）
 pub fn update_set_stmt(
     E: type,
     a: mem.Allocator,
@@ -906,7 +936,7 @@ pub fn update_set_stmt(
     for n, i in names, [0..) {
         const fm = meta.field(n) ?? return error.no_such_field;
         if (fm.enc_key.len != 0) return error.update_set_encrypted;
-        sets.push(.{ .column = fm.column, .value = write_value(a, fm, sel.items[i].expr) });
+        sets.push(.{ .column = fm.column, .value = write_value(a, fm, from_relation(a, sel.items[i].expr, sel)) });
     }
     try push_own_sets(E, a, meta, &sets, names, sel, w);
     return update(a, d, .{

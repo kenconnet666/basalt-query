@@ -492,3 +492,30 @@ pub fn starts_with(a: mem.Allocator, x: Expr, s: []const u8) Expr {
 pub fn ends_with(a: mem.Allocator, x: Expr, s: []const u8) Expr {
     return like_with(a, x, "%", s, "", false);
 }
+
+/// 式子（计划里的任何一块）用没用到别名是 alias 的那张表的列。按类型一层层走，加了新的 Expr 不用来这里补
+pub fn reads(x: $T, alias: []const u8) bool {
+    if (T == Col) return x.table == alias;
+    if (T == Hook) return x.alias == alias;
+    if (T == Meta or T == Active or T == CteDef or T == TableAt or T == Value) return false; // 和列没关系的
+    const kind = comptime #type_kind(T);
+    if (kind == .optional) return if (x) |v| reads(v, alias) else false;
+    if (kind == .slice) {
+        for *v in x { if (reads(v, alias)) return true; }
+        return false;
+    }
+    if (kind == .pointer)
+        return if (comptime #type_name(T).starts_with("*const fn") or #type_name(T).starts_with("*fn")) false
+            else reads(x.*, alias);
+    if (kind == .struct_) {
+        for f in #fields(T) { if (reads(#field(x, f.name), alias)) return true; }
+        return false;
+    }
+    if (kind == .union_) {
+        for f in #fields(T) {
+            if (f.type == void) continue;
+            if (#tag_name(x) == f.name) return reads(#field(x, f.name), alias);
+        }
+    }
+    return false;
+}
