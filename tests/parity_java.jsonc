@@ -2383,5 +2383,10 @@
     "fork/live/PgSQLM4LiveTest.java#arrayPredicatesAndFullText": { "ours": "postgres/exec_test.bsl 数组列", "note": "pg.has / has_all / has_any / array_len；全文检索在同一个文件的“PostgreSQL 专属函数”" },
     "fork/dialect/PgSQLM4SqlTest.java#arrayAndFullText": { "ours": "postgres/exec_test.bsl 数组列", "note": "全文检索固定用 simple 的词典；别的词典自己挂 @query.SqlFn（写在源码里，没有拼配置名的注入）" },
     "fork/dialect/PgSQLM4SqlTest.java#jsonbEdit": { "ours": "tests/java_json_test.bsl edits", "note": "update_json" },
+    "QueryTest4.java#joinTest3": { "ours": "tests/java_query_test.bsl ten_tables", "note": "八张表自连加一串条件：同十张表那条" },
+    "QueryTest5.java#test2": { "ours": "tests/java_query_test.bsl basic", "note": "要哪几列写明，没有“除这几列”的写法" },
+    "pgsql/QueryCteTest.java#tree7": { "ours": "tests/java_tail_test.bsl trees", "note": "第几层当一列：会话上的 .recursive(名字," },
+    "mysql8/MySQL8Test5.java#testSysDeptCTE": { "ours": "tests/java_tail_test.bsl trees", "note": "往上走带层数；拼成树在内存里做" },
+    "migration/MigrationDamengTest.java#test": { "cat": "na", "note": "达梦数据库：没有这个方言" },
   }
 }

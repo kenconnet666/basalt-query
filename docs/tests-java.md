@@ -8,8 +8,8 @@
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
 | 可移植 | 599 | 1 | 0 | 102 | 0 | 702 |
-| 需要转化 | 1240 | 18 | 0 | 133 | 0 | 1391 |
-| 不合适 | 0 | 0 | 0 | 0 | 311 | 311 |
+| 需要转化 | 1244 | 13 | 0 | 133 | 0 | 1390 |
+| 不合适 | 0 | 0 | 0 | 0 | 312 | 312 |
 
 ## 缺的写法（按卡住的用例数）
 
@@ -33,8 +33,8 @@
 | include 带出导航（`nav.include`） | 37 | 35 | 1 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
 | 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 52 | 0 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
 | 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 65 | 1 | 0 | u.posts.group_join().count()；schema_test groupJoin |
-| 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 29 | 3 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
-| 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 116 | 2 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
+| 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 31 | 1 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
+| 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 117 | 1 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 25 | 0 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
 | 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
 | 字符串聚合（joining）（`func.joining`） | 29 | 26 | 0 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
@@ -45,7 +45,7 @@
 | 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 50 | 0 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
 | 窗口函数与分区（`window`） | 45 | 44 | 0 | 0 | query.win；三个库的 窗口函数 |
 | CASE WHEN（`expr.case`） | 27 | 27 | 0 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
-| 原生 SQL（`sql.native`） | 56 | 49 | 1 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
+| 原生 SQL（`sql.native`） | 56 | 50 | 0 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
 | 行锁（`lock`） | 28 | 14 | 0 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
 | 插入（`write.insert`） | 51 | 45 | 2 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
 | 更新（`write.update`） | 59 | 43 | 2 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
@@ -60,7 +60,7 @@
 | 拦截器（`interceptor`） | 3 | 3 | 0 | 0 | query.Interceptor、use_interceptor / no_interceptor；exec_test 拦截器两条、schema_test 租户 |
 | 列加密（`column.encryption`） | 8 | 8 | 0 | 0 | encrypted(…) / deterministic / searchable；exec_test @Encrypted 两条、crypt_test。算法是 std.crypto 的 AES-256-GCM（没有 SM4） |
 | 值转换、枚举（`column.converter`） | 4 | 3 | 0 | 0 | 类型里写 DbType / to_db / from_db，枚举列存成员名；exec_test 类型钩子、枚举列 |
-| 建表与迁移（code-first）（`codeFirst`） | 17 | 16 | 1 | 0 | create_tables / plan_sync / sync_tables / drop_tables；schema_test 建表、外键、code-first 同步 |
+| 建表与迁移（code-first）（`codeFirst`） | 17 | 16 | 0 | 0 | create_tables / plan_sync / sync_tables / drop_tables；schema_test 建表、外键、code-first 同步 |
 | 取 SQL 和参数、内部对象（`sql.context`） | 83 | 0 | 0 | 0 | 测的是 Java 版的内部对象（表达式上下文、服务容器、反射、代理类），不是 ORM 的行为 |
 | 换表名（asTable）（`table.rename`） | 27 | 18 | 0 | 0 | db.with_table(E, .{ .name = … })（会话上全换：查询、导航、写入、建表）、from(E).as_table(…)（一处引用）；tables_test 换表名、换 schema。o -> o + 后缀 自己拼好传进来 |
 | 换 schema（asSchema）（`table.schema`） | 25 | 23 | 0 | 0 | db.in_schema(…)（全部）、db.with_table(E, .{ .schema = … })、from(E).in_schema(…)；tables_test 换表名、换 schema |
@@ -1361,8 +1361,8 @@
 | mysql8/MySQL8Test3.java#testTree4 | 需要转化 | 已核对 | tests/exec_test.bsl 挂成树；往上是 with_ancestors | `` WITH RECURSIVE `as_tree_cte` AS ( (SELECT 0 AS `deep`,t1.`id`,t1.`parent_id`,t1.… `` |
 | mysql8/MySQL8Test3.java#testTree5 | 不合适 | 不移植 | 结果类型里没有挂树用的键：编译期就报 |  |
 | mysql8/MySQL8Test3.java#testQueryFirstLimit2 | 需要转化 | 已核对 | tests/exec_test.bsl one_of_many；tests/java_bank_test.bsl first | `` SELECT t2.`code`,t2.`type`,t2.`open_time`,t2.`uid` AS `__relation__uid` FROM (SE… `` |
-| mysql8/MySQL8Test5.java#testSysDeptCTE | 需要转化 | 待核对 |  |  |
-| pgsql/QueryCteTest.java#tree7 | 需要转化 | 待核对 |  | `` WITH RECURSIVE \ `` |
+| mysql8/MySQL8Test5.java#testSysDeptCTE | 需要转化 | 已核对 | tests/java_tail_test.bsl trees；往上走带层数；拼成树在内存里做 |  |
+| pgsql/QueryCteTest.java#tree7 | 需要转化 | 已核对 | tests/java_tail_test.bsl trees；第几层当一列：会话上的 .recursive(名字, | `` WITH RECURSIVE \ `` |
 | pgsql/QueryTest19.java#tree7 | 需要转化 | 已核对 | tests/exec_test.bsl 挂成树；树接着连、分组、放进 IN、选成别的样子再挂；第几层看 children 套了几层 | `` WITH RECURSIVE \ `` |
 | pgsql/QueryTest19.java#tree8 | 需要转化 | 已核对 | tests/exec_test.bsl 挂成树；树接着连、分组、放进 IN、选成别的样子再挂；第几层看 children 套了几层 | `` WITH RECURSIVE \ `` |
 
@@ -1420,7 +1420,7 @@
 | QueryTest3.java#orderTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test3；table(req)：没有的列报 unknown_column |  |
 | QueryTest4.java#joinTest1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test4 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
 | QueryTest4.java#joinTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test4 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
-| QueryTest4.java#joinTest3 | 需要转化 | 待核对 |  | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
+| QueryTest4.java#joinTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl ten_tables；八张表自连加一串条件：同十张表那条 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
 | QueryTest4.java#joinTest4 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test4 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
 | QueryTest4.java#joinTest5 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test4 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
 | QueryTest4.java#joinTest6 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test4 | `` SELECT t.`id`,COUNT(t.`id`) AS `stars` FROM `t_topic` t LEFT JOIN `t_topic` t1 O… `` |
@@ -2035,7 +2035,7 @@
 | QueryTest3.java#nativePage5 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：条件的各种写法 |  |
 | QueryTest3.java#nativePage6 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test_rest；of_sql：原生 SQL 当表，再筛、选、分页、数 |  |
 | QueryTest4.java#testSQLFuncExtension2 | 需要转化 | 已核对 | tests/exec_test.bsl @SqlFn；库里的函数用 @SqlFn 声明一次 | `` SELECT t.`id` FROM `t_topic` t WHERE t.`id` = ? AND FIND_IN_SET(?,t.`id`) `` |
-| QueryTest5.java#test2 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t `` |
+| QueryTest5.java#test2 | 需要转化 | 已核对 | tests/java_query_test.bsl basic；要哪几列写明，没有“除这几列”的写法 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t `` |
 | QueryTest8.java#test4x | 不合适 | 不移植 | SHOW TABLES 是 MySQL 自己的语句：sql_query 照原样发 |  |
 | QueryTestRelationTest.java#relation10 | 需要转化 | 已核对 | tests/java_relation_test.bsl school；计算属性：student_count(c) 是普通函数 | `` SELECT (SELECT COUNT(t1.`id`) AS `id` FROM `school_student` t1 WHERE t1.`class_i… `` |
 | mysql8/MySQL8Test2.java#testGroupConcat2 | 需要转化 | 已核对 | tests/java_bank_test.bsl wide；join_text_distinct；SQLite 只能用逗号分 | `` SELECT t.`id` AS `value1`,GROUP_CONCAT(DISTINCT t.`content` SEPARATOR ?) AS `val… `` |
@@ -2479,7 +2479,7 @@
 | QueryTest24.java#testx18 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test24 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest26.java#testGenerateKeys | 需要转化 | 已核对 | tests/exec_test.bsl @Auto |  |
 | QueryTest3.java#userBookTest | 需要转化 | 已核对 | tests/crypt_test.bsl；searchable 的加密列能按片段搜 |  |
-| migration/MigrationDamengTest.java#test | 需要转化 | 待核对 |  |  |
+| migration/MigrationDamengTest.java#test | 不合适 | 不移植 | 达梦数据库：没有这个方言 |  |
 | migration/MigrationPgTest.java#test | 需要转化 | 已核对 | tests/exec_test.bsl case_42；建、删、再查报错；不比 SQL 的 MD5 |  |
 | mysql8/M8Test1.java#testNoKeyCodeFirst | 需要转化 | 已核对 | tests/java_fork_test.bsl keys |  |
 | mysql8/MySQL8Test2.java#test | 需要转化 | 已核对 | tests/exec_test.bsl 建表、同步；建表的语句由实体生成，比语义不比 MD5 |  |

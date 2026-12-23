@@ -1,5 +1,6 @@
 //*
-Java 版零散的几条：库里的现在时刻、按表名映射连着关系一起读归档表、改不到的大字段、SQL 片段当条件和列、自连三次再拼文字。
+Java 版零散的几条：库里的现在时刻、按表名映射连着关系一起读归档表、改不到的大字段、SQL 片段当条件和列、自连三次再拼文字、
+树往下往上走时带着第几层。
 *//
 import std.core.testing;
 import std.core.mem;
@@ -22,7 +23,8 @@ const Topic = query.table("jtl_topic").fields(.{
     .title = col.text().length(200).insert_only(), // 大字段：整行改的时候不写，要改就点名改
     .created_at = col.datetime(),
 });
-const App = query.Schema(.{ User, Post, Topic }, .{
+const Dept = query.table("jtl_dept").fields(.{ .id = col.int().pk(), .pid = col.int(), .name = col.text().length(40) });
+const App = query.Schema(.{ User, Post, Topic, Dept }, .{
     .User = .{ .posts = query.many(Post, .{ .to = .user_id }) },
 });
 
@@ -117,6 +119,37 @@ fn joined(db: *const $S) !void {
     try #expect(rows.len == 2 and rows[0].source == "111" and rows[1].source == "1-1");
 }
 
+// pgsql/QueryCteTest.tree7、MySQL8Test5.testSysDeptCTE：Java 的 asTreeCTE 能把第几层当一列（setDeepColumnName）。
+// 这里树的条件（with_descendants）只管挑行；要层数就自己写递归的查询：起点是 0，每走一步加一
+fn trees(db: *const $S) !void {
+    _ = try db.insert(Dept).values(&.{
+        .{ .id = 2, .pid = 0, .name = "总部B" }, .{ .id = 21, .pid = 2, .name = "研发中心" },
+        .{ .id = 22, .pid = 2, .name = "市场中心" }, .{ .id = 211, .pid = 21, .name = "abc-算法部" },
+        .{ .id = 222, .pid = 22, .name = "abc-渠道部" }, .{ .id = 3, .pid = 0, .name = "别的" }
+    }).execute();
+    const depts = db.from(Dept);
+    // 往下：从总部起
+    const down = try depts.where(|d| => d.id == 2)
+        .select(|d| => .{ .deep = 0 as i64, .id = d.id, .pid = d.pid, .name = d.name })
+        .recursive("jtl_down", |t| => t.join(depts, |x, d| => d.pid == x.id)
+            .select(|x, d| => .{ .deep = x.deep + 1, .id = d.id, .pid = d.pid, .name = d.name }));
+    const below = try db.query(down.order_by(|x| => x.id).select(|x| => .{ .id = x.id, .deep = x.deep })).to_list();
+    try #expect(below.len == 5 and below[0].id == 2 and below[0].deep == 0);
+    try #expect(below[1].id == 21 and below[1].deep == 1 and below[4].id == 222 and below[4].deep == 2);
+    // 往上：从两个叶子起，到根是第 2 层（同一个上级从两条路上各来一次）
+    const names = [_][]const u8{ "abc-算法部", "abc-渠道部" };
+    const up = try depts.where(|d| => d.name in names)
+        .select(|d| => .{ .deep = 0 as i64, .id = d.id, .pid = d.pid, .name = d.name })
+        .recursive("jtl_up", |t| => t.join(depts, |x, d| => d.id == x.pid)
+            .select(|x, d| => .{ .deep = x.deep + 1, .id = d.id, .pid = d.pid, .name = d.name }));
+    const above = try db.query(up.order_by(|x| => x.id)
+        .then_by(|x| => x.deep)
+        .select(|x| => .{ .id = x.id, .deep = x.deep }))
+        .to_list();
+    try #expect(above.len == 6 and above[0].id == 2 and above[0].deep == 2 and above[1].id == 2);
+    try #expect(above[2].id == 21 and above[2].deep == 1 and above[5].id == 222 and above[5].deep == 0);
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -131,9 +164,10 @@ fn run_all(D: type) !void {
     try archive(&db);
     try segments(&db);
     try joined(&db);
+    try trees(&db);
 }
 
-test "Java 零散几条：库里的现在时刻、归档表连着关系读、不改大字段、SQL 片段、自连三次" for d in dbs {
+test "Java 零散几条：库里的现在时刻、归档表连着关系读、不改大字段、SQL 片段、自连三次、树带着第几层" for d in dbs {
     switch (d) {
         .sqlite => try run_all(Sqlite),
         .postgres => try run_all(Postgres),

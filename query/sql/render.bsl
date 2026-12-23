@@ -1165,7 +1165,7 @@ const Printer = struct {
         } else {
             for it, i in sel.items, [0..) {
                 if (i != 0) self.put(", ");
-                self.expr(it.expr);
+                if (self.bare_number(it.expr)) |v| self.literal(v) else self.expr(it.expr);
                 if (it.alias.len != 0) {
                     self.put(" AS ");
                     self.ident(it.alias);
@@ -1176,6 +1176,21 @@ const Printer = struct {
             }
         }
         self.from_tail(sel);
+    }
+
+    // PostgreSQL 的参数自己没有类型：单独选出来的一个数会被当成文本（递归查询的起点 `0 AS deep`，接下去 `deep + 1` 就报错）。
+    // 数和真假直接写进语句里（没有拼进别人给的文字，不怕注入）；别的方言参数带着类型，照旧
+    fn bare_number(self: *Printer, e: Expr) ?Value {
+        if (self.d.placeholder != .dollar_n) return null;
+        const v: Value = switch (e) {
+            .value => |x| x,
+            .param => |i| if (i < self.bound.len) self.bound[i] else return null,
+            else => return null,
+        };
+        return switch (v) {
+            .int, .float, .boolean => v,
+            else => null,
+        };
     }
 
     // 按常量分组是全部一组。直接写常量不行：整数会被当成“第几列”（MySQL 的参数也是），PostgreSQL 不收别的常量

@@ -41,7 +41,7 @@ import ..sql.translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
 import .source.{
     Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, GroupSrcs, Levels, LeftQuery, SubPlan, FreeAt,
-    Shapes, appended
+    Shapes, appended, recursive
 };
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, ExecEvent, soft_delete_name};
@@ -1287,6 +1287,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// 起个名字（WITH 名字 AS (…)）：返回的能当数据源、join 进来，见 Query.cte
                         pub fn cte(self: Bound(Q), name: []const u8) !Cte(Q.Schema, Q.Row) {
                             return self.q.cte(self.s.a, name);
+                        }
+
+                        /// 递归的（WITH RECURSIVE）：这条查询是起点，step 拿着结果自己接着走一步，直到走不出新的行——
+                        /// 树带着第几层：`depts.where(|d| => d.id == 2).select(|d| => .{ .deep = 0 as i64, .id = d.id })
+                        ///     .recursive("down", |t| => t.join(depts, |x, d| => d.pid == x.id).select(|x, d| => .{ .deep = x.deep + 1, .id = d.id }))`。
+                        /// 两边选的行要一样；返回的同 cte：当数据源、join 进来
+                        pub fn recursive(
+                            self: Bound(Q), name: []const u8, step: Fn(Cte(Q.Schema, Q.Row)) $Q2
+                        ) !Cte(Q.Schema, Q.Row) {
+                            return recursive(self.s.a, name, self.q, step); // 模块里的那个：带 self 的方法排在模块的名字后面
                         }
 
                         /// SELECT DISTINCT
