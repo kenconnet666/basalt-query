@@ -7,9 +7,9 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 511 | 100 | 0 | 102 | 0 | 713 |
-| 需要转化 | 1009 | 276 | 0 | 133 | 0 | 1418 |
-| 不合适 | 0 | 0 | 0 | 0 | 273 | 273 |
+| 可移植 | 523 | 88 | 0 | 102 | 0 | 713 |
+| 需要转化 | 1038 | 233 | 0 | 133 | 0 | 1404 |
+| 不合适 | 0 | 0 | 0 | 0 | 287 | 287 |
 
 ## 缺的写法（按卡住的用例数）
 
@@ -20,7 +20,7 @@
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 297 | 30 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 306 | 21 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
 | 分组与 having（`query.group`） | 83 | 65 | 17 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 18 | 4 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
 | 显式 join（含 merge 写法）（`query.join`） | 104 | 75 | 26 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
@@ -29,11 +29,11 @@
 | 流式读取（`query.stream`） | 8 | 6 | 0 | 0 | stream()；exec_test 执行钩子 |
 | 无实体的 Map 查询、toMap（`query.map`） | 11 | 0 | 0 | 0 | to_map(.id)；没有实体的查用 db.sql_query(text, 参数, 行类型)：行是结构体，不是按名字取的 Map |
 | 复用查询（cloneQueryable）（`query.reuse`） | 2 | 1 | 0 | 0 | 查询是值，直接复用；schema_test 复用查询不串状态、存下来的会话查询接着写链 |
-| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 112 | 14 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
-| include 带出导航（`nav.include`） | 37 | 24 | 13 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
+| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 117 | 9 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
+| include 带出导航（`nav.include`） | 37 | 26 | 11 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
 | 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 48 | 4 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
 | 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 63 | 3 | 0 | u.posts.group_join().count()；schema_test groupJoin |
-| 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 22 | 12 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
+| 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 24 | 10 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
 | 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 110 | 8 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 24 | 1 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
 | 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
@@ -46,7 +46,7 @@
 | 窗口函数与分区（`window`） | 45 | 32 | 13 | 0 | query.win；三个库的 窗口函数 |
 | CASE WHEN（`expr.case`） | 27 | 26 | 1 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
 | 原生 SQL（`sql.native`） | 56 | 45 | 6 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
-| 行锁（`lock`） | 28 | 0 | 28 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
+| 行锁（`lock`） | 28 | 13 | 1 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
 | 插入（`write.insert`） | 51 | 34 | 14 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
 | 更新（`write.update`） | 59 | 34 | 11 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
 | 删除（`write.delete`） | 25 | 15 | 0 | 0 | delete(E).entity、from(…).delete()、hard；exec_test 写入、schema_test 护栏 |
@@ -55,7 +55,7 @@
 | upsert（`write.upsert`） | 13 | 4 | 7 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
 | 聚合根保存（savable）（`save.aggregate`） | 40 | 27 | 8 | 0 | db.save(E, parent, .rel, children, .{}) / db.remove；三个库的 save。没有追踪上下文：按库里的现状比 |
 | 追踪与差异更新（`tracking`） | 62 | 38 | 24 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
-| 逻辑删除（`logicDelete`） | 10 | 0 | 10 | 0 | soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧 |
+| 逻辑删除（`logicDelete`） | 10 | 10 | 0 | 0 | soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧 |
 | 乐观锁版本（`version`） | 13 | 11 | 0 | 0 | version()、按条件改时条件里带版本、ignore_version；exec_test @Version、schema_test 按条件改带版本 |
 | 拦截器（`interceptor`） | 3 | 0 | 3 | 0 | query.Interceptor、use_interceptor / no_interceptor；exec_test 拦截器两条、schema_test 租户 |
 | 列加密（`column.encryption`） | 8 | 8 | 0 | 0 | encrypted(…) / deterministic / searchable；exec_test @Encrypted 两条、crypt_test。算法是 std.crypto 的 AES-256-GCM（没有 SM4） |
@@ -360,8 +360,8 @@
 | DateTimeFunctionsTest.java#dateTimePropMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest | `` SELECT t.`create_time` AS `value1`,YEAR(t.`create_time`) AS `value2`,MONTH(t.`cr… `` |
 | DateTimeFunctionsTest.java#dateTimeProp2MySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest | `` SELECT t.`create_time` AS `value1`,YEAR(t.`create_time`) AS `value2`,MONTH(t.`cr… `` |
 | DateTimeFunctionsTest.java#booleanMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest | `` SELECT t.`deleted` AS `value1`,(NOT (t.`deleted`)) AS `value2` FROM `t_blog` t W… `` |
-| DirectRelationTest.java#test3 | 可移植 | 待核对 |  | `` SELECT t.`c1`,t.`c2`,t.`c3`,t.`c4`,t.`c5` FROM `direct1` t LEFT JOIN `direct2` t… `` |
-| DirectRelationTest.java#testJoin1 | 可移植 | 待核对 |  | `` SELECT t3.`c18` AS `value1` FROM `direct1` t LEFT JOIN `direct2` t1 ON t1.`c7` =… `` |
+| DirectRelationTest.java#test3 | 可移植 | 已核对 | tests/java_relation_test.bsl direct | `` SELECT t.`c1`,t.`c2`,t.`c3`,t.`c4`,t.`c5` FROM `direct1` t LEFT JOIN `direct2` t… `` |
+| DirectRelationTest.java#testJoin1 | 可移植 | 已核对 | tests/java_relation_test.bsl direct | `` SELECT t3.`c18` AS `value1` FROM `direct1` t LEFT JOIN `direct2` t1 ON t1.`c7` =… `` |
 | GeneralFunctionsTest.java#likeSQLite | 需要转化 | 已核对 | tests/java_bank_test.bsl odd_text；要找的文字里的 % 当普通的字，三个库一样 | `` SELECT \ `` |
 | GeneralFunctionsTest.java#likeSQLite2 | 需要转化 | 已核对 | tests/java_bank_test.bsl odd_text；要找的文字里的 % 当普通的字，三个库一样 | `` SELECT \ `` |
 | GeneralFunctionsTest.java#likeSQLite3 | 需要转化 | 已核对 | tests/java_bank_test.bsl odd_text；要找的文字里的 % 当普通的字，三个库一样 | `` SELECT \ `` |
@@ -623,13 +623,13 @@
 | QueryTestRelationTest.java#testDirectWhere1 | 可移植 | 已核对 | tests/java_relation_test.bsl two_steps；隔着两层直接写 a.city.province.name，不用另配“直达”的关系 | `` SELECT t.`id`,t.`com_id`,t.`user_id`,t.`time`,t.`content` FROM `my_sign_up` t LE… `` |
 | QueryTestRelationTest.java#testDirectWhere2 | 可移植 | 已核对 | tests/java_relation_test.bsl two_steps；隔着两层直接写 a.city.province.name，不用另配“直达”的关系 | `` SELECT t.`id`,t.`com_id`,t.`user_id`,t.`time`,t.`content` FROM `my_sign_up` t LE… `` |
 | QueryTestRelationTest.java#testDirectWhere3 | 可移植 | 已核对 | tests/java_relation_test.bsl two_steps；隔着两层直接写 a.city.province.name，不用另配“直达”的关系 | `` SELECT t.`id`,t.`com_id`,t.`user_id`,t.`time`,t.`content` FROM `my_sign_up` t LE… `` |
-| Relation2Test.java#test | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`class_id`,t.`name` FROM `my_school_student` t LEFT JOIN `school… `` |
-| Relation2Test.java#test1 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`class_id`,t.`name` FROM `my_school_student` t LEFT JOIN `school… `` |
-| Relation2Test.java#test2 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`class_id`,t.`name` FROM `my_school_student` t LEFT JOIN `school… `` |
-| Relation2Test.java#test3 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`class_id`,t.`name` FROM `my_school_student` t LEFT JOIN `my_sch… `` |
-| Relation2Test.java#test7 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT SUM(CAST(t1… `` |
-| Relation2Test.java#test9 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT SUM(CAST(t1… `` |
-| Relation2Test.java#test9_1 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT SUM(CAST(t1… `` |
+| Relation2Test.java#test | 可移植 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`class_id`,t.`name` FROM `my_school_student` t LEFT JOIN `school… `` |
+| Relation2Test.java#test1 | 可移植 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`class_id`,t.`name` FROM `my_school_student` t LEFT JOIN `school… `` |
+| Relation2Test.java#test2 | 可移植 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`class_id`,t.`name` FROM `my_school_student` t LEFT JOIN `school… `` |
+| Relation2Test.java#test3 | 可移植 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`class_id`,t.`name` FROM `my_school_student` t LEFT JOIN `my_sch… `` |
+| Relation2Test.java#test7 | 需要转化 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT SUM(CAST(t1… `` |
+| Relation2Test.java#test9 | 需要转化 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT SUM(CAST(t1… `` |
+| Relation2Test.java#test9_1 | 需要转化 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT SUM(CAST(t1… `` |
 | RelationTest.java#schoolTest2 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`class_id`,t.`name` FROM `school_student` t LEFT JOIN `school_cl… `` |
 | RelationTest.java#testSub | 可移植 | 已核对 | tests/java_relation_test.bsl 选导航到的行 | `` SELECT t1.`id`,t1.`name` FROM `school_student` t LEFT JOIN `school_class` t1 ON … `` |
 | RelationTest.java#testSub1 | 可移植 | 已核对 | tests/java_relation_test.bsl 选导航到的行 | `` SELECT t1.`name` FROM `school_student` t LEFT JOIN `school_class` t1 ON t1.`id` … `` |
@@ -1089,11 +1089,11 @@
 | QueryTest28.java#testInterceptor2 | 可移植 | 已核对 | tests/exec_test.bsl case_10、case_24；no_interceptor；关系上的拦截器跟着关 | `` SELECT t.`id`,t.`name` FROM `m8_interceptor` t WHERE EXISTS(SELECT 1 FROM `m8_in… `` |
 | QueryTest3.java#nativePage2 | 可移植 | 待核对 |  | `` SELECT COUNT(*) FROM (select * from t_topicxx) t `` |
 | QueryTest4.java#query1233 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test4 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t WHERE t.`crea… `` |
-| Relation2Test.java#test5 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE (SELECT COUNT(*) FROM `my_… `` |
-| Relation2Test.java#test6 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE EXISTS(SELECT 1 FROM `my_s… `` |
-| Relation2Test.java#test8 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT AVG(CAST(t1… `` |
-| Relation2Test.java#test10 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE (SELECT MAX(t1.`name`) FRO… `` |
-| Relation2Test.java#test10_1 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE (SELECT MAX(t1.`name`) FRO… `` |
+| Relation2Test.java#test5 | 可移植 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE (SELECT COUNT(*) FROM `my_… `` |
+| Relation2Test.java#test6 | 可移植 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE EXISTS(SELECT 1 FROM `my_s… `` |
+| Relation2Test.java#test8 | 需要转化 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE IFNULL((SELECT AVG(CAST(t1… `` |
+| Relation2Test.java#test10 | 需要转化 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE (SELECT MAX(t1.`name`) FRO… `` |
+| Relation2Test.java#test10_1 | 需要转化 | 已核对 | tests/java_relation_test.bsl conditions | `` SELECT t.`id`,t.`name` FROM `my_school_class` t WHERE (SELECT MAX(t1.`name`) FRO… `` |
 | RelationTest.java#schoolTest1 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
 | RelationTest.java#schoolTest3 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
 | RelationTest.java#schoolTest4 | 可移植 | 已核对 | tests/java_relation_test.bsl 条件里走关系 | `` SELECT t.`id`,t.`name` FROM `school_class` t WHERE EXISTS(SELECT 1 FROM `school_… `` |
@@ -1154,8 +1154,8 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| DirectRelationTest.java#test | 需要转化 | 待核对 |  | `` SELECT `c1`,`c2`,`c3`,`c4`,`c5` FROM `direct1` `` |
-| DirectRelationTest.java#test2 | 需要转化 | 待核对 |  | `` SELECT `c1`,`c2`,`c3`,`c4`,`c5` FROM `direct1` `` |
+| DirectRelationTest.java#test | 需要转化 | 已核对 | tests/java_relation_test.bsl direct | `` SELECT `c1`,`c2`,`c3`,`c4`,`c5` FROM `direct1` `` |
+| DirectRelationTest.java#test2 | 需要转化 | 已核对 | tests/java_relation_test.bsl direct | `` SELECT `c1`,`c2`,`c3`,`c4`,`c5` FROM `direct1` `` |
 | QueryTest18.java#test14 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18 | `` SELECT COUNT(*) FROM (SELECT DISTINCT t.`id`,t.`stars`,t1.`create_time` FROM `t_… `` |
 | QueryTest18.java#esss | 需要转化 | 已核对 | tests/java_relation_test.bsl included；一起取出来的行就是切片，排序用标准库 |  |
 | QueryTest2.java#query26 | 需要转化 | 待核对 |  |  |
@@ -1329,8 +1329,8 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| DirectRelationTest.java#test4 | 需要转化 | 待核对 |  | `` SELECT t.`c1`,t.`c2`,t.`c3`,t.`c4` FROM `direct1` t `` |
-| DirectRelationTest.java#test5 | 需要转化 | 待核对 |  | `` SELECT t.`c1`,t.`c2`,t.`c3`,t.`c4` FROM `direct1` t `` |
+| DirectRelationTest.java#test4 | 需要转化 | 已核对 | tests/java_relation_test.bsl direct | `` SELECT t.`c1`,t.`c2`,t.`c3`,t.`c4` FROM `direct1` t `` |
+| DirectRelationTest.java#test5 | 需要转化 | 已核对 | tests/java_relation_test.bsl direct | `` SELECT t.`c1`,t.`c2`,t.`c3`,t.`c4` FROM `direct1` t `` |
 | GeneralFunctionsTest.java#testKingbaseCte | 需要转化 | 已核对 | tests/exec_test.bsl cut_tree；with_ancestors + to_tree | `` WITH RECURSIVE \ `` |
 | QueryTest14.java#test1 | 需要转化 | 已核对 | tests/java_role_test.bsl carried；用户带着角色、角色带着菜单：嵌套投影两层 | `` SELECT t.`id`,t.`name`,t.`password` FROM `t_test_user` t `` |
 | QueryTest16.java#test111 | 不合适 | 不移植 | 验证 Java 的 VO 映射报错；列在编译期查 | `` SELECT t.`id` AS `__relation__id` FROM `sys_user` t WHERE t.`deleted` = ? `` |
@@ -2048,33 +2048,33 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| ForUpdateDialectToSQLSmokeTest.java#mysqlForUpdateToSQLSmoke | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#pgsqlForUpdateToSQLSmoke | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#h2ForUpdateToSQLSmoke | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#sqliteForUpdateToSQLSmoke | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#kingbaseESForUpdateToSQLSmoke | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#gaussDBForUpdateToSQLSmoke | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#damengForUpdateToSQLSmoke | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#oracleForUpdateToSQLSmoke | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#db2ForUpdateToSQLSmoke | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#msSQLForUpdateThrowsUnsupported | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#msSQLRowNumberForUpdateThrowsUnsupported | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#clickHouseForUpdateThrowsUnsupported | 需要转化 | 待核对 |  |  |
-| ForUpdateDialectToSQLSmokeTest.java#duckDBForUpdateThrowsUnsupported | 需要转化 | 待核对 |  |  |
-| mysql8/ForUpdateTest.java#testForUpdateSqlAppendInTransaction | 需要转化 | 待核对 |  |  |
-| mysql8/ForUpdateTest.java#testForUpdateWithoutTransactionThrows | 可移植 | 待核对 |  |  |
-| mysql8/ForUpdateTest.java#testForUpdateJoinNotSupported | 需要转化 | 待核对 |  |  |
-| mysql8/ForUpdateTest.java#testForUpdateDuplicateCallThrows | 需要转化 | 待核对 |  |  |
-| mysql8/ForUpdateTest.java#testForUpdateBlocksConcurrentTransaction | 需要转化 | 待核对 |  |  |
-| mysql8/ForUpdateTest.java#testForUpdateAppliesOnlyOnOuterQueryForExistsAndInSubQuery | 需要转化 | 待核对 |  |  |
-| mysql8/ForUpdateTest.java#testForUpdateDerivedCountAndExistsSqlBehaviorConsistent | 需要转化 | 待核对 |  |  |
-| pgsql/PgSQLForUpdateTest.java#testForUpdateSqlAppendInTransaction | 需要转化 | 待核对 |  |  |
-| pgsql/PgSQLForUpdateTest.java#testForUpdateWithoutTransactionThrows | 可移植 | 待核对 |  |  |
-| pgsql/PgSQLForUpdateTest.java#testForUpdateJoinNotSupported | 需要转化 | 待核对 |  |  |
-| pgsql/PgSQLForUpdateTest.java#testForUpdateDuplicateCallThrows | 需要转化 | 待核对 |  |  |
-| pgsql/PgSQLForUpdateTest.java#testForUpdateBlocksConcurrentTransaction | 需要转化 | 待核对 |  |  |
-| pgsql/PgSQLForUpdateTest.java#testForUpdateAppliesOnlyOnOuterQueryForExistsAndInSubQuery | 需要转化 | 待核对 |  |  |
-| pgsql/PgSQLForUpdateTest.java#testForUpdateDerivedCountAndExistsSqlBehaviorConsistent | 需要转化 | 待核对 |  |  |
+| ForUpdateDialectToSQLSmokeTest.java#mysqlForUpdateToSQLSmoke | 需要转化 | 已核对 | tests/exec_test.bsl case_16；to_sql 末尾一个 FOR UPDATE；真库上锁住、跳过、立即报错都试 |  |
+| ForUpdateDialectToSQLSmokeTest.java#pgsqlForUpdateToSQLSmoke | 需要转化 | 已核对 | tests/exec_test.bsl case_16；to_sql 末尾一个 FOR UPDATE；真库上锁住、跳过、立即报错都试 |  |
+| ForUpdateDialectToSQLSmokeTest.java#h2ForUpdateToSQLSmoke | 不合适 | 不移植 | 没有这种库的驱动 |  |
+| ForUpdateDialectToSQLSmokeTest.java#sqliteForUpdateToSQLSmoke | 需要转化 | 已核对 | tests/exec_test.bsl case_16；SQLite 没有行锁：报 unsupported，不拼一条跑不了的 SQL |  |
+| ForUpdateDialectToSQLSmokeTest.java#kingbaseESForUpdateToSQLSmoke | 不合适 | 不移植 | 没有这种库的驱动 |  |
+| ForUpdateDialectToSQLSmokeTest.java#gaussDBForUpdateToSQLSmoke | 不合适 | 不移植 | 没有这种库的驱动 |  |
+| ForUpdateDialectToSQLSmokeTest.java#damengForUpdateToSQLSmoke | 不合适 | 不移植 | 没有这种库的驱动 |  |
+| ForUpdateDialectToSQLSmokeTest.java#oracleForUpdateToSQLSmoke | 不合适 | 不移植 | 没有这种库的驱动 |  |
+| ForUpdateDialectToSQLSmokeTest.java#db2ForUpdateToSQLSmoke | 不合适 | 不移植 | 没有这种库的驱动 |  |
+| ForUpdateDialectToSQLSmokeTest.java#msSQLForUpdateThrowsUnsupported | 不合适 | 不移植 | 没有这种库的驱动 |  |
+| ForUpdateDialectToSQLSmokeTest.java#msSQLRowNumberForUpdateThrowsUnsupported | 不合适 | 不移植 | 没有这种库的驱动 |  |
+| ForUpdateDialectToSQLSmokeTest.java#clickHouseForUpdateThrowsUnsupported | 不合适 | 不移植 | 没有这种库的驱动 |  |
+| ForUpdateDialectToSQLSmokeTest.java#duckDBForUpdateThrowsUnsupported | 不合适 | 不移植 | 没有这种库的驱动 |  |
+| mysql8/ForUpdateTest.java#testForUpdateSqlAppendInTransaction | 需要转化 | 已核对 | tests/exec_test.bsl case_16；另一个连接 SKIP LOCKED 跳过、NOWAIT 立即报错，说明锁住了 |  |
+| mysql8/ForUpdateTest.java#testForUpdateWithoutTransactionThrows | 可移植 | 已核对 | tests/exec_test.bsl case_16；报 lock_needs_transaction |  |
+| mysql8/ForUpdateTest.java#testForUpdateJoinNotSupported | 不合适 | 不移植 | 连了表的也能锁：锁读到的每张表的行，PostgreSQL、MySQL 都支持 |  |
+| mysql8/ForUpdateTest.java#testForUpdateDuplicateCallThrows | 不合适 | 不移植 | 查询是值，再写一次就是换成后写的那种锁 |  |
+| mysql8/ForUpdateTest.java#testForUpdateBlocksConcurrentTransaction | 需要转化 | 已核对 | tests/exec_test.bsl case_16；另一个连接 SKIP LOCKED 跳过、NOWAIT 立即报错，说明锁住了 |  |
+| mysql8/ForUpdateTest.java#testForUpdateAppliesOnlyOnOuterQueryForExistsAndInSubQuery | 需要转化 | 已核对 | tests/exec_test.bsl case_16 |  |
+| mysql8/ForUpdateTest.java#testForUpdateDerivedCountAndExistsSqlBehaviorConsistent | 需要转化 | 已核对 | tests/exec_test.bsl case_16；count、any 不带锁（PostgreSQL 不许聚合时锁行），照常给结果 |  |
+| pgsql/PgSQLForUpdateTest.java#testForUpdateSqlAppendInTransaction | 需要转化 | 已核对 | tests/exec_test.bsl case_16；另一个连接 SKIP LOCKED 跳过、NOWAIT 立即报错，说明锁住了 |  |
+| pgsql/PgSQLForUpdateTest.java#testForUpdateWithoutTransactionThrows | 可移植 | 已核对 | tests/exec_test.bsl case_16；报 lock_needs_transaction |  |
+| pgsql/PgSQLForUpdateTest.java#testForUpdateJoinNotSupported | 不合适 | 不移植 | 连了表的也能锁：锁读到的每张表的行，PostgreSQL、MySQL 都支持 |  |
+| pgsql/PgSQLForUpdateTest.java#testForUpdateDuplicateCallThrows | 不合适 | 不移植 | 查询是值，再写一次就是换成后写的那种锁 |  |
+| pgsql/PgSQLForUpdateTest.java#testForUpdateBlocksConcurrentTransaction | 需要转化 | 已核对 | tests/exec_test.bsl case_16；另一个连接 SKIP LOCKED 跳过、NOWAIT 立即报错，说明锁住了 |  |
+| pgsql/PgSQLForUpdateTest.java#testForUpdateAppliesOnlyOnOuterQueryForExistsAndInSubQuery | 需要转化 | 已核对 | tests/exec_test.bsl case_16 |  |
+| pgsql/PgSQLForUpdateTest.java#testForUpdateDerivedCountAndExistsSqlBehaviorConsistent | 需要转化 | 已核对 | tests/exec_test.bsl case_16；count、any 不带锁（PostgreSQL 不许聚合时锁行），照常给结果 |  |
 | fork/live/LockWaitLiveTest.java#noWaitFailsAndSkipLockedSkips | 需要转化 | 待核对 |  | `` CREATE COLUMN TABLE  `` |
 
 ### 插入（`write.insert`）
@@ -2407,16 +2407,16 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| LogicDeleteTest.java#Test1 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`deleted`,`create_time` FROM `t_logic_del_topic` WHE… `` |
-| LogicDeleteTest.java#Test2 | 需要转化 | 待核对 |  | `` UPDATE `t_logic_del_topic` SET `deleted` = ? WHERE `deleted` = ? AND `id` = ? `` |
-| LogicDeleteTest.java#Test3 | 需要转化 | 待核对 |  | `` UPDATE `t_logic_del_topic` SET `deleted` = ? WHERE `deleted` = ? AND `id` = ? `` |
-| LogicDeleteTest.java#Test4 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`deleted`,`create_time` FROM `t_logic_del_topic` `` |
-| LogicDeleteTest.java#Test5 | 需要转化 | 待核对 |  | `` DELETE FROM `t_logic_del_topic` WHERE `id` = ? `` |
-| LogicDeleteTest.java#Test6 | 需要转化 | 待核对 |  | `` UPDATE `t_logic_del_topic` SET `title` = ? WHERE `id` = ? `` |
-| LogicDeleteTest.java#Test7 | 可移植 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`deleted_at`,`deleted_user`,`create_time` FROM `t_lo… `` |
-| LogicDeleteTest.java#Test8 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`deleted_at`,`deleted_user`,`create_time` FROM `t_lo… `` |
-| LogicDeleteTest.java#Test9 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`deleted_at`,`deleted_user`,`create_time` FROM `t_lo… `` |
-| LogicDeleteTest.java#Test10 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`deleted_at`,`deleted_user`,`create_time` FROM `t_lo… `` |
+| LogicDeleteTest.java#Test1 | 可移植 | 已核对 | tests/java_soft_test.bsl by_flag | `` SELECT `id`,`stars`,`title`,`deleted`,`create_time` FROM `t_logic_del_topic` WHE… `` |
+| LogicDeleteTest.java#Test2 | 需要转化 | 已核对 | tests/java_soft_test.bsl by_flag | `` UPDATE `t_logic_del_topic` SET `deleted` = ? WHERE `deleted` = ? AND `id` = ? `` |
+| LogicDeleteTest.java#Test3 | 需要转化 | 已核对 | tests/java_soft_test.bsl by_flag | `` UPDATE `t_logic_del_topic` SET `deleted` = ? WHERE `deleted` = ? AND `id` = ? `` |
+| LogicDeleteTest.java#Test4 | 需要转化 | 已核对 | tests/java_soft_test.bsl by_flag | `` SELECT `id`,`stars`,`title`,`deleted`,`create_time` FROM `t_logic_del_topic` `` |
+| LogicDeleteTest.java#Test5 | 需要转化 | 已核对 | tests/java_soft_test.bsl by_flag | `` DELETE FROM `t_logic_del_topic` WHERE `id` = ? `` |
+| LogicDeleteTest.java#Test6 | 需要转化 | 已核对 | tests/java_soft_test.bsl by_flag | `` UPDATE `t_logic_del_topic` SET `title` = ? WHERE `id` = ? `` |
+| LogicDeleteTest.java#Test7 | 可移植 | 已核对 | tests/java_soft_test.bsl by_time；删除时间 + 拦截器写谁删的 | `` SELECT `id`,`stars`,`title`,`deleted_at`,`deleted_user`,`create_time` FROM `t_lo… `` |
+| LogicDeleteTest.java#Test8 | 需要转化 | 已核对 | tests/java_soft_test.bsl by_time；删除时间 + 拦截器写谁删的 | `` SELECT `id`,`stars`,`title`,`deleted_at`,`deleted_user`,`create_time` FROM `t_lo… `` |
+| LogicDeleteTest.java#Test9 | 需要转化 | 已核对 | tests/java_soft_test.bsl by_time；删除时间 + 拦截器写谁删的 | `` SELECT `id`,`stars`,`title`,`deleted_at`,`deleted_user`,`create_time` FROM `t_lo… `` |
+| LogicDeleteTest.java#Test10 | 需要转化 | 已核对 | tests/java_soft_test.bsl by_time；删除时间 + 拦截器写谁删的 | `` SELECT `id`,`stars`,`title`,`deleted_at`,`deleted_user`,`create_time` FROM `t_lo… `` |
 
 ### 乐观锁版本（`version`）
 

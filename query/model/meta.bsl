@@ -6,6 +6,7 @@
 *//
 
 import std.core.mem;
+import std.core.time.{Date, DateTime};
 import std.core.collections.{List};
 import sql.{Value, value_of};
 import ..sql.shard.{Shard};
@@ -58,6 +59,7 @@ pub const Meta = struct {
     rels: []const RelMeta,
     wholes: []const Whole = &.{},
     soft_delete: i32 = -1, // @SoftDelete 的字段（fields 里的下标）；没有是 -1
+    soft_null: bool = false, // 它是删除的时间：空的才是没删
     version: i32 = -1, // @Version 的字段（fields 里的下标）；没有是 -1
     shard: ?Shard = null, // 分成几张表的规则（query.table(…).sharding(…)）
 
@@ -137,6 +139,7 @@ pub fn MetaIn(G: type, E: type) type {
             .rels = rels_arr[0..],
             .wholes = wholes_arr[0..],
             .soft_delete = comptime attr_field_index(E, SoftDelete),
+            .soft_null = comptime soft_by_time(E),
             .version = comptime attr_field_index(E, Version),
             .shard = comptime shard_rule(E),
         };
@@ -182,6 +185,21 @@ fn default_table(comptime name: []const u8) []const u8 {
 }
 
 // 带属性 A 的那个字段在 Meta.fields 里的下标（值对象占它的字段数那么多个）；没有是 -1
+// 标记列记的是删除的时间；时间列不能是空的就没法说“没删”
+fn soft_by_time(E: type) bool {
+    for f in #fields(E) {
+        if (comptime (#attr(f, SoftDelete) != null)) {
+            if (comptime (f.type == DateTime or f.type == Date))
+                #compile_error(#type_name(E)
+                    ++ "."
+                    ++ f.name
+                    ++ ": a @SoftDelete time must be optional (?DateTime): null means not deleted");
+            return f.type == ?DateTime or f.type == ?Date;
+        }
+    }
+    return false;
+}
+
 fn attr_field_index(E: type, A: type) i32 {
     comptime var r: i32 = -1;
     comptime {

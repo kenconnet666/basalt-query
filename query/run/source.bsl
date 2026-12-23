@@ -121,7 +121,8 @@ pub fn Query(G: type, R: type, E: type) type {
             return .{ .def = def };
         }
 
-        /// 读的时候锁住读到的行直到事务结束（SELECT … FOR UPDATE；在事务里用）。SQLite 没有行锁，报 unsupported
+        /// 读的时候锁住读到的行直到事务结束（SELECT … FOR UPDATE）。不在事务里报 lock_needs_transaction：语句一完锁就放了；
+        /// SQLite 没有行锁，报 unsupported
         pub fn for_update(self: Query(G, R, E)) Query(G, R, E) {
             var q = self;
             q.lock = .update;
@@ -477,7 +478,7 @@ pub fn Query(G: type, R: type, E: type) type {
 
         pub fn plan(self: *const Query(G, R, E), a: mem.Allocator) !Select {
             var sel = try self.late.settle(a, self.base, self.params, self.toggle, self.metas[0]);
-            sel.lock = self.lock;
+            sel.lock = if (self.tree.agg == .none) self.lock else .none; // 数一数、求和不带锁：PostgreSQL 不许聚合锁行
             sel.slots = try self.slots(a);
             if (self.sub) |s| {
                 if (!try s.merge(a, &sel, self.tree.agg == .none)) sel.from = try s.derived(a, sel.from.alias);

@@ -1100,6 +1100,17 @@ fn case_16(D: type) !void {
         try #expect_error(error.unsupported, orm.query((users.select(|u| => u.id)).for_update()).to_list());
         return;
     }
+    // 不在事务里锁了也白锁，报错；数一数、有没有不带锁，照常
+    const locked = users.where(|u| => u.id == 1).for_update();
+    try #expect_error(error.lock_needs_transaction, orm.query(locked).to_list());
+    try #expect_error(error.lock_needs_transaction, orm.query(locked).first());
+    try #expect(try orm.query(locked).count() == 1 and try orm.query(locked).any());
+    // 子查询里不带锁，只有最外面的带
+    const with_posts = try orm.query(users.where(|u| => users.any(|v| => v.id > u.id)).for_update()).to_sql();
+    const by_list = try orm.query(users.where(|u| => u.id in (users.select(|v| => v.id))).for_update()).to_sql();
+    for q in ([_][]const u8{ with_posts.sql, by_list.sql }) {
+        try #expect(q.ends_with(" FOR UPDATE") and q.count("FOR UPDATE") == 1);
+    }
     // 行锁：conn 的事务锁住 1 号；另一个连接 SKIP LOCKED 跳过它、NOWAIT 立即报错
     const s1 = D.session(App, a, &conn, .{});
     var holder = try s1.begin(.{});

@@ -62,7 +62,8 @@ pub import .model.meta.{FieldType};
 pub import .model.entity.{Entity, table, NameRule, TableSpec, ColT, Field, tag_names};
 pub import .model.col;
 pub import .model.schema.{
-    Schema, Merge, NoSchema, Keys, keys, keys3, one, many, many_to_many, one_of_many, path, via, via3, many_on, one_on
+    Schema, Merge, NoSchema, Keys, keys, keys3, one, many, many_to_many, one_of_many, path, via, via3, via4, many_on,
+    one_on
 };
 pub import .run.nested.{fetch_nested, own_key};
 pub import .run.tree.{TreeNode, build_tree};

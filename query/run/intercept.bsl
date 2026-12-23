@@ -21,7 +21,7 @@
 import std.core.mem;
 import std.core.collections.{List};
 import ..model.meta.{Meta};
-import ..sql.plan.{Expr, Value, read_col, col_of, bin};
+import ..sql.plan.{Expr, Value, read_col, col_of, bin, is_null};
 import ..sql.tables.{TableMap, TableAt, table_at};
 import .tx.{TxHooks};
 
@@ -340,6 +340,7 @@ pub const Active = struct {
     list: []const Interceptor = &.{},
     toggle: Toggle = .{},
     tables: []const TableMap = &.{},
+    in_tx: bool = false, // 在事务里：锁行要它
 
     /// 实体的表 table 这时是哪一张
     pub fn table(self: *const Active, name: []const u8) TableAt {
@@ -377,12 +378,9 @@ pub const Active = struct {
     ) ?Expr {
         var f = Filter{ .a, .meta, .alias, .kind, .conds = List(Expr).init(a) };
         if (meta.soft_delete >= 0 and kind != .delete and self.soft_delete_on()) { // 删除不加“没删”：已经逻辑删除的行还能真删
-            f.conds.push(bin(
-                a,
-                .eq,
-                col_of(alias, meta.fields[meta.soft_delete as usize].column),
-                .{ .value = .{ .boolean = false } }
-            ));
+            const mark = col_of(alias, meta.fields[meta.soft_delete as usize].column);
+            f.conds.push(if (meta.soft_null) is_null(a, mark)
+                else bin(a, .eq, mark, .{ .value = .{ .boolean = false } }));
         }
         for i in self.list {
             if (!self.on(i)) continue;

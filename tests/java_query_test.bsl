@@ -2445,12 +2445,22 @@ fn query_test20(db: *const $S) !void {
 fn query_test14(db: *const $S) !void {
     const both = db.from(Blog);
     const topics = db.from(Topic);
-    try #expect(try both.left_join(topics, |b, t| => b.id == t.id).where(|b, t| => b.title.contains(t.id)).count() == 100);
-    try #expect(try both.left_join(topics, |b, t| => b.id == t.id).where(|b, t| => !b.title.contains(t.id)).count() == 0);
-    try #expect(try both.left_join(topics, |b, t| => b.id == t.id).where(|b, t| => b.id.starts_with(t.id) and b.title.ends_with(t.id)).count() == 100);
-    try #expect(try both.left_join(topics, |b, t| => b.id == t.id).where(|b, t| => b.id.contains((t.id ?? "")[1..2]) and b.star > 9).count() == 90);
+    try #expect(try both.left_join(topics, |b, t| => b.id == t.id)
+        .where(|b, t| => b.title.contains(t.id))
+        .count() == 100);
+    try #expect(try both.left_join(topics, |b, t| => b.id == t.id)
+        .where(|b, t| => !b.title.contains(t.id))
+        .count() == 0);
+    try #expect(try both.left_join(topics, |b, t| => b.id == t.id)
+        .where(|b, t| => b.id.starts_with(t.id) and b.title.ends_with(t.id))
+        .count() == 100);
+    try #expect(try both.left_join(topics, |b, t| => b.id == t.id)
+        .where(|b, t| => b.id.contains((t.id ?? "")[1..2]) and b.star > 9)
+        .count() == 90);
     // 主题的 stars 是 100 起：写成文字以后，后两位是博客的号
-    try #expect(try both.join(topics, |b, t| => b.id == t.id).where(|b, t| => $"{t.stars}".contains(b.id)).count() == 100);
+    try #expect(try both.join(topics, |b, t| => b.id == t.id)
+        .where(|b, t| => $"{t.stars}".contains(b.id))
+        .count() == 100);
     try #expect(try both.join(topics, |b, t| => b.id == t.id)
         .where(|b, t| => $"{t.stars}".ends_with(b.id) and !b.id.contains("9") and b.star > 9)
         .count() == 72);
@@ -2464,7 +2474,10 @@ fn query_test14(db: *const $S) !void {
 
 // QueryTest9：取一行的几种（没有、多了各报什么）、换个报的错；按日期的文字分组、排序；默认值当条件；IN 一条先写好的查询
 fn query_test9(db: *const $S, a: mem.Allocator) !void {
-    try #expect(try db.from(Topic).join(db.from(Blog), |t, b| => t.id == b.id).where(|t, b| => t.id == "12").count() == 1);
+    try #expect(try db.from(Topic)
+        .join(db.from(Blog), |t, b| => t.id == b.id)
+        .where(|t, b| => t.id == "12")
+        .count() == 1);
     const nobody: []const u8 = "xaaaaa";
     const topics = db.from(Topic);
     const missing = topics.where(|t| => t.id == nobody);
@@ -2481,7 +2494,11 @@ fn query_test9(db: *const $S, a: mem.Allocator) !void {
         .where(|x, y| => x.title.starts_with("标题1") and y.create_time >= plus_days(12))
         .order_by_desc(|x, y| => dates.format(a, x.create_time, "yyyy-MM-dd HH:mm:ss"))
         .then_by(|x, y| => x.title ?? "")
-        .select(|x, y| => .{ .title = x.title, .at = dates.format(a, x.create_time, "yyyy-MM-dd HH:mm:ss"), .stars = y.stars })
+        .select(|x, y| => .{
+            .title = x.title,
+            .at = dates.format(a, x.create_time, "yyyy-MM-dd HH:mm:ss"),
+            .stars = y.stars
+        })
         .first();
     try #expect(newest.!.title.! == "标题19" and newest.!.at == "2020-01-20 01:01:01" and newest.!.stars.! == 119);
     // testDsl2、dslTest6、havingQueryTest1：组的键是日期的文字，组里再取它
@@ -2489,11 +2506,16 @@ fn query_test9(db: *const $S, a: mem.Allocator) !void {
         .group_by(|t| => dates.format(a, t.create_time, "yyyy/MM/dd"))
         .where(|g| => g.count() != 2 and (g.sum(|t| => t.stars) ?? 0) >= 101)
         .order_by(|g| => g.key)
-        .select(|g| => .{ .day = g.key, .n = g.count(), .most = g.max(|t| => dates.format(a, t.create_time, "yyyy/MM/dd")) })
+        .select(|g| => .{
+            .day = g.key,
+            .n = g.count(),
+            .most = g.max(|t| => dates.format(a, t.create_time, "yyyy/MM/dd"))
+        })
         .to_list();
     try #expect(days.len == 2 and days[0].day == "2020/01/02" and days[1].most.! == "2020/01/03" and days[1].n == 1);
     // testDsl3 … testDsl5、testQuery5 … 7：默认值、空文字、列和列比
-    try #expect(try topics.where(|t| => t.create_time <= t.create_time and t.id != "" and (t.title ?? t.id) != t.id).count() == 100);
+    try #expect(try topics.where(|t| => t.create_time <= t.create_time and t.id != "" and (t.title ?? t.id) != t.id)
+        .count() == 100);
     try #expect(try topics.where(|t| => t.id.trim().len == 0 or t.title == "").count() == 0);
     const wanted = db.from(Blog).where(|b| => b.id == "12").select(|b| => b.id);
     const row = try topics.where(|t| => t.id in wanted)

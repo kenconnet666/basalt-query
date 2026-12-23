@@ -1,5 +1,5 @@
 //*
-对照 Java 版的 RelationTest：班级、学生、学生的地址（一对一）、老师（经中间表多对多），省 → 市 → 区两层。数据照它的 relationInit。
+对照 Java 版的 RelationTest、Relation2Test、DirectRelationTest：班级、学生、学生的地址（一对一）、老师（经中间表多对多），省 → 市 → 区两层。数据照它的 relationInit。
 哪条对哪个 Java 用例写在 parity_java.jsonc。
 *//
 import std.core.testing;
@@ -61,6 +61,89 @@ const School = query.Schema(.{ Class, Student, StuAddress, Teacher, ClassTeacher
     },
     .Area = .{ .city = query.one(City, .{ .from = .city_code }) },
 });
+
+// DirectRelationTest：四段链（第二段、第四段是两列的键），直接从头走到第三、四、五张表
+const Direct1 = query.Entity(query.table("jr_direct1").fields(.{
+    .c1 = col.text().length(32).pk(), .c2 = col.text().length(32), .c3 = col.text().length(32)
+}));
+const Direct2 = query.Entity(query.table("jr_direct2").fields(.{
+    .c7 = col.text().length(32).pk(), .c8 = col.text().length(32), .c9 = col.text().length(32)
+}));
+const Direct3 = query.Entity(query.table("jr_direct3").fields(.{
+    .c11 = col.text().length(32).pk(), .c13 = col.text().length(32), .c14 = col.text().length(32),
+    .c15 = col.text().length(32)
+}));
+const Direct4 = query.Entity(query.table("jr_direct4").fields(.{
+    .c16 = col.text().length(32).pk(), .c18 = col.text().length(32), .c20 = col.text().length(32)
+}));
+const Direct5 = query.Entity(query.table("jr_direct5").fields(.{
+    .c21 = col.text().length(32).pk(), .c22 = col.text().length(32), .c23 = col.text().length(32)
+}));
+const Chain = query.Schema(.{ Direct5, Direct4, Direct3, Direct2, Direct1 }, .{
+    .Direct1 = .{
+        .two = query.one(Direct2, .{ .from = .c1, .to = .c7 }),
+        .three = query.path(Direct3, query.via(.two, .three)),
+        .four = query.path(Direct4, query.via3(.two, .three, .four)),
+        .five = query.path(Direct5, query.via4(.two, .three, .four, .five)),
+    },
+    .Direct2 = .{ .three = query.one(Direct3, .{ .from = query.keys(.c8, .c9), .to = query.keys(.c13, .c14) }) },
+    .Direct3 = .{ .four = query.one(Direct4, .{ .from = .c15, .to = .c20 }) },
+    .Direct4 = .{ .five = query.one(Direct5, .{ .from = query.keys(.c20, .c16), .to = query.keys(.c22, .c21) }) },
+});
+
+fn direct(db: *const $S) !void {
+    try db.drop_tables();
+    try db.create_tables(.{});
+    _ = try db.insert(Direct1)
+        .values(&.{ .{ .c1 = "1", .c2 = "2", .c3 = "3" }, .{ .c1 = "2", .c2 = "2", .c3 = "3" } })
+        .execute();
+    _ = try db.insert(Direct2).values(&.{.{ .c7 = "1", .c8 = "8", .c9 = "9" }}).execute();
+    _ = try db.insert(Direct3)
+        .values(&.{
+            .{ .c11 = "11", .c13 = "8", .c14 = "9", .c15 = "15" },
+            .{ .c11 = "12", .c13 = "8", .c14 = "x", .c15 = "15" }
+        })
+        .execute();
+    _ = try db.insert(Direct4).values(&.{.{ .c16 = "22", .c18 = "18", .c20 = "15" }}).execute();
+    _ = try db.insert(Direct5)
+        .values(&.{ .{ .c21 = "22", .c22 = "15", .c23 = "23" }, .{ .c21 = "23", .c22 = "15", .c23 = "no" } })
+        .execute();
+    const heads = db.from(Direct1).order_by(|d| => d.c1);
+    // test、test2、test4、test5：整行带出来；走不到的是空的
+    const rows = try heads.select(|d| => .{ .c1 = d.c1, .three = d.three, .four = d.four, .five = d.five }).to_list();
+    try #expect(rows.len == 2
+        and rows[0].three.!.c11 == "11"
+        and rows[0].four.!.c18 == "18"
+        and rows[0].five.!.c23 == "23");
+    try #expect(rows[1].three == null and rows[1].four == null and rows[1].five == null);
+    // test3、testJoin1：两条直达的一起当条件，选其中一条的列
+    try #expect(try heads.where(|d| => d.four.c16 == "123" and d.five.c21 == "1234").count() == 0);
+    const named = try heads.where(|d| => d.five.c22 == "15").select(|d| => d.four.c18).to_list();
+    try #expect(named.len == 1 and named[0].! == "18");
+}
+
+// Relation2Test：几个关系的条件一起、按关系的列排、关系的行里文字转成数再求和、平均、最大
+fn conditions(db: *const $S) !void {
+    try #expect((try db.from(Student).where(|s| => s.address.id == "address1").to_list()).len == 1);
+    const sorted = try db.from(Student)
+        .where(|s| => s.address.id.contains("address"))
+        .order_by_desc(|s| => s.address.id)
+        .to_list();
+    try #expect(sorted.len == 4 and sorted[0].id == "4" and sorted[3].id == "1");
+    try #expect((try db.from(Student)
+        .where(|s| => s.address.address.contains("地址") and s.class.name.contains("2"))
+        .to_list())[0].id == "2");
+    try #expect((try db.from(Student)
+        .where(|s| => s.name.contains("小明") and s.class.name == "班级1")
+        .to_list()).len == 1);
+    try #expect(names(try db.from(Class)
+        .where(|c| => c.students.where(|s| => s.name.contains("学生")).count() > 1)
+        .to_list()) == 1);
+    // 一班的号是 1、4、5：合起来 10、平均三又三分之一、最大 5
+    try #expect(names(try db.from(Class).where(|c| => (c.students.sum(|s| => s.id as i64) ?? 0) > 9).to_list()) == 1);
+    try #expect(names(try db.from(Class).where(|c| => (c.students.avg(|s| => s.id as f64) ?? 0) > 3.1).to_list()) == 1);
+    try #expect(names(try db.from(Class).where(|c| => (c.students.max(|s| => s.id) ?? "") > "2").to_list()) == 5);
+}
 
 fn seed(db: *const $S) !void {
     try db.drop_tables();
@@ -282,7 +365,8 @@ fn two_steps(db: *const $S) !void {
     const same = db.from(Area);
     try #expect(try areas.where(|a| => a.code in same.where(|x| => x.city_code == a.city.code).select(|x| => x.code)
         and a.city_code == "3306").count() == 2);
-    try #expect(try areas.where(|a| => a.code not in same.where(|x| => x.city_code == a.city.code and x.code != "330602")
+    try #expect(try areas.where(|a| => a.code not in same.where(|x| => x.city_code == a.city.code
+        and x.code != "330602")
         .select(|x| => x.code)).count() == 1);
     try #expect(try db.from(City).where(|c| => c.code in c.areas.select(|x| => x.city_code)).count() == 2);
     try #expect(try db.from(City).where(|c| => c.code not in c.areas.select(|x| => x.city_code)).count() == 1);
@@ -319,9 +403,12 @@ fn run_all(D: type) !void {
     try included(&db);
     try filled(&db);
     try two_steps(&db);
+    try conditions(&db);
+    const chain = D.session(Chain, a, &conn, .{});
+    try direct(&chain);
 }
 
-test "Java RelationTest：条件里走一对多、一对一、多对多，选导航到的行，一起取出一层两层、带条件、分页，按键填充" for d in dbs {
+test "Java RelationTest、Relation2Test、DirectRelationTest：条件里走一对多、一对一、多对多，选导航到的行，一起取出一层两层、带条件、分页，按键填充" for d in dbs {
     switch (d) {
         .sqlite => try run_all(Sqlite),
         .postgres => try run_all(Postgres),

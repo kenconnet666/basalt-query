@@ -236,7 +236,9 @@ fn forms_case(D: type) !void {
         try #expect(rows.len == 2 and rows[0].id == 2 and rows[1].id == 3 and try latest.count() == 2);
         const pg = try latest.page(1, 1);
         try #expect(pg.total == 2 and pg.rows.len == 1);
-        try #expect((try db.from(SqLive).select(|p| => p.id).for_no_key_update().to_list()).len == 3);
+        var tx = try db.begin(.{}); // 锁行要在事务里
+        defer tx.rollback();
+        try #expect((try tx.session.from(SqLive).select(|p| => p.id).for_no_key_update().to_list()).len == 3);
     } else if (latest.to_list()) |_| try #expect(false) else |e| try #expect(e == error.unsupported);
     // 修饰直接写在数据源上、写在子句中间都行
     try #expect((try db.from(SqLive).optimizer_hint("MAX_EXECUTION_TIME(1000)").to_list()).len == 3);

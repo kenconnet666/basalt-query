@@ -911,7 +911,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         .interceptors = self.interceptors,
                         .toggle = self.toggle,
                         .keys = self.keys,
-                        .tables = self.tables
+                        .tables = self.tables,
+                        .in_tx = self.hooks != null
                     };
                 }
 
@@ -2079,7 +2080,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             interceptors: []const Interceptor,
             toggle: Toggle,
             keys: []const DataKey,
-            tables: []const TableMap
+            tables: []const TableMap,
+            in_tx: bool
         };
 
         /// 会话的选项
@@ -2182,6 +2184,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             sel.ic = ic;
             sel.keys = keys; // 确定性加密的列当条件时，值按会话的密钥加密
             const r = try select(a, d, sel);
+            try locks_hold(&sel, ic);
             const cols = mem.alloc(a, ColXform, sel.items.len);
             for it, i in sel.items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json, .array = it.array }; }
             const t0 = time.Instant.now();
@@ -2209,10 +2212,20 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         // 会话上的拦截器叠上这条查询自己的开关
         fn active(a: mem.Allocator, s: ?Reads, t: Toggle) !*Active {
             const ic = mem.create(a, Active);
-            ic.* = if (s) |x| .{ .list = x.interceptors, .toggle = x.toggle.then(t), .tables = x.tables }
+            ic.* = if (s) |x| .{
+                .list = x.interceptors,
+                .toggle = x.toggle.then(t),
+                .tables = x.tables,
+                .in_tx = x.in_tx
+            }
                 else .{ .toggle = t };
             try ic.check();
             return ic;
+        }
+
+        // 不在事务里锁行没有用：语句一完锁就放了。报错，不悄悄地当没锁（同 easy-query）
+        fn locks_hold(sel: *const Select, ic: *const Active) !void {
+            if (sel.lock != .none and !ic.in_tx) return error.lock_needs_transaction;
         }
 
         // 渲染、执行、解码一条 SELECT；report 不是 null（会话上的读）时报给拦截器的 on_execute
@@ -2221,6 +2234,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         ) ![]Row {
             const r = try select(a, d, sel);
             const ic = report ?? return all_decrypted(a, conn, r, Row, sel.items, keys);
+            try locks_hold(&sel, ic);
             const t0 = time.Instant.now();
             const rows = all_decrypted(a, conn, r, Row, sel.items, keys) catch |e| {
                 ic.on_execute(&.{

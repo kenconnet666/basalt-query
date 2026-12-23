@@ -39,7 +39,8 @@ pub const Store = enum { default, text, int, json, bytes, array }; // array：Po
 /// 值对象：字段是嵌套的结构体，展开成多列，列名带这个前缀（不写：字段名 + "_"）
 pub const Embed = struct { prefix: ?[]const u8 = null };
 
-/// 逻辑删除：这一列是标记（bool 的 true = 已删除；别的类型用 deleted / active 给值）
+/// 逻辑删除：这一列是标记。bool 的 true、整数的 1 是已删除；`?DateTime`、`?Date` 是删除的时间，空的是没删（条件写 IS NULL）。
+/// 删的时候还要写别的列（谁删的）用拦截器的 delete_as
 pub const SoftDelete = struct {};
 
 /// 加密的列（挂在文本字段上：[]const u8 / ?[]const u8）：写入前用会话上叫 key 的数据密钥加密（AES-256-GCM，crypt.bsl），

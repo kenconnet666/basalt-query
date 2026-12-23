@@ -462,13 +462,14 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
 出错的语句会被忘掉重新准备）。
 
 行为属性（实体字段上，三个库都测过）：
+- `@SoftDelete deleted_at: ?DateTime`（`?Date`）也行：记下删除的时间（UTC），空的是没删，条件写 `IS NULL`；不能是空的时间列是编译错误。谁删的用拦截器的 `delete_as` 补。
 - `@SoftDelete deleted: bool`：`delete` 不真删、改成 `UPDATE … SET deleted = true`（有 `@Version` 的同时把版本加一）；读（根表、join 的 `ON`、导航的 `LEFT JOIN`、`any` / `count` 的子查询、嵌套投影的子查询）都只看没删的；要真删用 `db.delete(E).entity(row).hard()`（按条件的是 `db.query(q).hard_delete()`）。
 - 版本列 `col.bigint().version()`：改时写 `rev = 旧值 + 1`、`WHERE … AND rev = 旧值`；返回的影响行数是 0 就是别人先改过了（乐观锁冲突）；`delete` 同理。自己定下一个版本（UUID、随机串）写 `.version_by(next)`：插入时没给值、每次改都写 `next()`。
 - 分表（一个库里按规则分成几张一样的表，自己定的写法，对照 easy-query-ts 的 `byMod` / `byMonth`；实现在 `sql/shard.bsl`）：
   `query.table("t_log").sharding(query.by_mod("user_id", 4))` 是 `t_log_0 … t_log_3`；`.sharding(query.by_month("at", .{ .year = 2025, .month = 1, .day = 1 }))` 是
   `t_log_202501` 到这个月（还有 `by_year`、`by_day`；`.until(f)` 定最后一张）。查询写法不变：按分片键的 `=`、`in`、范围条件裁剪，剩几张就在库里 `UNION ALL`；
   插入按行分，按条件改、删一张张跑、行数合计（要么都成要么都不成就开事务）。建表、同步对每张都做——按时间的要定期 `sync_tables` 建新的，插到没有的表报 `no_shard_table`。
-  分片键不能按条件改（编译错误）；`for_update` 要落在一张表上，锁一行用 `tx.lock`；`insert_into` 不能插进分了表的实体。分库（几个库之间路由）还没做。
+  分片键不能按条件改（编译错误）；`for_update` 要在事务里（不然报 `lock_needs_transaction`：语句一完锁就放了，等于没锁），要落在一张表上，锁一行用 `tx.lock`；`insert_into` 不能插进分了表的实体。分库（几个库之间路由）还没做。
 - 能搜索的加密列（自己定的做法，对照 Java 版的 supportQueryLike）：`col.text().encrypted("pii").searchable()`，库里存 `密文|片段的指纹`——每个字起取够 4 个半角宽的一段
   （两个汉字、四个数字）的 HMAC（48 位），搜就是对指纹 `LIKE`，库里没有明文。搜的词不够一段报 `encrypted_search_too_short`；代价是看得出两行有没有一样的片段、列更长。
 - 一条查询最多连十张表（连进来的是另一条查询的最多四个），`join` / `left_join` / `right_join` / `cross_join` 随便混；后面的 lambda 都收全部范围变量，连接以后分组也一样：`g.sum(|t, b, c| => t.stars + b.star)`。

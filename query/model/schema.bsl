@@ -47,6 +47,10 @@ pub fn via3(a: $A, b: $B, c: $C) Keys {
     return keys3(a, b, c);
 }
 
+pub fn via4(a: $A, b: $B, c: $C, d: $D) Keys {
+    return .{ .names = &.{ #tag_name(a), #tag_name(b), #tag_name(c), #tag_name(d) } };
+}
+
 /// 任意条件的一对多（对照 easy-query 的 manyOn）：cond 是 `fn (me: Owner, it: T) bool`、体只有一句 return（编译器内联成 SQL）：
 /// `.subs = query.many_on(Dept, under)`，`fn under(d: Dept, c: Dept) bool { return c.path.starts_with(d.path) and c.id != d.id; }`。
 /// 没有外键列：any / count / 聚合、导航、嵌套投影都行（条件里能调别的函数，如 text.csv_has）；save 不行

@@ -16,6 +16,7 @@ delete 先问 delete_as（内置的 softDelete 也在这里：改成 UPDATE）�
 
 import std.core.mem;
 import std.core.fmt;
+import std.core.time.{Date, DateTime};
 import std.core.collections.{List};
 import ..model.attrs.{
     Auto, Generated, Default, OnUpdate, InsertOnly, Version, SoftDelete, Encrypted, Pk, Column, Store
@@ -1271,8 +1272,10 @@ pub fn hard_delete_stmt(E: type, a: mem.Allocator, d: Dialect, row: E, w: WriteC
     });
 }
 
-// “已删除”的值：bool 是 true，整数是 1
+// “已删除”的值：bool 是 true，整数是 1，时间是现在（UTC）
 fn deleted_value(T: type) Value {
+    if (T == ?DateTime) return value_of(DateTime.now_utc());
+    if (T == ?Date) return value_of(DateTime.now_utc().date());
     if (#type_kind(T) == .bool) return .{ .boolean = true };
     return .{ .int = 1 };
 }
