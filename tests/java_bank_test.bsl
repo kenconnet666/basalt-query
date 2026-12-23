@@ -623,6 +623,68 @@ fn through_relations(db: *const $S) !void {
     try #expect(try t.from(Card).count() == 3);
 }
 
+/// 使用方自己写的方言函数：一个取值的、一个判断的
+@query.SqlFn(.{ .sql = "CHAR_LENGTH($1)", .sqlite = "LENGTH($1)" })
+fn char_length(s: []const u8) i64 {
+    _ = s;
+    #panic("only in a query");
+}
+
+@query.SqlFn(.{ .sql = "$2 LIKE '%' || $1", .mysql = "$2 LIKE CONCAT('%', $1)" })
+fn ends_as(tail: []const u8, s: []const u8) bool {
+    _ = tail;
+    _ = s;
+    #panic("only in a query");
+}
+
+// fork/dialect/DialectEntrySqlTest：自己写的函数在条件、排序、或条件的一支、关系的 any 里都和自带的一样
+fn own_functions(db: *const $S) !void {
+    const long = try db.from(User)
+        .where(|u| => char_length(u.phone) > 1)
+        .order_by_desc(|u| => char_length(u.phone))
+        .to_list();
+    try #expect(long.len == 2 and long[0].id == "u1" and long[1].id == "u2");
+    const tail: []const u8 = "4";
+    try #expect(ids(try db.from(User).where(|u| => u.cards.any(|c| => ends_as(tail, c.code))).to_list()) == 2);
+    try #expect(ids(try db.from(User)
+        .where(|u| => u.age < 30 and (ends_as(tail, u.phone) or u.phone == "999"))
+        .to_list()) == 2);
+    try #expect(try db.from(Card).where(|c| => !ends_as("1", c.code) and char_length(c.user.name) == 2).count() == 4);
+}
+
+// 语句出错：错误只有编号，数据库自己的说明在 on_execute 的记录里、会话的 error_message() 里
+const Listener = struct {
+    said: [200]u8 = undefined,
+    n: usize = 0,
+    ran: usize = 0,
+
+    pub fn name(_: *Listener) []const u8 {
+        return "listener";
+    }
+
+    pub fn on_execute(self: *Listener, ev: *const query.ExecEvent) void {
+        self.ran += 1;
+        if (ev.failed == null) return;
+        self.n = #min(ev.message.len, self.said.len);
+        mem.copy(self.said[0..self.n], ev.message[0..self.n]);
+    }
+};
+
+fn explained(D: type, conn: *D.Conn, a: mem.Allocator) !void {
+    var ear = Listener{};
+    const db = D.session(Banks, a, conn, .{ .interceptors = &.{&ear as query.Interceptor} });
+    const again = Bank{ .id = "1", .name = "重复", .created_at = day(2000, 1) };
+    if (db.insert(Bank).values(&.{again}).execute()) |_| try #expect(false) else |_| {}
+    const why = ear.said[0..ear.n];
+    try #expect(why.len > 10
+        and (why.contains("UNIQUE") or why.contains("duplicate") or why.contains("Duplicate"))
+        and db.error_message().starts_with(why));
+    if (db.sql_query("select nope from jb_bank", .{}, i64)) |_| try #expect(false) else |_| {}
+    try #expect(db.error_message().contains("nope"));
+    const before = ear.ran;
+    try #expect(try db.from(Bank).count() == 3 and ear.ran == before + 1); // 连接照样能用
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -647,6 +709,8 @@ fn run_all(D: type) !void {
     try some_card(&db);
     try odd_text(&db);
     try ranked_rows(&db);
+    try own_functions(&db);
+    try explained(D, &conn, a);
     try through_relations(&db);
     try by_relation(&db); // 会改数据：放最后
 }

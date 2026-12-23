@@ -100,6 +100,7 @@ pub const ExecEvent = struct {
     rows: usize = 0, // 读：读到几行
     elapsed_ns: u64 = 0,
     failed: ?anyerror = null,
+    message: []const u8 = "", // 失败时数据库自己的说明（哪一列、哪条约束……）
 };
 
 /// 一次写入写了什么

@@ -44,7 +44,7 @@ import .source.{
     Shapes, appended
 };
 import sql.{value_of};
-import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
+import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, ExecEvent, soft_delete_name};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol, json_only};
 import ..model.attrs.{Auto, Default, Version, Table};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
@@ -175,6 +175,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     var s = self.*;
                     s.limit.canceler = stop;
                     return s;
+                }
+
+                /// 最近一次失败时数据库自己的说明（报的错只有编号）；下一条语句之前有效
+                pub fn error_message(self: *const Session) []const u8 {
+                    return self.conn.error_message();
                 }
 
                 // 要跑语句的连接：先告诉它这个会话的限制
@@ -376,24 +381,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 fn exec(self: *const Session, w: WriteCtx, r: Rendered) !sql.Exec {
                     if (self.writes_off) return error.read_only_session;
                     if (self.kept(r)) return .{};
-                    const t0 = time.Instant.now();
-                    const res = run_rendered(self.armed(), r) catch |e| {
-                        if (w.ic) |ic|
-                            ic.on_execute(&.{
-                                .sql = r.sql,
-                                .params = r.params,
-                                .elapsed_ns = time.Instant.now().since(t0).ns,
-                                .failed = e
-                            });
-                        return e;
-                    };
-                    if (w.ic) |ic|
-                        ic.on_execute(&.{
-                            .sql = r.sql,
-                            .params = r.params,
-                            .affected = res.affected,
-                            .elapsed_ns = time.Instant.now().since(t0).ns
-                        });
+                    const watch = Watch(C).start(self.armed(), w.ic, r);
+                    const res = run_rendered(self.conn, r) catch |e| return watch.failed(e);
+                    watch.done(res.affected, 0);
                     return res;
                 }
 
@@ -514,24 +504,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     if (self.writes_off) return error.read_only_session;
                     const r = try returning(self.a, d, r0, items);
                     if (self.kept(r)) return error.dry_run_returns_nothing;
-                    const t0 = time.Instant.now();
-                    const rows = all_decrypted(self.a, self.armed(), r, Row, items, self.keys) catch |e| {
-                        if (w.ic) |ic|
-                            ic.on_execute(&.{
-                                .sql = r.sql,
-                                .params = r.params,
-                                .elapsed_ns = time.Instant.now().since(t0).ns,
-                                .failed = e
-                            });
-                        return e;
-                    };
-                    if (w.ic) |ic|
-                        ic.on_execute(&.{
-                            .sql = r.sql,
-                            .params = r.params,
-                            .elapsed_ns = time.Instant.now().since(t0).ns,
-                            .rows = rows.len
-                        });
+                    const watch = Watch(C).start(self.armed(), w.ic, r);
+                    const rows = all_decrypted(
+                        self.a, self.conn, r, Row, items, self.keys
+                    ) catch |e| return watch.failed(e);
+                    watch.done(0, rows.len);
                     return rows;
                 }
 
@@ -1425,7 +1402,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 一行一行读（驱动的游标是流式的：大结果集不用一次装进内存）。嵌套投影不行（要先读完父行的键）；用完 deinit（defer）
-                        pub fn stream(self: Bound(Q)) !RowStream(C.Rows, Q.Row) {
+                        pub fn stream(self: Bound(Q)) !RowStream(C, Q.Row) {
                             return stream_in(self.s.a, self.s.armed(), self.q, self.s.reads(), self.s.keys);
                         }
 
@@ -2168,15 +2145,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             pub fn rows(
                 a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, report: ?*const Active
             ) ![]sql.Keyed(Row, Key) {
-                const t0 = time.Instant.now();
-                const out = keyed_rows(a, conn, r, Row, Key) catch |e| return failed_read(report, r, t0, e);
-                if (report) |ic|
-                    ic.on_execute(&.{
-                        .sql = r.sql,
-                        .params = r.params,
-                        .rows = out.len,
-                        .elapsed_ns = time.Instant.now().since(t0).ns
-                    });
+                const watch = Watch(C).start(conn, report, r);
+                const out = keyed_rows(a, conn, r, Row, Key) catch |e| return watch.failed(e);
+                watch.done(0, out.len);
                 return out;
             }
 
@@ -2184,27 +2155,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             pub fn rows2(
                 a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type, Own: type, report: ?*const Active
             ) ![]sql.Keyed2(Row, Key, Own) {
-                const t0 = time.Instant.now();
-                const out = keyed_rows2(a, conn, r, Row, Key, Own) catch |e| return failed_read(report, r, t0, e);
-                if (report) |ic|
-                    ic.on_execute(&.{
-                        .sql = r.sql,
-                        .params = r.params,
-                        .rows = out.len,
-                        .elapsed_ns = time.Instant.now().since(t0).ns
-                    });
+                const watch = Watch(C).start(conn, report, r);
+                const out = keyed_rows2(a, conn, r, Row, Key, Own) catch |e| return watch.failed(e);
+                watch.done(0, out.len);
                 return out;
-            }
-
-            fn failed_read(report: ?*const Active, r: Rendered, t0: time.Instant, e: anyerror) anyerror {
-                if (report) |ic|
-                    ic.on_execute(&.{
-                        .sql = r.sql,
-                        .params = r.params,
-                        .elapsed_ns = time.Instant.now().since(t0).ns,
-                        .failed = e
-                    });
-                return e;
             }
 
             fn keyed_rows(a: mem.Allocator, conn: *C, r: Rendered, Row: type, Key: type) ![]sql.Keyed(Row, Key) {
@@ -2230,7 +2184,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             }
         };
 
-        fn stream_in(a: mem.Allocator, conn: *C, q: $Q, s: ?Reads, keys: []const DataKey) !RowStream(C.Rows, Q.Row) {
+        fn stream_in(a: mem.Allocator, conn: *C, q: $Q, s: ?Reads, keys: []const DataKey) !RowStream(C, Q.Row) {
             comptime {
                 if (Q.has_nested) #compile_error("stream: a query with a nested projection is read with fetch");
             }
@@ -2242,16 +2196,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             try locks_hold(&sel, ic);
             const cols = mem.alloc(a, ColXform, sel.items.len);
             for it, i in sel.items, [0..) { cols[i] = .{ .enc = it.enc, .json = it.json, .array = it.array }; }
-            const t0 = time.Instant.now();
+            const watch = Watch(C).start(conn, if (s != null) ic else null, r);
             return .{
                 .a,
-                .cur = try conn.cursor(r.sql, r.params),
+                .cur = conn.cursor(r.sql, r.params) catch |e| return watch.failed(e),
                 .cols,
                 .keys,
                 .single_json = sel.items.len == 1 and sel.items[0].json,
-                .report = if (s != null) ic else null,
-                .r,
-                .t0
+                .watch
             };
         }
 
@@ -2290,22 +2242,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             const r = try select(a, d, sel);
             const ic = report ?? return all_decrypted(a, conn, r, Row, sel.items, keys);
             try locks_hold(&sel, ic);
-            const t0 = time.Instant.now();
-            const rows = all_decrypted(a, conn, r, Row, sel.items, keys) catch |e| {
-                ic.on_execute(&.{
-                    .sql = r.sql,
-                    .params = r.params,
-                    .elapsed_ns = time.Instant.now().since(t0).ns,
-                    .failed = e
-                });
-                return e;
-            };
-            ic.on_execute(&.{
-                .sql = r.sql,
-                .params = r.params,
-                .rows = rows.len,
-                .elapsed_ns = time.Instant.now().since(t0).ns
-            });
+            const watch = Watch(C).start(conn, ic, r);
+            const rows = all_decrypted(a, conn, r, Row, sel.items, keys) catch |e| return watch.failed(e);
+            watch.done(0, rows.len);
             return rows;
         }
 
@@ -2446,17 +2385,49 @@ fn set_fields_check(E: type, Row: type) void {
     }
 }
 
+// 一条语句从发出去到报给拦截器的 on_execute（ic 是 null 的不报：没绑会话的查询）
+fn Watch(C: type) type {
+    return struct {
+        conn: *C,
+        ic: ?*const Active,
+        r: Rendered,
+        t0: time.Instant,
+
+        fn start(conn: *C, ic: ?*const Active, r: Rendered) Self {
+            return .{ .conn, .ic, .r, .t0 = time.Instant.now() };
+        }
+
+        // affected：写的改了几行；rows：读到几行
+        fn done(self: *const Self, affected: u64, rows: usize) void {
+            self.report(.{ .sql = self.r.sql, .params = self.r.params, .affected, .rows });
+        }
+
+        // 报了再把错误原样给回来
+        fn failed(self: *const Self, e: anyerror) anyerror {
+            self.report(.{
+                .sql = self.r.sql, .params = self.r.params, .failed = e, .message = self.conn.error_message()
+            });
+            return e;
+        }
+
+        fn report(self: *const Self, ev: ExecEvent) void {
+            const ic = self.ic ?? return;
+            var x = ev;
+            x.elapsed_ns = time.Instant.now().since(self.t0).ns;
+            ic.on_execute(&x);
+        }
+    };
+}
+
 /// 一行一行读的结果（stream 给的）：next() 读下一行并解码（文本拷进 a），没有了是 null；用完 deinit（defer）
-pub fn RowStream(Rows: type, Row: type) type {
+pub fn RowStream(C: type, Row: type) type {
     return struct {
         a: mem.Allocator,
-        cur: Rows,
+        cur: C.Rows,
         cols: []const ColXform,
         keys: []const DataKey,
         single_json: bool, // 只选了一个 JSON 列：行类型本身是结构体，按一列读
-        report: ?*const Active = null, // 会话上的读：读完（deinit）时报给拦截器的 on_execute（SQL、参数、读了几行、从开始到读完用了多久）
-        r: Rendered = .{ .sql = "", .params = &.{} },
-        t0: time.Instant = undefined,
+        watch: Watch(C), // 读完（deinit）时报：读了几行、从开始到读完用了多久
         n: usize = 0,
         failed: ?anyerror = null,
 
@@ -2467,21 +2438,14 @@ pub fn RowStream(Rows: type, Row: type) type {
             };
             if (!more) return null;
             self.n += 1;
-            var dr = Decrypting(Rows){ .inner = &self.cur, .a = self.a, .cols = self.cols, .keys = self.keys }; // 每一行现做：包装里指着游标，不放进结构体（结构体按值返回，指针会失效）
+            var dr = Decrypting(C.Rows){ .inner = &self.cur, .a = self.a, .cols = self.cols, .keys = self.keys }; // 每一行现做：包装里指着游标，不放进结构体（结构体按值返回，指针会失效）
             if (comptime json_only(Row)) { if (self.single_json) return try sql.read_column(Row, &dr, 0); } // 文字、数走下面：要拷出来
             return try decode_row(self.a, Row, &dr);
         }
 
         pub fn deinit(self: *Self) void {
             self.cur.deinit();
-            if (self.report) |ic|
-                ic.on_execute(&.{
-                    .sql = self.r.sql,
-                    .params = self.r.params,
-                    .rows = self.n,
-                    .elapsed_ns = time.Instant.now().since(self.t0).ns,
-                    .failed = self.failed
-                });
+            if (self.failed) |e| _ = self.watch.failed(e) else self.watch.done(0, self.n);
         }
     };
 }

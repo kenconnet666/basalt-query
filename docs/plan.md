@@ -240,3 +240,5 @@
 - 2026-12-22：按条件改、删能把那些行读回来（`set_returning` / `update_returning` / `delete_returning`，PostgreSQL、SQLite 的 `RETURNING`；加密、JSON 的列照样解开，软删除给标记以后的样子）。
   四个按条件写的方法合成一个 `change`（`SetValues` / `SetComputed` / `SetJson` 只管给语句）；`update_json` 顺带补上了 `after_write` 要的改之前的行。
   `.set(.{ .age = 10, .note = null })` 里的字面量照实体的字段定类型（参数写了语言的 `@like(E)`），写错的字段名在调用处报。
+- 2026-12-22：语句出错时能看到数据库自己的说明：驱动的契约加了 `error_message()`（SQLite 的 `message` 改成这个名字），`on_execute` 的记录带 `message`，会话上 `db.error_message()`。
+  报给 `on_execute` 的几处各拼一遍记录，收成 `Watch`（开始计时、报成功、报失败）。一行一行读的流开头就失败的现在也报。
