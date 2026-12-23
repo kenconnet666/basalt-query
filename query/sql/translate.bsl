@@ -1053,7 +1053,12 @@ fn and_live(a: mem.Allocator, w: ?Expr, live: ?Expr) ?Expr {
     return if (w) |x| bin(a, .and_, x, l) else l;
 }
 
+const small_aliases = [_][]const u8{
+    "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "t11", "t12", "t13", "t14", "t15"
+};
+
 pub fn alias_name(a: mem.Allocator, i: usize) []const u8 {
+    if (i < small_aliases.len) return small_aliases[i]; // 常见的那几个不拼：编译期翻译查询时每取一次范围变量都要它
     var buf = List(u8).init(a);
     buf.push('t');
     var digits: [20]u8 = undefined;

@@ -59,6 +59,9 @@ pub const Meta = struct {
     fields: []const FieldMeta,
     rels: []const RelMeta,
     wholes: []const Whole = &.{},
+    // fields 里有没有值对象的字段（名字是 路径.字段）：没有的实体 embedded 不用一个个字段看——翻译查询时每取一次字段都问，
+    // 编译期的步数里占过一成多（--comptime-profile 量的）。手工造的 Meta 不写就当有
+    embeds: bool = true,
     soft_delete: i32 = -1, // @SoftDelete 的字段（fields 里的下标）；没有是 -1
     soft_null: bool = false, // 它是删除的时间：空的才是没删
     version: i32 = -1, // @Version 的字段（fields 里的下标）；没有是 -1
@@ -100,6 +103,7 @@ pub const Meta = struct {
 
     /// name 是值对象（@Embed 的字段）：fields 里有 name.子字段
     pub fn embedded(self: *const Meta, name: []const u8) bool {
+        if (!self.embeds) return false;
         for *f in self.fields {
             if (f.name.len > name.len and f.name[name.len] == '.' and f.name[0..name.len] == name) return true;
         }
@@ -118,6 +122,11 @@ pub const Meta = struct {
         return null;
     }
 };
+
+fn any_embedded(fields: []const FieldMeta) bool {
+    for *f in fields { if (f.name.index_of(".") != null) return true; }
+    return false;
+}
 
 /// 实体 E 的元数据，关系读实体上的 relations（没有关系图时；有图的经 MetaIn(G, E)）
 pub fn MetaOf(E: type) type {
@@ -139,6 +148,7 @@ pub fn MetaIn(G: type, E: type) type {
             .table = comptime table_name(E),
             .pk = pk_info.names[0..pk_info.count],
             .fields = fields_arr[0..],
+            .embeds = comptime any_embedded(fields_arr[0..]),
             .rels = rels_arr[0..],
             .wholes = wholes_arr[0..],
             .soft_delete = comptime attr_field_index(E, SoftDelete),
@@ -299,6 +309,7 @@ fn WholeIn(G: type, Row: type, comptime name: []const u8) type {
             .table = comptime table_name(E),
             .pk = M.meta.pk,
             .fields = fields_arr[0..],
+            .embeds = comptime any_embedded(fields_arr[0..]),
             .rels = M.meta.rels,
         };
 
