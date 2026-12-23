@@ -2441,6 +2441,122 @@ fn query_test20(db: *const $S) !void {
     try #expect(try db.from(Topic).where(|t| => t.title.contains("标题1") and t.stars > 110).count() == 9);
 }
 
+// QueryTest14：一列里找另一列的文字（不含、开头、结尾、另一列的一段、数字写成文字），空的顶上另一列
+fn query_test14(db: *const $S) !void {
+    const both = db.from(Blog);
+    const topics = db.from(Topic);
+    try #expect(try both.left_join(topics, |b, t| => b.id == t.id).where(|b, t| => b.title.contains(t.id)).count() == 100);
+    try #expect(try both.left_join(topics, |b, t| => b.id == t.id).where(|b, t| => !b.title.contains(t.id)).count() == 0);
+    try #expect(try both.left_join(topics, |b, t| => b.id == t.id).where(|b, t| => b.id.starts_with(t.id) and b.title.ends_with(t.id)).count() == 100);
+    try #expect(try both.left_join(topics, |b, t| => b.id == t.id).where(|b, t| => b.id.contains((t.id ?? "")[1..2]) and b.star > 9).count() == 90);
+    // 主题的 stars 是 100 起：写成文字以后，后两位是博客的号
+    try #expect(try both.join(topics, |b, t| => b.id == t.id).where(|b, t| => $"{t.stars}".contains(b.id)).count() == 100);
+    try #expect(try both.join(topics, |b, t| => b.id == t.id)
+        .where(|b, t| => $"{t.stars}".ends_with(b.id) and !b.id.contains("9") and b.star > 9)
+        .count() == 72);
+    const rows = try both.left_join(topics.where(|t| => t.stars < 102), |b, t| => b.id == t.id)
+        .where(|b, t| => b.star in [1..3] and (t.title ?? b.title) != "x")
+        .order_by(|b, t| => b.star)
+        .select(|b, t| => .{ .id = b.id, .abc = t.title ?? b.title })
+        .to_list();
+    try #expect(rows.len == 3 and rows[0].abc == "标题1" and rows[1].abc == "title2");
+}
+
+// QueryTest9：取一行的几种（没有、多了各报什么）、换个报的错；按日期的文字分组、排序；默认值当条件；IN 一条先写好的查询
+fn query_test9(db: *const $S, a: mem.Allocator) !void {
+    try #expect(try db.from(Topic).join(db.from(Blog), |t, b| => t.id == b.id).where(|t, b| => t.id == "12").count() == 1);
+    const nobody: []const u8 = "xaaaaa";
+    const topics = db.from(Topic);
+    const missing = topics.where(|t| => t.id == nobody);
+    try #expect(try missing.first() == null and try db.find(Topic, nobody) == null and !try missing.any());
+    try #expect_error(error.no_rows, missing.first_or_error());
+    try #expect_error(error.no_rows, missing.single());
+    try #expect_error(error.no_rows, db.find_or_error(Topic, nobody));
+    try #expect_error(error.many_rows, topics.single());
+    try #expect_error(error.many_rows, topics.join(db.from(Blog), |t, b| => t.id == b.id).single());
+    try #expect_error(error.no_such_topic, topic_or_own_error(db, nobody));
+    try #expect((try topics.where(|t| => t.id == "3").single()).stars == 103 and try topics.any());
+    // entityQuery1、testDsl1：两张表的条件和排序，取第一行；按日期的文字排
+    const newest = try topics.left_join(db.from(Topic), |x, y| => x.id == y.id)
+        .where(|x, y| => x.title.starts_with("标题1") and y.create_time >= plus_days(12))
+        .order_by_desc(|x, y| => dates.format(a, x.create_time, "yyyy-MM-dd HH:mm:ss"))
+        .then_by(|x, y| => x.title ?? "")
+        .select(|x, y| => .{ .title = x.title, .at = dates.format(a, x.create_time, "yyyy-MM-dd HH:mm:ss"), .stars = y.stars })
+        .first();
+    try #expect(newest.!.title.! == "标题19" and newest.!.at == "2020-01-20 01:01:01" and newest.!.stars.! == 119);
+    // testDsl2、dslTest6、havingQueryTest1：组的键是日期的文字，组里再取它
+    const days = try topics.where(|t| => dates.format(a, t.create_time, "yyyy/MM/dd") <= "2020/01/03")
+        .group_by(|t| => dates.format(a, t.create_time, "yyyy/MM/dd"))
+        .where(|g| => g.count() != 2 and (g.sum(|t| => t.stars) ?? 0) >= 101)
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .day = g.key, .n = g.count(), .most = g.max(|t| => dates.format(a, t.create_time, "yyyy/MM/dd")) })
+        .to_list();
+    try #expect(days.len == 2 and days[0].day == "2020/01/02" and days[1].most.! == "2020/01/03" and days[1].n == 1);
+    // testDsl3 … testDsl5、testQuery5 … 7：默认值、空文字、列和列比
+    try #expect(try topics.where(|t| => t.create_time <= t.create_time and t.id != "" and (t.title ?? t.id) != t.id).count() == 100);
+    try #expect(try topics.where(|t| => t.id.trim().len == 0 or t.title == "").count() == 0);
+    const wanted = db.from(Blog).where(|b| => b.id == "12").select(|b| => b.id);
+    const row = try topics.where(|t| => t.id in wanted)
+        .select(|t| => .{ .abc = t.id, .stars = $"{t.stars}", .efg = dates.format(a, t.create_time, "yyyy-MM-dd") })
+        .single();
+    try #expect(row.abc == "12" and row.stars == "112" and row.efg == "2020-01-13");
+    try #expect(try topics.where(|t| => dates.format(a, t.create_time, "yyyy/MM/dd") == "2020/01/13"
+        and (t.stars != 1 or t.create_time <= begin or !t.title.contains("abc"))).count() == 1);
+}
+
+// 没有时报自己的错（Java 的 firstNotNull(() -> new MyAppException(…))）
+fn topic_or_own_error(db: *const $S, id: []const u8) !Topic {
+    return (try db.find(Topic, id)) ?? return error.no_such_topic;
+}
+
+// QueryTest10：空的列表、日期写成文字比范围、组上的各种比法、文字的函数一个套一个、关系上没有的先连再选
+fn query_test10(db: *const $S, a: mem.Allocator) !void {
+    const none: []const []const u8 = &.{};
+    const blogs = db.from(Blog);
+    try #expect(try blogs.where(|b| => b.id in none).count() == 0
+        and try blogs.where(|b| => b.id not in none).count() == 100);
+    const lo: []const u8 = "2020-01-02";
+    const hi: []const u8 = "2020-01-05";
+    const day_counts = [_]i64{
+        try blogs.where(|b| => dates.format(a, b.create_time, "yyyy-MM-dd") in [lo..hi]).count(),
+        try blogs.where(|b| => dates.format(a, b.create_time, "yyyy-MM-dd") in (lo..hi)).count(),
+        try blogs.where(|b| => dates.format(a, b.create_time, "yyyy-MM-dd") in (lo..hi]).count(),
+        try blogs.where(|b| => dates.format(a, b.create_time, "yyyy-MM-dd") in [lo..hi)).count()
+    };
+    try #expect(day_counts[0] == 4 and day_counts[1] == 2 and day_counts[2] == 3 and day_counts[3] == 3);
+    try #expect(try blogs.where(|b| => dates.format(a, b.create_time, "yyyy-MM-dd").starts_with("2020-02"))
+        .count() == 29);
+    // test2 … test4：组上的最大最小和文字、和彼此比
+    const grouped = try db.from(Blog).where(|b| => b.star < 20).group_by(|b| => b.id)
+        .where(|g| => (g.max(|b| => b.id) ?? "").contains("1")
+            and !(g.max(|b| => b.id) ?? "").starts_with("2")
+            and !(g.max(|b| => b.id) ?? "").ends_with("9")
+            and g.max(|b| => b.id) == g.min(|b| => b.id)
+            and g.max(|b| => b.star) >= g.min(|b| => b.star)
+            and g.max(|b| => b.id) != "15")
+        .order_by(|g| => g.key)
+        .select(|g| => g.key)
+        .to_list();
+    try #expect(grouped.len == 9 and grouped[0] == "1" and grouped[1] == "10" and grouped[8] == "18");
+    // testDraft9 … testDraft14：函数一个套一个
+    const chained = try db.from(Topic)
+        .where(|t| => (t.title ?? "").to_lower_ascii(a).trim().to_upper_ascii(a)[0..2] == "标题"
+            and dates.format(a, t.create_time, "yyyy-MM").to_lower_ascii(a)[1..7].trim().contains("020-01")
+            and t.id.to_upper_ascii(a) == t.id.to_lower_ascii(a))
+        .order_by(|t| => t.stars)
+        .select(|t| => .{
+            .id = t.id,
+            .swapped = (t.title ?? "").to_lower_ascii(a).replace(a, "标题", " T "),
+            .cut = (t.title ?? "").to_lower_ascii(a).trim()[1..3],
+            .left = fmt.alloc_print(a, $" {t.id} ").trim_start().to_upper_ascii(a)
+        })
+        .to_list();
+    try #expect(chained.len == 31
+        and chained[5].swapped == " T 5"
+        and chained[5].cut == "题5"
+        and chained[5].left == "5 ");
+}
+
 // QueryTest17：选好几列的再连、再分组；和处理过的文字比；先按默认值、再随机排；按日期的文字分组；换了名字的列接着筛
 fn query_test17(db: *const $S, a: mem.Allocator) !void {
     const picked = db.from(Blog)
@@ -2533,6 +2649,9 @@ fn run_all(D: type) !void {
     try query_test24(&db, a);
     try query_test11(&db, a);
     try query_test27(&db, a);
+    try query_test14(&db);
+    try query_test9(&db, a);
+    try query_test10(&db, a);
     try query_test17(&db, a);
     try query_test20(&db);
     try writes_elsewhere(&db, a);

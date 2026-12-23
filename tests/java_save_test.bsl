@@ -173,7 +173,7 @@ fn one_to_one(db: *const $S) !void {
     );
     const left = try mine.to_list();
     try #expect(left.len == 1 and left[0].id == "o2");
-    try #expect_error(error.more_than_one_row, db.save_children(Root, "r1", .one, &.{
+    try #expect_error(error.many_rows, db.save_children(Root, "r1", .one, &.{
         .{ .id = "o3", .root_id = "", .name = "a" }, .{ .id = "o4", .root_id = "", .name = "b" }
     }, .{}));
 }

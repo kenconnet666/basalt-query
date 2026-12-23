@@ -120,6 +120,29 @@ fn picks(db: *const $S) !void {
     try #expect(second.len == 3 and second[0].! == "编辑" and second[1] == null);
 }
 
+// QueryTest16：关系上的条件和别的条件取或、两头可空的范围；关系上的有没有、和、平均当一列；先分页再数关系上的行
+fn either(db: *const $S) !void {
+    const people = db.from(Person).order_by(|p| => p.id);
+    try #expect(who(try people.where(|p| => p.name.contains("丙") or p.roles.any(|r| => r.name.contains("管理"))).to_list()) == 5);
+    const low: ?i32 = 6;
+    const high: ?i32 = null;
+    try #expect(who(try people.where(|p| => p.roles.any(|r| => r.name.contains("员")
+        and (low == null or r.level >= low.!)
+        and (high == null or r.level <= high.!)))
+        .to_list()) == 1);
+    try #expect(who(try people.where(|p| => (p.books.avg(|b| => b.price) ?? 0) > 200).to_list()) == 1);
+    const rows = try people.select(|p| => .{
+        .none = !p.books.any(),
+        .some = p.books.any(),
+        .sum = p.books.where(|b| => b.name.contains("x") or b.price < 200).sum(|b| => b.price),
+        .n = p.books.where(|b| => b.price != null).count()
+    }).to_list();
+    try #expect(rows[0].some and !rows[0].none and rows[0].sum.! == 420 and rows[0].n == 2);
+    try #expect(rows[2].none and !rows[2].some and rows[2].sum == null and rows[2].n == 0);
+    const page = try people.skip(1).take(5).select(|p| => .{ .id = p.id, .levels = p.roles.sum(|r| => r.level) }).to_list();
+    try #expect(page.len == 2 and page[0].id == "2" and page[0].levels.! == 5 and page[1].levels == null);
+}
+
 // testManyJoinGroup1、testFlatMenuOwner…：带着角色、角色带着菜单；每个角色有哪些人
 fn carried(db: *const $S) !void {
     const rows = try db.from(Person).order_by(|p| => p.id).select(|p| => .{
@@ -141,6 +164,7 @@ fn run_all(D: type) !void {
     const db = D.session(Site, arena.allocator(), &conn, .{});
     try seed(&db);
     try picks(&db);
+    try either(&db);
     try carried(&db);
 }
 

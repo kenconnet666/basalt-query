@@ -614,7 +614,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     }
                     const fk = comptime owned_field(Sch, P, rel);
                     if (comptime (rel_of(Sch, P, rel).kind == .has_one)) {
-                        if (children.len > 1) return error.more_than_one_row;
+                        if (children.len > 1) return error.many_rows;
                     }
                     const ppk = comptime pk_field(P);
                     const pkey = comptime if (rel_of(Sch, P, rel).from.len == 1) rel_of(Sch, P, rel).from[0] else ppk;
