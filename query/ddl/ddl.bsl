@@ -26,7 +26,7 @@ import ..sql.dialect.{Dialect, ColType};
 import ..sql.render.{Rendered, quote_ident};
 import ..sql.tables.{TableAt, TableMap, table_at, table_sql};
 import ..sql.shard.{shard_maps};
-import ..model.attrs.{Table, Pk, Auto, Column, Encrypted, Embed, Generated, Index, DbDefault, Comment};
+import ..model.attrs.{Table, Pk, Auto, Column, Encrypted, Embed, Generated, Index, DbDefault, InsertSql, Comment};
 
 /// CREATE TABLE（按实体的字段，次序同字段）
 pub fn create_table_stmt(E: type, a: mem.Allocator, d: Dialect, tables: []const TableMap = &.{}) Rendered {
@@ -68,7 +68,7 @@ pub fn create_table_with(
                 out.append_slice(" GENERATED ALWAYS AS (");
                 out.append_slice(g.sql);
                 out.append_slice(") STORED");
-            } else if (is_pk and #attr(f, Auto) != null and meta.pk.len == 1) {
+            } else if (is_pk and #attr(f, Auto) != null and #attr(f, InsertSql) == null and meta.pk.len == 1) { // insert_sql 的键不是自增
                 out.append_slice(d.auto_pk);
                 inline_pk = true;
             } else {

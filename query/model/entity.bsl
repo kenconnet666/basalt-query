@@ -130,6 +130,11 @@ pub const TableSpec = struct {
                         #compile_error("sql_convert: not for a primary key, a version, an embedded value or an encrypted column");
                     at = #attr_set(.{cv}, at);
                 }
+                if (c.insert_expr) |x| {
+                    if (c.convert != null or c.is_embed or c.enc_key != null or c.generated_sql != null)
+                        #compile_error("insert_sql: not together with sql_convert, embed, encrypted or generated");
+                    at = #attr_set(.{InsertSql{ .sql = x }}, at);
+                }
                 if (c.is_embed) at = #attr_set(.{Embed{ .prefix = c.embed_prefix }}, at);
                 if (c.generated_sql) |g| at = #attr_set(.{Generated{ .sql = g }}, at);
                 if (c.enc_key) |k|
@@ -184,6 +189,7 @@ pub fn ColT(T: type) type {
         len: u32 = 0,
         type_text: []const u8 = "",
         convert: ?SqlConvert = null,
+        insert_expr: ?SqlFn = null,
         is_unique: bool = false,
         is_embed: bool = false,
         embed_prefix: ?[]const u8 = null,
@@ -241,7 +247,8 @@ pub fn ColT(T: type) type {
         /// 可空：字段的类型变成 ?T
         pub fn nullable(self: ColT(T)) ColT(?T) {
             return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store,
-                .len = self.len, .type_text = self.type_text, .convert = self.convert, .is_unique = self.is_unique,
+                .len = self.len, .type_text = self.type_text, .convert = self.convert, .insert_expr = self.insert_expr,
+                .is_unique = self.is_unique,
                 .is_embed = self.is_embed, .embed_prefix = self.embed_prefix, .generated_sql = self.generated_sql,
                 .enc_key = self.enc_key, .enc_det = self.enc_det, .enc_search = self.enc_search,
                 .is_version = self.is_version, .is_soft_delete = self.is_soft_delete,
@@ -277,6 +284,15 @@ pub fn ColT(T: type) type {
         pub fn sql_convert(self: ColT(T), read: SqlFn, write: SqlFn) ColT(T) {
             var c = self;
             c.convert = .{ .read, .write };
+            return c;
+        }
+
+        /// 插入时这一列写一段 SQL，$1 是给的值（可以不用）：`col.bigint().pk().auto().insert_sql(.{ .postgres = "nextval('ids')" })`、
+        /// `col.text().insert_sql(.{ .sql = "upper($1)" })`。改的时候照旧写值；读写都要转换的用 .sql_convert。
+        /// 和 .auto() 一起写时插入会写这一列，PostgreSQL / SQLite 照旧回填
+        pub fn insert_sql(self: ColT(T), f: SqlFn) ColT(T) {
+            var c = self;
+            c.insert_expr = f;
             return c;
         }
 

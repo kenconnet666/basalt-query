@@ -2368,5 +2368,9 @@
     "MigrationTest.java#createTableSQLTest4": { "ours": "tests/exec_test.bsl case_42", "note": "query.table(\"新名\").renamed_from(\"旧名\")、列的 renamed_from" },
     "pgsql/MigrationTest.java#test1": { "ours": "tests/exec_test.bsl case_42", "note": "没有断言，只打出语句" },
     "migration/MigrationPgTest.java#test": { "ours": "tests/exec_test.bsl case_42", "note": "建、删、再查报错；不比 SQL 的 MD5" },
+    "InsertTest.java#insertCustom": { "ours": "tests/columns_test.bsl insert_sql_case", "note": "插入时某列写一段 SQL：列上的 .insert_sql(…)（写在实体上，不是每次插入时配）；没给值也写那段、不用给" },
+    "InsertTest.java#insertCustom1": { "ours": "tests/columns_test.bsl insert_sql_case", "note": "插入时某列写一段 SQL：列上的 .insert_sql(…)（写在实体上，不是每次插入时配）；没给值也写那段、不用给" },
+    "InsertTest.java#incrementTest1": { "ours": "tests/columns_test.bsl insert_sql_case", "note": "插入时某列写一段 SQL：列上的 .insert_sql(…)（写在实体上，不是每次插入时配）；没给值也写那段、不用给" },
+    "InsertTest.java#incrementTest2": { "ours": "tests/columns_test.bsl insert_sql_case", "note": "插入时某列写一段 SQL：列上的 .insert_sql(…)（写在实体上，不是每次插入时配）；没给值也写那段、不用给" },
   }
 }

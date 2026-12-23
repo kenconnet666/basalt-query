@@ -10,7 +10,7 @@ import std.core.time.{Date, DateTime};
 import std.core.collections.{List};
 import sql.{Value, value_of};
 import ..sql.shard.{Shard};
-import .attrs.{SqlFn, SqlConvert, Table, Pk, Column, SoftDelete, Version, Embed, DbDefault};
+import .attrs.{SqlFn, SqlConvert, Table, Pk, Column, SoftDelete, Version, Embed, DbDefault, InsertSql};
 import .relations.{Kind, Relation};
 import .schema.{NoSchema, in_graph};
 
@@ -27,8 +27,9 @@ pub const FieldMeta = struct {
     db_default: bool = false,
     array: bool = false,
     read: ?SqlFn = null,
-    write: ?SqlFn = null
-}; // read / write：@SqlConvert，读写时套的 SQL // db_default：建表时有库里的默认值（插入时值是 null 就用它）；text：值是文本（[]const u8、?[]const u8）；enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本；bytes：.store = .bytes，二进制
+    write: ?SqlFn = null,
+    insert: ?SqlFn = null
+}; // read / write：@SqlConvert，读写时套的 SQL；insert：@InsertSql，只在插入时套 // db_default：建表时有库里的默认值（插入时值是 null 就用它）；text：值是文本（[]const u8、?[]const u8）；enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本；bytes：.store = .bytes，二进制
 
 pub const RelMeta = struct {
     name: []const u8,
@@ -528,7 +529,8 @@ fn build_fields(E: type, comptime n: usize) [n]FieldMeta {
                 .text = f.type == []const u8 or f.type == ?[]const u8,
                 .db_default = #attr(f, DbDefault) != null,
                 .read = if (#attr(f, SqlConvert)) |cv| cv.read else null,
-                .write = if (#attr(f, SqlConvert)) |cv| cv.write else null
+                .write = if (#attr(f, SqlConvert)) |cv| cv.write else null,
+                .insert = if (#attr(f, InsertSql)) |x| x.sql else null
             };
             i += 1;
         }

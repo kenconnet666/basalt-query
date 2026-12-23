@@ -80,6 +80,9 @@ pub const DbDefault = struct { sql: []const u8 };
 /// 列的值在库里转换（对照 easy-query 的 ColumnValueSQLConverter）：写入时套 write、读出和条件、排序里套 read，都是一段 SQL，$1 是值 / 列
 pub const SqlConvert = struct { read: SqlFn, write: SqlFn };
 
+/// 插入时这一列写一段 SQL（对照 easy-query 的 GeneratedKeySQLColumnGenerator、插入时的 columnConfigure）：序列、库里的函数；$1 是给的值，可以不用
+pub const InsertSql = struct { sql: SqlFn };
+
 /// 改过列名（code-first 同步：库里还是旧名字的列改成新名字，数据留着）
 pub const RenamedFrom = struct { from: []const u8 };
 

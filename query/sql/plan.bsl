@@ -349,6 +349,11 @@ pub fn write_value(a: mem.Allocator, f: *const FieldMeta, v: Expr) Expr {
     return if (f.write) |w| native_call(a, w, v) else v;
 }
 
+/// 插入时写进字段 f 的值：@InsertSql 的列是那段 SQL
+pub fn insert_value(a: mem.Allocator, f: *const FieldMeta, v: Expr) Expr {
+    return if (f.insert) |x| native_call(a, x, v) else write_value(a, f, v);
+}
+
 fn native_call(a: mem.Allocator, f: SqlFn, x: Expr) Expr {
     const n = mem.create(a, Call);
     n.* = .{ .func = .lower, .args = mem.dupe(a, Expr, &.{x}), .native = f }; // native 给了，func 不用

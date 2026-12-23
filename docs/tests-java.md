@@ -8,7 +8,7 @@
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
 | 可移植 | 595 | 5 | 0 | 102 | 0 | 702 |
-| 需要转化 | 1229 | 29 | 0 | 133 | 0 | 1391 |
+| 需要转化 | 1233 | 25 | 0 | 133 | 0 | 1391 |
 | 不合适 | 0 | 0 | 0 | 0 | 311 | 311 |
 
 ## 缺的写法（按卡住的用例数）
@@ -47,7 +47,7 @@
 | CASE WHEN（`expr.case`） | 27 | 27 | 0 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
 | 原生 SQL（`sql.native`） | 56 | 48 | 2 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
 | 行锁（`lock`） | 28 | 14 | 0 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
-| 插入（`write.insert`） | 51 | 41 | 6 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
+| 插入（`write.insert`） | 51 | 45 | 2 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
 | 更新（`write.update`） | 59 | 41 | 4 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
 | 删除（`write.delete`） | 25 | 15 | 0 | 0 | delete(E).entity、from(…).delete()、hard；exec_test 写入、schema_test 护栏 |
 | 更新 / 删除里用导航（`write.join`） | 10 | 10 | 0 | 0 | 条件里的导航放进主键 IN 的子查询；schema_test 按条件改、删的条件经过导航 |
@@ -2091,13 +2091,13 @@
 | GenericWithDatabaseTest.java#queryLargeColumnTest3 | 需要转化 | 已核对 | tests/java_query_test.bsl writes_elsewhere、updates；只写不空的、只写空的；一列也没有就不发 |  |
 | GenericWithDatabaseTest.java#queryLargeColumnTest4 | 需要转化 | 已核对 | tests/java_query_test.bsl writes_elsewhere、updates；只写不空的、只写空的；一列也没有就不发 | `` INSERT INTO `query_large_column_test` (`id`) VALUES (?) `` |
 | InsertTest.java#insertTest2 | 需要转化 | 已核对 | tests/java_query_test.bsl inserts |  |
-| InsertTest.java#insertCustom | 需要转化 | 待核对 |  | `` INSERT INTO `xxxxx` (`stars`) VALUES (?) `` |
-| InsertTest.java#insertCustom1 | 需要转化 | 待核对 |  | `` INSERT INTO `xxxxx` (`id`,`stars`) VALUES (sde.next_rowid('sde',?),?) `` |
+| InsertTest.java#insertCustom | 需要转化 | 已核对 | tests/columns_test.bsl insert_sql_case；插入时某列写一段 SQL：列上的 .insert_sql(…)（写在实体上，不是每次插入时配）；没给值也写那段、不用给 | `` INSERT INTO `xxxxx` (`stars`) VALUES (?) `` |
+| InsertTest.java#insertCustom1 | 需要转化 | 已核对 | tests/columns_test.bsl insert_sql_case；插入时某列写一段 SQL：列上的 .insert_sql(…)（写在实体上，不是每次插入时配）；没给值也写那段、不用给 | `` INSERT INTO `xxxxx` (`id`,`stars`) VALUES (sde.next_rowid('sde',?),?) `` |
 | InsertTest.java#insertSQLConvert1 | 不合适 | 不移植 | 加密放在程序里做（column.encryption），不拼库里的 AES 函数 | `` INSERT INTO `xxxxx` (`id`,`username`,`phone`,`id_card`,`address`,`create_time`) … `` |
 | InsertTest.java#insertSQLConvert2 | 不合适 | 不移植 | 加密放在程序里做（column.encryption），不拼库里的 AES 函数 |  |
 | InsertTest.java#insertSQLConvert3 | 不合适 | 不移植 | 加密放在程序里做（column.encryption），不拼库里的 AES 函数 |  |
-| InsertTest.java#incrementTest1 | 需要转化 | 待核对 |  | `` INSERT INTO `custom_increment` (`id`,`name`,`address`) VALUES (mysqlNextId(),?,?… `` |
-| InsertTest.java#incrementTest2 | 需要转化 | 待核对 |  | `` INSERT INTO `custom_increment` (`id`,`name`,`address`) VALUES (mysqlNextId(),?,?… `` |
+| InsertTest.java#incrementTest1 | 需要转化 | 已核对 | tests/columns_test.bsl insert_sql_case；插入时某列写一段 SQL：列上的 .insert_sql(…)（写在实体上，不是每次插入时配）；没给值也写那段、不用给 | `` INSERT INTO `custom_increment` (`id`,`name`,`address`) VALUES (mysqlNextId(),?,?… `` |
+| InsertTest.java#incrementTest2 | 需要转化 | 已核对 | tests/columns_test.bsl insert_sql_case；插入时某列写一段 SQL：列上的 .insert_sql(…)（写在实体上，不是每次插入时配）；没给值也写那段、不用给 | `` INSERT INTO `custom_increment` (`id`,`name`,`address`) VALUES (mysqlNextId(),?,?… `` |
 | InsertTest1.java#inertTest1 | 需要转化 | 已核对 | tests/tables_test.bsl；with_table、as_table：写入、upsert 都换 | `` INSERT INTO `t_topic_abc` (`id`,`stars`,`title`,`create_time`) VALUES (?,?,?,?) `` |
 | MyTest1.java#testDraft6 | 需要转化 | 已核对 | tests/java_query_test.bsl date_parts、my_test1；日期加减和各部分，和内存里算的比 | `` SELECT date_add(date_add(t.`create_time`, interval (?) month), interval (?) day)… `` |
 | MyTest1.java#testDraft7 | 需要转化 | 已核对 | tests/java_query_test.bsl date_parts、my_test1；日期加减和各部分，和内存里算的比 | `` SELECT YEAR(t.`create_time`) AS `value1`,MONTH(t.`create_time`) AS `value2`,DAYO… `` |

@@ -19,7 +19,7 @@ import std.core.fmt;
 import std.core.time.{Date, DateTime};
 import std.core.collections.{List};
 import ..model.attrs.{
-    Auto, Generated, Default, OnUpdate, InsertOnly, Version, SoftDelete, Encrypted, Pk, Column, Store
+    Auto, Generated, Default, OnUpdate, InsertOnly, InsertSql, Version, SoftDelete, Encrypted, Pk, Column, Store
 };
 import std.core.io;
 import std.core.json;
@@ -32,7 +32,8 @@ import .source.{field_names};
 import ..sql.dialect.{Dialect};
 import ..model.meta.{MetaOf, Meta, EmbedOf, is_embed, KeyOf, key_values};
 import ..sql.plan.{
-    read_col, write_value, Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin, in_list, case_on,
+    read_col, write_value, insert_value, Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin,
+    in_list, case_on,
     keys_cond, is_null, reads, Join
 };
 import ..sql.render.{Rendered, select, insert, update, delete, quote_ident};
@@ -251,7 +252,8 @@ fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
     for f in #fields(E) {
         var is_pk = false;
         for name in meta.pk { if (name == f.name) is_pk = true; }
-        if ((#attr(f, Auto) == null and #attr(f, Generated) == null) or (with_pk and is_pk)) { // 生成列由数据库算，不写
+        const made_here = #attr(f, Auto) != null and #attr(f, InsertSql) == null; // 库自己生成的；写了 insert_sql 的由我们写
+        if ((!made_here and #attr(f, Generated) == null) or (with_pk and is_pk)) { // 生成列由数据库算，不写
             const x = #field(row, f.name);
             if (not_given(f.type, x)) { // 没给值：@Default 的函数、自己定规则的版本的第一个
                 if (#attr(f, Default)) |dflt| {
@@ -350,7 +352,7 @@ fn insert_rows(a: mem.Allocator, meta: *const Meta, vs: []const Values) !InsertR
         for n in vs[0].names.items {
             const x = v.get(n) ?? .null_;
             const fm = meta.field(n) ?? return error.no_such_field;
-            vals.push(if (x == .null_ and fm.db_default) .db_default else write_value(a, fm, .{ .value = x }));
+            vals.push(if (x == .null_ and fm.db_default) .db_default else insert_value(a, fm, .{ .value = x }));
         }
         out.push(vals.to_owned_slice());
     }
@@ -402,10 +404,10 @@ pub fn insert_select_stmt(
         const fm = meta.field(n) ?? return error.no_such_field;
         const x = v.values.items[i];
         if (x == .text and x.text.ptr == from_query.ptr) {
-            for s, k in names, [0..) { if (s == n) items.push(.{ .expr = write_value(a, fm, sel.items[k].expr) }); }
+            for s, k in names, [0..) { if (s == n) items.push(.{ .expr = insert_value(a, fm, sel.items[k].expr) }); }
         } else {
             if (fm.enc_key.len != 0) return error.encrypted_insert_select;
-            items.push(.{ .expr = write_value(a, fm, .{ .value = x }) });
+            items.push(.{ .expr = insert_value(a, fm, .{ .value = x }) });
         }
         columns.push(fm.column);
     }

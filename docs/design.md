@@ -430,6 +430,7 @@ Java 的每条语句、每个导航各写一遍）：
 - 索引的种类 `.{ .name = "ix", .columns = &.{"attrs"}, .using = "gin" }`；列的类型照写 `col.text().db_type("CITEXT")`。
 
 值由库里的函数转换的列：`col.text().sql_convert(.{ .mysql = "CONVERT(UNHEX($1) USING utf8mb4)" }, .{ .mysql = "HEX($1)" })`——写入套后一个，读出、条件、排序套前一个；主键、版本、加密的列不行。
+只在插入时套一段 SQL：`col.text().insert_sql(.{ .sql = "upper($1)" })`（$1 是给的值，可以不用），主键也行；和 `.auto()` 一起写时主键由这段算（`nextval('ids')`、自己的取号函数），不用给，PostgreSQL / SQLite 照旧回填，MySQL 拿不到它算出来的键（只认自增的）。
 列表请求（`table`）里值对象写路径：`filter.address.city`、`sort=-address.city`。
 
 一列存几种形状（多态，对照 easy-query-ts 的 `entity.union`）：字段的类型写成带标签的联合，照值对象用 `col.embed`——

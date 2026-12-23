@@ -203,6 +203,54 @@ test "库里转换的列（sql_convert）：写入套 write，读出、条件、
     }
 }
 
+// 插入时某列写一段 SQL（对照 easy-query 的 GeneratedKeySQLColumnGenerator、insertable 的 columnConfigure）：
+// code 的 $1 是给的值；seq 是库里生成的主键，模板里不用给的值
+const IsItem = query.table("is_items").fields(.{
+    .id = col.bigint().pk().insert_sql(.{ .sql = "$1 + 100" }),
+    .code = col.text().length(40).insert_sql(.{ .sql = "upper($1)" }),
+    .n = col.int().nullable().insert_sql(.{ .sql = "coalesce($1, 7)" }),
+});
+const IsSeq = query.table("is_seqs").fields(.{
+    .id = col.text().length(20).pk().auto().insert_sql(.{
+        .sqlite = "'k' || (2 * 3)", .postgres = "'k' || (2 * 3)", .mysql = "concat('k', 2 * 3)"
+    }),
+    .name = col.text().length(20),
+});
+
+fn insert_sql_case(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = D.session(query.NoSchema, a, &conn, .{});
+    for E in .{ IsItem, IsSeq } {
+        try db.drop_table(E);
+        try db.create_table(E);
+    }
+    try #expect(try db.insert(IsItem)
+        .values(&.{ .{ .id = 1, .code = "ab", .n = 5 }, .{ .id = 2, .code = "cd" } })
+        .execute() == 2);
+    const rows = try db.from(IsItem).order_by(|x| => x.id).to_list();
+    try #expect(rows.len == 2 and rows[0].id == 101 and rows[0].code == "AB" and rows[0].n == 5);
+    try #expect(rows[1].id == 102 and rows[1].code == "CD" and rows[1].n == 7);
+    // 改的时候写的就是值
+    try #expect(try db.update(IsItem).entity(.{ .id = 101, .code = "xy", .n = null }).execute() == 1);
+    const after = try db.find_or_error(IsItem, 101);
+    try #expect(after.code == "xy" and after.n == null);
+    // 主键由表达式生成：不用给
+    _ = try db.insert(IsSeq).value(.{ .name = "one" }).execute();
+    try #expect((try db.find_or_error(IsSeq, "k6")).name == "one");
+}
+
+test "插入时某列写一段 SQL（insert_sql）：主键、文本、可空的列，库里算出来的主键；改的时候照旧写值" for d in dbs {
+    switch (d) {
+        .sqlite => try insert_sql_case(Sqlite),
+        .postgres => try insert_sql_case(Postgres),
+        .mysql => try insert_sql_case(Mysql),
+    }
+}
+
 const EbAddr = struct { province: []const u8, city: []const u8 };
 const EbShop = query.table("eb_shops")
     .fields(.{ .id = col.bigint().pk(), .name = col.text(), .address = col.embed(EbAddr) });

@@ -9,7 +9,8 @@ basalt-query：把语言里的链式查询（db.from(User).where(…).select(…
 *//
 
 pub import .model.attrs.{
-    Table, View, Generated, Index, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, Default, OnUpdate,
+    Table, View, Generated, Index, Pk, Auto, Column, Store, Embed, SoftDelete, Version, InsertOnly, InsertSql, Default,
+    OnUpdate,
     Encrypted, SqlConvert, SqlFn, SqlWindow, SqlCall, SqlGroup
 };
 pub import .run.crypt.{DataKey};
