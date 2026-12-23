@@ -2372,5 +2372,16 @@
     "InsertTest.java#insertCustom1": { "ours": "tests/columns_test.bsl insert_sql_case", "note": "插入时某列写一段 SQL：列上的 .insert_sql(…)（写在实体上，不是每次插入时配）；没给值也写那段、不用给" },
     "InsertTest.java#incrementTest1": { "ours": "tests/columns_test.bsl insert_sql_case", "note": "插入时某列写一段 SQL：列上的 .insert_sql(…)（写在实体上，不是每次插入时配）；没给值也写那段、不用给" },
     "InsertTest.java#incrementTest2": { "ours": "tests/columns_test.bsl insert_sql_case", "note": "插入时某列写一段 SQL：列上的 .insert_sql(…)（写在实体上，不是每次插入时配）；没给值也写那段、不用给" },
+    "DateTimeFunctionsTest.java#testConstant": { "ours": "tests/java_tail_test.bsl clock", "note": "dates.now()：库的钟（UTC），只给一个" },
+    "UpdateTest.java#updateTest29": { "ours": "tests/java_tail_test.bsl large", "note": "大字段 .insert_only()：整行改不写" },
+    "UpdateTest.java#updateTest29_1": { "ours": "tests/java_tail_test.bsl large", "note": "大字段 .insert_only()：整行改不写" },
+    "UpdateTest.java#aaaa": { "ours": "tests/java_tail_test.bsl joined", "note": "整个实体的列列出来写" },
+    "fork/live/TableNameMappingLiveTest.java#includeAndImplicitSubqueryReadArchiveTables": { "ours": "tests/java_tail_test.bsl archive", "note": "db.with_table(E, …) 的会话" },
+    "QueryNativeSQLTest.java#testNativeSQL1": { "ours": "tests/java_tail_test.bsl segments", "note": "sqlSegment 写成挂 @query.SqlFn 的函数" },
+    "fork/dialect/DialectEntrySqlTest.java#mysqlFullTextAgainstAndScore": { "ours": "mysql/exec_test.bsl MySQL 专属函数", "note": "my.search / search_boolean / search_rank" },
+    "fork/live/MySQLDialectEntryLiveTest.java#fullTextAgainstAndScore": { "ours": "mysql/exec_test.bsl MySQL 专属函数", "note": "my.search / search_rank" },
+    "fork/live/PgSQLM4LiveTest.java#arrayPredicatesAndFullText": { "ours": "postgres/exec_test.bsl 数组列", "note": "pg.has / has_all / has_any / array_len；全文检索在同一个文件的“PostgreSQL 专属函数”" },
+    "fork/dialect/PgSQLM4SqlTest.java#arrayAndFullText": { "ours": "postgres/exec_test.bsl 数组列", "note": "全文检索固定用 simple 的词典；别的词典自己挂 @query.SqlFn（写在源码里，没有拼配置名的注入）" },
+    "fork/dialect/PgSQLM4SqlTest.java#jsonbEdit": { "ours": "tests/java_json_test.bsl edits", "note": "update_json" },
   }
 }

@@ -16,7 +16,7 @@
 
 import std.core.mem;
 import std.core.time.{Date, DateTime, DatePattern};
-import ..model.attrs.{SqlCall};
+import ..model.attrs.{SqlCall, SqlFn};
 
 pub const Unit = enum { year, quarter, month, week, day, hour, minute, second };
 
@@ -49,6 +49,16 @@ pub fn trunc_date(d: Date, comptime unit: Unit) Date {
         .week => Date.from_days(d.to_days() - (d.weekday() as i64)),
         .day, .hour, .minute, .second => d,
     };
+}
+
+/// 现在的时刻（UTC）：内存里是这台机器的，查询里是数据库的（几台机器写一个库时钟不会不齐；到秒）
+@SqlFn(.{
+    .sqlite = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+    .postgres = "date_trunc('second', now())",
+    .mysql = "UTC_TIMESTAMP()"
+})
+pub fn now() DateTime {
+    return trunc(DateTime.now_utc(), .second);
 }
 
 /// 日期按格式写成文字：yyyy MM dd HH mm ss（补零；Date 没有时分秒），别的 ASCII 字母放在单引号里；格式是字符串字面量，写错的是编译错误
