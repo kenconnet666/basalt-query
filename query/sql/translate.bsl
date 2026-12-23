@@ -1815,19 +1815,23 @@ pub fn check_tree(tree: *const Tree) u8 {
         const r = rows_read(tree, term.rel, term.owner);
         if (r.code != 0) return r.code;
     }
-    for node in tree.nodes {
-        if (!is_sub(node.kind)) continue;
-        const r = rows_read(tree, node.s, node.a);
-        if (r.code != 0) return r.code;
-    }
+    // 节点只走一遍（编译期每条查询都跑，步数要省）：子查询读的东西不对先报，字段的问题记第一个、走完再报
+    var bad: u8 = 0;
     for node, i in tree.nodes, [0..) {
-        if (node.kind != .field) continue;
-        const r = resolve(tree, i as u32);
-        if (r.code != 0 and r.code != 4) return r.code; // 4：先走了一对多的关系当字段用——下面单独报
-        if (r.code == 4) return 4;
-        if (r.embed.len != 0 and !(r.tagged and r.variant.len == 0) and !taken_further(tree, i as u32)) return 5; // 整个值对象当一个值用（比较、单独选）
+        if (node.kind == .field) {
+            if (bad != 0) continue;
+            const r = resolve(tree, i as u32);
+            if (r.code != 0) {
+                bad = r.code;
+            } else if (r.embed.len != 0 and !(r.tagged and r.variant.len == 0) and !taken_further(tree, i as u32)) {
+                bad = 5; // 整个值对象当一个值用（比较、单独选）
+            }
+        } else if (is_sub(node.kind)) {
+            const r = rows_read(tree, node.s, node.a);
+            if (r.code != 0) return r.code;
+        }
     }
-    return 0;
+    return bad;
 }
 
 // 有别的字段节点以节点 n 为底（c.home 后面接着 .city）
