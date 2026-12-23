@@ -2834,6 +2834,17 @@ fn case_37(D: type) !void {
         and (try root.with_descendants(.id, .parent_id, .{ .levels = 0 }).to_list()).len == 1
         and try root.with_descendants(.id, .parent_id, .{}).count() == 4
         and (try root.with_descendants(.id, .parent_id, .{}).skip(1).take(2).to_list())[1].id == 3);
+    // 往下走时挑着走（setChildFilter）：a 不要，它下面的 a1 也就到不了
+    const skip_a = root.with_descendants_in(orm.from(TmMenu).where(|m| => m.name != "a"), .id, .parent_id, .{});
+    const two_down = root.with_descendants_in(
+        orm.from(TmMenu).where(|m| => m.name != "a1"),
+        .id,
+        .parent_id,
+        .{ .levels = 1 }
+    );
+    try #expect(try skip_a.count() == 2 and try two_down.count() == 3);
+    try #expect((try root.with_descendants_in(orm.from(TmMenu).where(|m| => m.name == "x"), .id, .parent_id, .{})
+        .to_list()).len == 1); // 起点不受它管
     // 树接着用（QueryTest19 的 tree7 … tree12、testToTreeList…）：连自己和别的表、分组、放进 IN、直接当子查询、选成别的样子再挂成树
     const whole = root.with_descendants(.id, .parent_id, .{});
     const with_up = try whole.left_join(orm.from(TmMenu), |m, p| => m.parent_id == p.id).order_by(|m, p| => m.id)

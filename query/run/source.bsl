@@ -253,7 +253,8 @@ pub fn Query(G: type, R: type, E: type) type {
 
         /// 前面的条件挑出来的那些行，连着它们的全部下级（down 是 false 时是上级）；levels：最多几层。条件只管从哪些行出发
         pub fn with_tree(
-            self: Query(G, R, E), comptime key: []const u8, comptime parent: []const u8, down: bool, levels: ?u32
+            self: Query(G, R, E), comptime key: []const u8, comptime parent: []const u8, down: bool, levels: ?u32,
+            step: ?*const SubPlan
         ) Query(G, R, E) {
             var q = self;
             q.late.tree_of = .{
@@ -263,7 +264,8 @@ pub fn Query(G: type, R: type, E: type) type {
                 .down,
                 .self_too = true,
                 .whole = true,
-                .levels
+                .levels,
+                .step
             };
             return q;
         }
@@ -1309,7 +1311,8 @@ pub const TreeOf = struct {
     down: bool,
     self_too: bool,
     whole: bool = false, // 从查询自己的条件挑出来的那些行起
-    levels: ?u32 = null // 最多走几层
+    levels: ?u32 = null, // 最多走几层
+    step: ?*const SubPlan = null // 每一层只走进这条查询挑得出的行（同一个实体的）；不给就都走
 };
 
 // 根表的 key IN (WITH RECURSIVE eq_tree(k, p) AS (从 at 那一行起，往下按 parent = k、往上按 key = p 一层层连) SELECT k FROM eq_tree)
@@ -1320,8 +1323,6 @@ fn tree_cond(a: mem.Allocator, m: *const Meta, base: *const Select, tf: TreeOf) 
     const pc = (m.field(tf.parent) ?? return error.no_such_field).column;
     const def = mem.create(a, CteDef);
     const self_ref = TableRef{ .name = "eq_tree", .alias = "eq_t2", .cte = def };
-    const link = if (tf.down) bin(a, .eq, col_of("eq_t1", pc), col_of("eq_t2", "k"))
-        else bin(a, .eq, col_of("eq_t1", kc), col_of("eq_t2", "p"));
     const zero: Expr = .{ .lit = .{ .int = 0 } };
     const one: Expr = .{ .lit = .{ .int = 1 } };
     // 走的每一步都按这张表上的拦截器来：删掉的那一层不过去，它下面的也就到不了
@@ -1345,19 +1346,35 @@ fn tree_cond(a: mem.Allocator, m: *const Meta, base: *const Select, tf: TreeOf) 
     start.items = mem.dupe(a, SelectItem, &.{
         .{ .expr = col_of(from_alias, kc) }, .{ .expr = col_of(from_alias, pc) }, .{ .expr = zero }
     })[0..if (deep) 3 else 2];
+    // 每一层：表上的行连到上一层；给了 step 的从那条查询挑得出的行里连（它自己的条件、连接、参数都在）
+    var step = Select{
+        .items = &.{},
+        .from = .{ .name = m.table, .of = m, .alias = "eq_t1", .at = root.at },
+        .where = and_hook(a, near, live, "eq_t1")
+    };
+    if (tf.step) |s| {
+        step = try s.plan(a);
+        if (step.limit != null or step.offset != null) return error.tree_step_with_take;
+        if (s.meta() != m) return error.tree_step_of_another_entity;
+        step.order = &.{};
+        if (near) |n| step.where = and_cond(a, step.where, n);
+    }
+    const at_step = step.from.alias;
+    const link = if (tf.down) bin(a, .eq, col_of(at_step, pc), col_of("eq_t2", "k"))
+        else bin(a, .eq, col_of(at_step, kc), col_of("eq_t2", "p"));
+    step.items = mem.dupe(a, SelectItem, &.{
+        .{ .expr = col_of(at_step, kc) }, .{ .expr = col_of(at_step, pc) },
+        .{ .expr = bin(a, .add, col_of("eq_t2", "d"), one) }
+    })[0..if (deep) 3 else 2];
+    const joins = mem.alloc(a, Join, step.joins.len + 1);
+    for j, i in step.joins, [0..) { joins[i] = j; }
+    joins[^1] = .{ .kind = .inner, .table = self_ref, .on = link };
+    step.joins = joins;
     def.* = .{
         .name = "eq_tree",
         .names = if (deep) &.{ "k", "p", "d" } else &.{ "k", "p" },
         .sel = start,
-        .step = .{
-            .items = mem.dupe(a, SelectItem, &.{
-                .{ .expr = col_of("eq_t1", kc) }, .{ .expr = col_of("eq_t1", pc) },
-                .{ .expr = bin(a, .add, col_of("eq_t2", "d"), one) }
-            })[0..if (deep) 3 else 2],
-            .from = .{ .name = m.table, .of = m, .alias = "eq_t1", .at = root.at },
-            .joins = mem.dupe(a, Join, &.{.{ .kind = .inner, .table = self_ref, .on = link }}),
-            .where = and_hook(a, near, live, "eq_t1")
-        },
+        .step,
     };
     const sub = mem.create(a, Select);
     sub.* = .{

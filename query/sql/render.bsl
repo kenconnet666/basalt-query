@@ -50,6 +50,8 @@ fn level_of(e: Expr) u8 {
     };
 }
 
+const SubForm = enum { list, exists, value }; // 条件里的子查询写在哪：IN (…)、EXISTS (…)、当一个值
+
 const Printer = struct {
     a: mem.Allocator,
     d: *const Dialect,
@@ -69,6 +71,7 @@ const Printer = struct {
     inlined: List(ParamRef), // 分组键里用到的参数：占位符没有编号的方言写成字面量（Dialect.group_params_inline）
     recording: bool = false, // 正在找分组键里用到哪些参数：写出来的不要
     computing: bool = false, // 正在写比较、算式的两边
+    written: []const u8 = "", // UPDATE / DELETE 的那张表（Dialect.wrap_subqueries 的方言）
     failed: ?[]const u8 = null,
     why: anyerror = error.unsupported, // failed 时报的错误
 
@@ -645,7 +648,7 @@ const Printer = struct {
                 if (l.sel) |sub| {
                     self.inside(l.expr, compare_level + 1);
                     self.put(if (l.negate) " NOT IN (" else " IN (");
-                    self.select_body(sub.*, false);
+                    self.sub_select(sub, .list, false);
                     self.put(")");
                     return;
                 }
@@ -696,12 +699,12 @@ const Printer = struct {
             },
             .exists => |x| {
                 self.put(if (x.negate) "NOT EXISTS (" else "EXISTS (");
-                self.select_body(x.sel, true);
+                self.sub_select(&x.sel, .exists, false);
                 self.put(")");
             },
             .subquery => |s| {
                 self.put("(");
-                self.select_body(s.*, false);
+                self.sub_select(s, .value, false);
                 self.put(")");
             },
             .count_star => self.put("COUNT(*)"),
@@ -785,10 +788,10 @@ const Printer = struct {
                     self.fail("this statement doesn't carry its 'in' subqueries");
                     return;
                 }
-                const sub = self.subs[s.idx];
+                const sub = &self.subs[s.idx];
                 self.inside(s.expr, compare_level + 1);
                 self.put(if (s.negate) " NOT IN (" else " IN (");
-                self.own_select(sub);
+                self.sub_select(sub, .list, true);
                 self.put(")");
             },
             .case_on => |c| {
@@ -1138,6 +1141,22 @@ const Printer = struct {
         }
     }
 
+    // 条件里的子查询；own：参数是它自己的一份。MySQL 不让 UPDATE / DELETE 里的子查询读正在写的那张表，IN 的子查询也不能带 LIMIT：
+    // 多套一层派生表，先算好再比（NO_MERGE：不然优化器又把它拆开、照样报错）
+    fn sub_select(self: *Printer, sel: *const Select, form: SubForm, own: bool) void {
+        const cut = form == .list and (sel.limit != null or sel.offset != null);
+        const wrapped = self.d.wrap_subqueries and (cut or (self.written.len != 0 and reads(sel, self.written)));
+        const was = self.written;
+        defer self.written = was;
+        if (wrapped) {
+            self.written = "";
+            self.put(if (form == .exists) "SELECT /*+ NO_MERGE(eq_d) */ 1 FROM ("
+                else "SELECT /*+ NO_MERGE(eq_d) */ * FROM (");
+        }
+        if (own) self.own_select(sel.*) else self.select_body(sel.*, form == .exists);
+        if (wrapped) self.put(") eq_d");
+    }
+
     fn select_body(self: *Printer, sel: Select, exists_form: bool) void {
         self.note_group_params(sel);
         self.select_head(sel, exists_form);
@@ -1224,6 +1243,24 @@ const Printer = struct {
         if (sel.offset) |n| self.put(fmt.alloc_print(self.a, $" OFFSET {n}"));
     }
 };
+
+// sel 的 FROM、JOIN（连同派生表、CTE、UNION 的成员）里有没有表 name；条件里的子查询轮到它自己写时再看
+fn reads(sel: *const Select, name: []const u8) bool {
+    if (table_reads(&sel.from, name)) return true;
+    for *j in sel.joins { if (table_reads(&j.table, name)) return true; }
+    for u in sel.unions { if (reads(u.sel, name)) return true; }
+    return false;
+}
+
+fn table_reads(t: *const TableRef, name: []const u8) bool {
+    if (t.sub) |s| return reads(s, name);
+    const c = t.cte ?? return t.name == name;
+    if (reads(&c.sel, name)) return true;
+    const st = if (c.step) |*x| x else return false;
+    if (st.from.cte == null and table_reads(&st.from, name)) return true;
+    for *j in st.joins { if (j.table.cte != c and table_reads(&j.table, name)) return true; }
+    return false;
+}
 
 // sel 里用到的 CTE（先收它依赖的）；self_ref 是正在收的那个递归 CTE（step 里引用它自己，不再往下走）
 fn collect_ctes(out: *List(*const CteDef), sel: Select, self_ref: ?*const CteDef) void {
@@ -1416,7 +1453,8 @@ pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
         .subs = u.subs,
         .slots = u.slots,
         .ic = u.ic,
-        .stmt_kind = .update
+        .stmt_kind = .update,
+        .written = u.table.name
     };
     p.put("UPDATE ");
     p.target_table(u.table);
@@ -1449,7 +1487,8 @@ pub fn delete(a: mem.Allocator, d: Dialect, x: Delete) !Rendered {
         .subs = x.subs,
         .slots = x.slots,
         .ic = x.ic,
-        .stmt_kind = .delete
+        .stmt_kind = .delete,
+        .written = x.table.name
     };
     p.put("DELETE FROM ");
     p.target_table(x.table);

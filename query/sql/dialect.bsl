@@ -101,6 +101,8 @@ pub const Dialect = struct {
     backslash_escapes: bool = false,
     /// 占位符没有编号、又要 SELECT 里的式子和 GROUP BY 的一样（MySQL 的 only_full_group_by）：分组键里的参数写成字面量
     group_params_inline: bool = false,
+    /// UPDATE / DELETE 里的子查询不能直接读正在写的表、IN 的子查询不能带 LIMIT（MySQL）：多套一层派生表
+    wrap_subqueries: bool = false,
     /// HAVING 里认不认分组用的表达式（MySQL 不认：只认分组的列、选出来的列和聚合）
     having_expressions: bool = true,
     /// 索引的种类（Index.using）写在哪：PostgreSQL 在列前面（USING gin (…)，什么都收），MySQL 在列后面（只有 btree、hash），SQLite 没有

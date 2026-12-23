@@ -83,6 +83,7 @@ pub const mysql_dialect = Dialect{
     .date_text = .date_format,
     .backslash_escapes = true,
     .group_params_inline = true,
+    .wrap_subqueries = true,
     .having_expressions = false,
     .index_using = .after_columns,
     .max_packet = 4 << 20, // 服务器默认 64 MB（8.0），常被调小；会话的 max_packet 能改

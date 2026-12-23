@@ -125,6 +125,8 @@ pub fn MetaOf(E: type) type {
 
 /// 实体 E 在关系图 G（query.Schema(…)）下的元数据：列、主键同 MetaOf，关系按 G 的图（导航到的目标也按 G）
 pub fn MetaIn(G: type, E: type) type {
+    if (#type_kind(E) != .struct_)
+        #compile_error("query: a source's rows must be a struct; sort and filter before 'select' picks a single column");
     return struct {
         const n = comptime leaf_count(E);
         const fields_arr: [n]FieldMeta = comptime build_fields(E, n);

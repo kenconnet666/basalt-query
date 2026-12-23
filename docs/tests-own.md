@@ -1,6 +1,6 @@
 # 我们自己新加的测试
 
-由 `tools/java_inventory.py` 生成，不要手改：两份移植清单（[tests.md](tests.md)、[tests-java.md](tests-java.md)）没有指到的测试，45 条（一共 117 条）。
+由 `tools/java_inventory.py` 生成，不要手改：两份移植清单（[tests.md](tests.md)、[tests-java.md](tests-java.md)）没有指到的测试，43 条（一共 117 条）。
 一个测试照着几条 easy-query 的用例写时，名字里写“对照 …”，不算在这里。
 
 ## `sqlite/diff_test.bsl`（2 / 3）
@@ -26,12 +26,10 @@
 - 迁移：按版本跑、重跑不重复、改了历史报错
 - 迁移：出错的文件整个回滚、没有历史记录
 
-## `sqlite/schema_test.bsl`（4 / 50）
+## `sqlite/schema_test.bsl`（2 / 50）
 
-- 主键：find 收单列 / 复合主键，where_key / where_keys（IN、复合主键是 OR、空的不匹配）
 - 按条件写：排序 + take 分批改、删；expect_rows 对不上报错并回滚
 - 建表：库里的默认值（db_default）、注释（SQLite 没有注释，不写）
-- 外键：create_tables(.{ .foreign_keys = true }) 按 Schema 的先后建表，多对一、一对多写成 FOREIGN KEY；drop_tables 倒着删
 
 ## `postgres/dialect_test.bsl`（2 / 2）
 

@@ -1240,14 +1240,31 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         pub fn with_descendants(
                             self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), how: Levels
                         ) Bound(Q) {
-                            return self.with_q(self.q.with_tree(#tag_name(key), #tag_name(parent), true, how.levels));
+                            return self.with_q(self.q.with_tree(
+                                #tag_name(key), #tag_name(parent), true, how.levels, null
+                            ));
+                        }
+
+                        /// 同 with_descendants，往下走时只走进 inside 挑得出的行（挑不出的那一行和它下面的都不要；对照 asTreeCTE 的
+                        /// setChildFilter）：`roots.with_descendants_in(db.from(Dept).where(|d| => !d.closed), .id, .parent_id, .{})`。起点不受它管
+                        pub fn with_descendants_in(
+                            self: Bound(Q), inside: $B, comptime key: Field(Q.Target),
+                            comptime parent: Field(Q.Target), how: Levels
+                        ) Bound(Q) {
+                            const step = mem.create(self.s.a, SubPlan);
+                            step.* = inside.as_sub();
+                            return self.with_q(self.q.with_tree(
+                                #tag_name(key), #tag_name(parent), true, how.levels, step
+                            ));
                         }
 
                         /// 同上，往上：它们和全部上级
                         pub fn with_ancestors(
                             self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), how: Levels
                         ) Bound(Q) {
-                            return self.with_q(self.q.with_tree(#tag_name(key), #tag_name(parent), false, how.levels));
+                            return self.with_q(self.q.with_tree(
+                                #tag_name(key), #tag_name(parent), false, how.levels, null
+                            ));
                         }
 
                         pub fn take(self: Bound(Q), n: u64) Bound(Q) {
