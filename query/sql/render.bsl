@@ -389,6 +389,15 @@ const Printer = struct {
         self.template(tpl, args, &.{});
     }
 
+    // 只收 32 位整数的地方：字面量、参数原样写（类型由库推），别的转一下
+    fn int32(self: *Printer, e: Expr) void {
+        if (e == .lit or e == .param or e == .value) return self.expr(e);
+        const inner = if (e == .call and e.call.func == .cast_int) e.call.args[0] else e; // 已经写了 as usize 的：不转两遍
+        self.put("CAST(");
+        self.expr(inner);
+        self.put(" AS INTEGER)");
+    }
+
     // 模板：$1 / $2 换成参数
     // $1 起是参数，$o 是聚合里的 ORDER BY（没有就什么也不写）
     fn template(self: *Printer, tpl: []const u8, args: []const Expr, order: []const Order) void {
@@ -626,7 +635,7 @@ const Printer = struct {
                 self.put("(");
                 for arg, i in c.args, [0..) {
                     if (i != 0) self.put(", ");
-                    self.expr(arg);
+                    if (c.func == .substr and i != 0 and self.d.substr_int32) self.int32(arg) else self.expr(arg);
                 }
                 self.put(")");
             },

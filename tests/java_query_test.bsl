@@ -2634,6 +2634,39 @@ fn query_test17(db: *const $S, a: mem.Allocator) !void {
     try #expect(swapped.len == 1 and swapped[0].name == "12" and swapped[0].code.! == "标题12");
 }
 
+// QueryTest13、StringFunctionsTest、QueryTest2.query24：分组的结果再左连、取整行；长度是另一列的截取；按随机数分组
+fn derived_and_pieces(db: *const $S) !void {
+    const counted = db.from(Blog).where(|b| => b.star > 1)
+        .group_by(|b| => b.id)
+        .select(|g| => .{ .blog_id = g.key, .blog_count = g.count() });
+    const rows = try counted.left_join(db.from(Topic), |g, t| => g.blog_id == t.id)
+        .where(|g, t| => g.blog_count <= 123)
+        .select(|g, t| => t)
+        .to_list();
+    const stars = try db.from(Blog).where(|b| => b.star > 1).count();
+    try #expect(rows.len as i64 == stars and rows[0].!.id.len != 0);
+    const times = try db.from(Blog).where(|b| => b.star > 1)
+        .select(|b| => .{ .blog_id = b.id, .date_time = b.create_time })
+        .to_list();
+    try #expect(times.len == rows.len);
+    const wanted = db.from(Blog)
+        .where(|b| => b.create_time.year == 2020 and b.title[1..3].contains("it"))
+        .where(|b| => b.title.trim().len != 0 and b.title != "");
+    try #expect(try wanted.count() > 0);
+    const cut = try db.from(Topic).where(|t| => t.stars > 197)
+        .select(|t| => .{ .two = t.id[0..2], .many = t.id[0 .. t.stars as usize] })
+        .to_list();
+    try #expect(cut.len == 2 and cut[0].two.len == 2 and cut[0].many == cut[0].two);
+    const one = try db.from(Blog).where(|b| => b.id == "1")
+        .group_by(|b| => nums.random())
+        .order_by(|g| => nums.random())
+        .select(|g| => .{ .n = g.count(|b| => b.id != "") })
+        .to_list();
+    try #expect(one.len == 1 and one[0].n == 1);
+    if (db.from(Blog).group_by(|b| => b.id).select(|g| => .{ .id = g.key }).single()) |_| try #expect(false)
+    else |e| try #expect(e == error.many_rows);
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -2676,6 +2709,7 @@ fn run_all(D: type) !void {
     try query_test10(&db, a);
     try query_test17(&db, a);
     try query_test20(&db);
+    try derived_and_pieces(&db);
     try writes_elsewhere(&db, a);
     try updates(&db, a);
     try updates_matching(&db, a);

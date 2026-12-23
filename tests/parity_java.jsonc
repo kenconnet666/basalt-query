@@ -2277,5 +2277,13 @@
     "pgsql/PartitionByTest.java#testPartitionBy16_1": { "ours": "tests/java_bank_test.bsl ranked_rows", "note": "先排名、再按名次筛" },
     "pgsql/PartitionByTest.java#testPartitionBy16_2": { "ours": "tests/java_bank_test.bsl ranked_rows", "note": "先排名、再按名次筛" },
     "pgsql/PartitionByTest.java#testPartitionBy16_3": { "ours": "tests/java_bank_test.bsl ranked_rows", "note": "先排名、再按名次筛" },
+    "QueryTest13.java#orderTest1": { "ours": "tests/java_query_test.bsl derived_and_pieces", "note": "分组的结果当派生表再左连：选出来的列有名字，不用 MapKey" },
+    "QueryTest13.java#orderTest1_1": { "ours": "tests/java_query_test.bsl derived_and_pieces", "note": "分组的结果当派生表再左连：选出来的列有名字，不用 MapKey" },
+    "QueryTest13.java#orderTest2": { "ours": "tests/java_query_test.bsl derived_and_pieces", "note": "选几列成匿名结构体" },
+    "QueryTest13.java#testMultiSelect": { "ours": "tests/java_query_test.bsl derived_and_pieces", "note": "日期、截取、空白这些条件；多表各选几列见 joined" },
+    "StringFunctionsTest.java#subStringMySQL": { "ours": "tests/java_query_test.bsl derived_and_pieces", "note": "s[a..b]，长度可以是另一列（PostgreSQL 上转成 INTEGER）" },
+    "StringFunctionsTest.java#subStringPGSQL": { "ours": "tests/java_query_test.bsl derived_and_pieces", "note": "s[a..b]，长度可以是另一列（PostgreSQL 上转成 INTEGER）" },
+    "QueryTest2.java#query24": { "ours": "tests/java_query_test.bsl derived_and_pieces", "note": "按 nums.random() 分组、排序" },
+    "QueryTest5.java#groupTest5_2": { "ours": "tests/java_query_test.bsl derived_and_pieces", "note": "single() 多于一行是 error.many_rows" },
   }
 }

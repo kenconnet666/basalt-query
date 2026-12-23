@@ -77,6 +77,7 @@ pub const postgres_dialect = Dialect{
     .advisory_try_lock_sql = "select pg_try_advisory_xact_lock(hashtextextended(?, 0))",
     .notify_sql = "select pg_notify(?, ?)::text",
     .quote_collation = true,
+    .substr_int32 = true,
     .func_name = func_name,
     .offset_needs_limit = false,
     .func_sql = ansi_func_sql,

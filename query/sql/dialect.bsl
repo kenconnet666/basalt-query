@@ -107,6 +107,8 @@ pub const Dialect = struct {
     index_using: IndexUsing = .none,
     /// 排序规则的名字要不要加引号（PostgreSQL 的 "C"）
     quote_collation: bool = false,
+    /// substr 的位置和长度只收 32 位整数（PostgreSQL）：从 BIGINT 的列、式子来的转一下
+    substr_int32: bool = false,
     /// 一条语句大约最多几个字节（0 不限）：MySQL 的服务器拒收超过 max_allowed_packet 的；多行插入按它拆
     max_packet: usize = 0,
     /// Tx.lock 怎么锁一行：SELECT … FOR UPDATE，或者（SQLite 这类没有行锁的）把主键写回自己的 UPDATE 拿写锁
