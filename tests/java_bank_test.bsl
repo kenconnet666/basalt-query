@@ -446,6 +446,143 @@ fn by_relation(db: *const $S) !void {
     try #expect(try all.where(|c| => c.user.name == "小红").delete() == 2 and try all.count() == 3);
 }
 
+// MySQL8Test5 的 testManyLimit5、6、7，testJoining1、2，testToSelectPageResult1 … 3：按再往外一层的列排好取前两张、拼再往外一层的列；
+// 整行带着拼好的一列；先分页、页里的每行再拼
+fn joined_text(db: *const $S) !void {
+    const rows = try db.from(User).order_by(|u| => u.id).select(|u| => .{
+        .kinds = u.cards.where(|c| => c.code.contains("2"))
+            .order_by_desc(|c| => c.bank.created_at)
+            .then_by(|c| => c.id)
+            .take(2)
+            .join_text(|c| => c.kind, ","),
+        .banks = u.cards.order_by_desc(|c| => c.bank.created_at)
+            .then_by(|c| => c.id)
+            .take(2)
+            .join_text(|c| => c.bank.name, ","),
+        .every = u.cards.order_by(|c| => c.id).join_text(|c| => c.bank.name, "|")
+    }).to_list();
+    try #expect(rows[0].kinds.! == "储蓄卡" and rows[0].banks.! == "建设银行,工商银行" and rows[2].banks == null);
+    try #expect(rows[0].every.! == "工商银行|建设银行|工商银行" and rows[1].every.! == "工商银行|建设银行");
+    const banks = try db.from(Bank).where(|b| => b.name.contains("银行")).order_by(|b| => b.id).select(|b| => .{
+        .bank = b,
+        .kinds = b.cards.order_by_desc(|c| => c.opened_at).then_by(|c| => c.kind).join_text(|c| => c.kind, ","),
+        .once = b.cards.join_text_distinct(|c| => c.kind, ",")
+    }).to_list();
+    try #expect(banks.len == 3 and banks[0].bank.name == "工商银行" and banks[0].kinds.! == "信用卡,信用卡,储蓄卡");
+    try #expect(banks[0].once.!.len == "信用卡,储蓄卡".len and banks[2].once == null);
+    for kind in ([_]?[]const u8{ null, "信用卡" }) {
+        const page = try db.from(Bank).where(|b| => b.name.contains("银行")).order_by(|b| => b.id).take(2)
+            .select(|b| => .{
+                .bank = b,
+                .kinds = b.cards.where(|c| => kind == null or c.kind == kind)
+                    .order_by(|c| => c.id)
+                    .join_text(|c| => c.kind, ",")
+            }).to_list();
+        try #expect(page.len == 2
+            and page[0].kinds.! == (if (kind == null) "储蓄卡,信用卡,信用卡" else "信用卡,信用卡"));
+        try #expect((page[1].kinds == null) == (kind != null));
+    }
+}
+
+// QueryTest21 的 joinOrderTest1 … 3、testOrderBy1 … 3、subNumberRangeClosed、anyColumnTest1、2：按关系上的列排（空的放最后）、张数在一段里、带默认值比
+fn by_owner(db: *const $S) !void {
+    const down = try db.from(Card)
+        .order_by(|c| => c.user.age == null)
+        .then_by_desc(|c| => c.user.age)
+        .then_by_desc(|c| => c.kind)
+        .then_by(|c| => c.id)
+        .select(|c| => c.id)
+        .to_list();
+    try #expect(down.len == 5 and (down[0] == "c4" or down[0] == "c5") and down[4] != "c4" and down[4] != "c5");
+    const filled = try db.from(Card)
+        .order_by(|c| => c.user.age ?? 1)
+        .then_by(|c| => c.id)
+        .select(|c| => c.id)
+        .to_list();
+    try #expect(filled[0] == "c1" and filled[4] == "c5");
+    try #expect(ids(try db.from(User).where(|u| => u.cards.count() in (1..2]).to_list()) == 2);
+    try #expect(ids(try db.from(User).where(|u| => u.cards.count() in [0..3)).to_list()) == 6);
+    try #expect(try db.from(Card)
+        .where(|c| => c.user.age == 18 and c.code == "123" and (c.user.age ?? 123) == 18)
+        .count() == 1);
+}
+
+// MySQL8Test4：第一张、第三张卡的几列和它的银行；都满足（一张都没有也算）、有而且都满足；条件的值是空的；连同一张表、两边各自再筛
+fn some_card(db: *const $S) !void {
+    const users = db.from(User).order_by(|u| => u.id);
+    const rows = try users.select(|u| => .{
+        .id = u.id,
+        .code = u.cards.order_by(|c| => c.opened_at).select(|c| => c.code).first(),
+        .kind = u.cards.order_by(|c| => c.opened_at).select(|c| => c.kind).first(),
+        .bank = u.cards.order_by(|c| => c.opened_at).select(|c| => c.bank.name).first(),
+        .third = u.cards.order_by(|c| => c.opened_at).select(|c| => c.code).at(2),
+        .third_bank = u.cards.order_by(|c| => c.opened_at).select(|c| => c.bank.name).at(2)
+    }).to_list();
+    try #expect(rows[0].code.! == "123" and rows[0].bank.! == "工商银行" and rows[2].kind == null);
+    try #expect(rows[0].third.! == "789" and rows[0].third_bank.! == "工商银行" and rows[1].third == null);
+    try #expect(ids(try users.where(|u| => u.cards.where(|c| => c.kind == "储蓄卡").count() > 1
+        and !u.cards.any(|c| => c.bank.name == "招商银行"))
+        .to_list()) == 1);
+    // testAll … testAll5：都满足 = 没有不满足的
+    try #expect(ids(try users.where(|u| => u.cards.where(|c| => c.kind == "储蓄卡").all(|c| => c.code.starts_with("6")))
+        .to_list()) == 6);
+    try #expect(ids(try users.where(|u| => u.cards.where(|c| => c.kind == "储蓄卡")
+        .all(|c| => c.code.starts_with("6") and c.code.ends_with("5")))
+        .to_list()) == 4);
+    try #expect(ids(try users.where(|u| => u.cards.any(|c| => c.kind == "储蓄卡")
+        and u.cards.where(|c| => c.kind == "储蓄卡").all(|c| => c.code.starts_with("6")))
+        .to_list()) == 2);
+    // testSubQueryCountCompareNull、testTimeAfterNull、testTimeBeforeNull：没给值就不筛
+    const least: ?i64 = null;
+    const since: ?DateTime = null;
+    try #expect(ids(try users.where(|u| => least == null or u.cards.count() > least.!).to_list()) == 7);
+    try #expect(try db.from(Bank)
+        .where(|b| => (since == null or b.created_at > since.!) and (since == null or b.created_at < since.!))
+        .count() == 3);
+    // testFilter、testFilterAndDependency：连同一张表，两边的条件写在各自的来源上
+    const pair = try db.from(User).where(|x| => x.name.contains("小"))
+        .left_join(db.from(User).where(|u| => u.name.contains("红")), |x, y| => x.id == y.id)
+        .where(|x, y| => x.name.contains("红") or y.name == null)
+        .order_by(|x, y| => x.id)
+        .select(|x, y| => .{ .a = x.name, .b = y.name })
+        .to_list();
+    try #expect(pair.len == 3 and pair[0].b == null and pair[1].b.! == "小红");
+    // includeOneTest、testIncludeIdOnly：只带着卡的号、只带第一张
+    const light = try users.select(|u| => .{
+        .name = u.name,
+        .cards = u.cards.order_by(|c| => c.id).select(|c| => c.id),
+        .first = u.cards.order_by(|c| => c.opened_at).take(1).select(|c| => c)
+    }).to_list();
+    try #expect(light[0].cards.items.len == 3
+        and light[0].first.items.len == 1
+        and light[0].first.items[0].code == "123");
+    try #expect(light[2].cards.items.len == 0 and light[2].first.items.len == 0);
+    // testSelect、testSelect1：换了名字的列接着筛
+    const renamed = try users.select(|u| => .{ .id = u.id, .phone = u.name, .age = u.age })
+        .where(|x| => x.phone.contains("红"))
+        .to_list();
+    try #expect(renamed.len == 1 and renamed[0].phone == "小红" and renamed[0].age == 21);
+}
+
+// testLikeStartsWith：要找的文字里有 _ 和 % 时当普通的字；selectJoinInclude：连接完只取用户、去重、带着卡
+fn odd_text(db: *const $S) !void {
+    _ = try db.insert(User).values(&.{
+        .{ .id = "u8", .name = "小_明%在哪里", .phone = "8", .age = 1 },
+        .{ .id = "u9", .name = "小x明y在哪里", .phone = "9", .age = 1 }
+    }).execute();
+    const part: []const u8 = "小_明%";
+    try #expect(try db.from(User).where(|u| => u.name.starts_with(part)).count() == 1);
+    try #expect(try db.from(User).where(|u| => u.name.contains("_明%")).count() == 1);
+    try #expect(try db.from(User).where(|u| => u.name.ends_with("%在哪里") and u.name.contains(part)).count() == 1);
+    try #expect(try db.from(User).where(|u| => u.name.starts_with("小") and u.name.ends_with("在哪里")).delete() == 2);
+    const held = try db.from(User).left_join(db.from(Card), |u, c| => u.id == c.uid)
+        .order_by(|u, c| => u.id)
+        .select(|u, c| => .{ .id = u.id, .name = u.name, .cards = u.cards.order_by(|x| => x.id).select(|x| => x.id) })
+        .distinct_rows()
+        .to_list();
+    try #expect(held.len == 3 and held[0].cards.items.len == 3 and held[2].cards.items.len == 0);
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -465,6 +602,10 @@ fn run_all(D: type) !void {
     try many_groups(&db);
     try wide(&db);
     try combined(&db);
+    try joined_text(&db);
+    try by_owner(&db);
+    try some_card(&db);
+    try odd_text(&db);
     try by_relation(&db); // 会改数据：放最后
 }
 

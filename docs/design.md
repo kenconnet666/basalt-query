@@ -419,6 +419,8 @@ Java 的每条语句、每个导航各写一遍）：
 `posts.any(|p| => p.author == u.name)`、`posts.all(…)`、`posts.count(…)`、`posts.sum(|p| => p.score)`、`posts.where(…).order_by_desc(…).select(|p| => p.score).first()`
 （`const posts = db.from(Post);`，换过表名、关掉拦截器的也行；一条查询里最多 4 个；分组的查询里还不行）。
 日期写成文字：`dates.format(a, u.created_at, "yyyy年MM月dd日")`，条件、分组键、排序、select 里都行，内存里算出来一样。
+`IN` 的子查询里也能用外面那行（2026-12-22）：`a.code in same.where(|x| => x.city_code == a.city.code).select(|x| => x.code)`、`u.id in u.cards.select(|c| => c.uid)`——翻成 `EXISTS`
+（`NOT IN` 是 `NOT EXISTS`，子查询里有 NULL 时也和内存里的一样）；没用到外面那行的照旧是独立的 `IN (SELECT …)`。嵌套投影的 `take(n)` 写在 `select` 前面、后面都行。
 
 只有某个库有的写法（别的库执行时报 `error.unsupported`，不悄悄忽略；优化器提示除外：不认的库当注释）：
 - PostgreSQL 的 `DISTINCT ON`：`.order_by_desc(|p| => p.id).select(…).distinct_on(&.{.user_id})` 是每个人最新的一条，键自动排在 ORDER BY 最前面；`.for_no_key_update()` / `.for_key_share()`。

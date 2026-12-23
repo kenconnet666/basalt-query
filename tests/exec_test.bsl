@@ -581,6 +581,12 @@ fn case_10(D: type) !void {
     try #expect(mine.len == 3 and mine[0] == 5 and mine[2] == 20);
     try #expect(try t1.update(ScopedOrder).entity(.{ .id = 3, .tenant_id = 2, .total = 0 }).execute() == 0);
     try #expect((try t1.query((orders.select(|o| => o.total)).no_interceptor("tenant")).to_list()).len == 4);
+    // MySQL8Test5 的 interceptorTest1 … 6：关了再开还在，关别的不影响，全关也关不掉受保护的
+    const totals = orders.select(|o| => o.total);
+    try #expect((try t1.query(totals.no_interceptor("tenant").use_interceptor("tenant")).to_list()).len == 3);
+    try #expect((try t1.query(totals.use_interceptor("tenant").no_interceptor("tenant")).to_list()).len == 4);
+    try #expect((try t1.query(totals.no_interceptor("markDeleted")).to_list()).len == 3);
+    try #expect((try t1.query(totals.with_interceptors(query.Toggle.skip_all())).to_list()).len == 3); // 租户是受保护的
     const ten = (try t1.query(orders.where(|o| => o.total == 10).select(|o| => o)).to_list())[0];
     try #expect(try t1.delete(ScopedOrder).entity(ten).execute() == 1);
     try #expect((try t1.query(orders.select(|o| => o.total)).to_list()).len == 2);

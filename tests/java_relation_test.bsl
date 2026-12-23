@@ -59,6 +59,7 @@ const School = query.Schema(.{ Class, Student, StuAddress, Teacher, ClassTeacher
         .areas = query.many(Area, .{ .to = .city_code }),
         .province = query.one(Province, .{ .from = .province_code })
     },
+    .Area = .{ .city = query.one(City, .{ .from = .city_code }) },
 });
 
 fn seed(db: *const $S) !void {
@@ -260,6 +261,52 @@ fn filled(db: *const $S) !void {
     try #expect(page.total == 2 and page.rows[0].n == 0 and page.rows[1].n == 1 and page.rows[1].all == 2);
 }
 
+// QueryTestRelationTest：区 → 市 → 省，隔着两层的条件、列、排序；没给值不筛（也不连表）；IN / EXISTS / 数数的子查询里用外面那行的关系
+fn two_steps(db: *const $S) !void {
+    const areas = db.from(Area).order_by(|a| => a.code);
+    const part: []const u8 = "浙江";
+    const blank: []const u8 = "";
+    try #expect((try areas.where(|a| => a.city.province.name.contains(part)).to_list()).len == 2);
+    const flagged = try areas.where(|a| => a.city.name.contains("市"))
+        .select(|a| => if (a.city.province.name.contains(part)) 1 as i32 else 0)
+        .to_list();
+    try #expect(flagged.len == 3 and flagged[0] == 0 and flagged[2] == 1);
+    const named = try areas.where(|a| => blank.len == 0 or a.city.province.name.contains(blank))
+        .select(|a| => .{ .area = a.name, .province = a.city.province.name })
+        .to_list();
+    try #expect(named.len == 3 and named[0].province.! == "江苏省");
+    // relationTest0_1、1：关系上的列等于空文字
+    try #expect(try areas.where(|a| => a.city.name == "" and a.code == "330602").count() == 0);
+    try #expect(try areas.where(|a| => a.city.name == "绍兴市" and a.code == "330602").count() == 1);
+    // relationTest0_3 … 0_5
+    const same = db.from(Area);
+    try #expect(try areas.where(|a| => a.code in same.where(|x| => x.city_code == a.city.code).select(|x| => x.code)
+        and a.city_code == "3306").count() == 2);
+    try #expect(try areas.where(|a| => a.code not in same.where(|x| => x.city_code == a.city.code and x.code != "330602")
+        .select(|x| => x.code)).count() == 1);
+    try #expect(try db.from(City).where(|c| => c.code in c.areas.select(|x| => x.city_code)).count() == 2);
+    try #expect(try db.from(City).where(|c| => c.code not in c.areas.select(|x| => x.city_code)).count() == 1);
+    try #expect(try areas.where(|a| => same.any(|x| => x.city_code == a.city.code and x.code != a.code)).count() == 2);
+    const counts = try areas.select(|a| => .{ .name = a.name, .n = same.count(|x| => x.city_code == a.city.code) })
+        .to_list();
+    try #expect(counts[0].n == 1 and counts[1].n == 2);
+    // relationTest0_6、0_7：按隔着两层的列排
+    const sorted = try db.from(Area)
+        .order_by_desc(|a| => a.city.province.code)
+        .then_by(|a| => a.code)
+        .select(|a| => a.code)
+        .to_list();
+    try #expect(sorted[0] == "330602" and sorted[2] == "320102");
+    // test1 的后几句：每个市几个区；带着省、省带着它的市
+    const cities = try db.from(City).order_by(|c| => c.code).select(|c| => .{
+        .n = c.areas.count(),
+        .province = c.province,
+        .areas = c.areas.order_by(|a| => a.code).select(|a| => a.name)
+    }).to_list();
+    try #expect(cities[0].n == 1 and cities[1].n == 0 and cities[2].n == 2 and cities[2].areas.items[1] == "柯桥区");
+    try #expect(cities[2].province.!.name == "浙江省");
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -271,6 +318,7 @@ fn run_all(D: type) !void {
     try school(&db, a);
     try included(&db);
     try filled(&db);
+    try two_steps(&db);
 }
 
 test "Java RelationTest：条件里走一对多、一对一、多对多，选导航到的行，一起取出一层两层、带条件、分页，按键填充" for d in dbs {

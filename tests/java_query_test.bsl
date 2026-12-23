@@ -2336,6 +2336,111 @@ fn writes_elsewhere(db: *const $S, a: mem.Allocator) !void {
     try #expect(try db.from(Blog).where(|b| => $"{b.title},{b.id}" >= $"{b.title},{b.id}").count() == 100);
 }
 
+// 博客左连一个每个主题一行的来源（派生表、起了名字的）
+fn one_topic(db: *const $S, per: $Q) !void {
+    const rows = try db.from(Blog).left_join(per, |b, x| => b.id == x.id)
+        .where(|b, x| => b.id != "" and x.id == "3")
+        .select(|b, x| => .{ .id = b.id, .n = x.n })
+        .to_list();
+    try #expect(rows.len == 1 and rows[0].id == "3" and rows[0].n.! == 1);
+}
+
+// QueryTest20：分组筛过再按聚合排、整行 / 几列 / 换名字、默认值、连接条件写几条、连分好组的（直接连、起了名字的）、连筛过的
+fn query_test20(db: *const $S) !void {
+    const mine = db.from(Blog).where(|b| => b.content.contains("content1")); // 10 … 19：1 号的前面改过了
+    const totals = try mine.group_by(|b| => b.title)
+        .where(|g| => g.sum(|b| => b.star) < 13)
+        .select(|g| => .{
+            .title = g.key,
+            .stars = g.sum(|b| => b.star),
+            .last = g.max(|b| => b.create_time),
+            .n = g.count()
+        })
+        .order_by_desc(|x| => x.last)
+        .to_list();
+    try #expect(totals.len == 3 and totals[0].title == "title12" and totals[2].title == "title10");
+    try #expect(totals[0].stars == 12 and totals[0].n == 1 and totals[0].last.! == plus_days(12));
+    const same = try mine.select(|b| => b).order_by(|b| => b.star).to_list();
+    try #expect((try mine.to_list()).len == 10
+        and same.len == 10
+        and same[0].id == "10"
+        and same[9].url.!.ends_with("/19"));
+    const some = try mine.where(|b| => b.title == "title12")
+        .select(|b| => .{ .id = b.id, .star = b.star, .status = b.status })
+        .to_list();
+    try #expect(some.len == 1 and some[0].id == "12" and some[0].star == 12 and some[0].status == 0);
+    try #expect((try mine.where(|b| => b.title == "title12")
+        .select(|b| => b.url ?? "123")
+        .to_list())[0].ends_with("/12"));
+    const topic = try db.from(Topic)
+        .left_join(db.from(Blog).where(|b| => b.title.contains("234")), |t, b| => t.id == b.id)
+        .where(|t, b| => t.id == "3")
+        .select(|t, b| => .{ .topic = t, .title = b.title, .next = (b.star ?? 0) + 1 })
+        .to_list();
+    try #expect(topic.len == 1 and topic[0].topic.stars == 103 and topic[0].title == null and topic[0].next == 1);
+    const per = db.from(Topic)
+        .where(|t| => t.id == "3")
+        .group_by(|t| => t.id)
+        .select(|g| => .{ .id = g.key, .n = g.count() });
+    try one_topic(db, per);
+    try one_topic(db, try per.cte("jt_per_topic"));
+    const with = try db.from(Blog).left_join(db.from(Topic).where(|t| => t.id == "3"), |b, t| => b.id == t.id)
+        .where(|b, t| => b.id == "3" and t.id == "3")
+        .select(|b, t| => .{ .blog = b.title, .topic = t.title })
+        .to_list();
+    try #expect(with.len == 1 and with[0].blog == "title3" and with[0].topic.! == "标题3");
+    // QueryTest21 的 testWhereGroup … testWhereGroup6、typeTest、caseWhenTest1、2：组里只数、只加一部分；分支的值当条件
+    const parts = try mine.group_by(|b| => b.is_top)
+        .select(|g| => .{
+            .top = g.key,
+            .big = g.count(|b| => b.star >= 15),
+            .kinds = g.count_distinct(|b| => if (b.star >= 15) b.status else null),
+            .score = g.sum(|b| => if (b.star >= 15) b.score else null),
+            .once = g.sum_distinct(|b| => if (b.star >= 15) b.score else null)
+        })
+        .order_by(|x| => x.top)
+        .to_list();
+    try #expect(parts.len == 2 and parts[0].big == 3 and parts[1].big == 2 and parts[0].kinds == 2);
+    try #expect(parts[0].score.!.round_to(1) == 3.6 and parts[1].score.!.round_to(1) == 2.4 and parts[0].once.! == 1.2);
+    const picked = try db.from(Topic)
+        .where(|t| => (if (t.title == "标题3") 1 else if (t.title == "标题4" and t.stars == 104) t.stars else 3) == 104)
+        .select(|t| => .{ .id = t.id, .kind = if (t.title == "标题4") "1" else "2" })
+        .to_list();
+    try #expect(picked.len == 1 and picked[0].id == "4" and picked[0].kind == "1");
+    // QueryTest25：按条件给的次序排（几支都是常量）、分组选几列再筛、选好的列接着筛、EXISTS 当一列
+    const ordered = try db.from(Topic)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .left_join(db.from(Blog), |t, b, c| => t.id == c.id)
+        .order_by(|t, b, c| => if (b.title.contains("23")) 1
+            else if (b.content.contains("45")) 2
+            else if (b.title.contains("61")) 3
+            else 5)
+        .then_by(|t, b, c| => t.stars)
+        .select(|t, b, c| => t.id)
+        .to_list();
+    try #expect(ordered.len == 100
+        and ordered[0] == "23"
+        and ordered[1] == "45"
+        and ordered[2] == "61"
+        and ordered[3] == "0");
+    const tuples = try db.from(Topic).group_by(|t| => .{ .id = t.id, .title = t.title })
+        .select(|g| => .{ .id = g.key.id, .n = g.count(), .stars = g.sum(|t| => t.stars) })
+        .where(|x| => x.id == "12")
+        .to_list();
+    try #expect(tuples.len == 1 and tuples[0].n == 1 and tuples[0].stars == 112);
+    const maps = try mine.select(|b| => .{ .aa = b.id, .bb = b.star, .one = "1" as []const u8 })
+        .where(|x| => x.aa == "12")
+        .to_list();
+    try #expect(maps.len == 1 and maps[0].bb == 12 and maps[0].one == "1");
+    const blogs = db.from(Blog);
+    const has = try db.from(Topic).order_by(|t| => t.stars)
+        .select(|t| => .{ .id = t.id, .same = blogs.any(|b| => b.id == t.id and b.star > 97) }).to_list();
+    try #expect(!has[97].same and has[98].same and has[99].same);
+    // 数字的列当文字找
+    try #expect(try mine.where(|b| => (b.star as []const u8).contains("12") and b.star > 1).count() == 1);
+    try #expect(try db.from(Topic).where(|t| => t.title.contains("标题1") and t.stars > 110).count() == 9);
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -2373,6 +2478,7 @@ fn run_all(D: type) !void {
     try query_test24(&db, a);
     try query_test11(&db, a);
     try query_test27(&db, a);
+    try query_test20(&db);
     try writes_elsewhere(&db, a);
     try updates(&db, a);
     try updates_matching(&db, a);
