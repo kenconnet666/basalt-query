@@ -10,13 +10,13 @@ import query.{col};
 
 const long_ago = DateTime{ .year = 2020, .month = 1, .day = 1, .hour = 0, .minute = 0, .second = 0 };
 
-const User = query.table("jt_user").fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(40) });
-const Post = query.table("jt_post").fields(.{
+const User = query.table("jtl_user").fields(.{ .id = col.text().length(32).pk(), .name = col.text().length(40) });
+const Post = query.table("jtl_post").fields(.{
     .id = col.text().length(32).pk(),
     .user_id = col.text().length(32),
     .title = col.text().length(100),
 });
-const Topic = query.table("jt_topic").fields(.{
+const Topic = query.table("jtl_topic").fields(.{
     .id = col.text().length(32).pk(),
     .stars = col.int(),
     .title = col.text().length(200).insert_only(), // 大字段：整行改的时候不写，要改就点名改
@@ -57,7 +57,7 @@ fn large(db: *const $S) !void {
 
 // TableNameMappingLiveTest：换了表名的会话，条件里的关系、跟着读的关系都读归档表
 fn archive(db: *const $S) !void {
-    const old = db.with_table(User, .{ .name = "jt_user_old" }).with_table(Post, .{ .name = "jt_post_old" });
+    const old = db.with_table(User, .{ .name = "jtl_user_old" }).with_table(Post, .{ .name = "jtl_post_old" });
     try old.drop_table(User);
     try old.drop_table(Post);
     try old.create_table(User);
