@@ -2227,6 +2227,115 @@ fn query_test27(db: *const $S, a: mem.Allocator) !void {
     try #expect((try db.sql_query("select ? as aa", .{"ab"}, []const u8))[0] == "ab");
 }
 
+// GenericWithDatabaseTest、QueryTest19：写到别的表和 schema、只写变了的、自增自减；原生 SQL 当表再连再分组；文字当数、拼起来比大小
+fn writes_elsewhere(db: *const $S, a: mem.Allocator) !void {
+    var stmts = List(query.Rendered).init(a);
+    defer stmts.deinit();
+    const dry = db.dry_run(&stmts);
+    const row = Topic{ .id = "123", .stars = 1, .title = null, .create_time = begin };
+    const other = dry.with_table(Topic, .{ .name = "abc", .schema = "xcv" });
+    _ = try other.insert(Topic).values(&.{row}).execute();
+    _ = try other.update(Topic).entity(row).execute();
+    _ = try other.delete(Topic).entity(row).execute();
+    _ = try other.from(Topic)
+        .where(|t| => t.id == "123")
+        .select(|t| => .{ .title = "123", .stars = t.stars - 2 })
+        .update();
+    try #expect(stmts.items.len == 4);
+    for s in stmts.items {
+        try #expect(s.sql.contains("abc") and s.sql.contains("xcv") and !s.sql.contains("jt_topic"));
+    }
+    // 只写不空的、只写空的；一列也没有就不发
+    stmts.clear();
+    _ = try dry.update(Topic).entity(row).not_null().execute();
+    _ = try dry.update(Topic).entity(row).only_null().execute();
+    try #expect(stmts.items.len == 2
+        and !stmts.items[0].sql.contains("title")
+        and stmts.items[1].sql.contains("title")
+        and !stmts.items[1].sql.contains("stars"));
+    // updateTest24 … updateTest29：在原来的值上加减，几列一起
+    const one = db.from(Blog).where(|b| => b.id == "20");
+    const was = (try one.first()).!;
+    try #expect(try one.select(|b| => .{ .star = b.star + 2, .score = b.score + 2, .status = b.status - 1 })
+        .update() == 1);
+    const now = (try one.first()).!;
+    try #expect(now.star == was.star + 2 and now.score == was.score + 2 and now.status == was.status - 1);
+    try #expect(try one.select(|b| => .{ .star = b.star - 2, .score = b.score - 2, .status = b.status + 1 })
+        .update() == 1);
+    try #expect(try db.from(Blog).where_key("20").select(|b| => .{ .star = b.star * 1 }).update() == 1);
+    // 存下来的查询接着写：条件、排序并进去（不套派生表），参数各是各的；能改能删；回收站、排序都跟着
+    const low = 90;
+    const high = 97;
+    const few = db.from(Blog).where(|b| => b.star > low and b.id in .{ "91", "95", "99" }).order_by_desc(|b| => b.star);
+    const fewer = few.where(|b| => b.star < high or b.id == "nope");
+    try #expect(!(try fewer.to_sql()).sql.contains("(SELECT"));
+    const got = try fewer.select(|b| => b.star).to_list();
+    try #expect(got.len == 2 and got[0] == 95 and got[1] == 91 and try fewer.where(|b| => b.star != 95).count() == 1);
+    try #expect(try fewer.join(db.from(Topic), |b, t| => b.id == t.id and t.stars > 100 + low).count() == 2);
+    const by_status = try fewer.group_by(|b| => b.status).select(|g| => g.count()).to_list();
+    try #expect(by_status.len == 1 and by_status[0] == 2);
+    try #expect(try fewer.select(|b| => .{ .content = "改过" }).update() == 2
+        and try db.from(Blog).where(|b| => b.content == "改过").count() == 2);
+    try #expect(try fewer.where(|b| => b.star == 95).delete() == 1
+        and try fewer.count() == 1
+        and try few.with_deleted().count() == 3);
+    _ = try db.from(Blog).with_deleted().where(|b| => b.id == "95").select(|b| => .{ .deleted = false }).update();
+    // 取几行、去重按写的先后：先取三行再筛，和存成变量再写一样
+    const head = db.from(Blog).order_by(|b| => b.star).take(3);
+    try #expect(try db.from(Blog).order_by(|b| => b.star).take(3).where(|b| => b.star >= 2).count() == 1
+        and try head.where(|b| => b.star >= 2).count() == 1);
+    try #expect((try db.from(Blog)
+        .order_by(|b| => b.star)
+        .take(3)
+        .order_by_desc(|b| => b.star)
+        .select(|b| => b.star)
+        .to_list())[0] == 2);
+    try #expect((try db.from(Blog).distinct_rows().select(|b| => b.status).to_list()).len == 100
+        and (try db.from(Blog).select(|b| => b.status).distinct_rows().to_list()).len == 2);
+    if (few.take(2).where(|b| => b.star > 0).delete()) |_| try #expect(false)
+    else |e| try #expect(e == error.not_a_table);
+    if (db.from(Blog).order_by(|b| => b.star).select(|b| => .{ .star = 0 as i32 }).update()) |_| try #expect(false)
+    else |e| try #expect(e == error.no_where_condition);
+    // queryLargeColumnTest14：不许真删的会话；明说 hard 的照删，软删除的不受影响
+    var careful = db.*;
+    careful.hard_delete = .forbid;
+    if (careful.delete(Topic).entity(row).execute()) |_| try #expect(false)
+    else |e| try #expect(e == error.hard_delete_forbidden);
+    if (careful.from(Topic).where(|t| => t.id == "123").delete()) |_| try #expect(false)
+    else |e| try #expect(e == error.hard_delete_forbidden);
+    try #expect(try careful.delete(Topic).entity(row).hard().execute() == 0
+        and try careful.from(Blog).where(|b| => b.id == "nope").delete() == 0);
+    // testUnion1：一段原生 SQL 当表，连上别的、分组
+    const states = db.from(Topic)
+        .of_sql(
+            "select id, stars, title, create_time from jt_topic where stars < ? union all select id, stars, title, create_time from jt_topic where stars > ?",
+            .{ 102 as i32, 197 as i32 }
+        );
+    const seen = try states.left_join(db.from(Blog), |s, b| => s.id == b.id and b.star > 50)
+        .group_by(|s, b| => b?.star == null)
+        .order_by(|g| => g.count())
+        .select(|g| => .{ .none = g.key, .n = g.count(), .text = $"{g.count(|s, b| => b?.star != null)} 个" })
+        .to_list();
+    try #expect(seen.len == 2
+        and seen[0].n == 2
+        and seen[1].n == 2
+        and (seen[0].text == "2 个" or seen[1].text == "2 个"));
+    // testaaa、aaa、testNow、testConcat
+    const said = try db.from(Topic)
+        .where(|t| => t.stars == 103)
+        .select(|t| => .{
+            .id = t.id,
+            .all = db.from(Blog)
+                .where(|b| => b.id == t.id and b.create_time < plus_days(500))
+                .join_text(|b| => b.content, "->")
+        })
+        .to_list();
+    try #expect(said[0].all.! == "content3");
+    try #expect(try db.from(Topic).where(|t| => t.id as i64 + 1 == 43).count() == 1
+        and (try db.from(Topic).select(|t| => t.id as i64).max()).! == 99);
+    try #expect(try db.from(Blog).where(|b| => $"{b.title},{b.id}" >= $"{b.title},{b.id}").count() == 100);
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -2264,6 +2373,7 @@ fn run_all(D: type) !void {
     try query_test24(&db, a);
     try query_test11(&db, a);
     try query_test27(&db, a);
+    try writes_elsewhere(&db, a);
     try updates(&db, a);
     try updates_matching(&db, a);
     try deletes(&db, a);

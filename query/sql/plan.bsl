@@ -58,10 +58,21 @@ pub const Expr = union(enum) {
     window: *const Window, // 函数(值) OVER (PARTITION BY … ORDER BY …)：query.win 的窗口函数、嵌套投影的每个父行取前 n 条
     count_star, // COUNT(*)
     having_key: *const Expr, // HAVING 里用到的、是表达式的分组键：MySQL 的 HAVING 只认分组的列和聚合，写成 MIN(键)。套在更大的算式里选出来的也一样
+    scoped: *const Scoped, // 从另一条查询并进来的条件、排序：里面的参数、IN 子查询、子查询的源是那条查询自己的
     db_default, // INSERT 的值：用库里的默认值（DEFAULT；方言的 VALUES 里不认时这一行不写这一列，render.insert）
 };
 
 pub const Bin = struct { op: BinOp, lhs: Expr, rhs: Expr };
+
+pub const Scoped = struct { expr: Expr, bound: []const Value, subs: []const Select, slots: []const TableAt };
+
+/// sel 里的式子拿到别的查询里用：连着它的参数；没有这些的原样
+pub fn scoped(a: mem.Allocator, e: Expr, sel: *const Select) Expr {
+    if (sel.bound.len == 0 and sel.subs.len == 0 and sel.slots.len == 0) return e;
+    const x = mem.create(a, Scoped);
+    x.* = .{ .expr = e, .bound = sel.bound, .subs = sel.subs, .slots = sel.slots };
+    return .{ .scoped = x };
+}
 
 /// 按主键筛：cols 是主键的列（table 是表的别名，空的不加），rows 是一个个主键的各列的值——一列的是 IN，复合主键是各组的 AND 再 OR，一个都没有是 FALSE
 pub fn keys_cond(a: mem.Allocator, table: []const u8, cols: []const []const u8, rows: []const []const Value) Expr {

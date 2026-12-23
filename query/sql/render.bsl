@@ -9,6 +9,7 @@ import std.core.mem;
 import std.core.fmt;
 import std.core.time.{DatePattern};
 import .plan.{
+    Scoped,
     SetOp, Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet,
     bin, call, CteDef, like_pattern
 };
@@ -41,6 +42,7 @@ fn precedence(op: BinOp) u8 {
 fn level_of(e: Expr) u8 {
     return switch (e) {
         .bin => |b| precedence(b.op),
+        .scoped => |x| level_of(x.expr),
         .not => 2,
         .is_null, .is_not_null, .in_list, .in_sub, .like, .sealed_like => compare_level,
         .exists => |x| if (x.negate) 2 else atom_level,
@@ -531,6 +533,15 @@ const Printer = struct {
                 }
                 self.bound_param(i, self.bound[i as usize]);
             },
+            .scoped => |x| {
+                const bound = mem.replace(&self.bound, x.bound);
+                const subs = mem.replace(&self.subs, x.subs);
+                const slots = mem.replace(&self.slots, x.slots);
+                self.expr(x.expr);
+                self.bound = bound;
+                self.subs = subs;
+                self.slots = slots;
+            },
             .hook => |h| { // 单独出现（不在 AND 链里）：展开，没有条件写成恒真
                 if (self.expand(h)) |c| self.expr(c) else self.put("1 = 1");
             },
@@ -1019,6 +1030,12 @@ const Printer = struct {
     fn cond(self: *Printer, e: Expr) ?Expr {
         switch (e) {
             .hook => |h| return self.expand(h),
+            .scoped => |x| {
+                const own = mem.create(self.a, Scoped);
+                own.* = x.*;
+                own.expr = self.cond(x.expr) ?? return null;
+                return .{ .scoped = own };
+            },
             .bin => |b| {
                 if (b.op != .and_) return e;
                 const l = self.cond(b.lhs) ?? return self.cond(b.rhs);
@@ -1038,7 +1055,8 @@ const Printer = struct {
     // AND / OR 的操作数：是另一种 AND / OR 就加括号（占位先展开再看）
     fn operand(self: *Printer, e0: Expr, parent: BinOp) void {
         const e = self.shown(e0);
-        const mixed = e == .bin and (e.bin.op == .and_ or e.bin.op == .or_) and e.bin.op != parent;
+        const own = if (e == .scoped) e.scoped.expr else e;
+        const mixed = own == .bin and (own.bin.op == .and_ or own.bin.op == .or_) and own.bin.op != parent;
         self.inside(e, if (mixed) atom_level else 0);
     }
 
@@ -1215,6 +1233,11 @@ fn collect_expr(out: *List(*const CteDef), e: Expr, self_ref: ?*const CteDef) vo
             collect_expr(out, b.rhs, self_ref);
         },
         .not => |x| collect_expr(out, x.*, self_ref),
+        .scoped => |x| {
+            collect_expr(out, x.expr, self_ref);
+            for s in x.subs { collect_ctes(out, s, self_ref); }
+            for s in x.slots { if (s.query) |q| collect_table(out, q.*, self_ref); }
+        },
         .in_list => |l| {
             if (l.sel) |s| collect_ctes(out, s.*, self_ref);
         },

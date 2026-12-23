@@ -874,7 +874,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return .{ .s = self.s, .src = self.src.as_table(name) };
                         }
 
-                        /// 读一段原生 SQL 的结果：`db.from(Blog).of_sql("select * from t_blog where star > ?", .{5}).where(…)`
+                        /// 读一段原生 SQL 的结果：`db.from(Blog).of_sql("select * from t_blog where star > ?", .{5 as i32}).where(…)`
                         pub fn of_sql(self: From(S), text: []const u8, args: $Args) From(S) {
                             return .{ .s = self.s, .src = self.src.of_sql(self.s.a, text, args) };
                         }

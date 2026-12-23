@@ -352,6 +352,9 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     //   先排好、取一段再聚合（对照 easy-query 的 elements(a, b)）：u.posts.order_by(|p| => p.id).skip(1).take(2).any(…) / count() / join_text(…)，
     //   那一段在派生表里取（MySQL 要 8.0.14 起）；只写 order_by 的 join_text 把次序写进聚合（string_agg(x, ',' ORDER BY …)）；个数是字面量
     //   查询的结果接着查：select(|b| => .{ .bank = b, .n = b.cards.count() }) 以后还能 where / join / 走 x.bank 的关系 / 再整个选出来（派生表）
+    //   take / skip / 去重按写的先后（自己定的，2026-12-22 改）：take(10).where(…) 是先取十行再筛；with_deleted、where_key 这些写在哪都一样
+    //   存下来接着写：const own = db.from(Post).where(…); own.where(…).select(…).update() 和一口气写下来的一样（条件、排序并进去，不套派生表）；
+    //     里面取过一段、连过别的表、选过列的当派生表，不能改、删（not_a_table）
     //   先写好条件的查询能当子查询的源：const top = db.from(Post).order_by_desc(…).take(3); users.where(|u| => top.any(|p| => p.user_id == u.id))
     //     变成派生表；软删除、租户这些条件按里面那条查询自己的来，外面不再加一遍。一条查询里直接读的不同的源最多 4 个（多了编译期报）
     //   去重再拼：join_text_distinct(|p| => p.tag, ",")（按自己排；SQLite 只能用逗号）

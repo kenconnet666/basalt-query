@@ -634,6 +634,7 @@ pub fn delete_where_plan(E: type, a: mem.Allocator, d: Dialect, sel: Select, w: 
 // （PostgreSQL 的 DELETE 没有 LIMIT；MySQL 不许 IN 子查询里有 LIMIT、也不许直接读正在改的表，套一层派生表就行）
 // 条件里有导航（多对一的 LEFT JOIN、显式 join）时同样：连表放进子查询里，外面按主键改（UPDATE / DELETE 本身不带 JOIN，三家写法不一样）
 fn bulk_where(a: mem.Allocator, meta: *const Meta, sel: Select) !?Expr {
+    if (sel.from.sub != null or sel.from.cte != null) return error.not_a_table; // 取好的一段、分好组的：不是表里的行
     if (sel.limit == null and sel.offset == null and sel.order.len == 0 and sel.joins.len == 0) return sel.where;
     if (meta.pk.len != 1) return error.limited_write_needs_single_pk;
     const pk = (meta.field(meta.pk[0]) ?? return error.no_primary_key).column;

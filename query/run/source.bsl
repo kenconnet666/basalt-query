@@ -12,7 +12,7 @@ import std.core.mem;
 import ..funcs.text.{ColMethods};
 import std.core.collections.{List};
 import ..sql.plan.{
-    Hook,
+    Hook, scoped,
     Order, Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, InList, Expr, fold_params, keys_cond,
     bin, col_of
 };
@@ -99,6 +99,8 @@ pub fn Query(G: type, R: type, E: type) type {
                 .limit = self.tree.limit,
                 .offset = self.tree.offset,
                 .agg = self.tree.agg,
+                .bounded = self.bounded(),
+                .whole = (comptime R == E) and self.tree.select.len == 0 and self.tree.nested.len == 0,
                 .names = comptime source_columns(G, R),
                 .late = self.late,
                 .meta = self.metas[0],
@@ -195,8 +197,13 @@ pub fn Query(G: type, R: type, E: type) type {
 
         /// 按条件删、改之前：没写 where（也没 take、where_key）又没 all() 是错误
         pub fn check_bulk(self: *const Query(G, R, E)) !void {
-            if (self.tree.wheres.len == 0 and !self.whole_table and self.tree.limit == null and self.late.keys == null)
-                return error.no_where_condition; // take(n)、where_key 也算有界
+            if (!self.bounded()) return error.no_where_condition;
+        }
+
+        // take(n)、where_key 也算；存下来接着写的看里面那条
+        fn bounded(self: *const Query(G, R, E)) bool {
+            return self.tree.wheres.len != 0 or self.whole_table or self.tree.limit != null or self.late.keys != null
+                or (if (self.sub) |*s| s.bounded else false);
         }
 
         /// 按主键筛一行（对照 easy-query 的 whereKey）：复合主键给 .{ .tenant_id = …, .id = … }
@@ -464,7 +471,9 @@ pub fn Query(G: type, R: type, E: type) type {
             var sel = try self.late.settle(a, self.base, self.params, self.toggle, self.metas[0]);
             sel.lock = self.lock;
             sel.slots = try self.slots(a);
-            if (self.sub) |s| sel.from = try s.derived(a, sel.from.alias);
+            if (self.sub) |s| {
+                if (!try s.merge(a, &sel, self.tree.agg == .none)) sel.from = try s.derived(a, sel.from.alias);
+            }
             if (self.join_subs.len != 0) { // join 进来的查询：那张表换成派生表（别名同第 k 个范围变量）
                 const joins = mem.dupe(a, Join, sel.joins);
                 for *js, i in self.join_subs.items[0..self.join_subs.len], [0..) {
@@ -1137,6 +1146,8 @@ pub const SubPlan = struct {
     meta: MetaFn, // 根实体
     has_unions: bool = false, // 它自己还接了 UNION
     nested_source: bool = false, // 它自己的源、join、IN 里也有查询：这里带不上那一层，要先 cte(a, 名字)
+    whole: bool = false, // 选的就是根实体的整行
+    bounded: bool = false, // 有条件，或者明说了要整张表：接着写的改、删不算没有条件
     cte: ?*const CteDef = null, // 起了名字的查询：表写成名字，定义进 WITH
     ready: ?*const Select = null, // 会话上的查询（手里有分配器）带着 UNION、套着别的查询时：当场计划好的整条
     broken: ?anyerror = null, // 那时计划不出来：用到时报
@@ -1164,6 +1175,32 @@ pub const SubPlan = struct {
         sel.limit = self.limit;
         sel.offset = self.offset;
         return sel;
+    }
+
+    // 存下来的查询接着写（const own = db.from(Post).where(…); own.where(…).update()）：里面只有条件和排序、选的是整行，就并进外层，
+    // 和一口气写下来的一样（能改、能删，也不多套一层）；并不了的给 false，当派生表
+    fn merge(self: *const SubPlan, a: mem.Allocator, out: *Select, ordered: bool) !bool {
+        if (!self.whole or self.cte != null or self.agg != .none) return false;
+        const in = try self.plan(a);
+        const t = &in.from;
+        if (t.sub != null or t.cte != null or t.slot != 0 or t.json_array != null or t.alias != out.from.alias)
+            return false;
+        if (in.joins.len != 0 or in.group.len != 0 or in.unions.len != 0 or in.distinct_rows or in.distinct_on.len != 0)
+            return false;
+        if (in.limit != null or in.offset != null or in.having != null or in.hint.len != 0 or in.lock != .none)
+            return false;
+        for j in out.joins { if (j.kind != .inner and j.kind != .left) return false; } // 右连接：里面的条件要先于连接
+        const rest = if (out.where) |w| without_hook(a, w, t.alias) else null; // 根表的拦截器里外各有一个：留里面的
+        const own = if (in.where) |w| scoped(a, w, &in) else null;
+        out.where = if (own) |w| (if (rest) |x| bin(a, .and_, w, x) else w) else rest;
+        out.from = in.from;
+        out.toggle = in.toggle.then(out.toggle);
+        if (ordered and out.order.len == 0 and out.group.len == 0) { // 外层没说怎么排：照里面的
+            const order = mem.dupe(a, Order, in.order);
+            for *o in order { o.expr = scoped(a, o.expr, &in); }
+            out.order = order;
+        }
+        return true;
     }
 
     fn derived(self: SubPlan, a: mem.Allocator, alias: []const u8) !TableRef {
@@ -1312,10 +1349,25 @@ fn tree_cond(a: mem.Allocator, m: *const Meta, base: *const Select, tf: TreeOf) 
 // 条件的 AND 链里，叫 alias 的那张表的拦截器占位
 fn hook_on(w: Expr, alias: []const u8) ?*const Hook {
     return switch (w) {
+        .scoped => |x| hook_on(x.expr, alias),
         .hook => |h| if (h.alias == alias) h else null,
         .bin => |b| if (b.op == .and_) hook_on(b.lhs, alias) ?? hook_on(b.rhs, alias) else null,
         else => null,
     };
+}
+
+// AND 链里去掉那个占位；去掉以后没有了是 null
+fn without_hook(a: mem.Allocator, w: Expr, alias: []const u8) ?Expr {
+    switch (w) {
+        .hook => |h| return if (h.alias == alias) null else w,
+        .bin => |b| {
+            if (b.op != .and_) return w;
+            const l = without_hook(a, b.lhs, alias) ?? return without_hook(a, b.rhs, alias);
+            const r = without_hook(a, b.rhs, alias) ?? return l;
+            return bin(a, .and_, l, r);
+        },
+        else => return w,
+    }
 }
 
 // 那个占位换到 alias 上，接在 w 后面

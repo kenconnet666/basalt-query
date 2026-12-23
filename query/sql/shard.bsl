@@ -17,7 +17,7 @@ import std.core.fmt;
 import std.core.collections.{List};
 import std.core.time.{Date, DateTime};
 import ..model.meta.{Meta};
-import .plan.{Value, Expr, BinOp};
+import .plan.{Value, Expr, BinOp, Scoped};
 import .tables.{TableAt, TableMap, table_at};
 
 pub const ShardUnit = enum { mod, year, month, day };
@@ -212,6 +212,18 @@ pub const Prune = struct {
                         else => b.op,
                     };
                     if (self.value(b.lhs)) |v| self.compare(a, e, op, v);
+                }
+            },
+            .scoped => |x| {
+                const bound = mem.replace(&self.bound, x.bound);
+                const had = self.conds.items.len;
+                self.see(a, x.expr);
+                self.bound = bound;
+                for *c in self.conds.items[had..] { // 放进成员里的条件也带着自己的参数
+                    const own = mem.create(a, Scoped);
+                    own.* = x.*;
+                    own.expr = c.*;
+                    c.* = .{ .scoped = own };
                 }
             },
             .in_list => |l| {

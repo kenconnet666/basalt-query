@@ -3,7 +3,7 @@
     db.with_table(Blog, .{ .name = "t_blog_2024" })      // 这个会话上 Blog 都是这张表：查询、导航、子查询、写入、建表
     db.in_schema("archive")                              // 每张表都在另一个 schema（MySQL 的库、SQLite ATTACH 进来的库）
     db.from(Blog).as_table("t_blog_2023")                // 只这一处引用（同一个实体的两张分表连在一起时用）
-    db.from(Blog).of_sql("select … where star > ?", .{5}) // 这一处读的是一段原生 SQL
+    db.from(Blog).of_sql("select … where star > ?", .{5 as i32}) // 这一处读的是一段原生 SQL
 写 SQL 时才换：会话上的对照表按先后一条条盖上去，最后是那一处引用自己的。拦截器、事件里的表名还是实体的。
 名字里的点分开 schema 和表：query.table("audit.t_log") 是 "audit"."t_log"。
 *//

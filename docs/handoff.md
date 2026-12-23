@@ -53,7 +53,7 @@
 1. 逐条核对 Java 清单里的“待核对”（[tests-java.md](tests-java.md)）：写法都有了，期望值还没逐条比；用例写在 `tests/`（三个库各跑一遍），在 `tests/parity_java.jsonc` 的 `tests` 里逐条记。
 2. Java 清单里还缺的写法只剩零散的几样：分段加密的模糊匹配
    （换表名 / schema / @链接、日期按格式写成文字、不靠关系的子查询、INSERT … SELECT 2026-12-22 做了）。
-   连接、分组存一半再接着写：`const j = a.join(b, …); j.where(|a, b| => …)` 现在只认一个参数（整条链是在语法上拼起来翻译的），
+   只有条件和排序的 2026-12-22 做了（并进外层，能改能删）；连接、分组存一半再接着写：`const j = a.join(b, …); j.where(|a, b| => …)` 现在只认一个参数（整条链是在语法上拼起来翻译的），
    得一口气写到 `select`，或者先选成一行再接。Java 版能存（QueryTest5 的 baseQueryable1）。做的时候要定前半段里的参数什么时候求值。
    （原生 SQL 当数据源接着写 2026-12-22 做了：`db.from(E).of_sql(文字, 参数)`。）
 3. [tests.md](tests.md) 里 TS 版的待移植已经清空（暂缓、重写、不适合的见那里）；Java 版的见 [tests-java.md](tests-java.md)。
