@@ -1578,7 +1578,7 @@ fn case_21(D: type) !void {
     // 条件里有导航（多对一的 LEFT JOIN）：只改、只删 bob 的订单
     const bob = "bob";
     try #expect(try orm.query(orders.where(|o| => o.user.name == bob).select(|o| => o.id))
-        .set(.{ .total = 0 as i64 }) == 2);
+        .set(.{ .total = 0 }) == 2);
     const totals = try orm.query(orders.order_by(|o| => o.id).select(|o| => o.total)).to_list();
     try #expect(totals[0] == 10 and totals[1] == 0 and totals[2] == 0);
     try #expect(try orm.query(orders.where(|o| => o.user.name == bob).select(|o| => o.id)).delete() == 2);
@@ -1985,7 +1985,7 @@ fn case_24(D: type) !void {
     try #expect(alice2[0].name == "alice2" and alice2[0].age == 31);
     // 条件里是一对多的 any：只改有 "yo" 帖子的人
     try #expect(try orm.query(users.where(|u| => u.posts.any(|p| => p.title == "yo")).select(|u| => u.id))
-        .set(.{ .age = 99 as i64 }) == 1);
+        .set(.{ .age = 99 }) == 1);
     // 改到的行数不对：报错、整个事务回滚
     const dn_s = D.session(App, a, &conn, .{});
     try bump_then_expect(dn_s, users, 1);

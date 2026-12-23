@@ -1605,13 +1605,13 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 按条件改成给的值：`db.query(users.where(|u| => u.age < 18)).set(.{ .status = "minor" })`；返回改了几行
-                        pub fn set(self: Bound(Q), sets: $S) !u64 {
+                        pub fn set(self: Bound(Q), @like(Q.Target) sets: $S) !u64 {
                             comptime shard_key_kept(Q.Target, S);
                             return self.change(u64, SetValues(Q.Target, S){ .sets });
                         }
 
                         /// 同 set，把改过的那些行读回来（改完的样子，一条语句：RETURNING）；没有 RETURNING 的库（MySQL）是编译错误
-                        pub fn set_returning(self: Bound(Q), sets: $S) ![]Q.Target {
+                        pub fn set_returning(self: Bound(Q), @like(Q.Target) sets: $S) ![]Q.Target {
                             comptime shard_key_kept(Q.Target, S);
                             return self.change([]Q.Target, SetValues(Q.Target, S){ .sets });
                         }

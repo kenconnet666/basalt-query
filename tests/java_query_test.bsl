@@ -828,17 +828,17 @@ fn query_test4(db: *const $S, a: mem.Allocator) !void {
 // UpdateTest：按条件改、值是表达式、只改变了的、只写空的 / 不空的、改到的行数、批量。最后跑（会改数据）
 fn updates(db: *const $S, a: mem.Allocator) !void {
     // updateTest1、updateTest2
-    try #expect(try db.from(Topic).where(|t| => t.id == "2").set(.{ .stars = 12 as i32 }) == 1
+    try #expect(try db.from(Topic).where(|t| => t.id == "2").set(.{ .stars = 12 }) == 1
         and (try db.find_or_error(Topic, "2")).stars == 12);
-    try #expect(try db.from(Topic).where(|t| => t.id == "2" and t.title == "2c").set(.{ .stars = 13 as i32 }) == 0
-        and try db.from(Topic).where(|t| => t.id == "2x").set(.{ .stars = 12 as i32 }) == 0);
+    try #expect(try db.from(Topic).where(|t| => t.id == "2" and t.title == "2c").set(.{ .stars = 13 }) == 0
+        and try db.from(Topic).where(|t| => t.id == "2x").set(.{ .stars = 12 }) == 0);
     // updateTest3：列改成另一列的文字；updateTest4：在原来的值上加减
     try #expect(try db.from(Topic)
         .where(|t| => t.id == "3")
         .select(|t| => .{ .title = fmt.alloc_print(a, $"{t.stars}") })
         .update() == 1);
     try #expect((try db.find_or_error(Topic, "3")).title.! == "103");
-    _ = try db.from(Topic).where(|t| => t.id == "5").set(.{ .stars = 2 as i32 });
+    _ = try db.from(Topic).where(|t| => t.id == "5").set(.{ .stars = 2 });
     _ = try db.from(Topic).where(|t| => t.id == "5").select(|t| => .{ .stars = t.stars + 1 }).update();
     const by: i32 = 2;
     _ = try db.from(Topic).where(|t| => t.id == "5").select(|t| => .{ .stars = t.stars - by }).update();
@@ -865,7 +865,7 @@ fn updates(db: *const $S, a: mem.Allocator) !void {
     const cleared = try db.find_or_error(Topic, "9");
     try #expect(cleared.title == null and cleared.stars == 77);
     // updateTest10：改到的行数不对就报错
-    if (db.from(Topic).where(|t| => t.id == "nope").expect_rows(1).set(.{ .stars = 12 as i32 })) |_| try #expect(false)
+    if (db.from(Topic).where(|t| => t.id == "nope").expect_rows(1).set(.{ .stars = 12 })) |_| try #expect(false)
     else |e| try #expect(e == error.unexpected_rows);
     // updateTest12：只写一列，再带上别的条件
     const old = try db.find_or_error(Topic, "15");
@@ -888,7 +888,7 @@ fn updates(db: *const $S, a: mem.Allocator) !void {
     try #expect((try db.find_or_error(Blog, "20")).title == "itl20-x");
     // updateEntityWhere：逻辑删除了的不改
     _ = try db.from(Blog).where(|b| => b.id == "21").delete();
-    try #expect(try db.from(Blog).where(|b| => b.id == "21").set(.{ .status = 9 as i32 }) == 0);
+    try #expect(try db.from(Blog).where(|b| => b.id == "21").set(.{ .status = 9 }) == 0);
 }
 
 // UpdateTest 的后一半：带着旧值改（whereColumns）、换表名、值里套函数和条件、同一条里写几列。排在 updates 后面跑
@@ -1682,7 +1682,7 @@ fn query_test18(db: *const $S, a: mem.Allocator) !void {
         .update() == 1);
     try #expect((try db.find(Topic, "3")).!.stars == 0
         and ((try db.from(Topic).where(|t| => t.stars < 0).select(|t| => t.stars).sum()) ?? 0) == 0);
-    _ = try db.from(Topic).where(|t| => t.id == "3").set(.{ .stars = 103 as i32 });
+    _ = try db.from(Topic).where(|t| => t.id == "3").set(.{ .stars = 103 });
 }
 
 // pgsql/QueryTest 的 testPartitionBy1 … 16：整行和窗口函数的值一起选出来，再按两边一起筛

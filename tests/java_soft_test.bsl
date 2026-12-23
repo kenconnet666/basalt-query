@@ -106,7 +106,7 @@ fn by_time(db: *const $S) !void {
     try #expect(try db.from(Timed)
         .with_deleted()
         .where(|t| => t.id == "1")
-        .set(.{ .deleted_at = null as ?DateTime, .deleted_user = null as ?[]const u8 }) == 1);
+        .set(.{ .deleted_at = null, .deleted_user = null }) == 1);
     try #expect(try db.from(Timed).count() == 90);
 }
 

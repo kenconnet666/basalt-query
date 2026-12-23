@@ -909,7 +909,7 @@ test "拦截器：租户（受保护）、自己写的条件和逻辑删除、�
     const gone = try t1.query((orders.where(|o| => o.total == 10).select(|o| => o)).no_interceptor("audit")).to_list();
     try #expect(gone.len == 1 and gone[0].deleted_by.! == "ada");
     // 按条件：只改本租户的
-    try #expect(try t1.query(orders.where(|o| => o.total > 15).select(|o| => o)).set(.{ .total = 0 as i64 }) == 1);
+    try #expect(try t1.query(orders.where(|o| => o.total > 15).select(|o| => o)).set(.{ .total = 0 }) == 1);
     // 审计：insert 1、update 0、delete 0、delete 1、update_where 1
     try #expect(audit.n == 5 and audit.log[0] == 1 and audit.log[3] == 1 and audit.log[4] == 1);
     // 没有这个名字的拦截器：报错
@@ -974,7 +974,7 @@ test "拦截器：after_write 拿到写了什么（明文）和改之前的整�
     try #expect(try s.delete(ScopedOrder).entity(row).execute() == 1);
     try #expect(ch.deleted_soft);
     // 按条件改：改之前的整行也交给要的拦截器——和改的语句一样展开拦截器的条件（这里 Audit 只过滤读：逻辑删除了的那行也改到了，也在改之前的行里）
-    try #expect(try s.query(orders.where(|o| => o.total > 0).select(|o| => o.id)).set(.{ .dept = 2 as i64 }) == 2);
+    try #expect(try s.query(orders.where(|o| => o.total > 0).select(|o| => o.id)).set(.{ .dept = 2 }) == 2);
     try #expect(ch.before_rows == 2);
 }
 

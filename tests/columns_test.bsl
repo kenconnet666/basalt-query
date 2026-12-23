@@ -80,7 +80,7 @@ fn columns_case(D: type) !void {
     const edited = try db.find_or_error(CoNote, 1);
     try #expect(edited.rev == 3 and edited.meta.tags.len == 1);
     // 明确给的照给的
-    try #expect(try db.from(CoNote).where(|n| => n.id == 1).set(.{ .updated_at = old, .rev = 9 as i64 }) == 1);
+    try #expect(try db.from(CoNote).where(|n| => n.id == 1).set(.{ .updated_at = old, .rev = 9 }) == 1);
     const given = try db.find_or_error(CoNote, 1);
     try #expect(same(given.updated_at, old) and given.rev == 9);
     // with_version 对着写
@@ -327,7 +327,7 @@ fn returning_case(D: type) !void {
     }).execute();
     // 给的值、表达式：读回来是改完的样子，加密的列解开，版本列加过一
     const amy = db.from(RtNote).where(|n| => n.owner == "amy");
-    const set = try amy.set_returning(.{ .size = 10 as i32 });
+    const set = try amy.set_returning(.{ .size = 10 });
     try #expect(set.len == 2 and set[0].size == 10 and set[1].size == 10 and set[0].seen == 2);
     for n in set { try #expect(if (n.id == 1) n.secret.! == "密" else n.secret == null); }
     const more = try db.from(RtNote)
@@ -335,7 +335,7 @@ fn returning_case(D: type) !void {
         .select(|n| => .{ .size = n.size + n.id })
         .update_returning();
     try #expect(more.len == 2 and more[0].size + more[1].size == 23);
-    try #expect((try db.from(RtNote).where(|n| => n.id == 99).set_returning(.{ .size = 0 as i32 })).len == 0);
+    try #expect((try db.from(RtNote).where(|n| => n.id == 99).set_returning(.{ .size = 0 })).len == 0);
     // 只动排在前面的一行
     const first = try db.from(RtNote).order_by_desc(|n| => n.id).take(1).delete_returning();
     try #expect(first.len == 1 and first[0].owner == "bob" and first[0].secret.! == "x");

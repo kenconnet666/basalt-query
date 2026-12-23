@@ -239,4 +239,4 @@
   编译器翻成带模板的节点、渲染时才挑方言，用户自己的函数和库里的走同一条路）。`query.text` 和标准库的字符串方法（数据源的 `Methods`）都用它。三个真库测过。
 - 2026-12-22：按条件改、删能把那些行读回来（`set_returning` / `update_returning` / `delete_returning`，PostgreSQL、SQLite 的 `RETURNING`；加密、JSON 的列照样解开，软删除给标记以后的样子）。
   四个按条件写的方法合成一个 `change`（`SetValues` / `SetComputed` / `SetJson` 只管给语句）；`update_json` 顺带补上了 `after_write` 要的改之前的行。
-  想改进：`.set(.{ .age = 10 })` 里的数字要写 `10 as i32`，该照实体的字段定类型（要语言配合）。
+  `.set(.{ .age = 10, .note = null })` 里的字面量照实体的字段定类型（参数写了语言的 `@like(E)`），写错的字段名在调用处报。

@@ -295,7 +295,7 @@ fn combined(db: *const $S) !void {
         .select(|u| => u.name).page(1, 2);
     try #expect(page.total == 3 and page.rows.len == 2 and page.rows[1] == "小红");
     // test2GroupJoinCombine：按关系上的条件改
-    try #expect(try db.from(User).where(|u| => u.cards.any(|c| => c.code == "321")).set(.{ .age = 21 as i32 }) == 1);
+    try #expect(try db.from(User).where(|u| => u.cards.any(|c| => c.code == "321")).set(.{ .age = 21 }) == 1);
     try #expect((try db.find(User, "u2")).!.age == 21);
     // element(i)：第 i 张（从 0 数）的列，条件、排序、选出来的一起用
     const d = try db.from(User)

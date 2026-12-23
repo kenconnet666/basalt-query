@@ -1585,7 +1585,7 @@ test "不在 Schema 里的实体（对照 ad-hoc entities）也能建表、查�
         .execute();
     const msgs = try db.from(AdHocLog).where(|l| => l.level > 1).select(|l| => l.msg).to_list();
     try #expect(msgs.len == 1 and msgs[0] == "b");
-    try #expect(try db.from(AdHocLog).where(|l| => l.id == 1).set(.{ .level = 5 as i32 }) == 1);
+    try #expect(try db.from(AdHocLog).where(|l| => l.id == 1).set(.{ .level = 5 }) == 1);
     try #expect((try db.find(AdHocLog, 1)).!.level == 5);
 }
 
@@ -1635,7 +1635,7 @@ test "按条件改、删的条件经过导航（对照 joins navigations in writ
     defer conn.close();
     const db = session(App, a, &conn);
     try seed(&db); // ada 在公司里，写了 a1、a2；bob 没有公司，写了 b1
-    try #expect(try db.from(Post).where(|p| => p.author.name == "bob").set(.{ .title = "changed" as []const u8 }) == 1);
+    try #expect(try db.from(Post).where(|p| => p.author.name == "bob").set(.{ .title = "changed" }) == 1);
     try #expect((try db.find(Post, 3)).!.title == "changed" and (try db.find(Post, 1)).!.title == "a1");
     const company = (try db.from(Company).order_by(|c| => c.id).select(|c| => c.name).first()).!;
     try #expect(try db.from(Post).where(|p| => p.author.company.name == company).delete() == 2);
