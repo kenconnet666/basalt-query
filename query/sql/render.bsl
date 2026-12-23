@@ -884,6 +884,7 @@ const Printer = struct {
         }
         switch (self.d.json_style) {
             .sqlite => {
+                if (j.path.len == 0) return self.expr(j.col); // json_each 的 value：标量已经是 SQL 的值，再 json_extract 就错了
                 self.put("json_extract(");
                 self.expr(j.col);
                 self.json_dollar_path(j.path);
@@ -911,14 +912,15 @@ const Printer = struct {
                     self.put(")");
                 }
             },
-            .mysql => {
+            .mysql => { // JSON 里写着的 null 不是 SQL 的 NULL（SQLite、PostgreSQL 取出来就是）：NULLIF 换掉
                 switch (j.kind) {
-                    2, 3 => self.put("CAST(JSON_EXTRACT("),
-                    4 => self.put("(JSON_EXTRACT("),
-                    else => self.put("JSON_UNQUOTE(JSON_EXTRACT("),
+                    2, 3 => self.put("CAST(NULLIF(JSON_EXTRACT("),
+                    4 => self.put("(NULLIF(JSON_EXTRACT("),
+                    else => self.put("JSON_UNQUOTE(NULLIF(JSON_EXTRACT("),
                 }
                 self.expr(j.col);
                 self.json_dollar_path(j.path);
+                self.put("), CAST('null' AS JSON)");
                 self.put(switch (j.kind) {
                     2 => ") AS SIGNED)",
                     3 => ") AS DOUBLE)",

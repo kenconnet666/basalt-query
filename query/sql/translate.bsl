@@ -381,7 +381,8 @@ const Tr = struct {
     }
 
     fn in_json(self: *Tr, n: u32) bool {
-        return self.tree.nodes[n].kind == .field and (self.place(n) catch return false) == .json;
+        const kind = self.tree.nodes[n].kind;
+        return (kind == .field or kind == .var_) and (self.place(n) catch return false) == .json;
     }
 
     // 二元运算；== / != 的一边是确定性加密的列时，另一边的值加密了再比
@@ -426,9 +427,9 @@ const Tr = struct {
     // 一对多关系的 any / count：相关子查询（EXISTS (select 1 …) / (select count(*) …)），关联条件是 目标.to = 基.from（from 空就是基的主键）
     fn sub(self: *Tr, n: u32, count: bool) !Expr {
         const node = self.tree.nodes[n];
-        if (node.s.len != 0 and try self.place(node.a) == .json) { // JSON 数组上只有 any / count
+        if (try self.json_rows(node)) |rows| { // JSON 数组上只有 any / count
             if (node.kind == .rel_agg or node.rows != 0) return error.unsupported_navigation;
-            return self.json_sub(n, (try self.place(node.a)).json, count);
+            return self.json_sub(n, rows, count);
         }
         var rd = Related{
             .owner = node.a,
@@ -853,18 +854,33 @@ const Tr = struct {
         return exists(a, sel, false);
     }
 
+    // any / count 的那一串是 JSON 里的数组时它在哪：JSON 列里的一个路径，或者整列就是数组（t.people.any(…)）
+    fn json_rows(self: *Tr, node: Node) !?JsonPlace {
+        if (node.s.len == 0) return null;
+        switch (try self.place(node.a)) {
+            .json => |j| {
+                const path = mem.alloc(self.a, []const u8, j.path.len + 1);
+                for p, i in j.path, [0..) { path[i] = p; }
+                path[j.path.len] = node.s;
+                return .{ .col = j.col, .path = path };
+            },
+            .entity => |e| {
+                const f = e.meta.field(node.s) ?? return null;
+                return if (f.json) .{ .col = col_of(e.alias, f.column) } else null;
+            },
+            else => return null,
+        }
+    }
+
     // JSON 数组的 any / count（对照 easy-query-ts 的 jsonSome）：数组的元素当表，lambda 的参数是元素（元素的 JSON 在 alias.value 里）——
     //   EXISTS (SELECT 1 FROM json_each(t0.body, '$.items') t3 WHERE json_extract(t3.value, '$.sku') = ?)，PG / MySQL 换成 jsonb_array_elements / JSON_TABLE
-    fn json_sub(self: *Tr, n: u32, owner: JsonPlace, count: bool) !Expr {
+    fn json_sub(self: *Tr, n: u32, rows: JsonPlace, count: bool) !Expr {
         const node = self.tree.nodes[n];
         const a = self.a;
         const alias = alias_name(a, self.next_alias);
         self.next_alias += 1;
-        const path = mem.alloc(a, []const u8, owner.path.len + 1);
-        for p, i in owner.path, [0..) { path[i] = p; }
-        path[owner.path.len] = node.s;
         const src = mem.create(a, JsonGet);
-        src.* = .{ .col = owner.col, .path = path };
+        src.* = .{ .col = rows.col, .path = rows.path };
         const mark = self.bound.items.len;
         self.bound.push(.{ .var_ = node.n as u32, .json = .{ .col = col_of(alias, "value") } });
         defer self.bound.items = self.bound.items[0..mark];
@@ -924,7 +940,10 @@ const Tr = struct {
         const node = self.tree.nodes[n];
         const a = self.a;
         return switch (node.kind) {
-            .var_ => error.not_a_value,
+            .var_ => switch (try self.place(n)) {
+                .json => |j| json_get(a, j.col, j.path, node.b as i64), // JSON 数组的一个元素，本身就是个值（b 是它的类型，同字段的 n）
+                else => error.not_a_value,
+            },
             .field => switch (try self.place(n)) {
                 .column => |c| c,
                 .entity => error.not_a_value,
@@ -1773,6 +1792,7 @@ fn rows_read(tree: *const Tree, rel: []const u8, owner: u32) Resolved {
     const from = resolve(tree, owner);
     if (from.code != 0 or from.json) return from;
     const m = from.meta ?? return .{ .meta = null, .code = 2 };
+    if (m.field(rel)) |f| { if (f.json) return .{ .meta = null, .code = 0, .json = true }; } // 整列就是 JSON 数组
     const r = m.rel(rel) ?? return .{ .meta = null, .code = 1 };
     if (r.kind != .has_many and r.kind != .many_to_many and r.kind != .path) return .{ .meta = null, .code = 4 };
     return .{ .meta = r.target(), .code = 0 };

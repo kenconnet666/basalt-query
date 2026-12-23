@@ -7,9 +7,9 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 578 | 24 | 0 | 102 | 0 | 704 |
-| 需要转化 | 1170 | 93 | 0 | 133 | 0 | 1396 |
-| 不合适 | 0 | 0 | 0 | 0 | 304 | 304 |
+| 可移植 | 581 | 21 | 0 | 102 | 0 | 704 |
+| 需要转化 | 1188 | 73 | 0 | 133 | 0 | 1394 |
+| 不合适 | 0 | 0 | 0 | 0 | 306 | 306 |
 
 ## 缺的写法（按卡住的用例数）
 
@@ -20,7 +20,7 @@
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 320 | 7 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 322 | 5 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
 | 分组与 having（`query.group`） | 83 | 78 | 1 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 21 | 1 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
 | 显式 join（含 merge 写法）（`query.join`） | 104 | 98 | 3 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
@@ -41,7 +41,7 @@
 | 日期函数（`func.date`） | 101 | 82 | 8 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
 | 字符串函数（`func.string`） | 135 | 114 | 2 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
 | 数学函数（`func.math`） | 4 | 3 | 0 | 0 | #sqrt / #floor …；schema_test 数学函数 |
-| JSON 函数（`func.json`） | 18 | 1 | 17 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
+| JSON 函数（`func.json`） | 18 | 16 | 0 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
 | 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 49 | 1 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
 | 窗口函数与分区（`window`） | 45 | 43 | 2 | 0 | query.win；三个库的 窗口函数 |
 | CASE WHEN（`expr.case`） | 27 | 26 | 1 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
@@ -75,8 +75,8 @@
 | ClickHouse 方言（`dialect.clickhouse`） | 4 | 0 | 0 | 0 | 这个方言还没做 |
 | HANA 方言（`dialect.hana`） | 21 | 0 | 0 | 0 | 这个方言还没做 |
 | H2 方言（`dialect.h2`） | 74 | 0 | 0 | 0 | H2 只能跑在 JVM 里，我们没有驱动；测到的能力在别的用例里都有 |
-| PostgreSQL 专属（`dialect.pg`） | 7 | 0 | 7 | 0 | query.postgres.pg；postgres/exec_test |
-| MySQL 专属（`dialect.mysql`） | 7 | 0 | 7 | 0 | query.mysql.my；mysql/exec_test |
+| PostgreSQL 专属（`dialect.pg`） | 7 | 1 | 6 | 0 | query.postgres.pg；postgres/exec_test |
+| MySQL 专属（`dialect.mysql`） | 7 | 3 | 4 | 0 | query.mysql.my；mysql/exec_test |
 
 ## API 的对应
 
@@ -704,10 +704,10 @@
 | pgsql/QueryTest19.java#testMapChain2 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test27；选好再筛 | `` SELECT t1.\ `` |
 | sqlite/SQLiteTest.java#testQuery | 可移植 | 已核对 | tests/exec_test.bsl；三个库同一批用例，区间写 a <= x and x <= b |  |
 | sqlite/SQLiteTest.java#testQuery1 | 可移植 | 已核对 | tests/exec_test.bsl；三个库同一批用例，区间写 a <= x and x <= b |  |
-| fork/dialect/DialectEntrySqlTest.java#mysqlJsonPredicatesInWhere | 可移植 | 待核对 |  | `` SELECT  `` |
+| fork/dialect/DialectEntrySqlTest.java#mysqlJsonPredicatesInWhere | 可移植 | 已核对 | tests/java_json_test.bsl predicates；元素在不在写 tags.any(…)，三个库一样 | `` SELECT  `` |
 | fork/dialect/DialectEntrySqlTest.java#mysqlPredicateRespectsOrGroup | 可移植 | 已核对 | tests/java_bank_test.bsl own_functions；@SqlFn 写的函数在条件、排序、或条件、关系的 any 里都能用 | `` SELECT  `` |
 | fork/dialect/DialectEntrySqlTest.java#mysqlFullTextAgainstAndScore | 可移植 | 待核对 |  | `` SELECT t.`id` AS `value1`,MATCH(t.`name`) AGAINST(? IN NATURAL LANGUAGE MODE) AS… `` |
-| fork/dialect/DialectEntrySqlTest.java#pgJsonbPredicates | 可移植 | 待核对 |  | `` SELECT \ `` |
+| fork/dialect/DialectEntrySqlTest.java#pgJsonbPredicates | 可移植 | 已核对 | tests/java_json_test.bsl predicates；元素在不在写 tags.any(…)，三个库一样 | `` SELECT \ `` |
 | fork/dialect/DialectEntrySqlTest.java#wrongDialectFailsWhenTheExpressionIsBuilt | 可移植 | 已核对 | tests/exec_test.bsl case_45；这个库没有写法的函数报 unsupported |  |
 | fork/dialect/DialectEntrySqlTest.java#userDefinedValueFunctionChainsLikeBuiltIns | 可移植 | 已核对 | tests/java_bank_test.bsl own_functions；@SqlFn 写的函数在条件、排序、或条件、关系的 any 里都能用 | `` SELECT  `` |
 
@@ -1821,24 +1821,24 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| mysql8/JsonTest.java#testJsonField | 需要转化 | 待核对 |  |  |
-| mysql8/JsonTest.java#testJsonField2 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`extra_json`,`extra_json_array` FROM `t_test_json` WHERE JSON… `` |
-| mysql8/JsonTest.java#testJsonField4 | 需要转化 | 待核对 |  |  |
-| mysql8/JsonTest.java#testJsonField5 | 需要转化 | 待核对 |  |  |
-| mysql8/JsonTest.java#testJsonField6 | 需要转化 | 待核对 |  |  |
-| pgsql/Json2Test.java#testJsonField4 | 需要转化 | 待核对 |  |  |
-| pgsql/Json2Test.java#testJsonField5 | 需要转化 | 待核对 |  |  |
-| pgsql/Json2Test.java#testJsonField6 | 需要转化 | 待核对 |  |  |
-| pgsql/Json2Test.java#testJsonField7 | 需要转化 | 待核对 |  |  |
-| pgsql/JsonTest.java#testJsonField4 | 需要转化 | 待核对 |  |  |
-| pgsql/JsonTest.java#testJsonField5 | 需要转化 | 待核对 |  |  |
-| pgsql/JsonTest.java#testJsonField6 | 需要转化 | 待核对 |  |  |
+| mysql8/JsonTest.java#testJsonField | 需要转化 | 已核对 | tests/java_json_test.bsl paths；列有类型：t.extra.code、t.people[0].name |  |
+| mysql8/JsonTest.java#testJsonField2 | 需要转化 | 已核对 | tests/java_json_test.bsl paths；列有类型：t.extra.code、t.people[0].name | `` SELECT `id`,`name`,`extra_json`,`extra_json_array` FROM `t_test_json` WHERE JSON… `` |
+| mysql8/JsonTest.java#testJsonField4 | 需要转化 | 已核对 | tests/java_json_test.bsl paths；列有类型：t.extra.code、t.people[0].name |  |
+| mysql8/JsonTest.java#testJsonField5 | 需要转化 | 已核对 | tests/java_json_test.bsl paths；列有类型：t.extra.code、t.people[0].name |  |
+| mysql8/JsonTest.java#testJsonField6 | 需要转化 | 已核对 | tests/java_json_test.bsl paths；列有类型：t.extra.code、t.people[0].name |  |
+| pgsql/Json2Test.java#testJsonField4 | 需要转化 | 已核对 | tests/java_json_test.bsl paths；列有类型：t.extra.code、t.people[0].name |  |
+| pgsql/Json2Test.java#testJsonField5 | 需要转化 | 已核对 | tests/java_json_test.bsl paths；列有类型：t.extra.code、t.people[0].name |  |
+| pgsql/Json2Test.java#testJsonField6 | 需要转化 | 已核对 | tests/java_json_test.bsl paths；列有类型：t.extra.code、t.people[0].name |  |
+| pgsql/Json2Test.java#testJsonField7 | 需要转化 | 已核对 | tests/java_json_test.bsl shapes；选成别的形状，JSON 列照样是结构体 |  |
+| pgsql/JsonTest.java#testJsonField4 | 需要转化 | 已核对 | tests/java_json_test.bsl paths；列有类型：t.extra.code、t.people[0].name |  |
+| pgsql/JsonTest.java#testJsonField5 | 需要转化 | 已核对 | tests/java_json_test.bsl paths；列有类型：t.extra.code、t.people[0].name |  |
+| pgsql/JsonTest.java#testJsonField6 | 需要转化 | 已核对 | tests/java_json_test.bsl paths；列有类型：t.extra.code、t.people[0].name |  |
 | fork/functions/SmallFixesSqlTest.java#jsonArraySize | 需要转化 | 已核对 | tests/exec_test.bsl case_22；o.body.items.count() | `` SELECT `id`,`name`,`age`,`company_id`,`attrs`,`created_at` FROM `t_fork_user` WH… `` |
-| fork/json/JsonValueConverterTest.java#decodesWithTheDeclaredGenericType | 需要转化 | 待核对 |  |  |
-| fork/json/JsonValueConverterTest.java#nullAndBlankStayNull | 需要转化 | 待核对 |  |  |
-| fork/json/JsonValueConverterTest.java#columnIsBoundToTheConverter | 需要转化 | 待核对 |  |  |
-| fork/live/JsonValueConverterLiveTest.java#mysql8018JsonColumn | 需要转化 | 待核对 |  | `` CREATE TABLE t_fork_profile (id VARCHAR(32) PRIMARY KEY, addresses JSON, extra J… `` |
-| fork/live/JsonValueConverterLiveTest.java#hanaNclobColumn | 需要转化 | 待核对 |  | `` CREATE COLUMN TABLE \ `` |
+| fork/json/JsonValueConverterTest.java#decodesWithTheDeclaredGenericType | 需要转化 | 已核对 | tests/java_json_test.bsl shapes |  |
+| fork/json/JsonValueConverterTest.java#nullAndBlankStayNull | 需要转化 | 已核对 | tests/java_json_test.bsl shapes |  |
+| fork/json/JsonValueConverterTest.java#columnIsBoundToTheConverter | 不合适 | 不移植 | 转换跟着列的类型走，没有单独的转换器对象 |  |
+| fork/live/JsonValueConverterLiveTest.java#mysql8018JsonColumn | 需要转化 | 已核对 | tests/java_json_test.bsl shapes | `` CREATE TABLE t_fork_profile (id VARCHAR(32) PRIMARY KEY, addresses JSON, extra J… `` |
+| fork/live/JsonValueConverterLiveTest.java#hanaNclobColumn | 不合适 | 不移植 | 不支持 HANA | `` CREATE COLUMN TABLE \ `` |
 
 ### 通用函数（nullOrDefault、maxColumns …）（`func.general`）
 
@@ -3027,17 +3027,17 @@
 | fork/live/PgSQLDialectEntryLiveTest.java#containsAndContainedBy | 可移植 | 待核对 |  |  |
 | fork/live/PgSQLDialectEntryLiveTest.java#keyExistence | 可移植 | 待核对 |  |  |
 | fork/live/PgSQLDialectEntryLiveTest.java#insideImplicitSubquery | 可移植 | 待核对 |  |  |
-| fork/live/PgSQLM4LiveTest.java#jsonbEditRoundTrip | 需要转化 | 待核对 |  | `` CREATE TABLE \ `` |
+| fork/live/PgSQLM4LiveTest.java#jsonbEditRoundTrip | 需要转化 | 已核对 | tests/java_json_test.bsl edits | `` CREATE TABLE \ `` |
 | fork/live/PgSQLM4LiveTest.java#arrayPredicatesAndFullText | 需要转化 | 待核对 |  | `` CREATE TABLE \ `` |
 
 ### MySQL 专属（`dialect.mysql`）
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| fork/dialect/MySQLJsonSqlTest.java#containsPath | 可移植 | 待核对 |  | `` SELECT `id`,`name`,`age`,`company_id`,`attrs`,`created_at` FROM `t_fork_user` WH… `` |
-| fork/dialect/MySQLJsonSqlTest.java#modificationsChainIntoUpdate | 需要转化 | 待核对 |  | `` UPDATE `t_fork_user` SET `attrs` = JSON_REMOVE(JSON_SET(`attrs`,?,?),?,?) WHERE … `` |
+| fork/dialect/MySQLJsonSqlTest.java#containsPath | 可移植 | 已核对 | tests/java_json_test.bsl predicates；键在不在：可空的字段 != null | `` SELECT `id`,`name`,`age`,`company_id`,`attrs`,`created_at` FROM `t_fork_user` WH… `` |
+| fork/dialect/MySQLJsonSqlTest.java#modificationsChainIntoUpdate | 需要转化 | 已核对 | tests/java_json_test.bsl edits；update_json | `` UPDATE `t_fork_user` SET `attrs` = JSON_REMOVE(JSON_SET(`attrs`,?,?),?,?) WHERE … `` |
 | fork/live/MySQLDialectEntryLiveTest.java#jsonContainsWithPath | 可移植 | 待核对 |  |  |
 | fork/live/MySQLDialectEntryLiveTest.java#memberOfAndOverlaps | 可移植 | 待核对 |  |  |
 | fork/live/MySQLDialectEntryLiveTest.java#insideImplicitSubquery | 可移植 | 待核对 |  |  |
 | fork/live/MySQLDialectEntryLiveTest.java#fullTextAgainstAndScore | 可移植 | 待核对 |  |  |
-| fork/live/MySQLJsonLiveTest.java#pathPredicatesAndUpdates | 需要转化 | 待核对 |  | `` CREATE TABLE t_fork_user (id VARCHAR(32) PRIMARY KEY, name VARCHAR(100), age INT… `` |
+| fork/live/MySQLJsonLiveTest.java#pathPredicatesAndUpdates | 需要转化 | 已核对 | tests/java_json_test.bsl edits | `` CREATE TABLE t_fork_user (id VARCHAR(32) PRIMARY KEY, name VARCHAR(100), age INT… `` |
