@@ -86,6 +86,20 @@ pub const Meta = struct {
         return null;
     }
 
+    /// 值对象 path 里的值对象 name：fields 里有 path.name.… 时给 "path.name"（fields 里那个名字的前一段：不拼字符串，编译期的校验也能用）
+    pub fn embedded_in(self: *const Meta, path: []const u8, name: []const u8) ?[]const u8 {
+        const n = path.len + 1 + name.len;
+        for *f in self.fields {
+            if (f.name.len > n
+                    and f.name[n] == '.'
+                    and f.name[path.len] == '.'
+                    and f.name[0..path.len] == path
+                    and f.name[path.len + 1 .. n] == name)
+                return f.name[0..n];
+        }
+        return null;
+    }
+
     /// 多态的值对象（带标签的联合）path 的变体 variant 的字段 name（fields 里叫 path.variant.name；不拼字符串）
     pub fn variant_field(self: *const Meta, path: []const u8, variant: []const u8, name: []const u8) ?*const FieldMeta {
         for *f in self.fields {
@@ -257,11 +271,15 @@ pub fn is_embed(E: type, name: []const u8) bool {
     return false;
 }
 
-/// 值对象占几列：它的字段数。对任何类型都成立（不是结构体的是 1）：按字段的属性挑的分支照样要类型检查，
+/// 值对象占几列：它的字段数（字段又是值对象的——写了 @Embed——接着数它的）。对任何类型都成立（不是结构体的是 1）：按字段的属性挑的分支照样要类型检查，
 /// 只有按类型参数（`if (comptime …(T))`）分的才按实例剪掉，所以和值对象的结构有关的辅助函数都写成对任何类型都成立的
 pub fn embed_width(T: type) usize {
     if (comptime #type_kind(EmbedOf(T)) == .struct_) {
-        return #fields(EmbedOf(T)).len;
+        comptime var n: usize = 0;
+        comptime {
+            for sf in #fields(EmbedOf(T)) { n += if (#attr(sf, Embed) != null) embed_width(sf.type) else 1; }
+        }
+        return n;
     } else if (comptime #type_kind(EmbedOf(T)) == .union_) {
         comptime var n: usize = 1;
         comptime {
@@ -362,46 +380,74 @@ fn is_whole(T: type) bool {
 // 一个值对象的各列（定长：值对象至多 64 个字段）
 const Leaves = struct { fields: [64]FieldMeta, n: usize };
 
-// 实体 E 的值对象字段 name（类型 T）→ FieldMeta：名字是 name.子字段，列是前缀（@Embed 的 prefix，默认 name_）+ 子字段的列
-// （子字段可以写 @Column 改列名、存法）；值对象可空时每列都可空
+// 值对象 V（在 name 上，列的前缀 prefix）的各列：名字是 name.子字段，列是前缀 + 子字段的列（子字段可以写 @Column 改列名、存法）；
+// 子字段又是值对象（写了 @Embed，结构体）的接着展开：名字 name.子字段.它的子字段，前缀接上它的（@Embed 的 prefix，默认 子字段_）。
+// 外面哪一层可空，里面每列都可空
+fn struct_leaves(V: type, comptime name: []const u8, comptime prefix: []const u8, comptime nullable: bool) Leaves {
+    comptime var out: Leaves = undefined;
+    out.n = 0;
+    comptime {
+        if (embed_width(V) > 64) #compile_error("@Embed: a value object has at most 64 fields");
+        for sf in #fields(V) {
+            if (#attr(sf, Encrypted) != null)
+                #compile_error("@Embed: encrypted fields inside a value object aren't supported");
+            if (#attr(sf, Pk) != null) #compile_error("@Embed: the primary key can't be inside a value object");
+            if (#attr(sf, Embed) != null) {
+                if (#type_kind(EmbedOf(sf.type)) != .struct_)
+                    #compile_error("@Embed: a value object inside a value object is a struct");
+                const inner = struct_leaves(
+                    EmbedOf(sf.type), name ++ "." ++ sf.name, comptime embed_prefix(V, sf.name, prefix),
+                    nullable or #type_kind(sf.type) == .optional
+                );
+                for lf in inner.fields[0..inner.n] {
+                    out.fields[out.n] = lf;
+                    out.n += 1;
+                }
+                continue;
+            }
+            var col: []const u8 = sf.name;
+            var json = false;
+            var bytes = false;
+            if (#attr(sf, Column)) |c| {
+                if (c.name.len != 0) col = c.name;
+                json = c.store == .json;
+                bytes = c.store == .bytes;
+            }
+            out.fields[out.n] = .{
+                .name = name ++ "." ++ sf.name,
+                .column = prefix ++ col,
+                .nullable = nullable or #type_kind(sf.type) == .optional,
+                .json,
+                .bytes
+            };
+            out.n += 1;
+        }
+    }
+    return out;
+}
+
+// Owner 的值对象字段 name 的列的前缀：外面的前缀 outer 接上它自己的（@Embed 的 prefix，默认 name_）
+fn embed_prefix(Owner: type, comptime name: []const u8, comptime outer: []const u8) []const u8 {
+    comptime var out: []const u8 = outer ++ name ++ "_";
+    comptime {
+        for pf in #fields(Owner) {
+            if (pf.name == name) {
+                if (#attr(pf, Embed)) |em| {
+                    if (em.prefix) |p| out = outer ++ p;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// 实体 E 的值对象字段 name（类型 T）→ FieldMeta：列的前缀是 @Embed 的 prefix（默认 name_）；值对象可空时每列都可空
 fn embed_leaves(E: type, T: type, comptime name: []const u8) Leaves {
     comptime var out: Leaves = undefined;
     out.n = 0;
     if (comptime #type_kind(EmbedOf(T)) == .struct_) {
         comptime {
-            if (#fields(EmbedOf(T)).len > 64) #compile_error("@Embed: a value object has at most 64 fields");
-            var prefix: []const u8 = name ++ "_";
-            for pf in #fields(E) {
-                if (pf.name == name) {
-                    if (#attr(pf, Embed)) |em| {
-                        if (em.prefix) |p| prefix = p;
-                    }
-                }
-            }
-            const nullable = #type_kind(T) == .optional;
-            for sf in #fields(EmbedOf(T)) {
-                if (#attr(sf, Embed) != null)
-                    #compile_error("@Embed: a value object inside a value object isn't supported");
-                if (#attr(sf, Encrypted) != null)
-                    #compile_error("@Embed: encrypted fields inside a value object aren't supported");
-                if (#attr(sf, Pk) != null) #compile_error("@Embed: the primary key can't be inside a value object");
-                var col: []const u8 = sf.name;
-                var json = false;
-                var bytes = false;
-                if (#attr(sf, Column)) |c| {
-                    if (c.name.len != 0) col = c.name;
-                    json = c.store == .json;
-                    bytes = c.store == .bytes;
-                }
-                out.fields[out.n] = .{
-                    .name = name ++ "." ++ sf.name,
-                    .column = prefix ++ col,
-                    .nullable = nullable or #type_kind(sf.type) == .optional,
-                    .json,
-                    .bytes
-                };
-                out.n += 1;
-            }
+            out = struct_leaves(EmbedOf(T), name, comptime embed_prefix(E, name, ""), #type_kind(T) == .optional);
         }
     } else if (comptime #type_kind(EmbedOf(T)) == .union_) {
         comptime {

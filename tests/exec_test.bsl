@@ -15,7 +15,7 @@ import query.win;
 import query.dates;
 import query.nulls;
 import query.grouping;
-import query.{View, Pk, Auto, DataKey, Column};
+import query.{View, Pk, Auto, DataKey, Column, Embed};
 
 const Person = query.table("persons_t")
     .fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable() });
@@ -2680,6 +2680,87 @@ test "值对象（@Embed）：展开成带前缀的列，建表、写入、读�
         .sqlite => try case_34(Sqlite),
         .postgres => try case_34(Postgres),
         .mysql => try case_34(Mysql),
+    }
+}
+
+const Geo = struct { lat: f64, lng: ?f64 };
+
+const Place = struct { city: []const u8, @Embed geo: Geo, @Embed(.{ .prefix = "x" }) alt: ?Geo };
+
+const Venue = query.table("t_venue").fields(.{
+    .id = col.bigint().pk(),
+    .name = col.text(),
+    .at = col.embed(Place),
+    .old = col.embed(Place).prefix("o_").nullable(),
+});
+
+fn case_48(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const orm = D.session(App, a, &conn, .{});
+    orm.drop_table(Venue) catch {};
+    try orm.create_table(Venue);
+    defer orm.drop_table(Venue) catch {};
+    // 列：at_city、at_geo_lat、at_geo_lng、at_xlat、at_xlng；o_city、o_geo_lat、o_geo_lng、o_xlat、o_xlng（里层的前缀接在外层的后面）
+    _ = try orm.insert(Venue).values(&.{
+        .{
+            .id = 1,
+            .name = "hall",
+            .at = .{ .city = "Oslo", .geo = .{ .lat = 59.5, .lng = 10.75 }, .alt = .{ .lat = 1.5, .lng = null } },
+            .old = .{ .city = "Bergen", .geo = .{ .lat = 60.25, .lng = null }, .alt = null }
+        },
+        .{
+            .id = 2,
+            .name = "barn",
+            .at = .{ .city = "Rome", .geo = .{ .lat = 41.5, .lng = 12.5 }, .alt = null },
+            .old = null
+        },
+    }).execute();
+    const vs = query.SourceIn(App, Venue){};
+    const rows = try orm.query(vs.order_by(|v| => v.id).select(|v| => v)).to_list();
+    try #expect(rows.len == 2
+        and rows[0].at.city == "Oslo"
+        and rows[0].at.geo.lat == 59.5
+        and rows[0].at.geo.lng.! == 10.75);
+    try #expect(rows[0].at.alt.!.lat == 1.5 and rows[0].at.alt.!.lng == null);
+    try #expect(rows[0].old.!.city == "Bergen" and rows[0].old.!.geo.lat == 60.25 and rows[0].old.!.alt == null);
+    try #expect(rows[1].at.alt == null and rows[1].old == null and rows[1].at.geo.lng.! == 12.5);
+    // 里层的字段当条件、排序、投影
+    const north = try orm.query(vs.where(|v| => v.at.geo.lat > 50.0).select(|v| => v.name)).to_list();
+    try #expect(north.len == 1 and north[0] == "hall");
+    const no_alt = try orm.query(vs.where(|v| => v.at.alt.lat == null).select(|v| => v.id)).to_list();
+    try #expect(no_alt.len == 1 and no_alt[0] == 2);
+    const pairs = try orm.query(vs.order_by(|v| => v.at.geo.lat)
+        .select(|v| => .{ .n = v.name, .lng = v.at.geo.lng, .was = v.old.geo.lat }))
+        .to_list();
+    try #expect(pairs[0].n == "barn" and pairs[0].lng.! == 12.5 and pairs[0].was == null and pairs[1].was.! == 60.25);
+    // 按条件只改里层的一个字段；里层整个写、写成 null
+    try #expect(try orm.query(vs.where(|v| => v.id == 1)).set(.{ .at = .{ .geo = .{ .lng = 11.0 } } }) == 1);
+    try #expect(try orm.query(vs.where(|v| => v.at.geo.lat < 50.0))
+        .set(.{ .at = .{ .alt = Geo{ .lat = 2.5, .lng = 3.5 } } }) == 1);
+    try #expect(try orm.query(vs.where(|v| => v.id == 1))
+        .set(.{ .at = .{ .alt = null }, .old = .{ .city = "Voss" } }) == 1);
+    const after = try orm.query(vs.order_by(|v| => v.id).select(|v| => v)).to_list();
+    try #expect(after[0].at.geo.lat == 59.5 and after[0].at.geo.lng.! == 11.0 and after[0].at.alt == null);
+    try #expect(after[0].old.!.city == "Voss" and after[0].old.!.geo.lat == 60.25);
+    try #expect(after[1].at.alt.!.lat == 2.5 and after[1].at.alt.!.lng.! == 3.5 and after[1].at.city == "Rome");
+    // 按主键改整行
+    var barn = after[1];
+    barn.old = .{ .city = "Pisa", .geo = .{ .lat = 43.5, .lng = 10.5 }, .alt = .{ .lat = 0.5, .lng = null } };
+    barn.at.geo.lat = 42.0;
+    try #expect(try orm.update(Venue).entity(barn).execute() == 1);
+    const again = (try orm.find(Venue, 2)).!;
+    try #expect(again.at.geo.lat == 42.0 and again.old.!.geo.lng.! == 10.5 and again.old.!.alt.!.lat == 0.5);
+}
+
+test "值对象里的值对象（@Embed 的字段）：列的前缀一层层接上，建表、写入、读回、按里层的字段查、只改里层的字段" for d in dbs {
+    switch (d) {
+        .sqlite => try case_48(Sqlite),
+        .postgres => try case_48(Postgres),
+        .mysql => try case_48(Mysql),
     }
 }
 

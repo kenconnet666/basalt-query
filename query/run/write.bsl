@@ -66,7 +66,7 @@ fn set_field(E: type, v: *Values, comptime name: []const u8, a: mem.Allocator, x
 }
 
 // D 是值对象声明的类型，x 是给的值：D 自己（可空的 null 是每列都 NULL），或者只写了几个子字段的匿名结构体
-// （按条件改：`.set(.{ .home = .{ .zip = "75002" } })` 只改 zip，别的子字段不动）。子字段的存法（JSON、二进制）照 D 上写的，
+// （按条件改：`.set(.{ .home = .{ .zip = "75002" } })` 只改 zip，别的子字段不动；里面的值对象一样：`.home = .{ .geo = .{ .lat = 1 } }`）。子字段的存法（JSON、二进制）照 D 上写的，
 // 写了 D 没有的子字段是编译错误。对任何类型都成立（见 meta.embed_width）：不是结构体的照一列写
 fn set_embed(D: type, v: *Values, comptime name: []const u8, a: mem.Allocator, x: $T) void {
     if (comptime #type_kind(D) == .union_) {
@@ -75,16 +75,29 @@ fn set_embed(D: type, v: *Values, comptime name: []const u8, a: mem.Allocator, x
         v.set(name, value_of(x));
     } else if (comptime #type_kind(T) == .optional) {
         if (x) |y| return set_embed(D, v, name, a, y);
-        for sf in #fields(D) { v.set(name ++ "." ++ sf.name, .null_); }
+        null_under(v, name);
     } else if (comptime #type_kind(T) == .struct_) {
         comptime {
             for sf in #fields(T) {
                 if (!#has_field(D, sf.name)) #compile_error("the value object has no such field");
             }
         }
-        for sf in #fields(T) { v.set(name ++ "." ++ sf.name, field_value(D, sf.name, a, #field(x, sf.name))); }
+        for sf in #fields(T) { set_sub(D, v, name ++ "." ++ sf.name, sf.name, a, #field(x, sf.name)); }
     } else {
-        for sf in #fields(D) { v.set(name ++ "." ++ sf.name, .null_); } // 字面量 null
+        null_under(v, name); // 字面量 null
+    }
+}
+
+// 值对象 D 的子字段 sub（在 path 上）：又是值对象的接着拆，别的照 D 上写的存法写一列
+fn set_sub(D: type, v: *Values, comptime path: []const u8, comptime sub: []const u8, a: mem.Allocator, x: $T) void {
+    if (comptime is_embed(D, sub)) return set_embed(EmbedOf(FieldType(D, sub)), v, path, a, x);
+    v.set(path, field_value(D, sub, a, x));
+}
+
+// 值对象 name 的每一列（里面的值对象的也算）都写 NULL
+fn null_under(v: *Values, name: []const u8) void {
+    for *f in v.meta.fields {
+        if (f.name.len > name.len and f.name[name.len] == '.' and f.name[0..name.len] == name) v.set(f.name, .null_);
     }
 }
 

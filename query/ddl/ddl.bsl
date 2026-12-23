@@ -428,25 +428,30 @@ fn embed_columns(
             variant_columns(out, a, d, meta, v.type, name ++ "." ++ v.name, first);
         }
     } else if (comptime is_embed(E, name)) {
-        for sf in #fields(EmbedOf(FieldType(E, name))) {
-            const fm = meta.field(name ++ "." ++ sf.name).!;
-            if (!first.*) out.append_slice(", ");
-            first.* = false;
-            out.append_slice(quote_ident(a, d, fm.column));
-            out.push(' ');
-            const c: Column = if (#attr(sf, Column)) |x| x else .{};
-            type_of_column(
-                out,
-                a,
-                d,
-                comptime col_type(sf.type, if (#attr(sf, Column)) |x| x else Column{}, false),
-                c,
-                false
-            );
-            if (!fm.nullable) out.append_slice(" NOT NULL");
-            if (c.unique) out.append_slice(" UNIQUE");
-        }
+        struct_columns(out, a, d, meta, EmbedOf(FieldType(E, name)), name, first);
     }
+}
+
+// 值对象 V（在 path 上）的各列；子字段又是值对象的接着展开
+fn struct_columns(
+    out: *List(u8), a: mem.Allocator, d: Dialect, meta: *const Meta, V: type, comptime path: []const u8, first: *bool
+) void {
+    for sf in #fields(V) { sub_column(out, a, d, meta, V, sf, path ++ "." ++ sf.name, first); }
+}
+
+fn sub_column(
+    out: *List(u8), a: mem.Allocator, d: Dialect, meta: *const Meta, V: type, comptime sf: $F,
+    comptime path: []const u8, first: *bool
+) void {
+    if (comptime is_embed(V, sf.name)) return struct_columns(out, a, d, meta, EmbedOf(sf.type), path, first);
+    const fm = meta.field(path).!;
+    column_head(out, a, d, fm.column, first);
+    const c: Column = if (#attr(sf, Column)) |x| x else .{};
+    type_of_column(
+        out, a, d, comptime col_type(sf.type, if (#attr(sf, Column)) |x| x else Column{}, false), c, false
+    );
+    if (!fm.nullable) out.append_slice(" NOT NULL");
+    if (c.unique) out.append_slice(" UNIQUE");
 }
 
 fn variant_columns(

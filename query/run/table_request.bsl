@@ -265,22 +265,25 @@ pub const Columns = struct { names: []const []const u8, kinds: []const Kind };
 pub fn columns_of(Row: type, a: mem.Allocator) Columns {
     var names = List([]const u8).init(a);
     var kinds = List(Kind).init(a);
-    for f in #fields(Row) { push_columns(Row, f.type, f.name, &names, &kinds); }
+    for f in #fields(Row) { push_columns(Row, f.type, f.name, "", &names, &kinds); }
     return .{ .names = names.to_owned_slice(), .kinds = kinds.to_owned_slice() };
 }
 
-fn push_columns(Row: type, T: type, comptime name: []const u8, names: *List([]const u8), kinds: *List(Kind)) void {
+// Row 的字段 name（类型 T）的列，名字前面是 under（值对象里的字段：`addr.`；里面又是值对象的接着往下：addr.geo.lat）
+fn push_columns(
+    Row: type, T: type, comptime name: []const u8, comptime under: []const u8, names: *List([]const u8),
+    kinds: *List(Kind)
+) void {
     if (comptime !is_embed(Row, name)) {
-        names.push(name);
+        names.push(under ++ name);
         kinds.push(kind_of(T));
     } else if (comptime #type_kind(EmbedOf(T)) == .union_) { // 多态：标签（filter.method=card），再是 method.card.card_no
-        names.push(name);
+        names.push(under ++ name);
         kinds.push(.text);
-        for v in #fields(EmbedOf(T)) { push_variant(v.type, name ++ "." ++ v.name, names, kinds); }
+        for v in #fields(EmbedOf(T)) { push_variant(v.type, under ++ name ++ "." ++ v.name, names, kinds); }
     } else {
         for sf in #fields(EmbedOf(T)) {
-            names.push(name ++ "." ++ sf.name);
-            kinds.push(kind_of(sf.type));
+            push_columns(EmbedOf(T), sf.type, sf.name, under ++ name ++ ".", names, kinds);
         }
     }
 }

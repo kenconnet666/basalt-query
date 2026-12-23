@@ -251,7 +251,8 @@ test "插入时某列写一段 SQL（insert_sql）：主键、文本、可空的
     }
 }
 
-const EbAddr = struct { province: []const u8, city: []const u8 };
+const EbGeo = struct { zone: i64 };
+const EbAddr = struct { province: []const u8, city: []const u8, @query.Embed geo: EbGeo };
 const EbShop = query.table("eb_shops")
     .fields(.{ .id = col.bigint().pk(), .name = col.text(), .address = col.embed(EbAddr) });
 
@@ -266,9 +267,9 @@ fn embed_case(D: type) !void {
     try db.create_table(EbShop);
     _ = try db.insert(EbShop)
         .values(&.{
-            .{ .id = 1, .name = "a", .address = .{ .province = "zj", .city = "hz" } },
-            .{ .id = 2, .name = "b", .address = .{ .province = "js", .city = "nj" } },
-            .{ .id = 3, .name = "c", .address = .{ .province = "gd", .city = "sz" } }
+            .{ .id = 1, .name = "a", .address = .{ .province = "zj", .city = "hz", .geo = .{ .zone = 3 } } },
+            .{ .id = 2, .name = "b", .address = .{ .province = "js", .city = "nj", .geo = .{ .zone = 1 } } },
+            .{ .id = 3, .name = "c", .address = .{ .province = "gd", .city = "sz", .geo = .{ .zone = 2 } } }
         })
         .execute();
     const page = try db.from(EbShop)
@@ -282,11 +283,19 @@ fn embed_case(D: type) !void {
         and page.rows[0].address.city == "nj"
         and page.rows[1].address.city == "hz"
         and page.rows[1].name == "a");
+    // 值对象里的值对象：路径接着往下写
+    const zoned = try db.from(EbShop)
+        .table(try query.parse_table_request(a, &.{
+            .{ "sort", "-address.geo.zone" },
+            .{ "filter.address.geo.zone", "2" },
+            .{ "filter.address.geo.zone", "3" }
+        }));
+    try #expect(zoned.total == 2 and zoned.rows[0].name == "a" and zoned.rows[1].address.geo.zone == 2);
     if (db.from(EbShop).table(try query.parse_table_request(a, &.{.{ "sort", "address" }}))) |_| try #expect(false)
     else |e| try #expect(e == error.unknown_column);
 }
 
-test "列表请求：按值对象的路径筛、排（address.city）" for d in dbs {
+test "列表请求：按值对象的路径筛、排（address.city、里面的值对象 address.geo.zone）" for d in dbs {
     switch (d) {
         .sqlite => try embed_case(Sqlite),
         .postgres => try embed_case(Postgres),

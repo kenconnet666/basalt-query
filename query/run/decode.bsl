@@ -101,24 +101,37 @@ fn read_embed(a: mem.Allocator, T: type, src: $S, i: *i32) !T {
     if (comptime #type_kind(EmbedOf(T)) == .union_) return try read_variants(a, T, src, i);
     if (comptime #type_kind(T) == .optional) {
         const E = #elem(T);
-        var off: i32 = 0;
-        var all_null = true;
-        for sf in #fields(E) {
-            const P = if (#type_kind(sf.type) == .optional) sf.type else ?sf.type;
-            if ((try sql.read_column(P, src, i.* + off)) != null) all_null = false;
-            off += 1;
-        }
-        if (all_null) {
-            i.* += off;
+        if (try all_null(E, src, i.*)) {
+            i.* += embed_width(E) as i32;
             return null;
         }
         return try read_embed(a, E, src, i);
     } else {
         var out: T = undefined;
         for sf in #fields(T) {
-            #field(out, sf.name) = try read_at(a, sf.type, src, i);
+            #field(out, sf.name) = try read_field(a, T, sf.name, src, i); // 子字段又是值对象的接着按它的子字段读
         }
         return out;
+    }
+}
+
+// 值对象 E 从第 at 列起的每一列（里面的值对象的也算）是不是都是 NULL
+fn all_null(E: type, src: $S, at: i32) !bool {
+    var off: i32 = 0;
+    for sf in #fields(E) {
+        if (!(try sub_null(E, sf.name, src, at + off))) return false;
+        off += field_width(E, sf.name);
+    }
+    return true;
+}
+
+fn sub_null(E: type, comptime name: []const u8, src: $S, at: i32) !bool {
+    if (comptime is_embed(E, name)) {
+        return try all_null(EmbedOf(FieldType(E, name)), src, at);
+    } else {
+        const F = FieldType(E, name);
+        const P = if (#type_kind(F) == .optional) F else ?F;
+        return (try sql.read_column(P, src, at)) == null;
     }
 }
 

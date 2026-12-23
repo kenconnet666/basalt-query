@@ -1756,7 +1756,10 @@ fn resolve(tree: *const Tree, n: u32) Resolved {
                     .variant = node.s
                 }
                     else .{ .meta = null, .code = 1 };
-            const f = m.embedded_field(base.embed, node.s) ?? return .{ .meta = null, .code = 1 };
+            const f = m.embedded_field(base.embed, node.s) ?? {
+                const inner = m.embedded_in(base.embed, node.s) ?? return .{ .meta = null, .code = 1 };
+                return .{ .meta = m, .code = 0, .embed = inner }; // 值对象里的值对象：接着取它的字段
+            };
             return .{ .meta = null, .code = 0, .json = f.json };
         }
         if (m.whole(node.s)) |w| return .{ .meta = w, .code = 0 };
