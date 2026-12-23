@@ -4,7 +4,7 @@ code-first 同步（对照 easy-query 的 planSync / syncTables）：按 Schema 
     const plan = try db.plan_sync(.{});       // .{ statements, differences }：只算不跑
     _ = try db.sync_tables(.{ .foreign_keys = true });   // 跑 statements，返回同一份计划
 
-会做的：库里没有的表建出来（带索引、注释；foreign_keys 时带外键）；没有的索引（按名字比）和外键（foreign_keys 时，按列和被引用的表比）补上；没有的列——字段写了 `.renamed_from("旧名")` 而库里有旧名的列就
+会做的：库里没有的表建出来（带索引、注释；foreign_keys 时带外键），写了 `query.table("新名").renamed_from("旧名")` 而库里只有旧表的改名（数据、索引留着，接着比列）；没有的索引（按名字比）和外键（foreign_keys 时，按列和被引用的表比）补上；没有的列——字段写了 `.renamed_from("旧名")` 而库里有旧名的列就
 RENAME COLUMN（数据留着），不然可空或者有库里默认值（db_default）的 ADD COLUMN。
 只列出来、不改的（differences）：NOT NULL 又没有默认值的新列（表里有数据时加不上）、类型对不上（按类型的大类比：整数 / 浮点 / 文本 / 布尔 /
 日期 / 日期时间 / 十进制 / 二进制 / JSON / UUID，各家写法不同不算）、可空对不上、表和列的注释对不上、库里有实体里没有的列、
@@ -66,7 +66,19 @@ fn plan_table(
     const at = table_at(maps, MetaOf(E).get().table);
     if (at.schema.len != 0 or at.link.len != 0) return error.sync_in_another_schema;
     const table = at.name;
-    const cols = try reader.columns(table);
+    var cols = try reader.columns(table);
+    var in_db = table; // 库里现在叫什么：要改名的，注释、索引、外键还按旧名字读
+    const old = if (#attr(E, Table)) |t| t.renamed_from else "";
+    if (cols.len == 0 and old.len != 0 and table == MetaOf(E).get().table) { // 分了表的、会话上换过名字的不管
+        cols = try reader.columns(old);
+        if (cols.len != 0) {
+            in_db = old;
+            stmts.push(.{
+                .sql = fmt.alloc_print(a, $"ALTER TABLE {quote_ident(a, d, old)} RENAME TO {quote_ident(a, d, table)}"),
+                .params = &.{}
+            });
+        }
+    }
     if (cols.len == 0) { // 没有这张表：建
         stmts.append_slice(try create_table_stmts_with(
             E,
@@ -78,11 +90,11 @@ fn plan_table(
         return;
     }
     plan_columns(E, a, d, table, cols, stmts, diffs);
-    if (d.comments != .none and table_comment(E) != try reader.comment(table))
+    if (d.comments != .none and table_comment(E) != try reader.comment(in_db))
         diffs.push(fmt.alloc_print(a, $"{table}: table comment differs"));
     const want = indexes_of(E, a);
     if (want.len > 0) { // 在列以后：可能建在刚加的列上
-        const have = try reader.indexes(table);
+        const have = try reader.indexes(in_db);
         for ix in want {
             if (!contains(have, index_name(a, MetaOf(E).get(), ix, maps)))
                 stmts.push(try create_index_stmt(a, d, MetaOf(E).get(), ix, maps));
@@ -90,7 +102,7 @@ fn plan_table(
     }
     if (opts.foreign_keys)
         plan_foreign_keys(
-            a, d, table, try foreign_keys_of(G, E, a, tables), try reader.foreign_keys(table), stmts, diffs
+            a, d, table, try foreign_keys_of(G, E, a, tables), try reader.foreign_keys(in_db), stmts, diffs
         );
 }
 

@@ -34,6 +34,14 @@ pub const TableSpec = struct {
     index_list: []const Index = &.{},
     comment_text: []const u8 = "",
     shard: ?Shard = null,
+    old_name: []const u8 = "",
+
+    /// 这张表以前叫 old：sync_tables 时库里只有旧的就 ALTER TABLE … RENAME TO，数据留着
+    pub fn renamed_from(self: TableSpec, old: []const u8) TableSpec {
+        var t = self;
+        t.old_name = old;
+        return t;
+    }
 
     /// 按规则分成几张一样的表：query.by_mod("user_id", 4)、query.by_month("at", 第一张表里的一天)（sql/shard.bsl）
     pub fn sharding(self: TableSpec, s: Shard) TableSpec {
@@ -399,7 +407,8 @@ pub fn Entity(comptime spec: $S) type {
             .name = spec.t.name,
             .indexes = spec.t.index_list,
             .comment = spec.t.comment_text,
-            .shard = spec.t.shard
+            .shard = spec.t.shard,
+            .renamed_from = spec.t.old_name
         }})
     );
 }

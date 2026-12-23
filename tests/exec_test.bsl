@@ -3097,6 +3097,10 @@ const SyA1 = query.Entity(query.table("sy_sync_a").fields(.{ .id = col.bigint().
 const SyA2 = query.Entity(query.table("sy_sync_a")
     .fields(.{ .id = col.bigint().pk(), .title = col.text().renamed_from("name"), .note = col.text().nullable() }));
 const SyA3 = query.Entity(query.table("sy_sync_a").fields(.{ .id = col.bigint().pk(), .title = col.bigint() }));
+const SyB = query.Entity(query.table("sy_sync_b").renamed_from("sy_sync_a")
+    .indexes(&.{.{ .name = "ix_sy_abc", .columns = &.{"abc"} }})
+    .fields(.{ .id = col.bigint().pk(), .title = col.text().renamed_from("name"), .abc = col.int().nullable() }));
+const SyS4 = query.Schema(.{SyB}, .{});
 const SyS1 = query.Schema(.{SyA1}, .{});
 const SyS2 = query.Schema(.{SyA2}, .{});
 const SyS3 = query.Schema(.{SyA3}, .{});
@@ -3114,6 +3118,17 @@ fn case_42(D: type) !void {
     const again = try v1.plan_sync(.{});
     try #expect(again.statements.len == 0 and again.differences.len == 0);
     _ = try v1.insert(SyA1).values(&.{.{ .id = 1, .name = "kept" }}).execute();
+    // 表改了名，同时改列名、加列、加索引（MigrationTest.createTableSQLTest2、3）；再改回来接着测
+    const v4 = D.session(SyS4, a, &conn, .{});
+    v4.drop_table(SyB) catch {};
+    const p4 = try v4.sync_tables(.{});
+    try #expect(p4.statements.len == 4 and p4.differences.len == 0 and p4.statements[0].sql.contains("RENAME TO"));
+    try #expect((try v4.find(SyB, 1)).!.title == "kept");
+    const p4b = try v4.plan_sync(.{});
+    try #expect(p4b.statements.len == 0 and p4b.differences.len == 0);
+    try v4.drop_table(SyB);
+    _ = try v1.sync_tables(.{});
+    _ = try v1.insert(SyA1).values(&.{.{ .id = 1, .name = "kept" }}).execute();
     const v2 = D.session(SyS2, a, &conn, .{});
     const p2 = try v2.sync_tables(.{});
     try #expect(p2.statements.len == 2 and p2.differences.len == 0);
@@ -3126,7 +3141,7 @@ fn case_42(D: type) !void {
     try v1.drop_table(SyA1);
 }
 
-test "code-first 同步：建表、再比没事；改名 RENAME、可空的新列 ADD；类型变了、库里多的列只列出来" for d in dbs {
+test "code-first 同步：建表、再比没事；表和列改名 RENAME、可空的新列 ADD；类型变了、库里多的列只列出来" for d in dbs {
     switch (d) {
         .sqlite => try case_42(Sqlite),
         .postgres => try case_42(Postgres),

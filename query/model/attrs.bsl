@@ -9,10 +9,11 @@ import ..sql.shard.{Shard};
 /// 表名（挂在结构体上）；不写：结构体名转蛇形再加 s（User → users、OrderItem → order_items）
 pub const Table = struct {
     name: []const u8 = "",
-    indexes: []const Index = &.{},
-    comment: []const u8 = "",
-    shard: ?Shard = null
-}; // comment：建表时的表注释 // indexes：构建链（query.table(…).indexes(…)）给的索引
+    indexes: []const Index = &.{}, // 构建链（query.table(…).indexes(…)）给的
+    comment: []const u8 = "", // 建表时的表注释
+    shard: ?Shard = null,
+    renamed_from: []const u8 = "" // 以前叫什么：同步时库里还是旧名字就改名
+};
 
 /// 视图（可复用的投影，对照 easy-query 的 defineView）：`@View const PostCard = struct { … };` 配一个体是一句 return 的函数
 /// `fn post_card(p: Post) PostCard { return .{ .title = p.title, … }; }`，select 里写 `post_card(p)`——编译器把函数内联、展开成各列，
