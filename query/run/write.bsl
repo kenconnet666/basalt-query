@@ -1205,9 +1205,17 @@ pub const SaveOptions = struct {
     key: []const u8 = "",
     /// 库里有、这次列表里没有的子行：keep 留着、delete 删掉（@SoftDelete 照常是逻辑删除）、unlink 把外键写成 NULL（外键要可空）
     removed: Removed = .keep,
+    /// 按主键对上的是别的父行的子行：默认不许（自增主键的报 owned_by_another，自己给主键的撞上唯一约束），true 时改归这个父行
+    adopt: bool = false,
 };
 
 pub const Removed = enum { keep, delete, unlink };
+
+/// save_links 的选项：库里连着、这次列表里没有的目标 keep 留着、delete 断开（删中间表的那一行）
+pub const LinkOptions = struct { removed: Removed = .keep };
+
+/// save_links 连上、断开了几个
+pub const LinksSaved = struct { added: u64 = 0, removed: u64 = 0 };
 
 /// save 的结果：存好的父行（新插的带上主键）和子行（新插的带上主键、外键都是父行的）
 pub fn Saved(P: type, C: type) type {

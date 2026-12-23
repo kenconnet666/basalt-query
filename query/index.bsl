@@ -50,7 +50,8 @@ pub import .sql.translate.{translate, check_tree, Agg, Tree, Node, NodeKind, Var
 pub import .run.source.{Source, SourceIn, Src, Query, Nested, Page, Cte, recursive, Opt, appended};
 pub import sql.{value_of};
 pub import .run.write.{
-    JsonEdit, update_only_stmt, update_json_stmt, UpsertOptions, SaveOptions, Removed, Saved, WriteCtx, insert_stmts,
+    JsonEdit, update_only_stmt, update_json_stmt, UpsertOptions, SaveOptions, Removed, Saved, LinkOptions, LinksSaved,
+    WriteCtx, insert_stmts,
     upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt,
     row_select, key_select
 };

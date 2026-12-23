@@ -446,7 +446,9 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
 
 接上别的查询：`.union_all(q2)` / `.union_distinct(q2)`（接了以后写的 take / skip / page / count 管整条）、`.cte("名字")`（起了名字的查询当数据源、join 进来）。
 
-其他：`db.save(P, parent, .rel, children, .{})` / `db.save_children(P, key, .rel, children, .{})`（只给父行的主键、不动父行；关联列不是主键时从库里那行取）/ `db.remove(E, key, &.{.rel})`（聚合；字段名、关系名都是枚举：`query.Field(E)`、`query.RelName(App, E)`，写错是编译错误）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
+其他：`db.save(P, parent, .rel, children, .{})` / `db.save_children(P, key, .rel, children, .{})`（只给父行的主键、不动父行；关联列不是主键时从库里那行取）
+（一对多、一对一都行；列表里没有的按 `.removed` 留着 / 删掉 / 断开，同一个键给了两行报 `duplicate_save_key`，别的父行的子行默认报 `owned_by_another`、写 `.adopt = true` 才改归过来）、
+`db.save_links(User, key, .roles, &.{ 角色的主键… }, .{ .removed = .delete })`（多对多：没连着的往中间表插、不在列表里的断开，给 `{ added, removed }`；中间表还有别的必填列时编译报错，那样的当一对多存）/ `db.remove(E, key, &.{.rel})`（聚合，多对多的只删中间表的行；字段名、关系名都是枚举：`query.Field(E)`、`query.RelName(App, E)`，写错是编译错误）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
 `.where(…).with_descendants(.id, .parent_id, .{ .levels = n })` / `with_ancestors`（前面的条件挑出来的行连着整棵子树，条件只管从哪些行出发）、
 `db.from(E).of_sql(text, args)`（一段原生 SQL 当表：接着 where、连接、分页、当子查询；软删除这些照样加在外面；不能写）、
 `db.create_table(E)` / `db.drop_table(E)`、`db.begin(.{})`（事务：`tx.session` 是带着事务的会话）。

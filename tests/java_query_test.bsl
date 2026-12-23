@@ -2441,6 +2441,61 @@ fn query_test20(db: *const $S) !void {
     try #expect(try db.from(Topic).where(|t| => t.title.contains("标题1") and t.stars > 110).count() == 9);
 }
 
+// QueryTest17：选好几列的再连、再分组；和处理过的文字比；先按默认值、再随机排；按日期的文字分组；换了名字的列接着筛
+fn query_test17(db: *const $S, a: mem.Allocator) !void {
+    const picked = db.from(Blog)
+        .where(|b| => b.star >= 90)
+        .select(|b| => .{ .top = b.is_top, .score = b.score, .id = b.id });
+    const per = try picked.join(db.from(Topic), |x, t| => x.id == t.id)
+        .group_by(|x, t| => x.top)
+        .select(|g| => .{ .top = g.key, .score = g.sum(|x, t| => x.score), .n = g.count(|x, t| => t.stars > 0) })
+        .order_by(|x| => x.top)
+        .to_list();
+    try #expect(per.len == 2 and per[0].n == 5 and per[1].score.!.round_to(1) == 6);
+    const cte = try picked.cte("jt_picked");
+    const named = try db.query(cte.left_join(
+        db.from(Topic).where(|t| => t.stars > 195),
+        |x, t| => x.id == t.id
+    )
+        .where(|x, t| => x.score > 0)
+        .group_by(|x, t| => x.top)
+        .where(|g| => g.count() > 1)
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .top = g.key, .all = g.count(), .n = g.count(|x, t| => t?.stars != null) }))
+        .to_list();
+    try #expect(named.len == 2 and named[0].all == 5 and named[0].n == 2 and named[1].n == 2);
+    const titles = try db.from(Topic).where(|t| => t.stars < 102)
+        .left_join(db.from(Blog), |t, b| => t.id == b.id)
+        .group_by(|t, b| => t.id)
+        .select(|g| => .{
+            .code = g.key,
+            .name = g.join_text(|t, b| => b.title, ","),
+            .once = g.join_text_distinct(|t, b| => b.title, ",")
+        })
+        .order_by(|x| => x.code)
+        .to_list();
+    try #expect(titles.len == 2 and titles[1].name.! == "title1" and titles[0].once.! == "title0");
+    const shout: []const u8 = "TITLE9";
+    try #expect(try db.from(Blog).where(|b| => b.title.contains(shout.to_lower_ascii(a))).count() == 11);
+    const shuffled = try db.from(Topic).where(|t| => t.stars > 197)
+        .order_by_desc(|t| => t.title ?? "")
+        .then_by(|t| => nums.random())
+        .select(|t| => .{ .id = t.id, .at = nums.random() })
+        .to_list();
+    try #expect(shuffled.len == 2 and shuffled[0].id == "99" and shuffled[1].id == "98");
+    const at_days = try db.from(Blog).where(|b| => b.star < 3)
+        .group_by(|b| => dates.format(a, b.publish_time ?? b.create_time, "yyyy-MM-dd"))
+        .select(|g| => .{ .day = g.key, .n = g.count() })
+        .order_by(|x| => x.day)
+        .to_list();
+    try #expect(at_days.len == 3 and at_days[0].day == "2020-01-01" and at_days[2].n == 1);
+    const swapped = try db.from(Topic).where(|t| => t.id == "12")
+        .select(|t| => .{ .name = t.id, .code = t.title })
+        .where(|x| => x.code.contains("12"))
+        .to_list();
+    try #expect(swapped.len == 1 and swapped[0].name == "12" and swapped[0].code.! == "标题12");
+}
+
 fn run_all(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();
@@ -2478,6 +2533,7 @@ fn run_all(D: type) !void {
     try query_test24(&db, a);
     try query_test11(&db, a);
     try query_test27(&db, a);
+    try query_test17(&db, a);
     try query_test20(&db);
     try writes_elsewhere(&db, a);
     try updates(&db, a);

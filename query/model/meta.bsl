@@ -571,9 +571,42 @@ pub fn RelTarget(G: type, E: type, comptime name: []const u8) type {
     return rel_of(G, E, name).target;
 }
 
-// 多对多的中间表
-fn RelThrough(G: type, E: type, comptime name: []const u8) type {
+/// 多对多的中间表
+pub fn RelThrough(G: type, E: type, comptime name: []const u8) type {
     return rel_of(G, E, name).through.!;
+}
+
+/// 关系上归 E 的行在哪张表：一对多、一对一是对方，多对多是中间表
+pub fn OwnedRow(G: type, E: type, comptime name: []const u8) type {
+    if (comptime (rel_of(G, E, name).kind == .many_to_many)) return RelThrough(G, E, name);
+    return RelTarget(G, E, name);
+}
+
+/// 那张表上指着 E 的列
+pub fn owned_field(G: type, E: type, comptime name: []const u8) []const u8 {
+    comptime {
+        const k = rel_of(G, E, name).kind;
+        if ((k != .has_many and k != .has_one and k != .many_to_many) or rel_of(G, E, name).on)
+            #compile_error("relation '"
+                ++ name
+                ++ "' owns no rows: save and remove work on has_many, one-to-one and many_to_many");
+        const n = if (k == .many_to_many) rel_of(G, E, name).through_from.len else rel_of(G, E, name).to.len;
+        if (n != 1) #compile_error("relation '" ++ name ++ "': save and remove need a single foreign key column");
+    }
+    if (comptime (rel_of(G, E, name).kind == .many_to_many)) return comptime rel_of(G, E, name).through_from[0];
+    return comptime rel_of(G, E, name).to[0];
+}
+
+/// 中间表上指着目标的那一列的类型（db.save_links 收的键）
+pub fn LinkKey(G: type, E: type, comptime name: []const u8) type {
+    if (rel_of(G, E, name).kind != .many_to_many) #compile_error("save_links: the relation must be many_to_many");
+    if (rel_of(G, E, name).through_to.len != 1)
+        #compile_error("save_links: the relation needs a single link column (through_to)");
+    for f in #fields(RelThrough(G, E, name)) {
+        if (f.name == rel_of(G, E, name).through_to[0])
+            return if (#type_kind(f.type) == .optional) #elem(f.type) else f.type;
+    }
+    #compile_error("save_links: no such link column");
 }
 
 // T 有没有叫 name 的字段（name 是编译期跑出来的值，#has_field 要常量）

@@ -7,9 +7,9 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 474 | 139 | 0 | 102 | 0 | 715 |
-| 需要转化 | 900 | 402 | 0 | 133 | 0 | 1435 |
-| 不合适 | 0 | 0 | 0 | 0 | 254 | 254 |
+| 可移植 | 478 | 135 | 0 | 102 | 0 | 715 |
+| 需要转化 | 944 | 352 | 0 | 133 | 0 | 1429 |
+| 不合适 | 0 | 0 | 0 | 0 | 260 | 260 |
 
 ## 缺的写法（按卡住的用例数）
 
@@ -20,32 +20,32 @@
 
 | 能力 | 用例数 | 已核对 | 待核对 | 缺写法 | 我们的写法和测试 |
 |---|---|---|---|---|---|
-| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 278 | 51 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
+| 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 283 | 46 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
 | 分组与 having（`query.group`） | 83 | 56 | 26 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 18 | 4 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
 | 显式 join（含 merge 写法）（`query.join`） | 104 | 66 | 35 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
 | union / union all（`query.union`） | 18 | 17 | 1 | 0 | union_all / union_distinct；exec_test |
 | CTE（`query.cte`） | 11 | 7 | 4 | 0 | q.cte(a, "名字")、query.recursive；exec_test、schema_test 参数的先后 |
-| 流式读取（`query.stream`） | 8 | 6 | 1 | 0 | stream()；exec_test 执行钩子 |
+| 流式读取（`query.stream`） | 8 | 6 | 0 | 0 | stream()；exec_test 执行钩子 |
 | 无实体的 Map 查询、toMap（`query.map`） | 11 | 0 | 3 | 0 | to_map(.id)；没有实体的查用 db.sql_query(text, 参数, 行类型)：行是结构体，不是按名字取的 Map |
 | 复用查询（cloneQueryable）（`query.reuse`） | 2 | 1 | 0 | 0 | 查询是值，直接复用；schema_test 复用查询不串状态、存下来的会话查询接着写链 |
-| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 106 | 20 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
+| 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 107 | 19 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
 | include 带出导航（`nav.include`） | 37 | 23 | 14 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
-| 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 39 | 13 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
+| 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 43 | 9 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
 | 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 63 | 3 | 0 | u.posts.group_join().count()；schema_test groupJoin |
 | 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 20 | 15 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
 | 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 109 | 9 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 24 | 1 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
 | 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
-| 字符串聚合（joining）（`func.joining`） | 29 | 21 | 6 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
-| 日期函数（`func.date`） | 101 | 58 | 33 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
-| 字符串函数（`func.string`） | 135 | 96 | 22 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
+| 字符串聚合（joining）（`func.joining`） | 29 | 22 | 5 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
+| 日期函数（`func.date`） | 101 | 59 | 32 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
+| 字符串函数（`func.string`） | 135 | 99 | 19 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
 | 数学函数（`func.math`） | 4 | 3 | 0 | 0 | #sqrt / #floor …；schema_test 数学函数 |
 | JSON 函数（`func.json`） | 18 | 0 | 18 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
-| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 40 | 10 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
+| 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 41 | 9 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
 | 窗口函数与分区（`window`） | 45 | 32 | 13 | 0 | query.win；三个库的 窗口函数 |
 | CASE WHEN（`expr.case`） | 27 | 26 | 1 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
-| 原生 SQL（`sql.native`） | 56 | 37 | 14 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
+| 原生 SQL（`sql.native`） | 56 | 42 | 9 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
 | 行锁（`lock`） | 28 | 0 | 28 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
 | 插入（`write.insert`） | 51 | 33 | 15 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
 | 更新（`write.update`） | 59 | 33 | 12 | 0 | update(E).entity / only / changes、from(…).select(…).update()、set(…)；exec_test 写入、update_only |
@@ -53,7 +53,7 @@
 | 更新 / 删除里用导航（`write.join`） | 10 | 0 | 10 | 0 | 条件里的导航放进主键 IN 的子查询；schema_test 按条件改、删的条件经过导航 |
 | 写哪些列、批量执行（`write.strategy`） | 26 | 17 | 2 | 0 | only(…) / update_only / changes 写明改哪些列；null 的列插入时让库里的默认值生效 |
 | upsert（`write.upsert`） | 13 | 4 | 9 | 0 | on_conflict(.{ .merge, .ignore, .conflict, .only_if_newer })；三个库的 upsert |
-| 聚合根保存（savable）（`save.aggregate`） | 40 | 0 | 40 | 0 | db.save(E, parent, .rel, children, .{}) / db.remove；三个库的 save。没有追踪上下文：按库里的现状比 |
+| 聚合根保存（savable）（`save.aggregate`） | 40 | 27 | 8 | 0 | db.save(E, parent, .rel, children, .{}) / db.remove；三个库的 save。没有追踪上下文：按库里的现状比 |
 | 追踪与差异更新（`tracking`） | 62 | 36 | 26 | 0 | 没有追踪上下文：changes(before, after) 写明两份；schema_test 只改变了的列 |
 | 逻辑删除（`logicDelete`） | 10 | 0 | 10 | 0 | soft_delete()、with_deleted()、hard；exec_test 行为属性、软删除的读侧 |
 | 乐观锁版本（`version`） | 13 | 0 | 13 | 0 | version()、按条件改时条件里带版本、ignore_version；exec_test @Version、schema_test 按条件改带版本 |
@@ -497,11 +497,11 @@
 | QueryTest15.java#testColumn2 | 可移植 | 已核对 | tests/java_query_test.bsl functions、query_test24；选哪几列写在 select 里 | `` SELECT t.`stars` FROM `t_topic` t LIMIT 1 `` |
 | QueryTest16.java#test8 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest16.java#test14 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t LE… `` |
-| QueryTest17.java#test11 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`title` FROM `t_topic` t WHERE t.`title` = ? `` |
-| QueryTest17.java#testxxx9 | 可移植 | 待核对 |  |  |
-| QueryTest17.java#xxx | 可移植 | 待核对 |  |  |
-| QueryTest17.java#testSubFrom | 需要转化 | 待核对 |  |  |
-| QueryTest17.java#testSubFrom1 | 需要转化 | 待核对 |  |  |
+| QueryTest17.java#test11 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test17；换了名字的列接着筛 | `` SELECT t.`id`,t.`title` FROM `t_topic` t WHERE t.`title` = ? `` |
+| QueryTest17.java#testxxx9 | 可移植 | 已核对 | tests/java_query_test.bsl query_test11；枚举列 |  |
+| QueryTest17.java#xxx | 可移植 | 已核对 | tests/java_query_test.bsl basic；按主键 |  |
+| QueryTest17.java#testSubFrom | 需要转化 | 已核对 | tests/java_query_test.bsl query_test17；换了名字的列接着筛 |  |
+| QueryTest17.java#testSubFrom1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test17；换了名字的列接着筛 |  |
 | QueryTest18.java#test1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `id` IS NULL `` |
 | QueryTest18.java#test2 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18 | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `id` IS NULL `` |
 | QueryTest18.java#testMaxEnum | 需要转化 | 已核对 | tests/java_query_test.bsl query_test7 | `` SELECT MAX(t.`topic_type`) FROM `t_topic_type` t `` |
@@ -978,7 +978,7 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| QueryTest17.java#testOptional | 需要转化 | 待核对 |  |  |
+| QueryTest17.java#testOptional | 不合适 | 不移植 | 验证 Java 的列名检查；列名在编译期对着字段查 |  |
 | QueryTest18.java#testChunk1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18；stream() 一行行读，几行一批自己攒；没有单独的 toChunk |  |
 | QueryTest18.java#testChunk2 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18；stream() 一行行读，几行一批自己攒；没有单独的 toChunk |  |
 | QueryTest18.java#testStreamChunk1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18；stream() 一行行读，几行一批自己攒；没有单独的 toChunk |  |
@@ -1058,7 +1058,7 @@
 | QueryTest16.java#test20 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t LE… `` |
 | QueryTest16.java#testSubSum | 可移植 | 待核对 |  | `` SELECT t1.`id` AS `value1`,IFNULL((SELECT SUM(t2.`age`) FROM `t_user` t2 WHERE t… `` |
 | QueryTest16.java#testSubSumOracle | 可移植 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT t1.\ `` |
-| QueryTest17.java#testFlatElement5 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`f1`,t.`f2`,t.`parent_id` FROM `MyObject` t LEFT JOIN `MyObjectP… `` |
+| QueryTest17.java#testFlatElement5 | 可移植 | 已核对 | tests/exec_test.bsl case_24；any 里再 any | `` SELECT t.`id`,t.`f1`,t.`f2`,t.`parent_id` FROM `MyObject` t LEFT JOIN `MyObjectP… `` |
 | QueryTest18.java#textDistinct1 | 可移植 | 已核对 | tests/java_query_test.bsl query_test18 | `` SELECT DISTINCT COUNT(*) FROM `t_topic` `` |
 | QueryTest18.java#testSubCountLimitSelect1 | 需要转化 | 已核对 | tests/java_bank_test.bsl counts；分页时 SELECT 里的子查询只对取出来的那几行算，三个库都是，不用先分页再选 | `` SELECT t1.`id` AS `value1`,t1.`phone` AS `value2`,(SELECT COUNT(*) FROM `t_blog`… `` |
 | QueryTest18.java#testCount | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18 |  |
@@ -1202,10 +1202,10 @@
 | QueryTest16.java#test3 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t LE… `` |
 | QueryTest16.java#test15 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`company_id`,t.`name`,t.`age`,t.`create_time` FROM `t_user` t WH… `` |
 | QueryTest16.java#testDocSub | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name`,t.`create_time` FROM `t_company` t WHERE EXISTS(SELECT 1 … `` |
-| QueryTest17.java#testFlatElement1 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`f1`,t.`f2`,t.`parent_id` FROM `MyObject` t LEFT JOIN `MyObjectP… `` |
-| QueryTest17.java#testFlatElement2 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`f1`,t.`f2`,t.`parent_id` FROM `MyObject` t LEFT JOIN `MyObjectP… `` |
-| QueryTest17.java#testNop2 | 需要转化 | 待核对 |  | `` SELECT t4.`value1` AS `value1`,SUM(t4.`value2`) AS `value2`,COUNT(t5.`type`) AS … `` |
-| QueryTest17.java#testaaa | 需要转化 | 待核对 |  |  |
+| QueryTest17.java#testFlatElement1 | 需要转化 | 已核对 | tests/exec_test.bsl case_24；any 里再 any | `` SELECT t.`id`,t.`f1`,t.`f2`,t.`parent_id` FROM `MyObject` t LEFT JOIN `MyObjectP… `` |
+| QueryTest17.java#testFlatElement2 | 需要转化 | 已核对 | tests/exec_test.bsl case_24；any 里再 any | `` SELECT t.`id`,t.`f1`,t.`f2`,t.`parent_id` FROM `MyObject` t LEFT JOIN `MyObjectP… `` |
+| QueryTest17.java#testNop2 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test17；选好几列的再连、再分组 | `` SELECT t4.`value1` AS `value1`,SUM(t4.`value2`) AS `value2`,COUNT(t5.`type`) AS … `` |
+| QueryTest17.java#testaaa | 需要转化 | 已核对 | tests/java_query_test.bsl query_test17；换了名字的列接着筛 |  |
 | QueryTest18.java#test8_1 | 不合适 | 不移植 | Java 版的内部对象（表达式上下文、服务容器、反射），不是 ORM 的行为 |  |
 | QueryTest22.java#testManyGroup17 | 需要转化 | 已核对 | tests/java_bank_test.bsl many_groups；要不要合成分组的 LEFT JOIN 写在那一处（group_join()），不是整条查询的开关 | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t LEFT JOIN (SELECT t1.… `` |
 | QueryTest22.java#testManyGroup18 | 需要转化 | 已核对 | tests/java_bank_test.bsl many_groups；要不要合成分组的 LEFT JOIN 写在那一处（group_join()），不是整条查询的开关 | `` SELECT t.`id`,t.`name`,t.`phone`,t.`age` FROM `doc_user` t LEFT JOIN (SELECT t1.… `` |
@@ -1539,7 +1539,7 @@
 | QueryTest12.java#testNum8 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test12；FIND_IN_SET 写 text.csv_has(子查询拼出来的, 值) | `` SELECT t.`id`,t.`create_time`,t.`update_time`,t.`create_by`,t.`update_by`,t.`del… `` |
 | QueryTest12.java#testOrSub1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test12；FIND_IN_SET 写 text.csv_has(子查询拼出来的, 值) | `` SELECT t.`id`,t.`create_time`,t.`update_time`,t.`create_by`,t.`update_by`,t.`del… `` |
 | QueryTest14.java#testMapQuery | 需要转化 | 待核对 |  | `` SELECT * FROM `t_topic` WHERE `id` = ? `` |
-| QueryTest17.java#xxx123 | 可移植 | 待核对 |  | `` SELECT t.`id` AS `my_code`,GROUP_CONCAT(t1.`title` SEPARATOR ?) AS `my_name` FRO… `` |
+| QueryTest17.java#xxx123 | 可移植 | 已核对 | tests/java_query_test.bsl many_tables；连接后分组再拼文字 | `` SELECT t.`id` AS `my_code`,GROUP_CONCAT(t1.`title` SEPARATOR ?) AS `my_name` FRO… `` |
 | QueryTest19.java#testaaa | 需要转化 | 已核对 | tests/java_query_test.bsl writes_elsewhere |  |
 | QueryTest22.java#testSelectAnyElement2 | 可移植 | 已核对 | tests/java_bank_test.bsl few | `` SELECT (SELECT GROUP_CONCAT(t1.`code` SEPARATOR ?) FROM `doc_bank_card` t1 WHERE… `` |
 | QueryTest26.java#joiningTest | 需要转化 | 已核对 | tests/java_query_test.bsl query_test11 |  |
@@ -1613,7 +1613,7 @@
 | QueryTest15.java#testColumn | 需要转化 | 已核对 | tests/java_query_test.bsl functions、query_test24；选哪几列写在 select 里 | `` SELECT t.`create_time` FROM `t_topic` t WHERE t.`id` = ? AND DATE_FORMAT(t.`crea… `` |
 | QueryTest15.java#testFETCHER | 需要转化 | 已核对 | tests/java_query_test.bsl functions、query_test24；选哪几列写在 select 里 | `` SELECT t.`id`,t.`create_time`,t.`title` FROM `t_topic` t WHERE t.`id` = ? AND DA… `` |
 | QueryTest15.java#test1223456 | 可移植 | 已核对 | tests/java_query_test.bsl date_parts；三家各跑一遍，不比 SQL 文本 | `` SELECT \ `` |
-| QueryTest17.java#test12234567 | 需要转化 | 待核对 |  | `` SELECT \ `` |
+| QueryTest17.java#test12234567 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test4；dates.format | `` SELECT \ `` |
 | QueryTest18.java#test10 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18 |  |
 | QueryTest18.java#testxx | 需要转化 | 已核对 | tests/exec_test.bsl of_sql；一段原生 SQL 当源，接着写条件、连接 |  |
 | QueryTest18.java#easyQuery | 需要转化 | 已核对 | tests/java_query_test.bsl date_parts |  |
@@ -1739,9 +1739,9 @@
 | QueryTest11.java#testx26 | 可移植 | 已核对 | tests/java_query_test.bsl query_test11；空白用 .trim() == "" 判断 | `` SELECT t.`id` AS `id`,(CASE t.`id` WHEN ? THEN 1 ELSE 0 END) AS `is_top`,(CASE S… `` |
 | QueryTest12.java#testDoc19 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test12 | `` SELECT `id`,`create_time`,`username`,`phone`,`id_card`,`address` FROM `easy-quer… `` |
 | QueryTest14.java#testLikeColumn | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`create_time`,t.`update_time`,t.`create_by`,t.`update_by`,t.`del… `` |
-| QueryTest17.java#test1 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest17.java#test3 | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
-| QueryTest17.java#textLikeFunc | 需要转化 | 待核对 |  | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest17.java#test1 | 需要转化 | 已核对 | tests/java_query_test.bsl functions；文字的函数三个库结果一样 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest17.java#test3 | 需要转化 | 已核对 | tests/java_query_test.bsl functions；文字的函数三个库结果一样 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
+| QueryTest17.java#textLikeFunc | 需要转化 | 已核对 | tests/java_query_test.bsl query_test17 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest18.java#testSubString | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18 | `` SELECT `id`,`create_time`,`update_time`,`create_by`,`update_by`,`deleted`,`title… `` |
 | QueryTest2.java#query112 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
 | QueryTest2.java#query114 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：多表 |  |
@@ -1857,7 +1857,7 @@
 | QueryTest10.java#testDraft9 | 可移植 | 待核对 |  | `` SELECT IFNULL(t.`title`,?) AS `title`,t.`id` AS `id`,t.`stars` AS `stars` FROM `… `` |
 | QueryTest11.java#testx27 | 可移植 | 已核对 | tests/java_query_test.bsl query_test11；枚举当整数、带默认值（按库里存的数送） | `` SELECT `id`,`stars`,`title`,`topic_type`,`create_time` FROM `t_topic_type` WHERE… `` |
 | QueryTest11.java#testx28 | 可移植 | 已核对 | tests/java_query_test.bsl query_test11；枚举当整数、带默认值（按库里存的数送） | `` SELECT `id`,`stars`,`title`,`topic_type`,`create_time` FROM `t_topic_type` WHERE… `` |
-| QueryTest17.java#testOptional1 | 需要转化 | 待核对 |  |  |
+| QueryTest17.java#testOptional1 | 需要转化 | 已核对 | tests/java_query_test.bsl basic；first() |  |
 | QueryTest18.java#test1_0 | 可移植 | 已核对 | tests/java_query_test.bsl query_test18 | `` SELECT IFNULL(t.`id`,?) AS `id` FROM `t_topic` t WHERE t.`id` IS NULL `` |
 | QueryTest18.java#test15 | 不合适 | 不移植 | 按字符串写列名、表名的客户端：我们的查询都有类型，要自由写用原生 SQL |  |
 | QueryTest18.java#test1xa | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18 |  |
@@ -2012,11 +2012,11 @@
 | QueryTest14.java#test1119 | 需要转化 | 待核对 |  |  |
 | QueryTest15.java#testxxx1 | 需要转化 | 已核对 | tests/java_query_test.bsl functions、query_test24；选哪几列写在 select 里 |  |
 | QueryTest16.java#testxxc | 需要转化 | 待核对 |  |  |
-| QueryTest17.java#aaaa | 需要转化 | 待核对 |  |  |
-| QueryTest17.java#testNativeSQL | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `id` = ? ORDER BY… `` |
-| QueryTest17.java#testNativeSQL1 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `id` = ? ORDER BY… `` |
-| QueryTest17.java#testNativeSQL2 | 需要转化 | 待核对 |  | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `id` = ? AND `sta… `` |
-| QueryTest17.java#testNativeSQL3 | 需要转化 | 待核对 |  | `` SELECT RAND() AS `value1`,IFNULL(t.`stars`,?) AS `value2` FROM `t_topic` t WHERE… `` |
+| QueryTest17.java#aaaa | 需要转化 | 已核对 | tests/java_query_test.bsl date_parts；add_days |  |
+| QueryTest17.java#testNativeSQL | 需要转化 | 已核对 | tests/java_query_test.bsl query_test17；原生片段直接写表达式：nums.random()、??、!= | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `id` = ? ORDER BY… `` |
+| QueryTest17.java#testNativeSQL1 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test17；原生片段直接写表达式：nums.random()、??、!= | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `id` = ? ORDER BY… `` |
+| QueryTest17.java#testNativeSQL2 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test17；原生片段直接写表达式：nums.random()、??、!= | `` SELECT `id`,`stars`,`title`,`create_time` FROM `t_topic` WHERE `id` = ? AND `sta… `` |
+| QueryTest17.java#testNativeSQL3 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test17；原生片段直接写表达式：nums.random()、??、!= | `` SELECT RAND() AS `value1`,IFNULL(t.`stars`,?) AS `value2` FROM `t_topic` t WHERE… `` |
 | QueryTest18.java#test9 | 需要转化 | 已核对 | tests/java_query_test.bsl query_test18 |  |
 | QueryTest18.java#testClient | 不合适 | 不移植 | 按字符串写列名、表名的客户端：我们的查询都有类型，要自由写用原生 SQL |  |
 | QueryTest2.java#query1231 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest2：条件的各种写法 | `` SELECT t.`id`,t.`stars`,t.`title`,t.`create_time` FROM `t_topic` t WHERE t.`crea… `` |
@@ -2295,15 +2295,15 @@
 
 | 用例 | 类别 | 进度 | 我们的测试 / 原因 | 断言的 SQL（开头） |
 |---|---|---|---|---|
-| mysql8/M8Save2Test.java#testOne2Many1 | 需要转化 | 待核对 |  |  |
-| mysql8/M8Save2Test.java#testOne2Many2 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` IN (?,?) `` |
-| mysql8/M8Save2Test.java#testOne2Many3 | 需要转化 | 待核对 |  |  |
-| mysql8/M8Save2Test.java#testOne2Many4 | 需要转化 | 待核对 |  | `` DELETE FROM `m8_save_root_many` WHERE `id` = ? `` |
-| mysql8/M8Save2Test.java#testOne2Many5 | 需要转化 | 待核对 |  |  |
-| mysql8/M8Save2Test.java#testOne2Many6 | 需要转化 | 待核对 |  |  |
-| mysql8/M8Save2Test.java#testOne2OneChange | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` `` |
-| mysql8/M8Save2Test.java#testOne2OneChange2 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` `` |
-| mysql8/M8Save2Test.java#testOne2OneChange3 | 需要转化 | 待核对 |  |  |
+| mysql8/M8Save2Test.java#testOne2Many1 | 需要转化 | 已核对 | tests/java_save_test.bsl moves；默认报 owned_by_another，.adopt = true 改归过来 |  |
+| mysql8/M8Save2Test.java#testOne2Many2 | 需要转化 | 已核对 | tests/java_save_test.bsl moves；默认报 owned_by_another，.adopt = true 改归过来 | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` IN (?,?) `` |
+| mysql8/M8Save2Test.java#testOne2Many3 | 需要转化 | 已核对 | tests/java_save_test.bsl moves；默认报 owned_by_another，.adopt = true 改归过来 |  |
+| mysql8/M8Save2Test.java#testOne2Many4 | 需要转化 | 已核对 | tests/java_save_test.bsl moves；空列表配 removed：keep 不动、delete 全删 | `` DELETE FROM `m8_save_root_many` WHERE `id` = ? `` |
+| mysql8/M8Save2Test.java#testOne2Many5 | 需要转化 | 已核对 | tests/java_save_test.bsl moves；空列表配 removed：keep 不动、delete 全删 |  |
+| mysql8/M8Save2Test.java#testOne2Many6 | 需要转化 | 已核对 | tests/java_save_test.bsl moves；空列表配 removed：keep 不动、delete 全删 |  |
+| mysql8/M8Save2Test.java#testOne2OneChange | 需要转化 | 已核对 | tests/java_save_test.bsl moves；一对一也能 adopt | `` SELECT `id`,`name`,`code` FROM `m8_save_root` `` |
+| mysql8/M8Save2Test.java#testOne2OneChange2 | 需要转化 | 已核对 | tests/java_save_test.bsl moves；一对一也能 adopt | `` SELECT `id`,`name`,`code` FROM `m8_save_root` `` |
+| mysql8/M8Save2Test.java#testOne2OneChange3 | 需要转化 | 已核对 | tests/java_save_test.bsl moves；一对一也能 adopt |  |
 | mysql8/M8Save3Test.java#testOwnershipChange1 | 需要转化 | 待核对 |  | `` UPDATE `m8_save_b` SET `pid` = ? WHERE `id` = ? `` |
 | mysql8/M8Save3Test.java#testOwnershipChange1_1 | 需要转化 | 待核对 |  | `` UPDATE `m8_save_b` SET `pid` = ? WHERE `id` = ? `` |
 | mysql8/M8Save3Test.java#testOwnershipChange2 | 需要转化 | 待核对 |  | `` DELETE FROM `m8_save_d` WHERE `id` = ? `` |
@@ -2312,29 +2312,29 @@
 | mysql8/M8Save3Test.java#testForeach | 需要转化 | 待核对 |  | `` SELECT `id`,`name` FROM `m8_save_a` WHERE `id` = ? `` |
 | mysql8/M8Save4Test.java#testToManyToMany1 | 需要转化 | 待核对 |  |  |
 | mysql8/M8Save4Test.java#testToManyToMany2 | 需要转化 | 待核对 |  | `` SELECT `a`,`b`,`c` FROM `m8_many1` WHERE `a` = ? `` |
-| mysql8/M8SaveTest.java#testOne2Many1 | 需要转化 | 待核对 |  |  |
-| mysql8/M8SaveTest.java#testPathAggregateRoot | 需要转化 | 待核对 |  |  |
-| mysql8/M8SaveTest.java#testOne2Many2 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#testOne2Many2_1 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#testOne2Many3 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#testOne2Many4 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#testOne2Many5 | 需要转化 | 待核对 |  |  |
-| mysql8/M8SaveTest.java#testOne2Many6 | 需要转化 | 待核对 |  |  |
-| mysql8/M8SaveTest.java#testMany2Many1 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#testMany2Many2 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#testMany2ManyMiddle1 | 需要转化 | 待核对 |  | `` DELETE FROM `m8_save_root_middle_many` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#testMany2ManyMiddle2 | 需要转化 | 待核对 |  |  |
-| mysql8/M8SaveTest.java#testMany2ManyMiddle3 | 需要转化 | 待核对 |  |  |
-| mysql8/M8SaveTest.java#test2One1 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#test2One2 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#test2One3 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#test2One4 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#testMany2Many3 | 需要转化 | 待核对 |  |  |
-| mysql8/M8SaveTest.java#testMany2Many4 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#testMany2Many7 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#testMany2Many5 | 需要转化 | 待核对 |  |  |
-| mysql8/M8SaveTest.java#testMany2Many6 | 需要转化 | 待核对 |  | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
-| mysql8/M8SaveTest.java#testDeleteAll | 需要转化 | 待核对 |  | `` DELETE FROM `m8_save_root_many_one` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testOne2Many1 | 需要转化 | 已核对 | tests/java_save_test.bsl one_to_many；一层一条 save，子行的列表写出来；removed 定没写进去的怎么办 |  |
+| mysql8/M8SaveTest.java#testPathAggregateRoot | 不合适 | 不移植 | Java 的 savePath 只许值对象；我们的 save 只收归这一行的关系（多对一编译报错） |  |
+| mysql8/M8SaveTest.java#testOne2Many2 | 需要转化 | 已核对 | tests/java_save_test.bsl one_to_many；一层一条 save，子行的列表写出来；removed 定没写进去的怎么办 | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testOne2Many2_1 | 需要转化 | 已核对 | tests/java_save_test.bsl one_to_many；一层一条 save，子行的列表写出来；removed 定没写进去的怎么办 | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testOne2Many3 | 需要转化 | 已核对 | tests/java_save_test.bsl one_to_many；一层一条 save，子行的列表写出来；removed 定没写进去的怎么办 | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testOne2Many4 | 需要转化 | 已核对 | tests/java_save_test.bsl one_to_many；一层一条 save，子行的列表写出来；removed 定没写进去的怎么办 | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testOne2Many5 | 不合适 | 不移植 | 验证 Java 的跟踪状态；我们没有跟踪，存什么由列表定 |  |
+| mysql8/M8SaveTest.java#testOne2Many6 | 需要转化 | 已核对 | tests/java_save_test.bsl one_to_many；一层一条 save，子行的列表写出来；removed 定没写进去的怎么办 |  |
+| mysql8/M8SaveTest.java#testMany2Many1 | 需要转化 | 已核对 | tests/java_save_test.bsl many_to_many；save_links | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testMany2Many2 | 需要转化 | 已核对 | tests/java_save_test.bsl many_to_many；save_links | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testMany2ManyMiddle1 | 需要转化 | 已核对 | tests/java_save_test.bsl many_to_many；中间表当一对多存，.key = "tag_id"；同一个键两行报 duplicate_save_key | `` DELETE FROM `m8_save_root_middle_many` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testMany2ManyMiddle2 | 需要转化 | 已核对 | tests/java_save_test.bsl many_to_many；中间表当一对多存，.key = "tag_id"；同一个键两行报 duplicate_save_key |  |
+| mysql8/M8SaveTest.java#testMany2ManyMiddle3 | 需要转化 | 已核对 | tests/java_save_test.bsl many_to_many；中间表当一对多存，.key = "tag_id"；同一个键两行报 duplicate_save_key |  |
+| mysql8/M8SaveTest.java#test2One1 | 需要转化 | 已核对 | tests/java_save_test.bsl one_to_one | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#test2One2 | 不合适 | 不移植 | 验证 Java 的跟踪状态；我们没有跟踪，存什么由列表定 | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#test2One3 | 需要转化 | 已核对 | tests/java_save_test.bsl one_to_one | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#test2One4 | 需要转化 | 已核对 | tests/java_save_test.bsl one_to_one | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testMany2Many3 | 不合适 | 不移植 | 验证 Java 的跟踪状态；我们没有跟踪，存什么由列表定 |  |
+| mysql8/M8SaveTest.java#testMany2Many4 | 需要转化 | 已核对 | tests/java_save_test.bsl many_to_many；save_links | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testMany2Many7 | 需要转化 | 已核对 | tests/java_save_test.bsl many_to_many；save_links | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testMany2Many5 | 不合适 | 不移植 | 验证 Java 的跟踪状态；我们没有跟踪，存什么由列表定 |  |
+| mysql8/M8SaveTest.java#testMany2Many6 | 需要转化 | 已核对 | tests/java_save_test.bsl many_to_many；save_links | `` SELECT `id`,`name`,`code` FROM `m8_save_root` WHERE `id` = ? `` |
+| mysql8/M8SaveTest.java#testDeleteAll | 需要转化 | 已核对 | tests/java_save_test.bsl delete_all；remove(E, key, &.{ … }) | `` DELETE FROM `m8_save_root_many_one` WHERE `id` = ? `` |
 
 ### 追踪与差异更新（`tracking`）
 

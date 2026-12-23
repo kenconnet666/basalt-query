@@ -413,6 +413,14 @@ pub fn Query(G: type, R: type, E: type) type {
             return .{ .sub = self.as_sub() };
         }
 
+        /// (查询).join(另一个源, …).group_by(|x, o| => …)：第一张是这条查询的派生表
+        pub fn group_join(
+            self: Query(G, R, E), joins: $J, f: $F
+        ) GroupSrcs(G, R, Query(G, R, E), J, #return_type(F)) {
+            _ = f;
+            return .{ .sub = self.as_sub(), .at = places(.{}, joins), .subs = subs_of(joins) };
+        }
+
         pub fn run_query(
             self: Query(G, R, E),
             comptime tree: Tree,
@@ -609,6 +617,11 @@ pub fn Cte(R: type) type {
         pub fn grouped_by(self: Cte(R), f: Fn(R) $K2) GroupSrc(NoSchema, R, K2) {
             _ = f;
             return .{ .sub = self.as_sub() };
+        }
+
+        pub fn group_join(self: Cte(R), joins: $J, f: $F) GroupSrcs(NoSchema, R, Cte(R), J, #return_type(F)) {
+            _ = f;
+            return .{ .sub = self.as_sub(), .at = places(.{}, joins), .subs = subs_of(joins) };
         }
 
         /// (查询).join(另一个源, |x, o| => …)：这条查询是派生表，接着连
@@ -919,28 +932,29 @@ pub fn GroupRows(K: type) type {
     };
 }
 
-/// group_join 返回的源：S 是 from 的数据源的类型，J 是连接的源的元组
-pub fn GroupSrcs(S: type, J: type, K: type) type {
+/// group_join 返回的源：S 是 from 的数据源的类型（表或者一条查询），E 是它的行，J 是连接的源的元组
+pub fn GroupSrcs(G: type, E: type, S: type, J: type, K: type) type {
     return struct {
+        sub: ?SubPlan = null, // 第一张是一条查询 / CTE：plan 时当派生表
         at: [max_tables]TableAt,
         subs: JoinSubs,
         pub const Entity = GroupRows(K);
-        pub const Schema = S.Schema;
-        pub const Base = S.Base;
+        pub const Schema = G;
+        pub const Base = E;
         pub const Methods = ColMethods;
 
         pub fn meta() *const Meta {
             return S.meta();
         }
 
-        pub fn param(self: GroupSrcs(S, J, K), v: $T) Value {
+        pub fn param(self: GroupSrcs(G, E, S, J, K), v: $T) Value {
             _ = self;
             return value_of(v);
         }
 
         pub fn run_query(
-            self: GroupSrcs(S, J, K), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R
-        ) Query(S.Schema, R, S.Base) {
+            self: GroupSrcs(G, E, S, J, K), comptime tree: Tree, params: []const Value, f: Fn(Entity) $R
+        ) Query(G, R, E) {
             _ = f;
             comptime {
                 const code = tree_problem(tree, Tables(S, J).metas);
@@ -951,6 +965,7 @@ pub fn GroupSrcs(S: type, J: type, K: type) type {
                 .base = comptime base_plan(tree, Tables(S, J).metas, Tables(S, J).skips),
                 .params = params,
                 .metas = Tables(S, J).metas,
+                .sub = self.sub,
                 .join_subs = self.subs,
                 .late = .{ .at = self.at }
             };
@@ -1481,7 +1496,7 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
         /// join 以后的 group_by：各个范围变量上分组（聚合的 lambda 也收这几个）
         pub fn group_join(
             self: Src(G, E, opt, skip), joins: $J, f: $F
-        ) GroupSrcs(Src(G, E, opt, skip), J, #return_type(F)) {
+        ) GroupSrcs(G, E, Src(G, E, opt, skip), J, #return_type(F)) {
             _ = f;
             return .{ .at = places(self.at, joins), .subs = subs_of(joins) };
         }

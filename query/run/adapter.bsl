@@ -18,7 +18,10 @@ import ..sql.dialect.{Dialect};
 import ..sql.render.{Rendered, select, quote_ident};
 import ..sql.tables.{TableAt, TableMap};
 import ..sql.render;
-import ..model.meta.{Meta, MetaOf, is_sharded, PkType, RelTarget, FieldType, rel_of, RelName, KeyOf, key_values};
+import ..model.meta.{
+    Meta, MetaOf, is_sharded, PkType, RelTarget, RelThrough, OwnedRow, owned_field, LinkKey, FieldType, rel_of, RelName,
+    KeyOf, key_values, pk_count
+};
 import ..model.entity.{Field, tag_names};
 import .tree.{TreeNode, build_tree};
 import .table_request.{TableRequest, TableOptions, TablePage, columns_of, plan_table};
@@ -26,6 +29,7 @@ import ..funcs.text.{ColMethods};
 import .write.{
     split_where, next_version, insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt,
     still_same, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved,
+    LinkOptions, LinksSaved,
     pk_field,
     unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan,
     hard_delete_stmt, delete_where_stmt, row_select, key_select, values_of, pk_columns, update_fields_stmt,
@@ -42,7 +46,7 @@ import .source.{
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, soft_delete_name};
 import .crypt.{DataKey, ColXform, Decrypting, EncCol, json_only};
-import ..model.attrs.{Auto, Version, Table};
+import ..model.attrs.{Auto, Default, Version, Table};
 import .decode.{decode_row, decode_keyed, decode_keyed2};
 import ..ddl.ddl.{create_table_stmts, drop_table_stmts, create_tables_stmts, drop_tables_stmts};
 import ..ddl.sync.{SyncPlan, SyncOptions, DbCol, DbFkCol};
@@ -543,7 +547,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return reload(a, self.armed(), E, id, w);
                 }
 
-                /// 存一个父行和它一个一对多关系（rel）的子行（对照 easy-query-ts 的 db.save）：
+                /// 存一个父行和它一个一对多（一对一：最多一行）关系的子行（对照 easy-query-ts 的 db.save）：
                 /// 父行的 @Auto 主键是 0 就插（读回主键），不然按主键改（没改到行就插）；子行的外键写成父行的键，按 opts.key（默认主键）对上库里已有的——
                 /// 对上的改、没对上的插，库里有、列表里没有的按 opts.removed 处理。不在事务里时自己开一个：哪一步出错整个回滚
                 pub fn save(
@@ -601,39 +605,24 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const a = self.a;
                     const Child = RelTarget(Sch, P, rel);
                     comptime {
-                        if (rel_of(Sch, P, rel).kind != .has_many)
-                            #compile_error("save: the relation must be has_many");
-                        if (rel_of(Sch, P, rel).to.len != 1)
-                            #compile_error("save: the relation needs a single foreign key column (to)");
+                        if (rel_of(Sch, P, rel).kind == .many_to_many)
+                            #compile_error("save: a many_to_many relation has a link table: save the targets, then db.save_links");
                         // 移除的子行写 NULL：外键要可空（不然只能 keep / delete，不替你猜）
                         if (opts.removed == .unlink
-                                and !field_is_optional(RelTarget(Sch, P, rel), rel_of(Sch, P, rel).to[0]))
+                                and !field_is_optional(RelTarget(Sch, P, rel), owned_field(Sch, P, rel)))
                             #compile_error("save: removed = .unlink writes NULL into the foreign key, but it can't be null; use .keep or .delete");
                     }
-                    const fk = comptime rel_of(Sch, P, rel).to[0];
+                    const fk = comptime owned_field(Sch, P, rel);
+                    if (comptime (rel_of(Sch, P, rel).kind == .has_one)) {
+                        if (children.len > 1) return error.more_than_one_row;
+                    }
                     const ppk = comptime pk_field(P);
                     const pkey = comptime if (rel_of(Sch, P, rel).from.len == 1) rel_of(Sch, P, rel).from[0] else ppk;
                     const cpk = comptime pk_field(Child);
                     const key = comptime if (opts.key.len != 0) opts.key else cpk;
                     const parent_key = #field(parent, pkey);
-                    // 库里已有的子行
                     const w = try self.wctx(a, .{});
-                    const cmeta = MetaOf(Child).get();
-                    const fk_col = (cmeta.field(fk) ?? return error.no_such_field).column;
-                    const sel = Select{
-                        .items = entity_items(a, cmeta),
-                        .from = .{ .name = cmeta.table, .of = cmeta },
-                        .where = bin(
-                            a,
-                            .and_,
-                            bin(a, .eq, col_ref(fk_col), .{ .value = value_of(parent_key) }),
-                            hook_of(a, cmeta, "")
-                        ),
-                        .ic = w.ic
-                    };
-                    const existing = try all_decrypted(
-                        a, self.armed(), try select(a, d, sel), Child, sel.items, self.keys
-                    );
+                    const existing = try self.owned_rows(Child, fk, parent_key, w); // 库里已有的子行
                     const used = mem.alloc(a, bool, existing.len);
                     for *u in used { u.* = false; }
                     var out = List(Child).init(a);
@@ -641,6 +630,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         var x = c;
                         #field(x, fk) = parent_key;
                         var hit: ?usize = null;
+                        var keyed = true;
+                        if (comptime key == cpk) {
+                            if (#type_kind(#TypeOf(#field(x, cpk))) == .int) keyed = #field(x, cpk) != 0;
+                        } // 0：主键让库里生成
+                        if (keyed) { // 同一个键给了两行：留哪一行说不清
+                            for o in out.items {
+                                if (#field(o, key) == #field(x, key)) return error.duplicate_save_key;
+                            }
+                        }
                         for e, i in existing, [0..) {
                             if (!used[i] and #field(e, key) == #field(x, key)) {
                                 hit = i;
@@ -653,6 +651,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             _ = try self.update_row(Child, x, .{}, null, false);
                             out.push(x);
                         } else {
+                            if (comptime (key == cpk and pk_count(Child) == 1
+                                and (opts.adopt or #type_kind(PkType(Child)) == .int))) {
+                                if (keyed and try self.find(Child, #field(x, cpk)) != null) {
+                                    if (!opts.adopt) return error.owned_by_another;
+                                    _ = try self.update_row(Child, x, .{}, null, false);
+                                    out.push(x);
+                                    continue;
+                                }
+                            }
                             if (#type_kind(#TypeOf(#field(x, cpk))) == .int and #field(x, cpk) != 0 and key != cpk)
                                 #field(x, cpk) = 0; // 业务键没对上：当新行插（主键让库里生成）
                             out.push(try self.insert_entity(Child, x, .{}));
@@ -669,7 +676,84 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return out.to_owned_slice();
                 }
 
-                /// 删一行和它拥有的子行（对照 easy-query 的 remove(E, key, { include })）：owned 里列的一对多关系的子行先按外键删
+                // 表 C 里 field 列是 key 的行
+                fn owned_rows(self: *const Session, C: type, comptime field: []const u8, key: $K, w: WriteCtx) ![]C {
+                    const a = self.a;
+                    const meta = MetaOf(C).get();
+                    const column = (meta.field(field) ?? return error.no_such_field).column;
+                    const sel = Select{
+                        .items = entity_items(a, meta),
+                        .from = .{ .name = meta.table, .of = meta },
+                        .where = bin(
+                            a, .and_, bin(a, .eq, col_ref(column), .{ .value = value_of(key) }), hook_of(a, meta, "")
+                        ),
+                        .ic = w.ic
+                    };
+                    return all_decrypted(a, self.armed(), try select(a, d, sel), C, sel.items, self.keys);
+                }
+
+                /// 多对多：把主键是 key 的行连到 targets（目标在中间表里的键）：没连着的往中间表插一行，连着的不动，
+                /// 不在 targets 里的按 opts.removed 留着（默认）或者断开。目标的行自己先存好；这一行不在是 no_rows
+                pub fn save_links(
+                    self: *const Session, P: type, key: KeyOf(P), comptime which: RelName(Sch, P),
+                    targets: []const LinkKey(Sch, P, #tag_name(which)), comptime opts: LinkOptions
+                ) !LinksSaved {
+                    if (self.hooks == null) {
+                        var tx = try self.begin(.{});
+                        defer tx.rollback();
+                        const r = try tx.session.save_links(P, key, which, targets, opts);
+                        try tx.commit();
+                        return r;
+                    }
+                    const rel = #tag_name(which);
+                    const Link = RelThrough(Sch, P, rel);
+                    const mine = comptime owned_field(Sch, P, rel);
+                    const theirs = comptime rel_of(Sch, P, rel).through_to[0];
+                    const pkey = comptime if (rel_of(Sch, P, rel).from.len == 1) rel_of(Sch, P, rel).from[0]
+                        else pk_field(P);
+                    comptime {
+                        if (opts.removed == .unlink)
+                            #compile_error("save_links: removed is .keep or .delete (which deletes the link row)");
+                        for f in #fields(Link) {
+                            const made = f.name == mine or f.name == theirs or #type_kind(f.type) == .optional
+                                or #attr(f, Auto) != null or #attr(f, Default) != null;
+                            if (!made)
+                                #compile_error("save_links: the link table's column '"
+                                    ++ f.name
+                                    ++ "' needs a value; save the link rows through a has_many relation to it");
+                        }
+                    }
+                    const parent_key = #field(try self.find_or_error(P, key), pkey);
+                    const linked = try self.owned_rows(Link, mine, parent_key, try self.wctx(self.a, .{}));
+                    var fresh = List(Link).init(self.a);
+                    defer fresh.deinit();
+                    for t in targets {
+                        var known = false;
+                        for x in linked { known = known or #field(x, theirs) == t; }
+                        for x in fresh.items { known = known or #field(x, theirs) == t; }
+                        if (known) continue;
+                        var x: Link = undefined;
+                        for f in #fields(Link) {
+                            #field(x, f.name) = if (comptime f.name == mine) parent_key
+                                else if (comptime f.name == theirs) t
+                                else if (comptime #type_kind(f.type) == .optional) null
+                                else #zero(f.type);
+                        }
+                        fresh.push(x);
+                    }
+                    var done = LinksSaved{};
+                    if (fresh.items.len != 0) done.added = try self.insert_rows(Link, fresh.items, .{});
+                    if (comptime opts.removed == .delete) {
+                        for x in linked {
+                            var kept = false;
+                            for t in targets { kept = kept or #field(x, theirs) == t; }
+                            if (!kept) done.removed += try self.delete_row(Link, x, .{}, false);
+                        }
+                    }
+                    return done;
+                }
+
+                /// 删一行和它拥有的子行（对照 easy-query 的 remove(E, key, { include })）：owned 里列的关系的子行（多对多的是中间表的行）先按外键删
                 /// （@SoftDelete 的照常是逻辑删除），再删这一行；这一行不在给 false。不在事务里时自己开一个：哪一步出错整个回滚
                 pub fn remove(
                     self: *const Session, E: type, key: KeyOf(E), comptime owned: []const RelName(Sch, E)
@@ -705,17 +789,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     const rows = try all_decrypted(a, self.armed(), try select(a, d, sel), E, sel.items, self.keys);
                     if (rows.len == 0) return false;
                     for rel in comptime owned {
-                        comptime {
-                            if (rel_of(Sch, E, rel).kind != .has_many)
-                                #compile_error("remove: owned children come through has_many relations");
-                            if (rel_of(Sch, E, rel).to.len != 1)
-                                #compile_error("remove: the relation needs a single foreign key column (to)");
-                        }
-                        const Child = RelTarget(Sch, E, rel);
+                        const Child = OwnedRow(Sch, E, rel);
                         const cmeta = MetaOf(Child).get();
-                        const fk_col = (cmeta.field(comptime rel_of(
+                        const fk_col = (cmeta.field(comptime owned_field(
                             Sch, E, rel
-                        ).to[0]) ?? return error.no_such_field).column;
+                        )) ?? return error.no_such_field).column;
                         const pkey = comptime if (rel_of(Sch, E, rel).from.len == 1) rel_of(Sch, E, rel).from[0]
                             else pk_field(E);
                         const csel = Select{
@@ -917,7 +995,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         // join 以后的 group_by
-                        pub fn group_join(self: From(S), joins: $J, f: $F) Grouped(GroupSrcs(S, J, #return_type(F))) {
+                        pub fn group_join(
+                            self: From(S), joins: $J, f: $F
+                        ) Grouped(GroupSrcs(S.Schema, S.Base, S, J, #return_type(F))) {
                             return .{ .s = self.s, .src = self.src.group_join(joins, f) };
                         }
 
@@ -1051,6 +1131,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         pub fn grouped_by(self: Bound(Q), f: Fn(Entity) $K) Grouped(GroupSrc(Q.Schema, Q.Row, K)) {
                             var src = self.q.grouped_by(f);
+                            src.sub = self.as_sub();
+                            return .{ .s = self.s, .src };
+                        }
+
+                        pub fn group_join(
+                            self: Bound(Q), joins: $J, f: $F
+                        ) Grouped(GroupSrcs(Q.Schema, Q.Row, Q, J, #return_type(F))) {
+                            var src = self.q.group_join(joins, f);
                             src.sub = self.as_sub();
                             return .{ .s = self.s, .src };
                         }
