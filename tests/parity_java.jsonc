@@ -2308,5 +2308,17 @@
     "fork/dialect/MySQLJsonSqlTest.java#modificationsChainIntoUpdate": { "ours": "tests/java_json_test.bsl edits", "note": "update_json" },
     "fork/live/MySQLJsonLiveTest.java#pathPredicatesAndUpdates": { "ours": "tests/java_json_test.bsl edits" },
     "fork/live/PgSQLM4LiveTest.java#jsonbEditRoundTrip": { "ours": "tests/java_json_test.bsl edits" },
+    "mysql8/M8PCABTest.java#testFlat": { "ours": "tests/java_include_test.bsl flat", "note": "隔着一层取写 query.path，要哪几列写在 select 里" },
+    "mysql8/M8PCABTest.java#testFlat1": { "ours": "tests/java_include_test.bsl flat", "note": "隔着一层取写 query.path，要哪几列写在 select 里" },
+    "mysql8/M8PCABTest.java#testFlat2": { "ours": "tests/java_include_test.bsl flat", "note": "隔着一层取写 query.path，要哪几列写在 select 里" },
+    "mysql8/M8IncludeLimitTest.java#testIncludeLimit": { "ours": "tests/java_include_test.bsl first_few", "note": "只有一种做法，不用选" },
+    "mysql8/M8IncludeLimitTest.java#testIncludeLimitPagingPartition": { "ours": "tests/java_include_test.bsl first_few", "note": "只有一种做法，不用选" },
+    "mysql8/M8IncludeLimitTest.java#testIncludeLimitPagingUnionAll": { "ours": "tests/java_include_test.bsl first_few", "note": "只有一种做法，不用选" },
+    "mysql8/M8IncludeOrderTest.java#testOrder": { "ours": "tests/java_include_test.bsl first_few", "note": "顺序写在嵌套的 order_by 里" },
+    "mysql8/M8IncludeOrderTest.java#testOrde2r": { "ours": "tests/java_include_test.bsl first_few", "note": "顺序写在嵌套的 order_by 里" },
+    "mysql8/CrossJoinTest.java#crossJoin1": { "ours": "tests/java_query_test.bsl general", "note": "cross_join(…).where(…)" },
+    "GenericTest2.java#sqlFormat": { "cat": "na", "note": "只是把 SQL 排版打出来，没有断言" },
+    "SkipTest.java#test11": { "cat": "na", "note": "量数组和 HashMap 的访问速度，和 ORM 无关" },
+    "pgsql/MathQueryTest.java#testPropertyMath": { "ours": "tests/exec_test.bsl 数学函数", "note": "#sqrt / #floor / #round 这些内建；负数的开方、对数写 if (x > 0) … else null" },
   }
 }

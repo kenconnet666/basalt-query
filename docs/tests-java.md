@@ -7,9 +7,9 @@
 
 | 类别 | 已核对 | 待核对 | 缺写法 | 暂缓 | 不移植 | 合计 |
 |---|---|---|---|---|---|---|
-| 可移植 | 581 | 21 | 0 | 102 | 0 | 704 |
-| 需要转化 | 1188 | 73 | 0 | 133 | 0 | 1394 |
-| 不合适 | 0 | 0 | 0 | 0 | 306 | 306 |
+| 可移植 | 582 | 18 | 0 | 102 | 0 | 702 |
+| 需要转化 | 1197 | 64 | 0 | 133 | 0 | 1394 |
+| 不合适 | 0 | 0 | 0 | 0 | 308 | 308 |
 
 ## 缺的写法（按卡住的用例数）
 
@@ -23,28 +23,28 @@
 | 基本查询（条件、排序、选列、分页）（`query.basic`） | 353 | 322 | 5 | 0 | db.from(E).where(…).order_by(…).select(…)；三个库的 exec_test LINQ 各条、sqlite/schema_test 护栏 |
 | 分组与 having（`query.group`） | 83 | 78 | 1 | 0 | group_by(…).select(\|g\| => …)，分组以后的 where 是 HAVING；exec_test 的 group、schema_test 分组的条件聚合 |
 | 分页结果（`query.page`） | 22 | 21 | 1 | 0 | page(i, n)；exec_test 分页、schema_test 列表请求 |
-| 显式 join（含 merge 写法）（`query.join`） | 104 | 98 | 3 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
+| 显式 join（含 merge 写法）（`query.join`） | 104 | 99 | 2 | 0 | join / left_join / right_join / cross_join，lambda 依次收到各表；exec_test 的 join、schema_test 显式 join |
 | union / union all（`query.union`） | 18 | 18 | 0 | 0 | union_all / union_distinct；exec_test |
 | CTE（`query.cte`） | 11 | 11 | 0 | 0 | q.cte(a, "名字")、query.recursive；exec_test、schema_test 参数的先后 |
 | 流式读取（`query.stream`） | 8 | 6 | 0 | 0 | stream()；exec_test 执行钩子 |
 | 无实体的 Map 查询、toMap（`query.map`） | 11 | 0 | 0 | 0 | to_map(.id)；没有实体的查用 db.sql_query(text, 参数, 行类型)：行是结构体，不是按名字取的 Map |
 | 复用查询（cloneQueryable）（`query.reuse`） | 2 | 1 | 0 | 0 | 查询是值，直接复用；schema_test 复用查询不串状态、存下来的会话查询接着写链 |
 | 隐式子查询（any / none / count / sum …）（`nav.subquery`） | 135 | 125 | 1 | 0 | u.posts.any(…) / count() / sum(…) / all(…) / at(i)；exec_test、schema_test 隐式子查询 |
-| include 带出导航（`nav.include`） | 37 | 27 | 9 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
+| include 带出导航（`nav.include`） | 37 | 32 | 4 | 0 | 写成嵌套投影：select(\|u\| => .{ .user = u, .posts = u.posts.select(…) })；schema_test 可空的导航、整行带上导航 |
 | 一对多展开（flatElement / elements）（`nav.flat`） | 56 | 52 | 0 | 0 | 条件里是 any(…)，select 里是 select(\|p\| => p.x)，多层是 Schema 的 path，element 是 at(i)；schema_test 直达关系 |
 | 隐式子查询改分组 join（`nav.groupJoin`） | 67 | 65 | 1 | 0 | u.posts.group_join().count()；schema_test groupJoin |
-| 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 26 | 6 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
+| 按 DTO 自动带出（selectAutoInclude）（`dto.autoInclude`） | 36 | 29 | 3 | 0 | 视图（@View 的结构体 + 体是一句 return 的函数）；exec_test 视图 |
 | 按对象筛选排序（whereObject / orderByObject）（`dto.object`） | 118 | 114 | 4 | 0 | 条件里写 (f.x == null or u.x == f.x)、列表请求的 table(req, 白名单)；schema_test 按输入对象筛选、列表请求 |
 | 树（toTreeList / asTreeCTE）（`tree`） | 25 | 24 | 1 | 0 | to_tree、descendants_of / ancestors_of；schema_test 挂成树 |
 | 按键填充（fillMany / fillOne）（`fill`） | 4 | 3 | 1 | 0 | fill_many / fill_one；schema_test 按键填充 |
 | 字符串聚合（joining）（`func.joining`） | 29 | 26 | 0 | 0 | g.join_text / u.posts.join_text；schema_test 拼文字 |
-| 日期函数（`func.date`） | 101 | 82 | 8 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
-| 字符串函数（`func.string`） | 135 | 114 | 2 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
+| 日期函数（`func.date`） | 101 | 82 | 7 | 0 | .year / .hour …、add_days …、query.dates；exec_test 日期函数、日期截断 |
+| 字符串函数（`func.string`） | 135 | 114 | 1 | 0 | 标准库的字符串方法、query.text；三个库的 文字函数 |
 | 数学函数（`func.math`） | 4 | 3 | 0 | 0 | #sqrt / #floor …；schema_test 数学函数 |
 | JSON 函数（`func.json`） | 18 | 16 | 0 | 0 | col.json(T)：按结构体的字段走路径，不用 JSONObject；三个库的 JSON 列、按 JSON 数组的元素过滤 |
 | 通用函数（nullOrDefault、maxColumns …）（`func.general`） | 56 | 49 | 1 | 0 | ??、#max / #min、nulls.same；exec_test LINQ：?? / if / % |
 | 窗口函数与分区（`window`） | 45 | 43 | 2 | 0 | query.win；三个库的 窗口函数 |
-| CASE WHEN（`expr.case`） | 27 | 26 | 1 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
+| CASE WHEN（`expr.case`） | 27 | 27 | 0 | 0 | if (…) a else b；exec_test、schema_test 分组的条件聚合 |
 | 原生 SQL（`sql.native`） | 56 | 47 | 3 | 0 | 整条用 db.sql_query / sql_exec，一段用 @SqlFn 声明的函数；schema_test 原生 SQL、三个库的 文字函数 |
 | 行锁（`lock`） | 28 | 13 | 1 | 0 | for_update / for_update_nowait / for_update_skip_locked / for_share、tx.lock；PG / MySQL 的 exec_test |
 | 插入（`write.insert`） | 51 | 39 | 8 | 0 | insert(E).value / values、return_id / return_entity；exec_test 写入、insert_returning |
@@ -925,7 +925,7 @@
 | QueryTest9.java#selectThrow7 | 可移植 | 已核对 | tests/java_query_test.bsl query_test9；first_or_error / single；自己的错写 (try …first()) ?? return error.x |  |
 | UpdateTest.java#aaaa | 需要转化 | 待核对 |  |  |
 | mysql8/CTETest.java#cteTest5 | 可移植 | 已核对 | tests/java_role_test.bsl named；起名的查询能连、能走关系；原件的“视图实体”就是一条起了名的查询 | `` WITH `m8_user_temp` AS (SELECT t.`id`,t.`name` FROM `m8_user` t WHERE t.`age` IS… `` |
-| mysql8/CrossJoinTest.java#crossJoin1 | 可移植 | 待核对 |  | `` SELECT t.`id`,t.`uid`,t.`code`,t.`type`,t.`bank_id`,t.`open_time` FROM `t_bank_c… `` |
+| mysql8/CrossJoinTest.java#crossJoin1 | 可移植 | 已核对 | tests/java_query_test.bsl general；cross_join(…).where(…) | `` SELECT t.`id`,t.`uid`,t.`code`,t.`type`,t.`bank_id`,t.`open_time` FROM `t_bank_c… `` |
 | mysql8/MySQL8Test2.java#test1 | 可移植 | 已核对 | tests/java_bank_test.bsl wide；选出整个实体的查询能接着连、接着走它的关系、再整个选出来 | `` SELECT t2.`id`,t2.`name`,t2.`create_time`,t2.`__part__column1` AS `__part__colum… `` |
 | mysql8/MySQL8Test2.java#test2 | 可移植 | 已核对 | tests/java_bank_test.bsl wide；选出整个实体的查询能接着连、接着走它的关系、再整个选出来 | `` SELECT t3.`id`,t3.`name`,t3.`create_time`,t3.`__part__column1` AS `__part__colum… `` |
 | mysql8/MySQL8Test2.java#test3 | 可移植 | 已核对 | tests/java_bank_test.bsl wide；选出整个实体的查询能接着连、接着走它的关系、再整个选出来 | `` SELECT t.`id`,t.`uid`,t.`code`,t.`type`,t.`bank_id`,t.`open_time` FROM `t_bank_c… `` |
@@ -1168,11 +1168,11 @@
 | RelationTest.java#provinceTest5 | 需要转化 | 已核对 | tests/java_relation_test.bsl include 一层两层 |  |
 | RelationTest.java#provinceTest61 | 需要转化 | 待核对 |  |  |
 | mysql8/M8CommentTest.java#testPartitionBy | 需要转化 | 待核对 |  | `` SELECT `id`,`parent_id`,`content`,`username`,`time` FROM `comment` `` |
-| mysql8/M8IncludeLimitTest.java#testIncludeLimit | 需要转化 | 待核对 |  |  |
-| mysql8/M8IncludeLimitTest.java#testIncludeLimitPagingPartition | 需要转化 | 待核对 |  |  |
-| mysql8/M8IncludeLimitTest.java#testIncludeLimitPagingUnionAll | 需要转化 | 待核对 |  |  |
-| mysql8/M8IncludeOrderTest.java#testOrder | 需要转化 | 待核对 |  |  |
-| mysql8/M8IncludeOrderTest.java#testOrde2r | 需要转化 | 待核对 |  |  |
+| mysql8/M8IncludeLimitTest.java#testIncludeLimit | 需要转化 | 已核对 | tests/java_include_test.bsl first_few；只有一种做法，不用选 |  |
+| mysql8/M8IncludeLimitTest.java#testIncludeLimitPagingPartition | 需要转化 | 已核对 | tests/java_include_test.bsl first_few；只有一种做法，不用选 |  |
+| mysql8/M8IncludeLimitTest.java#testIncludeLimitPagingUnionAll | 需要转化 | 已核对 | tests/java_include_test.bsl first_few；只有一种做法，不用选 |  |
+| mysql8/M8IncludeOrderTest.java#testOrder | 需要转化 | 已核对 | tests/java_include_test.bsl first_few；顺序写在嵌套的 order_by 里 |  |
+| mysql8/M8IncludeOrderTest.java#testOrde2r | 需要转化 | 已核对 | tests/java_include_test.bsl first_few；顺序写在嵌套的 order_by 里 |  |
 | mysql8/M8Test1.java#testRelationColumns1 | 需要转化 | 已核对 | tests/tables_test.bsl csv_case；逗号分隔的编号当关系：many_on + text.csv_has | `` SELECT `user_id`,`user_name`,`user_age`,`create_time`,`book_ids` FROM `m8_user_b… `` |
 | mysql8/M8Test1.java#testSelfTargetTypeDiff | 不合适 | 不移植 | 键的类型对不上：在库里比较时由库决定，不在这层转 |  |
 | mysql8/MySQL8Test3.java#testQueryFirstLimit1 | 需要转化 | 已核对 | tests/exec_test.bsl one_of_many；tests/java_bank_test.bsl first | `` SELECT t2.`id` AS `id`,t2.`uid` AS `uid`,t2.`code` AS `code`,t2.`type` AS `type`… `` |
@@ -1345,9 +1345,9 @@
 | mysql8/M8BankTest.java#testExtraDTO | 需要转化 | 已核对 | tests/java_bank_test.bsl nested；DTO 的形状、条件直接写在 select 的嵌套投影里，不用另外标注的 DTO 类 | `` SELECT t.`id`,t.`name`,t.`create_time` FROM `t_bank` t `` |
 | mysql8/M8BankTest.java#testExtraDTO123 | 需要转化 | 已核对 | tests/java_bank_test.bsl nested；DTO 的形状、条件直接写在 select 的嵌套投影里，不用另外标注的 DTO 类 | `` SELECT t.`id`,t.`name`,t.`create_time` FROM `t_bank` t `` |
 | mysql8/M8BankTest.java#partitionBy | 需要转化 | 已核对 | tests/java_bank_test.bsl first；按组取前几个的 DTO 写成嵌套投影的 take（exec_test） | `` SELECT t.`id`,t.`uid`,t.`code`,t.`type`,t.`bank_id`,t.`open_time` FROM `t_bank_c… `` |
-| mysql8/M8PCABTest.java#testFlat | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `m8_province` t `` |
-| mysql8/M8PCABTest.java#testFlat1 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `m8_province` t `` |
-| mysql8/M8PCABTest.java#testFlat2 | 需要转化 | 待核对 |  | `` SELECT t.`id`,t.`name` FROM `m8_province` t `` |
+| mysql8/M8PCABTest.java#testFlat | 需要转化 | 已核对 | tests/java_include_test.bsl flat；隔着一层取写 query.path，要哪几列写在 select 里 | `` SELECT t.`id`,t.`name` FROM `m8_province` t `` |
+| mysql8/M8PCABTest.java#testFlat1 | 需要转化 | 已核对 | tests/java_include_test.bsl flat；隔着一层取写 query.path，要哪几列写在 select 里 | `` SELECT t.`id`,t.`name` FROM `m8_province` t `` |
+| mysql8/M8PCABTest.java#testFlat2 | 需要转化 | 已核对 | tests/java_include_test.bsl flat；隔着一层取写 query.path，要哪几列写在 select 里 | `` SELECT t.`id`,t.`name` FROM `m8_province` t `` |
 | mysql8/M8Test1.java#test24 | 不合适 | 不移植 | 原件给投影出来的类配了关系；我们的结果行是当场写的结构体，接着连一次用户表就行（java_bank_test counts） | `` SELECT t1.`uid` AS `uid`,t1.`count` AS `count` FROM (SELECT t.`uid` AS `uid`,COU… `` |
 | mysql8/M8Test1.java#test25 | 不合适 | 不移植 | 原件给投影出来的类配了关系；我们的结果行是当场写的结构体，接着连一次用户表就行（java_bank_test counts） | `` SELECT t1.`uid` AS `uid`,t1.`count` AS `count` FROM (SELECT t.`uid` AS `uid`,COU… `` |
 | mysql8/ManyJoinTest.java#testFlatMenuOwner | 需要转化 | 已核对 | tests/java_role_test.bsl carried；DTO 的形状直接写在 select 的嵌套投影里，读出来再加工就是普通代码 |  |
@@ -1571,7 +1571,7 @@
 | DateTimeFunctionsTest.java#dayOfWeekSunDayIsEndDayMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest；weekday：周一是 0，Java 的是 1 | `` SELECT t.`create_time` AS `value1`,(WEEKDAY(t.`create_time`)+1) AS `value2` FROM… `` |
 | DateTimeFunctionsTest.java#durationMySQL | 可移植 | 已核对 | tests/java_query_test.bsl DateTimeFunctionsTest；seconds_until，天、小时、分钟由它除出来 | `` SELECT t.`create_time` AS `value1`,timestampdiff(DAY, t.`create_time`, ?) AS `va… `` |
 | DateTimeFunctionsTest.java#testConstant | 需要转化 | 待核对 |  | `` SELECT NOW() AS `value1`,UTC_TIMESTAMP() AS `value2` FROM `t_blog` t WHERE t.`de… `` |
-| GenericTest2.java#sqlFormat | 可移植 | 待核对 |  | `` SELECT IFNULL(t2.`__sum2__`,0) AS `value1`,IFNULL(t2.`__sum3__`,0) AS `value2` F… `` |
+| GenericTest2.java#sqlFormat | 不合适 | 不移植 | 只是把 SQL 排版打出来，没有断言 | `` SELECT IFNULL(t2.`__sum2__`,0) AS `value1`,IFNULL(t2.`__sum3__`,0) AS `value2` F… `` |
 | MyTest1.java#testDraft4 | 可移植 | 已核对 | tests/java_query_test.bsl date_parts、my_test1；日期加减和各部分，和内存里算的比 | `` SELECT date_add(t.`create_time`, interval (?) month) AS `value1` FROM `t_blog` t… `` |
 | MyTest1.java#testDraft5 | 需要转化 | 已核对 | tests/java_query_test.bsl date_parts、my_test1；日期加减和各部分，和内存里算的比 | `` SELECT date_add(date_add(t.`create_time`, interval (?) month), interval (?) day)… `` |
 | MyTest1.java#testExists | 需要转化 | 已核对 | tests/java_query_test.bsl my_test1；另一张表的子查询当条件、当一列 | `` SELECT t.`id` AS `value1`,t.`title` AS `value2`,t.`create_time` AS `value3`,(SEL… `` |
@@ -1771,7 +1771,7 @@
 | QueryTest3.java#query120 | 需要转化 | 已核对 | tests/java_query_test.bsl QueryTest3：多表 |  |
 | RelationTest.java#testSub3 | 可移植 | 已核对 | tests/java_relation_test.bsl 选导航到的行；可空的导航列上调方法，没有关联的行是 null | `` SELECT LOWER(t1.`name`) FROM `school_student` t LEFT JOIN `school_class` t1 ON t… `` |
 | RelationTest.java#testSub4 | 需要转化 | 已核对 | tests/java_relation_test.bsl 选导航到的行 | `` SELECT LOWER(t1.`name`) FROM `school_student` t LEFT JOIN `school_class` t1 ON t… `` |
-| SkipTest.java#test11 | 可移植 | 待核对 |  |  |
+| SkipTest.java#test11 | 不合适 | 不移植 | 量数组和 HashMap 的访问速度，和 ORM 无关 |  |
 | StringFunctionsTest.java#concatMySQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；fmt.alloc_print 的模板 | `` SELECT CONCAT(?,t.`code`,?,t.`type`) FROM `doc_bank_card` t WHERE CONCAT(t.`code… `` |
 | StringFunctionsTest.java#concatMSSQL | 需要转化 | 暂缓 | 这个方言还没做（同名的 MySQL / PostgreSQL 那条照核对） | `` SELECT CONCAT(?,t.[code],?,t.[type]) FROM [doc_bank_card] t WHERE CONCAT(t.[code… `` |
 | StringFunctionsTest.java#concatPGSQL | 需要转化 | 已核对 | tests/java_query_test.bsl StringFunctionsTest、NumberFunctionsTest；fmt.alloc_print 的模板 | `` SELECT CONCAT(?,t.\ `` |
@@ -1980,7 +1980,7 @@
 | SubJoinTest.java#testSubJoinCaseWhen1_1 | 需要转化 | 已核对 | tests/java_bank_test.bsl through | `` SELECT IFNULL((SELECT SUM(t3.`age`) FROM `sub_join_book` t2 LEFT JOIN `sub_join_… `` |
 | SubJoinTest.java#testSubJoinCaseWhen2 | 需要转化 | 已核对 | tests/java_bank_test.bsl through | `` SELECT IFNULL((SELECT SUM(t3.`age`) FROM `sub_join_book` t2 LEFT JOIN `sub_join_… `` |
 | mysql8/MySQL8Test2.java#abc | 需要转化 | 已核对 | tests/java_bank_test.bsl cards、wide |  |
-| pgsql/MathQueryTest.java#testPropertyMath | 需要转化 | 待核对 |  | `` SELECT t.\ `` |
+| pgsql/MathQueryTest.java#testPropertyMath | 需要转化 | 已核对 | tests/exec_test.bsl 数学函数；#sqrt / #floor / #round 这些内建；负数的开方、对数写 if (x > 0) … else null | `` SELECT t.\ `` |
 | pgsql/QueryTest19.java#testItem | 需要转化 | 已核对 | tests/java_query_test.bsl query_test27；聚合之间的算式，和逐行加起来的比；没有行时写明 ?? 0 |  |
 
 ### 原生 SQL（`sql.native`）
