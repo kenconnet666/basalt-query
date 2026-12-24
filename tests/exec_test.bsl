@@ -1972,6 +1972,23 @@ fn case_24(D: type) !void {
         .select(|x, y| => .{ .a = x.name, .b = y.name }))
         .to_list();
     try #expect(pairs.len == 2 and pairs[0].a == "alice" and pairs[0].b == "dave");
+    // 连十二张表（上限十六张，原来是十张）：同一张表自己连自己，每张都落在同一个人上
+    const twelve = try orm.query(users
+        .join(users, |t0, t1| => t0.id == t1.id)
+        .join(users, |t0, t1, t2| => t0.id == t2.id)
+        .join(users, |t0, t1, t2, t3| => t0.id == t3.id)
+        .join(users, |t0, t1, t2, t3, t4| => t0.id == t4.id)
+        .join(users, |t0, t1, t2, t3, t4, t5| => t0.id == t5.id)
+        .join(users, |t0, t1, t2, t3, t4, t5, t6| => t0.id == t6.id)
+        .join(users, |t0, t1, t2, t3, t4, t5, t6, t7| => t0.id == t7.id)
+        .join(users, |t0, t1, t2, t3, t4, t5, t6, t7, t8| => t0.id == t8.id)
+        .join(users, |t0, t1, t2, t3, t4, t5, t6, t7, t8, t9| => t0.id == t9.id)
+        .join(users, |t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10| => t0.id == t10.id)
+        .join(users, |t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11| => t0.id == t11.id)
+        .where(|t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11| => t0.name == "alice" and t11.age == 30)
+        .select(|t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11| => .{ .first = t0.name, .last = t11.name }))
+        .to_list();
+    try #expect(twelve.len == 1 and twelve[0].first == "alice" and twelve[0].last == "alice");
     // 连一个分组的派生表
     const per_user = dn_posts.group_by(|p| => p.user_id).select(|g| => .{ .user_id = g.key, .posts = g.count() });
     const with_stats = try orm.query(users.left_join(per_user, |u, st| => u.id == st.user_id)

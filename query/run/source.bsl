@@ -985,8 +985,8 @@ pub fn GroupSrcs(G: type, E: type, S: type, J: type, K: type) type {
     };
 }
 
-/// 一条查询最多连几张表（from 的算一张）：编译器那边是 query_sql.bsl 的 max_joins
-const max_tables = 10;
+/// 一条查询最多连几张表（from 的算一张）：编译器那边是 query_sql.bsl 的 max_joins（用户 2026-12-24 定从十张调大到十六张）
+const max_tables = 16;
 
 // 开头的源是一条查询（或 CTE）、后面还连着别的：两边的派生表 plan 时各自换上
 fn joined_query(

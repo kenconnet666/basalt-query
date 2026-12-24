@@ -3,13 +3,11 @@
 **现在的状态（2026-12-23）**：下面的表和逐日的记录是做过的事；要找“还差什么”看这一段。
 
 - **Java 版 easy-query 的 2404 条用例对完了**（`docs/tests-java.md`，对应表 `tests/parity_java.jsonc`）：已核对 1854、不移植 315、暂缓 235，没有待核对的。
-- **暂缓的 235 条都是大项，等定了先后再做**：
-  - 别的数据库的方言约 190 条：SQL Server 70、达梦 51、HANA 21、DuckDB 16、Oracle、ClickHouse、人大金仓。每一样都要先有那个库的驱动（现在只有 SQLite、PostgreSQL、MySQL 的），
-    DuckDB 是能嵌进来的 C 库，最容易；SQL Server、Oracle 要自己写线上协议；
-  - 分库 45 条：几个库之间路由、归并（分表做了：`query.by_mod` / `by_year` / `by_month` / `by_day`）；
-  - 二级缓存：没规划。
+- **暂缓的 235 条不做了（用户 2026-12-24 定）**：只做 MySQL、PostgreSQL、SQLite 三个库，别的数据库的方言（SQL Server、达梦、HANA、DuckDB、
+  Oracle、ClickHouse、人大金仓，约 190 条）不做；分库（45 条：几个库之间路由、归并）不做（分表做了：`query.by_mod` / `by_year` /
+  `by_month` / `by_day`）；二级缓存不做。
 - **零散的、还没做的**：视图里写导航、视图里套列表；直达关系（path）的嵌套投影第一段要接在父表的主键上（复合键 2026-12-23、每个父行取前几条 12-24 都做了）；
-  一条查询最多连十张表。（改版本号的脚本 `tools/bump.py` 2026-12-24 做了：不带参数只看，给 `x.y.z` 或 `--major` / `--minor` / `--patch` 一次改全部成员。）
+  一条查询最多连十六张表（用户 2026-12-24 定从十张调大；编译器的 `max_joins`、这边的 `max_tables`）。（改版本号的脚本 `tools/bump.py` 2026-12-24 做了：不带参数只看，给 `x.y.z` 或 `--major` / `--minor` / `--patch` 一次改全部成员。）
 
 | 步 | 内容 | 状态 |
 |---|---|---|

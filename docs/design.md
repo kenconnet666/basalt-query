@@ -487,7 +487,7 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
   分片键不能按条件改（编译错误）；`for_update` 要在事务里（不然报 `lock_needs_transaction`：语句一完锁就放了，等于没锁），要落在一张表上，锁一行用 `tx.lock`；`insert_into` 不能插进分了表的实体。分库（几个库之间路由）还没做。
 - 能搜索的加密列（自己定的做法，对照 Java 版的 supportQueryLike）：`col.text().encrypted("pii").searchable()`，库里存 `密文|片段的指纹`——每个字起取够 4 个半角宽的一段
   （两个汉字、四个数字）的 HMAC（48 位），搜就是对指纹 `LIKE`，库里没有明文。搜的词不够一段报 `encrypted_search_too_short`；代价是看得出两行有没有一样的片段、列更长。
-- 一条查询最多连十张表（连进来的是另一条查询的最多四个），`join` / `left_join` / `right_join` / `cross_join` 随便混；后面的 lambda 都收全部范围变量，连接以后分组也一样：`g.sum(|t, b, c| => t.stars + b.star)`。
+- 一条查询最多连十六张表（用户 2026-12-24 定从十张调大；连进来的是另一条查询的最多四个），`join` / `left_join` / `right_join` / `cross_join` 随便混；后面的 lambda 都收全部范围变量，连接以后分组也一样：`g.sum(|t, b, c| => t.stars + b.star)`。
   实现上只有一个入口 `run_join(树, 参数, .{ 连接的源… }, lambda)`：lambda 参数的类型由编译器给，不按张数各写一份（自己定的；十张是 `max_tables`，编译器那边是 `max_joins`）。
 - 查询当别的查询的一部分（`db.from(…)` 出来的）：当源接着写、`left_join(一条查询, …)`、放进 `in`、`group_by`，它自己带着 UNION 或者源也是查询的也行——内层当场用会话的分配器计划好，
   不用先 `cte("名字")`（不在会话上的查询值还要）。连接以后能 `group_by(|a, b| => …)`，也能只选连进来的那张表的整行：`select(|t, b| => b)`。
