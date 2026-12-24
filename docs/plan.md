@@ -235,7 +235,9 @@
   太大按方言的参数上限拆；有 @Version、多列主键的一行一条。Plan 加了 `Expr.case_on`。三个真库测过。
 - 2026-12-21：`save(a, conn, P, parent, "posts", children, .{ .key, .removed })`（会话上也有；对照 easy-query-ts 的 db.save）：父行的 @Auto 主键是 0 就插、读回主键，
   不然按主键改（没改到就插）；子行外键写成父行的键，按 `.key`（默认主键，可以是业务键）对上库里已有的——对上的改、没对上的插；列表里没有的按 `.removed`
-  （keep / delete（@SoftDelete 照常）/ unlink 外键写 NULL）。不在事务里自己开一个，哪一步出错整个回滚。只做一层（子行下面的孙行还没做）。三个真库测过。
+  （keep / delete（@SoftDelete 照常）/ unlink 外键写 NULL）。不在事务里自己开一个，哪一步出错整个回滚。一次调用只做一层；子行下面的孙行在同一个事务里对每个存好的子行接着调 `save` / `save_children`（存好的子行带着主键回来；
+  `tests/exec_test.bsl` 的 `save_tree`：公司 → 用户和帖子 → 评论，哪一步出错整个回滚）。自己定的：不另做“收一整棵树”的接口——行是平的实体结构体，
+  收整棵树要再造一套带子列表的并行类型，换来的只是少写一层循环。三个真库测过。
 - 2026-12-21：查询值当数据源（派生表）：`Query(R, K)` 带 `Entity = R`、`meta`、`param`、`run_query`（外层的 Query 记着内层的 SubPlan：编译期的计划、参数、take / skip），
   外层 plan 时根表换成 `(SELECT … AS 字段名) t0`；渲染派生表时里面的 param(i) 取内层自己的参数。编译器让 from 后面能直接写一条 SQL 源上的查询。
   内层带聚合、嵌套投影的不行（报错）。三个真库测过（每个用户最新一篇：row_number 加 rn == 1；内外两层都有参数）。
