@@ -985,7 +985,10 @@ pub fn GroupSrcs(G: type, E: type, S: type, J: type, K: type) type {
     };
 }
 
-/// 一条查询最多连几张表（from 的算一张）：编译器那边是 query_sql.bsl 的 max_joins（用户 2026-12-24 定从十张调大到十六张）
+/// 一条查询最多连几张表（from 的算一张）；超了由 places 在编译期报（编译器那边不设限）。原来是十张，用户 2026-12-24 要调大、
+/// 最好不设明显的上限：先到十六张——查询值里每张表的“换成哪张表”按这个数定长，连同带着的子查询一共放十八份
+/// （十六张时查询值 55 KB，改成 64 张要一百多 KB，一个函数里几十条查询就把栈占满）。查询值瘦身以后再提到数据库
+/// 自己的上限（SQLite 64 张、MySQL 61 张），见 docs/plan.md
 const max_tables = 16;
 
 // 开头的源是一条查询（或 CTE）、后面还连着别的：两边的派生表 plan 时各自换上
@@ -1047,6 +1050,9 @@ fn table_skips(S: type, J: type) []const []const []const u8 {
 
 // 各个范围变量那张表换成哪一张
 fn places(first: TableAt, joins: $J) [max_tables]TableAt {
+    comptime {
+        if (#fields(J).len + 1 > max_tables) #compile_error("a query joins at most 15 other sources");
+    }
     var out: [max_tables]TableAt = undefined;
     for *x in &out { x.* = .{}; }
     out[0] = first;

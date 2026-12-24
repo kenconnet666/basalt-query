@@ -1972,23 +1972,6 @@ fn case_24(D: type) !void {
         .select(|x, y| => .{ .a = x.name, .b = y.name }))
         .to_list();
     try #expect(pairs.len == 2 and pairs[0].a == "alice" and pairs[0].b == "dave");
-    // 连十二张表（上限十六张，原来是十张）：同一张表自己连自己，每张都落在同一个人上
-    const twelve = try orm.query(users
-        .join(users, |t0, t1| => t0.id == t1.id)
-        .join(users, |t0, t1, t2| => t0.id == t2.id)
-        .join(users, |t0, t1, t2, t3| => t0.id == t3.id)
-        .join(users, |t0, t1, t2, t3, t4| => t0.id == t4.id)
-        .join(users, |t0, t1, t2, t3, t4, t5| => t0.id == t5.id)
-        .join(users, |t0, t1, t2, t3, t4, t5, t6| => t0.id == t6.id)
-        .join(users, |t0, t1, t2, t3, t4, t5, t6, t7| => t0.id == t7.id)
-        .join(users, |t0, t1, t2, t3, t4, t5, t6, t7, t8| => t0.id == t8.id)
-        .join(users, |t0, t1, t2, t3, t4, t5, t6, t7, t8, t9| => t0.id == t9.id)
-        .join(users, |t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10| => t0.id == t10.id)
-        .join(users, |t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11| => t0.id == t11.id)
-        .where(|t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11| => t0.name == "alice" and t11.age == 30)
-        .select(|t0, t1, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11| => .{ .first = t0.name, .last = t11.name }))
-        .to_list();
-    try #expect(twelve.len == 1 and twelve[0].first == "alice" and twelve[0].last == "alice");
     // 连一个分组的派生表
     const per_user = dn_posts.group_by(|p| => p.user_id).select(|g| => .{ .user_id = g.key, .posts = g.count() });
     const with_stats = try orm.query(users.left_join(per_user, |u, st| => u.id == st.user_id)
@@ -2058,6 +2041,98 @@ fn BumpLocked(D: type) type {
             try tx.commit();
         }
     };
+}
+
+// 表连得多的查询单独一个函数、用自己的表：查询值大（几十 KB 一条），都堆在 case_24 里栈不够；
+// 各条用例在 MySQL / PostgreSQL 上是同一个库、并行跑，表名不能和别的用例一样
+const MtUser = query.table("mt_users")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text().length(40), .age = col.bigint() });
+
+const MtPost = query.table("mt_posts")
+    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text().length(40) });
+
+const MtApp = query.Schema(.{ .MtUser = MtUser, .MtPost = MtPost }, .{ .MtUser = .{ .posts = query.many(MtPost, .{
+    .from = .id,
+    .to = .user_id
+}) } });
+
+fn case_61(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const orm = D.session(MtApp, a, &conn, .{});
+    orm.drop_table(MtPost) catch {};
+    orm.drop_table(MtUser) catch {};
+    try orm.create_table(MtUser);
+    try orm.create_table(MtPost);
+    _ = try orm.insert(MtUser)
+        .values(&.{ .{ .id = 1, .name = "alice", .age = 30 }, .{ .id = 2, .name = "bob", .age = 17 } })
+        .execute();
+    _ = try orm.insert(MtPost)
+        .values(&.{ .{ .id = 1, .user_id = 1, .title = "hi" }, .{ .id = 2, .user_id = 2, .title = "yo" } })
+        .execute();
+    const users = query.SourceIn(MtApp, MtUser){};
+    // 连十六张表（现在的上限，原来是十张）：同一张表自己连自己，每张都落在同一个人上；用不到的表写 _
+    const sixteen = try orm.query(users
+        .join(users, |t, q| => t.id == q.id)
+        .join(users, |t, _, q| => t.id == q.id)
+        .join(users, |t, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .where(|t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.name == "alice" and q.age == 30)
+        .select(|t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => .{ .first = t.name, .last = q.name }))
+        .to_list();
+    try #expect(sixteen.len == 1 and sixteen[0].first == "alice" and sixteen[0].last == "alice");
+    // 连六张表、select 里再套列表：嵌套列表的变量号和表的号分开排（原来表到第五张就和它撞上）
+    const six = try orm.query(users
+        .join(users, |t, q| => t.id == q.id)
+        .join(users, |t, _, q| => t.id == q.id)
+        .join(users, |t, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, q| => t.id == q.id)
+        .where(|t, _, _, _, _, q| => t.name == "alice")
+        .select(|t, _, _, _, _, q| => .{
+            .name = q.name,
+            .posts = t.posts.order_by(|p| => p.id).select(|p| => p.title)
+        }))
+        .to_list();
+    try #expect(six.len == 1 and six[0].name == "alice" and six[0].posts.items.len == 1);
+    // 一个 select 里套五个列表（原来最多四个）
+    const lists = try orm.query(users.where(|u| => u.name == "alice").select(|u| => .{
+        .a = u.posts.select(|p| => p.title),
+        .b = u.posts.select(|p| => p.id),
+        .c = u.posts.where(|p| => p.id < 0).select(|p| => p.id),
+        .d = u.posts.select(|p| => .{ .id = p.id, .title = p.title }),
+        .e = u.posts.order_by_desc(|p| => p.id).select(|p| => p.user_id),
+    })).to_list();
+    try #expect(lists.len == 1
+        and lists[0].a.items.len == 1
+        and lists[0].b.items.len == 1
+        and lists[0].c.items.len == 0
+        and lists[0].d.items[0].id == lists[0].b.items[0]
+        and lists[0].e.items[0] == 1);
+    try orm.drop_table(MtPost);
+    try orm.drop_table(MtUser);
+}
+
+test "连很多张表：十六张；六张表加嵌套列表（变量号不相撞）；一个 select 里五个列表" for d in dbs {
+    switch (d) {
+        .sqlite => try case_61(Sqlite),
+        .postgres => try case_61(Postgres),
+        .mysql => try case_61(Mysql),
+    }
 }
 
 fn case_25(D: type) !void {

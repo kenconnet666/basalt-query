@@ -1803,6 +1803,10 @@ fn column_of(m: *const Meta, name: []const u8) []const u8 {
 
 // 一个节点解出来的：meta 有值是个实体（可以接着取字段），meta 空且 code 是 0 是一列；code 不是 0 是出错（见 check_tree）
 // json：是 JSON 列（或它里面的路径），接着取字段不算错；embed 不空：是这个实体（meta）的值对象，接着取它的字段
+// 范围变量的号分段（编译器 selfhost/front/sema/query_expr.bsl 里同名的常量）：0 起是各张表和 any / count 的 lambda 参数，
+// 1 << 16 起是嵌套投影的内层变量，filter_var_base 起是关系上固定的条件的变量。别名另排（next_alias），号多大不影响出的 SQL
+const filter_var_base: usize = 1 << 17;
+
 const Resolved = struct {
     meta: ?*const Meta,
     code: u8,
@@ -1817,7 +1821,7 @@ fn resolve(tree: *const Tree, n: u32) Resolved {
     if (node.kind == .var_) {
         const v = node.n as usize;
         if (v < tree.vars.len) return .{ .meta = tree.vars[v].meta(), .code = 0 };
-        if (v >= 32) return .{ .meta = null, .code = 0, .json = true }; // 关系上固定的条件的变量（32 起）：条件函数在声明时查过了，这里不查
+        if (v >= filter_var_base) return .{ .meta = null, .code = 0, .json = true }; // 关系上固定的条件的变量：条件函数在声明时查过了，这里不查
         return inner_row(tree, n, node.n);
     }
     if (node.kind == .field) {
