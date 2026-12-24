@@ -170,6 +170,32 @@ fn of_tenant(row: $R, id: i64) bool {            // 编译期约束：R 必须�
 orders.where(|o| => of_tenant(o, 7))                 // 到处能用：体只是一句 return 的函数，编译器内联翻成 SQL
 ```
 
+### 5.3.0 视图：可复用的投影（2026-12-24，用户定：视图写成交给 ORM 的 lambda）
+
+对照 easy-query-ts 的 `defineView(schema, 实体, lambda)`。lambda 里和 `select` 里一样写——列、导航、关系上的聚合、嵌套的
+列表、别的视图都行；声明在文件顶层、函数里都可以。
+
+```zig
+const comment_card = query.view(App, Comment, |c| => .{ .body = c.body, .by = c.author.name });
+const post_card = query.view(App, Post, |p| => .{
+    .title = p.title,
+    .replies = p.comments.count(),
+    .comments = p.comments.order_by(|c| => c.id).select(comment_card),      // 列表里是另一个视图
+});
+const author_card = query.view(App, User, |u| => .{ .name = u.name, .company = u.company.name, .posts = u.posts.select(post_card) });
+
+db.from(User).where(|u| => u.age > 18).order_by(|u| => u.id).select(author_card)   // 整个 select 是它（人 → 帖子 → 评论，三层）
+db.from(Comment).select(|c| => .{ .id = c.id, .card = comment_card(c) })           // 当其中一项
+const row: #TypeOf(post_card).Row = …;                                             // 行的类型
+```
+
+- 视图是一个不占地方的值，只带着类型（`Row`、`Entity`、`Schema`）；行的类型从 lambda 推出来，不用另写结构体。
+- 编译器把视图的 lambda 的体原样贴进用到它的查询里（`query.view` 带着 `@SqlView`，basalt 仓库的 docs/query.md 第 3 节），
+  所以体里只能用它的参数、字面量、自己模块里的函数和别的视图；出的 SQL 和手写在 `select` 里的一样。
+- 里面有嵌套列表的视图只能整个当 `select`（或者当嵌套列表的 `select`），不能当其中一项：列表是另一条 SQL，只能在最外层。
+- 以前的写法（`@View` 的结构体 + 体是一句 return 的函数）去掉了：函数体照普通代码查，实体上没有关系的字段，导航和列表
+  写不了。现在函数返回一行会报错、提示改成视图；返回一个值的函数（可复用的条件、表达式，上一节）照旧。
+
 ### 5.3.1 拦截器
 
 租户、数据权限、审计这类“每条语句都要带上的东西”用拦截器（用户 2026-12-21 定：去掉 `@Scope`，照 easy-query-ts 做拦截器，方便用户自己写；
@@ -364,6 +390,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     //   日期用 < <= > >= 直接比，两边一样（DateTime 比的是时刻，不看偏移）；x.sign() 是 SIGN(x)
     //   空值排最后（NULLS LAST）：.order_by(|p| => p.score == null).then_by_desc(|p| => p.score)，三个库一样
     const tree = try db.from(User).select(|u| => .{ .name = u.name, .titles = u.posts.where(|p| => p.published).select(|p| => p.title) }).to_list();   // 嵌套投影
+    const cards = try db.from(Post).select(post_card).to_list();   // 视图（query.view，第 5.3.0 节）：可复用的投影
     const u = try db.find(User, 1);                           // 按主键；find_or_error 没有报 no_rows
 
 文字和方言函数：标准库的字符串方法照写（`p.title.replace(a, "x", "y")`、`repeat`、`index_of`、`compare`、`pad_start`、`pad_end`，各方言的写法在 `query/funcs/text.bsl` 的

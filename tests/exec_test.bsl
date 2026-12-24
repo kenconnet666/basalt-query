@@ -15,7 +15,7 @@ import query.win;
 import query.dates;
 import query.nulls;
 import query.grouping;
-import query.{View, Pk, Auto, DataKey, Column, Embed};
+import query.{Pk, Auto, DataKey, Column, Embed};
 
 const Person = query.table("persons_t")
     .fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable() });
@@ -1729,13 +1729,8 @@ const Adults = struct {
     }
 };
 
-// 视图：可复用的投影（@View 的结构体 + 体是一句 return 的函数；编译器内联、展开成各列）
-@View
-const PostCard = struct { title: []const u8, uid: i64 };
-
-fn post_card(p: DnPost) PostCard {
-    return .{ .title = p.title, .uid = p.user_id };
-}
+// 视图：可复用的投影（更多的在后面“视图（query.view）”那条用例）
+const dn_post_card = query.view(App, DnPost, |p| => .{ .title = p.title, .uid = p.user_id });
 
 const DnCompany = query.table("dn_companies").fields(.{
     .id = col.bigint().pk(),
@@ -1902,14 +1897,14 @@ fn case_24(D: type) !void {
     defer ages.deinit(a);
     try #expect(ages.len() == 2 and ages.contains(true) and ages.contains(false));
     // 视图：整个 select、嵌套投影里、另一个对象里都能用
-    const cards = try orm.query(dn_posts.order_by(|p| => p.id).select(|p| => post_card(p))).to_list();
+    const cards = try orm.query(dn_posts.order_by(|p| => p.id).select(|p| => dn_post_card(p))).to_list();
     try #expect(cards.len == 2 and cards[0].title == "hi" and cards[1].uid == 2);
     const with_cards = try orm.query(users.where(|u| => u.id <= 3)
         .order_by(|u| => u.id)
-        .select(|u| => .{ .name = u.name, .posts = u.posts.order_by(|p| => p.id).select(|p| => post_card(p)) }))
+        .select(|u| => .{ .name = u.name, .posts = u.posts.order_by(|p| => p.id).select(|p| => dn_post_card(p)) }))
         .to_list();
     try #expect(with_cards[0].posts.items[0].title == "hi" and with_cards[2].posts.items.len == 0);
-    const mixed = try orm.query(dn_posts.where(|p| => p.id == 2).select(|p| => .{ .card = post_card(p), .id = p.id }))
+    const mixed = try orm.query(dn_posts.where(|p| => p.id == 2).select(|p| => .{ .card = dn_post_card(p), .id = p.id }))
         .to_list();
     try #expect(mixed.len == 1 and mixed[0].card.title == "yo" and mixed[0].id == 2);
     // 拦截器的过滤：根表、导航连进来的表（条件进 ON：帖子都在，bob 的帖子作者是 null）、关系上的 count、嵌套投影都带上
@@ -2132,6 +2127,140 @@ test "连很多张表：十六张；六张表加嵌套列表（变量号不相�
         .sqlite => try case_61(Sqlite),
         .postgres => try case_61(Postgres),
         .mysql => try case_61(Mysql),
+    }
+}
+
+// 视图：query.view(关系图, 实体, lambda)——可复用的投影。顶层声明的、函数里声明的；lambda 里写导航、关系上的聚合、
+// 嵌套的列表、别的视图；整个 select 是它（select(视图)、select(|p| => 视图(p))）、嵌套的列表里、当其中一项
+const VwCompany = query.table("vw_companies").fields(.{ .id = col.bigint().pk(), .name = col.text().length(40) });
+
+const VwUser = query.table("vw_users")
+    .fields(.{ .id = col.bigint().pk(), .company_id = col.bigint().nullable(), .name = col.text().length(40) });
+
+const VwPost = query.table("vw_posts")
+    .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text().length(40) });
+
+const VwComment = query.table("vw_comments")
+    .fields(.{ .id = col.bigint().pk(), .post_id = col.bigint(), .user_id = col.bigint(), .body = col.text().length(40) });
+
+const VwApp = query.Schema(.{ VwCompany, VwUser, VwPost, VwComment }, .{
+    .VwCompany = .{ .users = query.many(VwUser, .{ .to = .company_id }) },
+    .VwUser = .{
+        .company = query.one(VwCompany, .{ .from = .company_id }),
+        .posts = query.many(VwPost, .{ .to = .user_id })
+    },
+    .VwPost = .{
+        .user = query.one(VwUser, .{ .from = .user_id }),
+        .comments = query.many(VwComment, .{ .to = .post_id })
+    },
+    .VwComment = .{ .by = query.one(VwUser, .{ .from = .user_id }) },
+});
+
+// 平的列加导航（多对一：LEFT JOIN 出来的列）
+const post_line = query.view(VwApp, VwPost, |p| => .{ .title = p.title, .author = p.user.name, .uid = p.user_id });
+
+const comment_card = query.view(VwApp, VwComment, |c| => .{ .body = c.body, .by = c.by.name });
+
+// 嵌套的列表里再用别的视图；关系上的聚合
+const post_card = query.view(VwApp, VwPost, |p| => .{
+    .title = p.title,
+    .replies = p.comments.count(),
+    .comments = p.comments.order_by(|c| => c.id).select(comment_card),
+});
+
+// 三层：人 → 帖子 → 评论
+const author_card = query.view(VwApp, VwUser, |u| => .{
+    .name = u.name,
+    .company = u.company.name,
+    .hi = u.posts.count(|p| => p.title == "hi"),
+    .posts = u.posts.order_by(|p| => p.id).select(post_card),
+});
+
+fn case_62(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const orm = D.session(VwApp, a, &conn, .{});
+    orm.drop_table(VwComment) catch {};
+    orm.drop_table(VwPost) catch {};
+    orm.drop_table(VwUser) catch {};
+    orm.drop_table(VwCompany) catch {};
+    try orm.create_table(VwCompany);
+    try orm.create_table(VwUser);
+    try orm.create_table(VwPost);
+    try orm.create_table(VwComment);
+    _ = try orm.insert(VwCompany).values(&.{.{ .id = 1, .name = "acme" }}).execute();
+    _ = try orm.insert(VwUser)
+        .values(&.{
+            .{ .id = 1, .company_id = 1, .name = "alice" },
+            .{ .id = 2, .company_id = null, .name = "bob" }
+        })
+        .execute();
+    _ = try orm.insert(VwPost)
+        .values(&.{
+            .{ .id = 1, .user_id = 1, .title = "hi" },
+            .{ .id = 2, .user_id = 1, .title = "again" },
+            .{ .id = 3, .user_id = 2, .title = "yo" }
+        })
+        .execute();
+    _ = try orm.insert(VwComment)
+        .values(&.{
+            .{ .id = 1, .post_id = 1, .user_id = 2, .body = "nice" },
+            .{ .id = 2, .post_id = 1, .user_id = 1, .body = "thanks" }
+        })
+        .execute();
+    const posts = query.SourceIn(VwApp, VwPost){};
+    const users = query.SourceIn(VwApp, VwUser){};
+    // 整个 select 就是视图：直接给、写成 lambda 都一样
+    const lines = try orm.query(posts.order_by(|p| => p.id).select(post_line)).to_list();
+    try #expect(lines.len == 3 and lines[0].title == "hi" and lines[0].author.! == "alice" and lines[2].uid == 2);
+    const same = try orm.query(posts.where(|p| => p.id == 3).select(|p| => post_line(p))).to_list();
+    try #expect(same.len == 1 and same[0].author.! == "bob");
+    // 当其中一项（平的视图）
+    const mixed = try orm.query(posts.where(|p| => p.id == 2).select(|p| => .{ .id = p.id, .line = post_line(p) }))
+        .to_list();
+    try #expect(mixed.len == 1 and mixed[0].id == 2 and mixed[0].line.title == "again");
+    // 视图里套列表、列表里是另一个视图（它里面又有导航）
+    const cards = try orm.query(posts.order_by(|p| => p.id).select(post_card)).to_list();
+    try #expect(cards.len == 3
+        and cards[0].replies == 2
+        and cards[0].comments.items.len == 2
+        and cards[0].comments.items[0].body == "nice"
+        and cards[0].comments.items[0].by.! == "bob"
+        and cards[1].comments.items.len == 0);
+    // 三层：人 → 帖子 → 评论；前面照常接 where / order_by
+    const authors = try orm.query(users.where(|u| => u.id <= 2).order_by(|u| => u.id).select(author_card)).to_list();
+    try #expect(authors.len == 2
+        and authors[0].name == "alice"
+        and authors[0].company.! == "acme"
+        and authors[0].hi == 1
+        and authors[0].posts.items.len == 2
+        and authors[0].posts.items[0].comments.items.len == 2
+        and authors[0].posts.items[0].comments.items[1].by.! == "alice"
+        and authors[1].company == null
+        and authors[1].posts.items[0].title == "yo");
+    // 函数里声明的视图；嵌套的列表里直接给视图
+    const brief = query.view(VwApp, VwPost, |p| => .{ .id = p.id, .title = p.title });
+    const with_posts = try orm.query(users.order_by(|u| => u.id)
+        .select(|u| => .{ .name = u.name, .posts = u.posts.order_by(|p| => p.id).select(brief) }))
+        .to_list();
+    try #expect(with_posts.len == 2 and with_posts[0].posts.items[1].title == "again" and with_posts[1].posts.items[0].id == 3);
+    // 行的类型能拿来声明变量
+    const first: #TypeOf(post_line).Row = lines[0];
+    try #expect(first.title == "hi");
+    try orm.drop_table(VwComment);
+    try orm.drop_table(VwPost);
+    try orm.drop_table(VwUser);
+    try orm.drop_table(VwCompany);
+}
+
+test "视图（query.view）：导航、关系上的聚合、嵌套的列表、视图套视图；顶层和函数里声明的" for d in dbs {
+    switch (d) {
+        .sqlite => try case_62(Sqlite),
+        .postgres => try case_62(Postgres),
+        .mysql => try case_62(Mysql),
     }
 }
 

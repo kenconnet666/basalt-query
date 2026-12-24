@@ -15,10 +15,9 @@ pub const Table = struct {
     renamed_from: []const u8 = "" // 以前叫什么：同步时库里还是旧名字就改名
 };
 
-/// 视图（可复用的投影，对照 easy-query 的 defineView）：`@View const PostCard = struct { … };` 配一个体是一句 return 的函数
-/// `fn post_card(p: Post) PostCard { return .{ .title = p.title, … }; }`，select 里写 `post_card(p)`——编译器把函数内联、展开成各列，
-/// 解码时按字段接着读回 PostCard（同实体）
-pub const View = struct {};
+/// 写在函数上、给编译器看的：调这个函数、最后一个实参是 lambda，就是声明一个视图（query.view，见 run/source.bsl）。
+/// 编译器把 `f(a…, |p| => 值)` 当成 `f(a…, .{}).select(|p| => 值).as_view()` 查
+pub const SqlView = struct {};
 
 /// 主键（挂在字段上，几个字段都挂就是复合主键）；不写：名叫 id 的字段
 pub const Pk = struct {};

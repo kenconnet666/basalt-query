@@ -6,7 +6,7 @@
 - **暂缓的 235 条不做了（用户 2026-12-24 定）**：只做 MySQL、PostgreSQL、SQLite 三个库，别的数据库的方言（SQL Server、达梦、HANA、DuckDB、
   Oracle、ClickHouse、人大金仓，约 190 条）不做；分库（45 条：几个库之间路由、归并）不做（分表做了：`query.by_mod` / `by_year` /
   `by_month` / `by_day`）；二级缓存不做。
-- **零散的、还没做的**：视图里写导航、视图里套列表；直达关系（path）的嵌套投影第一段要接在父表的主键上（复合键 2026-12-23、每个父行取前几条 12-24 都做了）；
+- **零散的、还没做的**：直达关系（path）的嵌套投影第一段要接在父表的主键上（复合键 2026-12-23、每个父行取前几条 12-24 都做了）；
   一条查询最多连十六张表（用户 2026-12-24 要调大、最好不设明显的上限；原来十张）：上限只在这边（`max_tables`，超了编译期报），
   编译器不再写死。**要接着做：查询值瘦身**——查询值现在 55 KB（带着的子查询按值放了十七份，每份里又有按 `max_tables`
   定长的“换成哪张表”），所以上限一提到 64 张就是一百多 KB、一个函数里几十条查询栈就满了；把子查询和换表信息挪出去以后
@@ -88,7 +88,7 @@
     `#Struct` 造的类型叫第一个别名、类型位置上的 `A.SessionOf(App)` 和套着的类型函数的别名、comptime 块里的编译期变量。
   - 4e（三个库的测试做完）sqlite / postgres / mysql 的 exec / diff / chain 测试里带 @Table 的实体都换成构建链，每个文件一个 `App = query.Schema(…)`、会话 `session(App, …)`；
     派生表（查询当数据源）也带着关系图（`Query(G, R, E)`），不经会话的源 `query.SourceIn(App, E)`；可空的列不写就是 null。
-    还剩：query 包里单测属性层的 meta_test / relations_test / translate_test 仍是手写结构体 + relations（测的就是底下那层）；@View 的 DTO 不动。
+    还剩：query 包里单测属性层的 meta_test / relations_test / translate_test 仍是手写结构体 + relations（测的就是底下那层）；视图当时没动（2026-12-24 改成了 query.view）。
     NoSchema 和 relations 的旧写法先留着（手写结构体还能用），以后定要不要去掉。
   - 4d（做完会话上的）字段 / 关系名改成枚举参数：`.only(&.{ .name })`、`.to_map(.id)`、`.update_json(.prefs, …)`（`query.Field(E)`）、
     `db.save(P, p, .comments, …)`、`db.remove(E, k, &.{.comments})`（`query.RelName(App, E)`）。还剩：索引的列（`Index.columns` 还是字符串）、
@@ -129,7 +129,9 @@
   （同步、索引、外键、注释、生成列、库里的默认值、@Embed 后来都做了，见 `query/ddl/`）。三个真库测过。
 - 2026-12-21：视图（对照 easy-query 的 defineView）：`@View` 的结构体 + 体是一句 return 的函数 `fn post_card(p: Post) PostCard { return .{ … }; }`，
   select 里 `post_card(p)`（整个 select、嵌套投影里、另一个对象里）——编译器内联、展开成各列，ORM 的解码按 @View 的字段读回。
-  还没做：视图里写导航（函数体照常类型检查，实体上没有关系的字段）、视图里套列表。三个真库测过。
+  三个真库测过。**2026-12-24 改了（用户定）**：视图写成交给 ORM 的 lambda——`query.view(App, Post, |p| => .{ … })`，
+  里面导航、关系上的聚合、嵌套的列表、别的视图都能写，顶层和函数里都能声明，`select(视图)` / `视图(行)` 两种用法；
+  `@View` 和函数的写法去掉（函数返回一行会报错并提示）。设计文档第 5.3.0 节，用例 exec_test 的“视图（query.view）”。
 - 2026-12-21：按条件改（update_where / update_set）也把改之前的整行交给 wants_before 的拦截器：同一个事务里先按同一个条件读，
   拦截器的条件按改的语句展开（`Select.as_kind`），读到的就是要改的那些行。拦截器的过滤补了测试：根表、导航连进来的表（条件进 ON）、
   关系上的 count、嵌套投影都带上。（按条件删、改时把动到的行读回来后来做了：`delete_returning` / `update_returning` / `set_returning`）。三个真库测过。

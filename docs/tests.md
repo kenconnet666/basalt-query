@@ -382,7 +382,7 @@
 | ${name}: streaming, cancellation and transactions / streams inside a transaction and reports the streamed rows to onExecute | 已移植 | sqlite / postgres / mysql 的 执行钩子 | tx.session 上 stream，读完时报读了几行 |
 | ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 已移植 | 三个库的 exec_test.bsl 事务：var tx = try db.begin(.{}); defer tx.rollback(); | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: streaming, cancellation and transactions / stops waiting when the signal is aborted | 已移植 | tests/limits_test.bsl 语句限时、取消 | 取消以后查、写、流都不发出去 |
-| ${name}: views / reuses and nests projections | 已移植 | sqlite / postgres / mysql 的 @View | 视图是体为一句 return 的函数 |
+| ${name}: views / reuses and nests projections | 已移植 | sqlite / postgres / mysql 的 query.view | 视图是交给 ORM 的 lambda（2026-12-24 改；以前是体为一句 return 的函数） |
 | ${name}: column rules / turns delete into an update and hides soft-deleted rows | 已移植 | 三个库的 exec_test.bsl 行为属性：软删除；软删除的读侧 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / fills client defaults on insert and update-time values on update | 已移植 | 三个库的 exec_test.bsl 行为属性：@Default / @OnUpdate（col.….default(f) / on_update(f)） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / validates enum values on write and read | 已移植 | 三个库的 exec_test.bsl 枚举列：库里是不认识的值读时报 bad_value | 同一批用例在各方言的真库上跑（suite.ts） |

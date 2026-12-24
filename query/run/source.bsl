@@ -20,6 +20,7 @@ import .write.{pk_columns};
 import sql.{value_of};
 import ..model.meta.{Meta, MetaIn, RelTarget, KeyOf, NestedKey, key_values};
 import ..model.schema.{NoSchema};
+import ..model.attrs.{SqlView};
 import ..sql.render.{raw_args};
 import ..sql.tables.{TableAt, RawSource};
 import ..sql.translate.{
@@ -89,6 +90,12 @@ pub fn Query(G: type, R: type, E: type) type {
 
         pub fn own_table(self: Query(G, R, E)) FreeAt {
             return .{ .sub = self.as_sub() };
+        }
+
+        /// 这条查询当视图：只留下类型（query.view 的声明，编译器接上的；自己不用写）
+        pub fn as_view(self: Query(G, R, E)) View(G, E, R) {
+            _ = self;
+            return .{};
         }
 
         pub fn as_sub(self: Query(G, R, E)) SubPlan {
@@ -1438,6 +1445,36 @@ pub fn Source(E: type) type {
 /// 关系图 G（query.Schema(…)）下实体 E 的数据源（不经会话：编译期翻成查询、交给适配包跑）
 pub fn SourceIn(G: type, E: type) type {
     return Src(G, E, false, &.{});
+}
+
+/// 视图：可复用的投影（对照 easy-query-ts 的 defineView；用户 2026-12-24 定：视图写成交给 ORM 的 lambda）。
+/// lambda 里和 select 里一样写——列、导航、关系上的聚合、嵌套的列表、别的视图都行：
+///
+///     const post_card = query.view(App, Post, |p| => .{ .title = p.title, .author = p.user.name });
+///     const author = query.view(App, User, |u| => .{ .name = u.name, .posts = u.posts.select(post_card) });
+///
+///     db.from(Post).select(post_card)                                      // 整个 select 就是它
+///     db.from(User).where(|u| => u.age > 18).select(author)
+///     db.from(Post).select(|p| => .{ .id = p.id, .card = post_card(p) })    // 当其中一项（视图里有嵌套的列表时不行：列表只能在 select 的最外层）
+///
+/// 声明在文件顶层、函数里都行；lambda 里只能用它的参数、字面量、自己模块里的函数和别的视图（它会被原样贴进用到它的查询里）。
+/// 查出来的一行的类型是 `#TypeOf(post_card).Row`。视图的值不占地方，只是带着类型。
+/// 第三个参数写的是 lambda，编译器把它接成 select（见 SqlView）；ViewShape 只是占个位置
+@SqlView
+pub fn view(G: type, E: type, shape: ViewShape) SourceIn(G, E) {
+    _ = shape;
+    return .{};
+}
+
+pub const ViewShape = struct {};
+
+/// 视图的类型（query.view(…) 的值）：Row 是查出来的一行的类型，Entity 是它对着的实体
+pub fn View(G: type, E: type, R: type) type {
+    return struct {
+        pub const Schema = G;
+        pub const Entity = E;
+        pub const Row = R;
+    };
 }
 
 // opt：这个范围变量可空（left join 的右边、right join 的左边）：lambda 里它是 ?Entity，用 `源.left()` 得到；
