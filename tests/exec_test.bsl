@@ -3732,6 +3732,13 @@ fn case_60(D: type) !void {
     })).to_list();
     try #expect(reach[0].lines.items.len == 2 and reach[0].lines.items[0] == "a1" and reach[0].lines.items[1] == "a2");
     try #expect(reach[1].lines.items.len == 0 and reach[2].lines.items.len == 1 and reach[2].lines.items[0] == "c1");
+    // 直达关系上每个父行取前一条（复合键分区）：最新的那行
+    const last = try orm.query(members.order_by(|m| => m.tenant_id).then_by(|m| => m.id).select(|m| => .{
+        .name = m.name,
+        .lines = m.lines.order_by_desc(|l| => l.id).take(1).select(|l| => l.text),
+    })).to_list();
+    try #expect(last[0].lines.items.len == 1 and last[0].lines.items[0] == "a2");
+    try #expect(last[1].lines.items.len == 0 and last[2].lines.items.len == 1 and last[2].lines.items[0] == "c1");
     // 关系接在不是主键的两列上：两个租户都有 dev，各算各的
     const depts = query.SourceIn(App, CkDept){};
     const staff = try orm.query(depts.order_by(|d| => d.id).select(|d| => .{

@@ -1536,7 +1536,8 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
             .{ .name = mid.table, .of = mid, .alias = mid_alias },
             all_joins.to_owned_slice(),
             where,
-            order.to_owned_slice()
+            order.to_owned_slice(),
+            &.{}
         );
     return .{
         .items = items.to_owned_slice(),
@@ -1711,7 +1712,14 @@ fn plan_nested_path(
     for j in t.joins.items {
         joins.push(j);
     }
-    if (term.limit != 0) return error.unsupported_navigation; // 直达关系上每个父行取前 n 条：以后再做
+    if (term.limit != 0) { // 每个父行取前 n 条：几条路到同一行的先并成一行再数（按目标的主键认是不是同一行）
+        const same = mem.alloc(a, Expr, cur_meta.pk.len);
+        for p, i in cur_meta.pk, [0..) { same[i] = col_of(cur_alias, column_of(cur_meta, p)); }
+        return per_parent_limit(
+            a, try t.expr(term.limit - 1), items.items, key, from.!, joins.to_owned_slice(), where,
+            order.to_owned_slice(), same
+        );
+    }
     // SELECT DISTINCT 的排序只能按选出来的列（PostgreSQL、MySQL 都这么要求）：排序的式子跟在最后一起选，解码时不读它们。
     // 它们都由目标行定下来（目标自己的列、往“一”那头连过去的列），不会让同一行变成几行
     for o in order.items { items.push(.{ .expr = o.expr }); }
@@ -1752,9 +1760,12 @@ pub fn nested_children(tree: *const Tree, v: u32) bool {
 // 每个父行最多 n 条（参照 easy-query-ts 的 per-parent limit、linq2db 的做法）：子查询里按外键分区编号，外面只要编号 <= n 的
 //   SELECT x.c0, …, x.ck FROM (SELECT …, fk AS ck, ROW_NUMBER() OVER (PARTITION BY fk ORDER BY …) AS rn FROM … WHERE …) x WHERE x.rn <= n ORDER BY x.rn
 // （三家都有窗口函数：SQLite 3.25 起、MySQL 8 起）
+// same 不空（直达关系：同一个父行经几条路到同一个子行，连出来是几行）：里面 SELECT DISTINCT，编号换成
+// DENSE_RANK() OVER (… ORDER BY 排序, same)——排序的式子都由子行定下来、最后按 same（子行的主键）分先后，
+// 所以同一个子行的几行编号一样、DISTINCT 并成一行，不同的子行编号不一样：数的是去重以后的前 n 条
 fn per_parent_limit(
     a: mem.Allocator, n: Expr, items: []const SelectItem, fk: []const Expr, from: TableRef, joins: []const Join,
-    where: Expr, order: []const Order
+    where: Expr, order: []const Order, same: []const Expr
 ) Select {
     const inner_items = mem.alloc(a, SelectItem, items.len + 1);
     const outer_items = mem.alloc(a, SelectItem, items.len);
@@ -1763,11 +1774,17 @@ fn per_parent_limit(
         inner_items[i] = .{ .expr = it.expr, .alias = name, .enc = it.enc };
         outer_items[i] = .{ .expr = col_of("x", name), .enc = it.enc };
     }
+    const by = mem.alloc(a, Order, order.len + same.len);
+    for o, i in order, [0..) { by[i] = o; }
+    for e, i in same, [0..) { by[order.len + i] = .{ .expr = e }; }
     const w = mem.create(a, Window);
-    w.* = .{ .sql = .{ .sql = "ROW_NUMBER()" }, .partition = mem.dupe(a, Expr, fk), .order = order };
+    w.* = .{
+        .sql = .{ .sql = if (same.len != 0) "DENSE_RANK()" else "ROW_NUMBER()" }, .partition = mem.dupe(a, Expr, fk),
+        .order = by
+    };
     inner_items[items.len] = .{ .expr = .{ .window = w }, .alias = "rn" };
     const inner = mem.create(a, Select);
-    inner.* = .{ .items = inner_items, .from = from, .joins = joins, .where = where };
+    inner.* = .{ .items = inner_items, .from = from, .joins = joins, .where = where, .distinct_rows = same.len != 0 };
     return .{
         .items = outer_items,
         .from = .{ .name = "", .alias = "x", .sub = inner },

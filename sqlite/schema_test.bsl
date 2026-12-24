@@ -297,6 +297,32 @@ test "直达关系（path）：一对多的 count / 嵌套投影、多对一的�
         .select(|u| => .{ .name = u.name, .n = u.peers.count() })
         .to_list();
     try #expect(peers[0].n == 2 and peers[1].n == 2); // ada：admin、dev 两条路都到 ada 自己，只算一次
+    // 每个父行取前几条：经几条路到同一个人的先并成一个再数
+    const first = try db.from(User)
+        .order_by(|u| => u.id)
+        .select(|u| => .{ .name = u.name, .who = u.peers.order_by_desc(|x| => x.name).take(1).select(|x| => x.name) })
+        .to_list();
+    const both = try db.from(User)
+        .order_by(|u| => u.id)
+        .select(|u| => .{ .name = u.name, .who = u.peers.order_by(|x| => x.name).take(2).select(|x| => x.name) })
+        .to_list();
+    const all = try db.from(User)
+        .order_by(|u| => u.id)
+        .select(|u| => .{ .name = u.name, .who = u.peers.order_by(|x| => x.name).select(|x| => x.name) })
+        .to_list();
+    for u, i in all, [0..) {
+        try #expect(first[i].who.items.len == 1 and first[i].who.items[0] == u.who.items[u.who.items.len - 1]);
+        try #expect(both[i].who.items.len == u.who.items.len.min(2));
+        for w, k in both[i].who.items, [0..) { try #expect(w == u.who.items[k]); }
+    }
+    try #expect(all[0].who.items.len == 2); // 不带 take 的：两个人，不是三行
+    const top = try db.from(Company)
+        .select(|c| => .{
+            .name = c.name,
+            .titles = c.posts.order_by_desc(|p| => p.title).take(1).select(|p| => p.title)
+        })
+        .to_list();
+    try #expect(top.len == 1 and top[0].titles.items.len == 1 and top[0].titles.items[0] == "a2");
 }
 
 pub const Note = query.table("sc_notes").fields(.{
