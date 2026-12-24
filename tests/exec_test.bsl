@@ -3509,10 +3509,18 @@ pub const App = query.Schema(.{
             .from = query.keys(.tenant_id, .id),
             .to = query.keys(.tenant_id, .member_id)
         }) },
-        .CkMember = .{ .notes = query.many(CkNote, .{
-            .from = query.keys(.tenant_id, .id),
-            .to = query.keys(.tenant_id, .member_id)
-        }) },
+        .CkMember = .{
+            .notes = query.many(CkNote, .{
+                .from = query.keys(.tenant_id, .id),
+                .to = query.keys(.tenant_id, .member_id)
+            }),
+            .tags = query.many_to_many(CkTag, .{
+                .through = CkMemberTag,
+                .through_from = query.keys(.tenant_id, .member_id),
+                .through_to = query.keys(.tenant_id, .tag_id)
+            }),
+            .lines = query.path(CkLine, query.via(.notes, .lines)) // 隔着笔记
+        },
         .CkNote = .{ .lines = query.many(CkLine, .{ .to = .note_id }) },
         .CkDept = .{ .staff = query.many(CkStaff, .{
             .from = query.keys(.tenant_id, .code),
@@ -3640,6 +3648,16 @@ const CkNote = query.table("ck_notes")
 const CkLine = query.table("ck_lines")
     .fields(.{ .id = col.bigint().pk(), .note_id = col.bigint(), .text = col.text() });
 
+// 多对多：两头都是复合主键（租户 + 编号），中间表里租户那一列两边共用
+const CkTag = query.table("ck_tags")
+    .fields(.{ .tenant_id = col.bigint().pk(), .id = col.bigint().pk(), .name = col.text() });
+
+const CkMemberTag = query.table("ck_member_tags").fields(.{
+    .tenant_id = col.bigint().pk(),
+    .member_id = col.bigint().pk(),
+    .tag_id = col.bigint().pk(),
+});
+
 // 关系接在不是主键的两列上（租户 + 部门代号）
 const CkDept = query.table("ck_depts")
     .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .code = col.text().length(20) });
@@ -3659,7 +3677,7 @@ fn case_60(D: type) !void {
     defer conn.close();
     try D.setup(
         &conn,
-        "drop table if exists ck_lines; drop table if exists ck_notes; drop table if exists ck_members; drop table if exists ck_staff; drop table if exists ck_depts; create table ck_members(tenant_id bigint, id bigint, name text, primary key (tenant_id, id)); create table ck_notes(id bigint primary key, tenant_id bigint, member_id bigint, body text); create table ck_lines(id bigint primary key, note_id bigint, text text); create table ck_depts(id bigint primary key, tenant_id bigint, code varchar(20)); create table ck_staff(id bigint primary key, tenant_id bigint, dept_code varchar(20), name text); insert into ck_members values (1, 1, 'm1'), (1, 2, 'm2'), (2, 1, 'm3'), (2, 3, 'm4'); insert into ck_notes values (1, 1, 1, 'a'), (2, 1, 1, 'b'), (3, 2, 1, 'c'), (4, 1, 2, 'd'); insert into ck_lines values (1, 1, 'a1'), (2, 1, 'a2'), (3, 3, 'c1'); insert into ck_depts values (1, 1, 'dev'), (2, 2, 'dev'), (3, 1, 'ops'); insert into ck_staff values (1, 1, 'dev', 'ann'), (2, 2, 'dev', 'bo'), (3, 1, 'dev', 'cy'), (4, 2, 'ops', 'di')"
+        "drop table if exists ck_member_tags; drop table if exists ck_tags; drop table if exists ck_lines; drop table if exists ck_notes; drop table if exists ck_members; drop table if exists ck_staff; drop table if exists ck_depts; create table ck_members(tenant_id bigint, id bigint, name text, primary key (tenant_id, id)); create table ck_notes(id bigint primary key, tenant_id bigint, member_id bigint, body text); create table ck_lines(id bigint primary key, note_id bigint, text text); create table ck_depts(id bigint primary key, tenant_id bigint, code varchar(20)); create table ck_staff(id bigint primary key, tenant_id bigint, dept_code varchar(20), name text); insert into ck_members values (1, 1, 'm1'), (1, 2, 'm2'), (2, 1, 'm3'), (2, 3, 'm4'); insert into ck_notes values (1, 1, 1, 'a'), (2, 1, 1, 'b'), (3, 2, 1, 'c'), (4, 1, 2, 'd'); insert into ck_lines values (1, 1, 'a1'), (2, 1, 'a2'), (3, 3, 'c1'); insert into ck_depts values (1, 1, 'dev'), (2, 2, 'dev'), (3, 1, 'ops'); insert into ck_staff values (1, 1, 'dev', 'ann'), (2, 2, 'dev', 'bo'), (3, 1, 'dev', 'cy'), (4, 2, 'ops', 'di'); create table ck_tags(tenant_id bigint, id bigint, name text, primary key (tenant_id, id)); create table ck_member_tags(tenant_id bigint, member_id bigint, tag_id bigint, primary key (tenant_id, member_id, tag_id)); insert into ck_tags values (1, 1, 'red'), (1, 2, 'blue'), (2, 1, 'green'); insert into ck_member_tags values (1, 1, 1), (1, 1, 2), (1, 2, 2), (2, 1, 1)"
     );
     const orm = D.session(App, a, &conn, .{});
     // 复合主键：m1 和 m3 的编号一样、租户不同，子行按两列拼回各自的父行
@@ -3691,6 +3709,29 @@ fn case_60(D: type) !void {
     try #expect(deep.len == 2 and deep[0].notes.items.len == 2 and deep[1].notes.items.len == 1);
     try #expect(deep[0].notes.items[0].lines.items.len == 2 and deep[0].notes.items[1].lines.items.len == 0);
     try #expect(deep[1].notes.items[0].lines.items.len == 1 and deep[1].notes.items[0].lines.items[0] == "c1");
+    // 多对多、两头都是复合主键：租户 1 的 1 号和租户 2 的 1 号各有各的标签（编号一样的 red / green 不串）
+    const tagged = try orm.query(members.order_by(|m| => m.tenant_id).then_by(|m| => m.id).select(|m| => .{
+        .name = m.name,
+        .tags = m.tags.order_by(|t| => t.id).select(|t| => t.name),
+    })).to_list();
+    try #expect(tagged.len == 4 and tagged[0].tags.items.len == 2 and tagged[0].tags.items[0] == "red");
+    try #expect(tagged[0].tags.items[1] == "blue"
+        and tagged[1].tags.items.len == 1
+        and tagged[1].tags.items[0] == "blue");
+    try #expect(tagged[2].tags.items.len == 1 and tagged[2].tags.items[0] == "green" and tagged[3].tags.items.len == 0);
+    // 每个父行只取一个、带条件
+    const one = try orm.query(members.order_by(|m| => m.tenant_id).then_by(|m| => m.id).select(|m| => .{
+        .name = m.name,
+        .tags = m.tags.where(|t| => t.name != "red").order_by_desc(|t| => t.id).take(1).select(|t| => t.name),
+    })).to_list();
+    try #expect(one[0].tags.items.len == 1 and one[0].tags.items[0] == "blue" and one[2].tags.items[0] == "green");
+    // 直达关系（隔着笔记到笔记的行）：第一段是复合外键，行按父行的两列拼回
+    const reach = try orm.query(members.order_by(|m| => m.tenant_id).then_by(|m| => m.id).select(|m| => .{
+        .name = m.name,
+        .lines = m.lines.order_by(|l| => l.id).select(|l| => l.text),
+    })).to_list();
+    try #expect(reach[0].lines.items.len == 2 and reach[0].lines.items[0] == "a1" and reach[0].lines.items[1] == "a2");
+    try #expect(reach[1].lines.items.len == 0 and reach[2].lines.items.len == 1 and reach[2].lines.items[0] == "c1");
     // 关系接在不是主键的两列上：两个租户都有 dev，各算各的
     const depts = query.SourceIn(App, CkDept){};
     const staff = try orm.query(depts.order_by(|d| => d.id).select(|d| => .{
@@ -3701,7 +3742,7 @@ fn case_60(D: type) !void {
     try #expect(staff[1].names.items.len == 1 and staff[1].names.items[0] == "bo" and staff[2].names.items.len == 0);
 }
 
-test "嵌套投影：复合主键的父行、复合外键（每一列都对上）、每个父行取前几条、再套一层；关系接在不是主键的两列上" for d in dbs {
+test "嵌套投影：复合主键的父行、复合外键（每一列都对上）、每个父行取前几条、再套一层；多对多两头都是复合主键、直达关系的第一段是复合外键；关系接在不是主键的两列上" for d in dbs {
     switch (d) {
         .sqlite => try case_60(Sqlite),
         .postgres => try case_60(Postgres),

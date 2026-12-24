@@ -1422,8 +1422,9 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     if (r.kind == .path) return plan_nested_path(a, &t, root, r, term, keys);
     if (r.kind != .has_many and r.kind != .many_to_many) return error.unsupported_navigation;
     const m2m = r.kind == .many_to_many;
-    // 外键列（按关系的 from 的次序）：一对多是目标表里的 to；多对多是中间表里指向父键的 through_from（复合的还没做）
-    if (m2m and (r.through_from.len != 1 or root.pk.len != 1)) return error.nested_needs_single_pk;
+    // 外键列（按关系的 from 的次序）：一对多是目标表里的 to；多对多是中间表里指向父键的 through_from（几列的一一对上）
+    if (m2m and r.through_from.len != (if (r.from.len != 0) r.from.len else root.pk.len))
+        return error.nested_needs_single_pk;
     if (!r.on and !m2m and (r.to.len == 0 or (r.from.len != 0 and r.from.len != r.to.len)))
         return error.nested_needs_single_pk;
     const target = r.target();
@@ -1436,9 +1437,9 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for n in term.select {
         items.push(.{ .expr = try t.expr(n) });
     }
-    const fks = mem.alloc(a, Expr, if (r.on) 0 else if (m2m) 1 else r.to.len);
+    const fks = mem.alloc(a, Expr, if (r.on) 0 else if (m2m) r.through_from.len else r.to.len);
     if (m2m) {
-        fks[0] = col_of(mid_alias, column_of(mid, r.through_from[0]));
+        for c, i in r.through_from, [0..) { fks[i] = col_of(mid_alias, column_of(mid, c)); }
     } else if (!r.on) {
         for c, i in r.to, [0..) { fks[i] = col_of(alias, column_of(target, c)); }
     }
@@ -1503,15 +1504,24 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for o in term.orders {
         order.push(.{ .expr = try t.expr(o.node), .desc = o.desc });
     }
-    // 多对多：从中间表出发、连上目标表（on 目标.to = 中间.through_to）；条件里的导航连的表跟在后面
+    // 多对多：从中间表出发、连上目标表（on 目标.to = 中间.through_to，几列的每一列都对上；没写 to 的是目标的主键）；
+    // 条件里的导航连的表跟在后面
     var all_joins = List(Join).init(a);
     if (m2m) {
-        if (r.through_to.len != 1) return error.nested_needs_single_pk;
-        const on = bin(
-            a, .eq, col_of(alias, column_of(target, if (r.to.len > 0) r.to[0] else target.pk[0])),
-            col_of(mid_alias, column_of(mid, r.through_to[0]))
-        );
-        all_joins.push(.{ .kind = .inner, .table = .{ .name = target.table, .of = target, .alias = alias }, .on = on });
+        if (r.through_to.len != (if (r.to.len != 0) r.to.len else target.pk.len)) return error.nested_needs_single_pk;
+        var on: ?Expr = null;
+        for c, i in r.through_to, [0..) {
+            const eq = bin(
+                a, .eq, col_of(alias, column_of(target, if (r.to.len != 0) r.to[i] else target.pk[i])),
+                col_of(mid_alias, column_of(mid, c))
+            );
+            on = if (on) |x| bin(a, .and_, x, eq) else eq;
+        }
+        all_joins.push(.{
+            .kind = .inner,
+            .table = .{ .name = target.table, .of = target, .alias = alias },
+            .on = on ?? return error.nested_needs_single_pk
+        });
     }
     if (parent_join) |pj| all_joins.push(pj);
     for j in t.joins.items {
@@ -1580,7 +1590,8 @@ fn plan_nested_path(
     var cur_alias: []const u8 = "";
     var from: ?TableRef = null;
     var joins = List(Join).init(a);
-    var fk: ?Expr = null;
+    var fks: []Expr = &.{}; // 第一段里指向父键的列，按那一段的 from 的次序（没写 from 的按父表主键的次序）
+    var first_from: []const []const u8 = &.{};
     var fixed: ?Expr = null; // 路上各段自己固定的条件（段都是内连接，放 WHERE 就行）
     for seg, si in r.path, [0..) {
         const s = cur_meta.rel(seg) ?? return error.unknown_member;
@@ -1588,25 +1599,39 @@ fn plan_nested_path(
         const nt = s.target();
         const na = alias_name(a, t.next_alias);
         t.next_alias += 1;
-        if (si == 0) { // 第一段：外键在它这边（一对多的 to、多对多中间表的 through_from）
+        if (si == 0) { // 第一段：外键在它这边（一对多的 to、多对多中间表的 through_from；几列的一一对上）
+            // 父行按主键拼回：这一段要接在父表的主键上（接在别的列上的还没做）
+            if (!same_columns(s.from, root.pk)) return error.nested_needs_single_pk;
+            first_from = s.from;
             if (s.kind == .has_many) {
-                if (s.to.len != 1) return error.nested_needs_single_pk;
+                if (s.to.len != root.pk.len) return error.nested_needs_single_pk;
                 from = .{ .name = nt.table, .of = nt, .alias = na };
-                fk = col_of(na, column_of(nt, s.to[0]));
+                fks = mem.alloc(a, Expr, s.to.len);
+                for c, i in s.to, [0..) { fks[i] = col_of(na, column_of(nt, c)); }
             } else if (s.kind == .many_to_many) {
-                if (s.through_from.len != 1 or s.through_to.len != 1) return error.nested_needs_single_pk;
+                if (s.through_from.len != root.pk.len
+                        or s.through_to.len != (if (s.to.len != 0) s.to.len else nt.pk.len))
+                    return error.nested_needs_single_pk;
                 const mid = s.through.!();
                 const ma = alias_name(a, t.next_alias);
                 t.next_alias += 1;
                 from = .{ .name = mid.table, .of = mid, .alias = ma };
-                fk = col_of(ma, column_of(mid, s.through_from[0]));
+                fks = mem.alloc(a, Expr, s.through_from.len);
+                for c, i in s.through_from, [0..) { fks[i] = col_of(ma, column_of(mid, c)); }
+                var on: ?Expr = null;
+                for c, i in s.through_to, [0..) {
+                    on = and_live(
+                        a, on,
+                        bin(
+                            a, .eq, col_of(na, column_of(nt, if (s.to.len != 0) s.to[i] else nt.pk[i])),
+                            col_of(ma, column_of(mid, c))
+                        )
+                    );
+                }
                 joins.push(.{
                     .kind = .inner,
                     .table = .{ .name = nt.table, .of = nt, .alias = na },
-                    .on = bin(
-                        a, .eq, col_of(na, column_of(nt, if (s.to.len > 0) s.to[0] else nt.pk[0])),
-                        col_of(ma, column_of(mid, s.through_to[0]))
-                    )
+                    .on = on ?? return error.nested_needs_single_pk
                 });
             } else {
                 return error.unsupported_navigation; // 第一段是多对一：按父行的键取不了，直接点导航
@@ -1664,12 +1689,16 @@ fn plan_nested_path(
     for n in term.select {
         items.push(.{ .expr = try t.expr(n) });
     }
-    items.push(.{ .expr = fk.! });
-    const key_exprs = mem.alloc(a, Expr, keys.len);
-    for k, i in keys, [0..) {
-        key_exprs[i] = .{ .value = k };
+    // 父键：和主查询多选的那几列一一对应（父表的主键，按主键的次序）
+    if (fks.len != root.pk.len) return error.nested_needs_single_pk;
+    const key = mem.alloc(a, Expr, root.pk.len);
+    for p, pi in root.pk, [0..) {
+        var at: usize = if (first_from.len == 0) pi else 0;
+        for c, i in first_from, [0..) { if (c == p) at = i; }
+        key[pi] = fks[at];
     }
-    var where: Expr = in_list(a, fk.!, key_exprs, false);
+    for k in key { items.push(.{ .expr = k }); }
+    var where: Expr = keys_match(a, key, keys);
     for n in term.wheres {
         where = bin(a, .and_, where, try t.expr(n));
     }
@@ -1683,6 +1712,9 @@ fn plan_nested_path(
         joins.push(j);
     }
     if (term.limit != 0) return error.unsupported_navigation; // 直达关系上每个父行取前 n 条：以后再做
+    // SELECT DISTINCT 的排序只能按选出来的列（PostgreSQL、MySQL 都这么要求）：排序的式子跟在最后一起选，解码时不读它们。
+    // 它们都由目标行定下来（目标自己的列、往“一”那头连过去的列），不会让同一行变成几行
+    for o in order.items { items.push(.{ .expr = o.expr }); }
     return .{
         .items = items.to_owned_slice(),
         .from = from.!,
