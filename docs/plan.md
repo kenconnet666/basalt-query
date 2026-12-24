@@ -201,7 +201,7 @@
   不能用外层的范围变量（相关子查询照旧写 any / count）；和 group 一起还不行。三个真库测过。
 - 2026-12-21：`q1.union_all(q2)` / `q1.union_distinct(q2)`（union 是 basalt 的关键字）：两条查询选的行类型一样（编译期查），Query 记着最多 4 个成员的计划
   （SubPlan：编译期的计划、自己的参数），渲染时接 ` UNION [ALL] `、成员里的参数取成员自己的；成员有 orderby / take / skip / 聚合报 union_member_ordered，
-  UNION 以后再聚合、当数据源还没做（报错，不悄悄丢掉成员）。三个真库测过。
+  UNION 以后再筛、再选、总数 / 聚合 / 翻页都算上后面接的（整个 UNION 当派生表）；不在会话上的查询值要当源先起名字（`.cte("u")`）。三个真库测过。
 - 2026-12-21：修了 MySQL 上 contains / starts_with / ends_with 的 `ESCAPE '\'`：MySQL 的字符串里反斜杠本身是转义（默认的 sql_mode），`'\'` 没有结束，
   语句准备就失败（以前 MySQL 没测过 contains）；方言加了 `like_escape`，MySQL 写 `'\\'`。不分大小写地找写 `p.name.to_lower_ascii(a).contains("bob")`（lower(…) LIKE）。
 - 2026-12-21：查询里的 `x in ids`（运行时的切片）/ `not in` / `x in [lo..hi)`（区间翻成比较）：驱动包的 `sql.Value` 加了 `.many`（不拷，指着调用的人的切片，
