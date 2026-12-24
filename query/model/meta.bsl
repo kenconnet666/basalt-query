@@ -824,6 +824,32 @@ pub fn pk_count(E: type) usize {
     return n;
 }
 
+/// 嵌套投影里一行的键（父键、外键）：一列主键的就是那个字段的类型；复合主键包一层 Composite（能当 HashMap 的键、解码时一个字段一列）
+pub fn NestedKey(E: type) type {
+    if (comptime pk_count(E) <= 1) return PkType(E);
+    return Composite(KeyOf(E));
+}
+
+/// 几列的键：v 是各列的值（K 是 KeyOf 造的结构体）；能比、能哈希
+pub fn Composite(K: type) type {
+    return struct {
+        pub const is_composite_key = true;
+        pub const Fields = K;
+        v: K,
+
+        pub fn hash(self: Composite(K)) u64 {
+            var h: u64 = 0;
+            for f in #fields(K) { h = (h *% 0x9e3779b97f4a7c15) ^ #hash(#field(self.v, f.name)); }
+            return h;
+        }
+
+        pub fn operator==(a: Composite(K), b: Composite(K)) bool {
+            for f in #fields(K) { if (#field(a.v, f.name) != #field(b.v, f.name)) return false; }
+            return true;
+        }
+    };
+}
+
 /// 一个主键的各列的值（按主键字段的先后）
 pub fn key_values(E: type, a: mem.Allocator, key: KeyOf(E)) []const Value {
     if (comptime pk_count(E) <= 1) return mem.dupe(a, Value, &.{value_of(key)});

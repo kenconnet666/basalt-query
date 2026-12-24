@@ -3471,7 +3471,7 @@ const PgDoc = query.table("pf_docs")
 pub const App = query.Schema(.{
     PgDoc, DdNote, MfNum, TpDept, JtUser, JtPost, AuthorN, ArticleN, GadgetUp, Note, ScopedOrder, TxOrder, FnPerson,
     RetDoc, SvUser, Pref, NavOrder, PersonEnc, DnCompany, DnUser, DnPost, MmUser, MmRole, MmMember, DetPerson, VerDoc,
-    CfGadget, GLine, Kinds, Customer
+    CfGadget, GLine, Kinds, Customer, CkMember, CkNote, CkDept
 },
     .{
         .TpDept = .{ .subs = query.many_on(TpDept, tp_under), .parent = query.one_on(TpDept, tp_parent) },
@@ -3508,6 +3508,15 @@ pub const App = query.Schema(.{
         .MmMember = .{ .notes = query.many(MmNote, .{
             .from = query.keys(.tenant_id, .id),
             .to = query.keys(.tenant_id, .member_id)
+        }) },
+        .CkMember = .{ .notes = query.many(CkNote, .{
+            .from = query.keys(.tenant_id, .id),
+            .to = query.keys(.tenant_id, .member_id)
+        }) },
+        .CkNote = .{ .lines = query.many(CkLine, .{ .to = .note_id }) },
+        .CkDept = .{ .staff = query.many(CkStaff, .{
+            .from = query.keys(.tenant_id, .code),
+            .to = query.keys(.tenant_id, .dept_code)
         }) },
     });
 
@@ -3615,5 +3624,87 @@ test "更新时挑列：not_null 只写不空的、only_null 只清空是 null �
         .sqlite => try case_47(Sqlite),
         .postgres => try case_47(Postgres),
         .mysql => try case_47(Mysql),
+    }
+}
+
+// 复合主键的父行（租户 + 编号）、复合外键的子行；子行下面还有一层
+const CkMember = query.table("ck_members").fields(.{
+    .tenant_id = col.bigint().pk(),
+    .id = col.bigint().pk(),
+    .name = col.text(),
+});
+
+const CkNote = query.table("ck_notes")
+    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .member_id = col.bigint(), .body = col.text() });
+
+const CkLine = query.table("ck_lines")
+    .fields(.{ .id = col.bigint().pk(), .note_id = col.bigint(), .text = col.text() });
+
+// 关系接在不是主键的两列上（租户 + 部门代号）
+const CkDept = query.table("ck_depts")
+    .fields(.{ .id = col.bigint().pk(), .tenant_id = col.bigint(), .code = col.text().length(20) });
+
+const CkStaff = query.table("ck_staff").fields(.{
+    .id = col.bigint().pk(),
+    .tenant_id = col.bigint(),
+    .dept_code = col.text().length(20),
+    .name = col.text(),
+});
+
+fn case_60(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    try D.setup(
+        &conn,
+        "drop table if exists ck_lines; drop table if exists ck_notes; drop table if exists ck_members; drop table if exists ck_staff; drop table if exists ck_depts; create table ck_members(tenant_id bigint, id bigint, name text, primary key (tenant_id, id)); create table ck_notes(id bigint primary key, tenant_id bigint, member_id bigint, body text); create table ck_lines(id bigint primary key, note_id bigint, text text); create table ck_depts(id bigint primary key, tenant_id bigint, code varchar(20)); create table ck_staff(id bigint primary key, tenant_id bigint, dept_code varchar(20), name text); insert into ck_members values (1, 1, 'm1'), (1, 2, 'm2'), (2, 1, 'm3'), (2, 3, 'm4'); insert into ck_notes values (1, 1, 1, 'a'), (2, 1, 1, 'b'), (3, 2, 1, 'c'), (4, 1, 2, 'd'); insert into ck_lines values (1, 1, 'a1'), (2, 1, 'a2'), (3, 3, 'c1'); insert into ck_depts values (1, 1, 'dev'), (2, 2, 'dev'), (3, 1, 'ops'); insert into ck_staff values (1, 1, 'dev', 'ann'), (2, 2, 'dev', 'bo'), (3, 1, 'dev', 'cy'), (4, 2, 'ops', 'di')"
+    );
+    const orm = D.session(App, a, &conn, .{});
+    // 复合主键：m1 和 m3 的编号一样、租户不同，子行按两列拼回各自的父行
+    const members = query.SourceIn(App, CkMember){};
+    const trees = try orm.query(members.order_by(|m| => m.tenant_id).then_by(|m| => m.id).select(|m| => .{
+        .name = m.name,
+        .notes = m.notes.order_by(|n| => n.id).select(|n| => n.body),
+    })).to_list();
+    try #expect(trees.len == 4 and trees[0].name == "m1" and trees[2].name == "m3");
+    try #expect(trees[0].notes.items.len == 2 and trees[0].notes.items[0] == "a" and trees[0].notes.items[1] == "b");
+    try #expect(trees[1].notes.items.len == 1 and trees[1].notes.items[0] == "d");
+    try #expect(trees[2].notes.items.len == 1 and trees[2].notes.items[0] == "c");
+    try #expect(trees[3].notes.items.len == 0);
+    // 每个父行只取第一条（按父键的两列分组）
+    const firsts = try orm.query(members.order_by(|m| => m.tenant_id).then_by(|m| => m.id).select(|m| => .{
+        .name = m.name,
+        .notes = m.notes.order_by_desc(|n| => n.id).take(1).select(|n| => n.body),
+    })).to_list();
+    try #expect(firsts[0].notes.items.len == 1 and firsts[0].notes.items[0] == "b");
+    try #expect(firsts[2].notes.items.len == 1 and firsts[2].notes.items[0] == "c" and firsts[3].notes.items.len == 0);
+    // 子行下面还有一层：笔记的行按笔记自己的主键拼回
+    const deep = try orm.query(members.where(|m| => m.id == 1).order_by(|m| => m.tenant_id).select(|m| => .{
+        .name = m.name,
+        .notes = m.notes.order_by(|n| => n.id).select(|n| => .{
+            .body = n.body,
+            .lines = n.lines.order_by(|l| => l.id).select(|l| => l.text),
+        }),
+    })).to_list();
+    try #expect(deep.len == 2 and deep[0].notes.items.len == 2 and deep[1].notes.items.len == 1);
+    try #expect(deep[0].notes.items[0].lines.items.len == 2 and deep[0].notes.items[1].lines.items.len == 0);
+    try #expect(deep[1].notes.items[0].lines.items.len == 1 and deep[1].notes.items[0].lines.items[0] == "c1");
+    // 关系接在不是主键的两列上：两个租户都有 dev，各算各的
+    const depts = query.SourceIn(App, CkDept){};
+    const staff = try orm.query(depts.order_by(|d| => d.id).select(|d| => .{
+        .code = d.code,
+        .names = d.staff.order_by(|s| => s.id).select(|s| => s.name),
+    })).to_list();
+    try #expect(staff.len == 3 and staff[0].names.items.len == 2 and staff[0].names.items[1] == "cy");
+    try #expect(staff[1].names.items.len == 1 and staff[1].names.items[0] == "bo" and staff[2].names.items.len == 0);
+}
+
+test "嵌套投影：复合主键的父行、复合外键（每一列都对上）、每个父行取前几条、再套一层；关系接在不是主键的两列上" for d in dbs {
+    switch (d) {
+        .sqlite => try case_60(Sqlite),
+        .postgres => try case_60(Postgres),
+        .mysql => try case_60(Mysql),
     }
 }

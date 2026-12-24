@@ -1346,9 +1346,8 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
         }
     }
     if (tree.agg != .none) items = try agg_items(a, items, tree.agg, tree.select.len == 0);
-    if (tree.nested.len > 0) { // 嵌套投影要的父键：紧跟在选的列后面（解码时读成 Key）
-        if (root.pk.len != 1) return error.nested_needs_single_pk;
-        items.push(.{ .expr = col_of("t0", column_of(root, root.pk[0])) });
+    if (tree.nested.len > 0) { // 嵌套投影要的父键：紧跟在选的列后面（解码时读成 Key；复合主键是几列）
+        for p in root.pk { items.push(.{ .expr = col_of("t0", column_of(root, p)) }); }
     }
     var where: ?Expr = null;
     for n in tree.wheres {
@@ -1403,7 +1402,8 @@ fn translate_with(a: mem.Allocator, tree: *const Tree, params: []const Value, sy
     };
 }
 
-/// 第 ti 个嵌套投影的子查询：select 子查询的列 + 外键（解码时读成 Key），where 外键 IN (keys) 再加子查询自己的条件
+/// 第 ti 个嵌套投影的子查询：select 子查询的列 + 外键（解码时读成 Key），where 外键 IN (keys) 再加子查询自己的条件。
+/// keys：一个个父键的各列的值连在一起（复合主键一个父键占几个）
 pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const Value, params: []const Value) !Select {
     const term = tree.nested[ti];
     var t = Tr{
@@ -1422,9 +1422,10 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     if (r.kind == .path) return plan_nested_path(a, &t, root, r, term, keys);
     if (r.kind != .has_many and r.kind != .many_to_many) return error.unsupported_navigation;
     const m2m = r.kind == .many_to_many;
-    // 外键列：一对多是目标表里的 to；多对多是中间表里指向父键的 through_from
-    if (!r.on and (if (m2m) r.through_from.len else r.to.len) != 1) return error.nested_needs_single_pk;
-    if (r.on and (m2m or root.pk.len != 1)) return error.nested_needs_single_pk;
+    // 外键列（按关系的 from 的次序）：一对多是目标表里的 to；多对多是中间表里指向父键的 through_from（复合的还没做）
+    if (m2m and (r.through_from.len != 1 or root.pk.len != 1)) return error.nested_needs_single_pk;
+    if (!r.on and !m2m and (r.to.len == 0 or (r.from.len != 0 and r.from.len != r.to.len)))
+        return error.nested_needs_single_pk;
     const target = r.target();
     const mid = if (m2m) r.through.!() else target;
     const mid_alias = alias_name(a, t.next_alias);
@@ -1435,20 +1436,36 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
     for n in term.select {
         items.push(.{ .expr = try t.expr(n) });
     }
-    const fk = if (r.on) col_of(alias, column_of(target, target.pk[0]))
-        else if (m2m) col_of(mid_alias, column_of(mid, r.through_from[0]))
-        else col_of(alias, column_of(target, r.to[0]));
-    // 关系的 from 不是父表的主键（按编号这类列关联）：连回父表，按父表的主键分组（父行的键还是主键）；
-    // 文本的关联键是空串、全空白的不算（对照 easy-query 的关系选项：这样的父行没有子行）
+    const fks = mem.alloc(a, Expr, if (r.on) 0 else if (m2m) 1 else r.to.len);
+    if (m2m) {
+        fks[0] = col_of(mid_alias, column_of(mid, r.through_from[0]));
+    } else if (!r.on) {
+        for c, i in r.to, [0..) { fks[i] = col_of(alias, column_of(target, c)); }
+    }
+    // 父键（和主查询多选的那几列一一对应：父表的主键，按主键的次序）
+    const key = mem.alloc(a, Expr, root.pk.len);
     var parent_join: ?Join = null;
-    var key = fk;
-    if (r.on) { // many_on（条件任意、没有外键列）：连回父表，条件就是 ON，按父行的主键分组
+    if (r.on or !same_columns(r.from, root.pk)) {
+        // many_on（条件任意、没有外键列）：连回父表，条件就是 ON；关系的 from 不是父表的主键（按编号这类列关联，一列或几列）：
+        // 连回父表、每一列都对上。两种都按父行的主键分组（父行的键还是主键）；
+        // 文本的关联键是空串、全空白的不算（对照 easy-query 的关系选项：这样的父行没有子行）
         const pa = alias_name(a, t.next_alias);
         t.next_alias += 1;
-        const on = (try t.filter_cond(.{ .alias = pa, .meta = root }, r.name, .{
-            .alias = alias,
-            .meta = target
-        })) ?? return error.unsupported_navigation;
+        var on: ?Expr = null;
+        if (r.on) {
+            on = (try t.filter_cond(.{ .alias = pa, .meta = root }, r.name, .{
+                .alias = alias,
+                .meta = target
+            })) ?? return error.unsupported_navigation;
+        } else {
+            for c, i in r.from, [0..) {
+                const fcol = col_of(pa, column_of(root, c));
+                var eq = bin(a, .eq, fcol, fks[i]);
+                if ((root.field(c) ?? return error.unknown_member).text)
+                    eq = bin(a, .and_, eq, bin(a, .ne, call(a, .trim, &.{fcol}), .{ .lit = .{ .text = "" } }));
+                on = if (on) |x| bin(a, .and_, x, eq) else eq;
+            }
+        }
         parent_join = .{
             .kind = .inner,
             .table = .{
@@ -1457,38 +1474,21 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
                 .alias = pa,
                 .at = if (owner.n < tree.vars.len as i64) tree.vars[owner.n as usize].at else null
             },
-            .on = on
+            .on = on.!
         };
-        key = col_of(pa, column_of(root, root.pk[0]));
-    } else if (r.from.len == 1 and root.pk.len == 1 and r.from[0] != root.pk[0]) {
-        const pa = alias_name(a, t.next_alias);
-        t.next_alias += 1;
-        const fcol = col_of(pa, column_of(root, r.from[0]));
-        var on = bin(a, .eq, fcol, fk);
-        if ((root.field(r.from[0]) ?? return error.unknown_member).text)
-            on = bin(a, .and_, on, bin(a, .ne, call(a, .trim, &.{fcol}), .{ .lit = .{ .text = "" } }));
-        parent_join = .{
-            .kind = .inner,
-            .table = .{
-                .name = root.table,
-                .of = root,
-                .alias = pa,
-                .at = if (owner.n < tree.vars.len as i64) tree.vars[owner.n as usize].at else null
-            },
-            .on = on
-        };
-        key = col_of(pa, column_of(root, root.pk[0]));
+        for p, i in root.pk, [0..) { key[i] = col_of(pa, column_of(root, p)); }
+    } else { // from 就是父表的主键（次序不论；没写 from 的也是）：子表里对应的列按主键的次序排
+        for p, pi in root.pk, [0..) {
+            var at: usize = if (r.from.len == 0) pi else 0;
+            for c, i in r.from, [0..) { if (c == p) at = i; }
+            key[pi] = fks[at];
+        }
     }
-    items.push(.{ .expr = key });
+    for k in key { items.push(.{ .expr = k }); }
     if (nested_children(tree, term.var_)) { // 子行下面还有一层：再选子行自己的主键（解码成 Keyed2 的 own，孙行按它拼回）
-        if (target.pk.len != 1) return error.nested_needs_single_pk;
-        items.push(.{ .expr = col_of(alias, column_of(target, target.pk[0])) });
+        for p in target.pk { items.push(.{ .expr = col_of(alias, column_of(target, p)) }); }
     }
-    const key_exprs = mem.alloc(a, Expr, keys.len);
-    for k, i in keys, [0..) {
-        key_exprs[i] = .{ .value = k };
-    }
-    var where: Expr = in_list(a, key, key_exprs, false);
+    var where: Expr = keys_match(a, key, keys);
     for n in term.wheres {
         where = bin(a, .and_, where, try t.expr(n));
     }
@@ -1536,6 +1536,39 @@ pub fn plan_nested(a: mem.Allocator, tree: *const Tree, ti: usize, keys: []const
         .order = order.to_owned_slice(),
         .auto_alias = true,
     };
+}
+
+// a、b 是同一组列（次序不论）；a 空着（没写 from）算是
+fn same_columns(a: []const []const u8, b: []const []const u8) bool {
+    if (a.len == 0) return true;
+    if (a.len != b.len) return false;
+    for x in a {
+        var found = false;
+        for y in b { found = found or x == y; }
+        if (!found) return false;
+    }
+    return true;
+}
+
+// 父键在 keys 里：keys 是一个个父键的各列的值连在一起（一个父键 key.len 个）。一列的是 IN，几列的是各组的 AND 再 OR
+fn keys_match(a: mem.Allocator, key: []const Expr, keys: []const Value) Expr {
+    if (key.len == 1) {
+        const values = mem.alloc(a, Expr, keys.len);
+        for k, i in keys, [0..) { values[i] = .{ .value = k }; }
+        return in_list(a, key[0], values, false);
+    }
+    var any: ?Expr = null;
+    var at: usize = 0;
+    while (at + key.len <= keys.len) {
+        var all: ?Expr = null;
+        for k, i in key, [0..) {
+            const eq = bin(a, .eq, k, .{ .value = keys[at + i] });
+            all = if (all) |x| bin(a, .and_, x, eq) else eq;
+        }
+        any = if (any) |x| bin(a, .or_, x, all.!) else all.!;
+        at += key.len;
+    }
+    return any ?? .{ .lit = .{ .boolean = false } };
 }
 
 // 直达关系的嵌套投影：从第一段往前一段段连到目标（第一段要是一对多 / 多对多：它指向父行的那一列当外键，IN 父行的键），
@@ -1688,8 +1721,8 @@ pub fn nested_children(tree: *const Tree, v: u32) bool {
 //   SELECT x.c0, …, x.ck FROM (SELECT …, fk AS ck, ROW_NUMBER() OVER (PARTITION BY fk ORDER BY …) AS rn FROM … WHERE …) x WHERE x.rn <= n ORDER BY x.rn
 // （三家都有窗口函数：SQLite 3.25 起、MySQL 8 起）
 fn per_parent_limit(
-    a: mem.Allocator, n: Expr, items: []const SelectItem, fk: Expr, from: TableRef, joins: []const Join, where: Expr,
-    order: []const Order
+    a: mem.Allocator, n: Expr, items: []const SelectItem, fk: []const Expr, from: TableRef, joins: []const Join,
+    where: Expr, order: []const Order
 ) Select {
     const inner_items = mem.alloc(a, SelectItem, items.len + 1);
     const outer_items = mem.alloc(a, SelectItem, items.len);
@@ -1699,7 +1732,7 @@ fn per_parent_limit(
         outer_items[i] = .{ .expr = col_of("x", name), .enc = it.enc };
     }
     const w = mem.create(a, Window);
-    w.* = .{ .sql = .{ .sql = "ROW_NUMBER()" }, .partition = mem.dupe(a, Expr, &.{fk}), .order = order };
+    w.* = .{ .sql = .{ .sql = "ROW_NUMBER()" }, .partition = mem.dupe(a, Expr, fk), .order = order };
     inner_items[items.len] = .{ .expr = .{ .window = w }, .alias = "rn" };
     const inner = mem.create(a, Select);
     inner.* = .{ .items = inner_items, .from = from, .joins = joins, .where = where };

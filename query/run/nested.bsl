@@ -12,7 +12,7 @@ import ..sql.plan.{Value};
 import .intercept.{Active};
 import ..sql.render.{select};
 import .source.{ItemOf, EntityOf, has_nested_field};
-import ..model.meta.{PkType};
+import ..model.meta.{NestedKey};
 import sql.{value_of};
 
 // 键是文本时拷一份（驱动给的文本只到下一次取行前有效）
@@ -44,12 +44,20 @@ fn attach(
     if (rows.len == 0) return;
     var parent_of = HashMap(Key, usize){}; // 父键 → 第一个有它的父行的下标
     defer parent_of.deinit(a);
+    const wide = comptime #has_decl(Key, "is_composite_key"); // 复合主键：一个键几列
+    const width = comptime if (wide) #fields(Key.Fields).len else 1;
     var nkeys: usize = 0;
-    const keys = mem.alloc(a, Value, rows.len); // 去重；NULL、空串和全空白的键不去查子行（对照 easy-query 的关系选项）
+    const keys = mem.alloc(a, Value, rows.len * width); // 去重；NULL、空串和全空白的键不去查子行（对照 easy-query 的关系选项）
     for k, i in own, [0..) {
-        const v = value_of(k);
-        if (blank_key(v) or parent_of.contains(k)) continue;
-        keys[nkeys] = v;
+        const at = keys[nkeys * width ..][0..width];
+        if (wide) {
+            for kf, ki in #fields(Key.Fields), [0..) { at[ki] = value_of(#field(k.v, kf.name)); }
+        } else {
+            at[0] = value_of(k);
+        }
+        var blank = false;
+        for v in at { blank = blank or blank_key(v); }
+        if (blank or parent_of.contains(k)) continue;
         nkeys += 1;
         parent_of.put(a, k, i);
     }
@@ -63,13 +71,13 @@ fn attach(
                 }
                 continue;
             }
-            var csel = try q.plan_nested(a, ti, keys[0..nkeys]);
+            var csel = try q.plan_nested(a, ti, keys[0 .. nkeys * width]);
             csel.ic = ic;
             const r = try select(a, Ops.dialect, csel);
             var items: []Item = &.{};
             var fks: []Key = &.{};
             if (comptime has_nested_field(Item)) { // 子行下面还有一层（编译期分开：一列的子行不实例化递归的那份）
-                const Own = PkType(EntityOf(f.type));
+                const Own = NestedKey(EntityOf(f.type));
                 const child = try Ops.rows2(a, conn, r, Item, Key, Own, report);
                 items = mem.alloc(a, Item, child.len);
                 fks = mem.alloc(a, Key, child.len);

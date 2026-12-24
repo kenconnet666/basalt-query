@@ -138,7 +138,7 @@ const User = struct {
 | `many_to_many(Role, .{ .through = UserRole, .through_from = &.{"user_id"}, .through_to = &.{"role_id"} })` | 多对多，经中间表（它也是个实体，常常是复合主键） | 中间表 | `from` / `to` = 两边的主键 | 一串 `Role` |
 | `query.path(Menu, query.via(.roles, .menus))` | 直达：沿着已有的导航一路走到目标（段段多对一的像多对一一样点列、共用 JOIN；有一对多 / 多对多的段时 any / count / 嵌套投影，经几条路到同一行只算一次） | — | — | 同最后一段 |
 
-- **复合外键**：`.from = &.{ "tenant_id", "id" }`、`.to = &.{ "tenant_id", "member_id" }`，两边个数必须一样（编译期检查，不一样是编译错误），按位置一一对应。
+- **复合外键**：`.from = &.{ "tenant_id", "id" }`、`.to = &.{ "tenant_id", "member_id" }`，两边个数必须一样（编译期检查，不一样是编译错误），按位置一一对应。嵌套投影（`.notes = m.notes.select(…)`）也按每一列拼回父行；父行可以是复合主键。
 - **带固定条件**：`has_many(Post, .{ .to = &.{"user_id"}, .where = big_posts })`，条件是个函数（和 5.3 的可复用条件同一种），进 `ON`（`LEFT JOIN` 因此不会丢主表的行）；
   实体上的 `@SoftDelete` 这类拦截器对目标表也自动生效，条件同样进 `ON`。
 - **名字**：关系的名字就是导航的名字（`.company` → `u.company`），不能和字段重名（编译错误）。

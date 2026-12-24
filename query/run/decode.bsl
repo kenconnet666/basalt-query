@@ -37,6 +37,11 @@ pub fn decode_keyed2(a: mem.Allocator, Row: type, Key: type, Own: type, src: $S)
 
 // 从第 i 列起读一个 T：结构体（没写类型的、实体）按字段接着读；?实体看主键；嵌套投影的占位不占列；别的一列
 fn read_at(a: mem.Allocator, T: type, src: $S, i: *i32) !T {
+    if (#has_decl(T, "is_composite_key")) { // 嵌套投影的复合键：一个字段一列
+        var key: T = undefined;
+        for f in #fields(T.Fields) { #field(key.v, f.name) = try read_at(a, f.type, src, i); }
+        return key;
+    }
     if (comptime is_flat(T)) {
         var out: T = undefined;
         for f in #fields(T) {

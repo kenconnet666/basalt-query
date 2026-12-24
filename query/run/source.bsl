@@ -18,7 +18,7 @@ import ..sql.plan.{
 };
 import .write.{pk_columns};
 import sql.{value_of};
-import ..model.meta.{Meta, MetaIn, RelTarget, PkType, KeyOf, key_values};
+import ..model.meta.{Meta, MetaIn, RelTarget, KeyOf, NestedKey, key_values};
 import ..model.schema.{NoSchema};
 import ..sql.render.{raw_args};
 import ..sql.tables.{TableAt, RawSource};
@@ -34,7 +34,7 @@ pub fn Query(G: type, R: type, E: type) type {
     return struct {
         pub const Schema = G; // 关系图：这条查询当派生表时，lambda 里的导航按它找
         pub const Row = R;
-        pub const Key = PkType(E); // 嵌套投影的父键 / 外键列的类型（实体的主键类型）
+        pub const Key = NestedKey(E); // 嵌套投影的父键 / 外键列的类型（实体的主键类型；复合主键是包着各主键字段的 Composite）
         pub const Target = E; // 查询的根实体（from 的源；按条件改、删改的就是它的表）
         pub const has_nested = comptime has_nested_field(R); // 结果行里有没有嵌套投影的占位字段（Nested）
         tree: Tree,
