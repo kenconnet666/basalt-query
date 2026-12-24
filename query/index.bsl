@@ -48,7 +48,9 @@ pub import .run.tx.{TxOptions, Isolation, TxHooks};
 pub import .sql.render.{Rendered, Ident, raw, select, insert, update, delete, quote_ident};
 pub import .model.meta.{MetaOf, MetaIn, Meta, FieldMeta, RelMeta, PkType, KeyOf, RelTarget, RelName, rel_of};
 pub import .sql.translate.{translate, check_tree, Agg, Tree, Node, NodeKind, Var, OrderTerm, JoinTerm};
-pub import .run.source.{Source, SourceIn, Src, Query, Nested, Page, Cte, recursive, Opt, appended, view, View, ViewShape};
+pub import .run.source.{
+    Source, SourceIn, Src, Query, Nested, Page, Cte, recursive, Opt, appended, view, View, ViewShape
+};
 pub import sql.{value_of};
 pub import .run.write.{
     JsonEdit, update_only_stmt, update_json_stmt, UpsertOptions, SaveOptions, Removed, Saved, LinkOptions, LinksSaved,

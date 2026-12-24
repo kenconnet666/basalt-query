@@ -1904,7 +1904,8 @@ fn case_24(D: type) !void {
         .select(|u| => .{ .name = u.name, .posts = u.posts.order_by(|p| => p.id).select(|p| => dn_post_card(p)) }))
         .to_list();
     try #expect(with_cards[0].posts.items[0].title == "hi" and with_cards[2].posts.items.len == 0);
-    const mixed = try orm.query(dn_posts.where(|p| => p.id == 2).select(|p| => .{ .card = dn_post_card(p), .id = p.id }))
+    const mixed = try orm.query(dn_posts.where(|p| => p.id == 2)
+        .select(|p| => .{ .card = dn_post_card(p), .id = p.id }))
         .to_list();
     try #expect(mixed.len == 1 and mixed[0].card.title == "yo" and mixed[0].id == 2);
     // 拦截器的过滤：根表、导航连进来的表（条件进 ON：帖子都在，bob 的帖子作者是 null）、关系上的 count、嵌套投影都带上
@@ -2141,7 +2142,12 @@ const VwPost = query.table("vw_posts")
     .fields(.{ .id = col.bigint().pk(), .user_id = col.bigint(), .title = col.text().length(40) });
 
 const VwComment = query.table("vw_comments")
-    .fields(.{ .id = col.bigint().pk(), .post_id = col.bigint(), .user_id = col.bigint(), .body = col.text().length(40) });
+    .fields(.{
+        .id = col.bigint().pk(),
+        .post_id = col.bigint(),
+        .user_id = col.bigint(),
+        .body = col.text().length(40)
+    });
 
 const VwApp = query.Schema(.{ VwCompany, VwUser, VwPost, VwComment }, .{
     .VwCompany = .{ .users = query.many(VwUser, .{ .to = .company_id }) },
@@ -2246,7 +2252,9 @@ fn case_62(D: type) !void {
     const with_posts = try orm.query(users.order_by(|u| => u.id)
         .select(|u| => .{ .name = u.name, .posts = u.posts.order_by(|p| => p.id).select(brief) }))
         .to_list();
-    try #expect(with_posts.len == 2 and with_posts[0].posts.items[1].title == "again" and with_posts[1].posts.items[0].id == 3);
+    try #expect(with_posts.len == 2
+        and with_posts[0].posts.items[1].title == "again"
+        and with_posts[1].posts.items[0].id == 3);
     // 行的类型能拿来声明变量
     const first: #TypeOf(post_line).Row = lines[0];
     try #expect(first.title == "hi");
