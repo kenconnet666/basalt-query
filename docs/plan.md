@@ -32,7 +32,7 @@
 - 2026-12-21：驱动换到 basalt-sql-drive（三个驱动仓库和 basalt 的 std.db 并成一个仓库）；执行收成一份照统一契约（`sql.Conn`）写的泛型 `query.Adapter(C, 方言)`，三个适配包的 exec.bsl 从各一百四五十行变成一行一个转发；`Value` / `value_of` / `own_row` / `Pool` 挪到 `sql` 包。
 - 2026-12-20：连接池 `query.Pool(C, O)`（2026-12-21 挪到 basalt-sql-drive 的 `sql.Pool`，`query.Pool` 是转出来的同一个）（固定上限、借 / 还 / 坏连接 discard、满了等，多线程测过，PG 真连接测过）；驱动的 index.bsl 里“连接池”不再算驱动自己的活。
 - 2026-12-20：many_to_many 的 `any` / `count` 做了（从中间表出发连目标表的相关子查询，SQLite 真库测过）。
-- 2026-12-20：SQL 数据源的显式 `join`（内连接；2026-12-22 起一个 `run_join` 收任意张、最多十张表，lambda 参数类型取各源的 `Entity`）做了，SQLite 真库测过；`left join` 到 SQL 源还没做（连接变量要是 `?T`）。
+- 2026-12-20：SQL 数据源的显式 `join`（内连接；2026-12-22 起一个 `run_join` 收任意张、最多十张表，lambda 参数类型取各源的 `Entity`）做了，SQLite 真库测过；`left_join` / `right_join` / `cross_join` 到 SQL 源后来也做了（连接变量是 `?行`，design.md 的“读”一节）。
 - 2026-12-20：实体元数据改回纯编译期常量（编译期能调函数指针了）；`run_query` / `run_join` 的树是 comptime 参数，里面跑不分配的 `check_tree`：字段名、关系名拼错、对一对多关系直接导航都是编译错误。完整的编译期翻译（translate 生成 Plan）还差编译期能用分配器（解释器不支持接口调用）。
 - 2026-12-20：SQL 数据源的 `left join`（`run_left_join`，连接变量 `?Entity`，SQLite 真库测过；只能单独一个 join）。
 - 2026-12-20：实体字段和查询参数能用 `Date` / `DateTime` / `Uuid`（std.core 的类型）：`Value` 多了三个变体，三个数据库适配都按各自的写法绑（SQLite 是 ISO 文本，PG / MySQL 走文本协议），读回来按 `parse` 解；三个库真库测过。
