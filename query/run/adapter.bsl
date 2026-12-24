@@ -973,7 +973,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         // join 以后的 group_by
                         pub fn group_join(
-                            self: From(S), joins: $J, f: $F
+                            self: From(S), joins: *const $J, f: $F
                         ) Grouped(GroupSrcs(S.Schema, S.Base, S, J, #return_type(F))) {
                             return .{ .s = self.s, .src = self.src.group_join(joins, f) };
                         }
@@ -997,7 +997,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             self: From(S),
                             comptime tree: Tree,
                             params: []const Value,
-                            joins: $J,
+                            joins: *const $J,
                             f: $F,
                             subs: []const SubPlan = &.{},
                             frees: []const FreeAt = &.{}
@@ -1113,7 +1113,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         pub fn group_join(
-                            self: Bound(Q), joins: $J, f: $F
+                            self: Bound(Q), joins: *const $J, f: $F
                         ) Grouped(GroupSrcs(Q.Schema, Q.Row, Q, J, #return_type(F))) {
                             var src = self.q.group_join(joins, f);
                             src.sub = self.as_sub();
@@ -1137,7 +1137,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             self: Bound(Q),
                             comptime tree: Tree,
                             params: []const Value,
-                            joins: $J,
+                            joins: *const $J,
                             f: $F,
                             subs: []const SubPlan = &.{},
                             frees: []const FreeAt = &.{}
@@ -1289,14 +1289,15 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.q.cte(self.s.a, name);
                         }
 
-                        /// 递归的（WITH RECURSIVE）：这条查询是起点，step 拿着结果自己接着走一步，直到走不出新的行——
-                        /// 树带着第几层：`depts.where(|d| => d.id == 2).select(|d| => .{ .deep = 0 as i64, .id = d.id })
-                        ///     .recursive("down", |t| => t.join(depts, |x, d| => d.pid == x.id).select(|x, d| => .{ .deep = x.deep + 1, .id = d.id }))`。
+                        /// 递归的（WITH RECURSIVE）：这条查询是起点；接着在返回的 CTE 上用 step 说怎么接着走一步（它的源就是
+                        /// 这个 CTE 自己），直到走不出新的行。树带着第几层：
+                        ///
+                        ///     const down = try depts.where(|d| => d.id == 2).select(|d| => .{ .deep = 0 as i64, .id = d.id }).recursive("down");
+                        ///     try down.step(db.a, down.join(depts, |x, d| => d.pid == x.id).select(|x, d| => .{ .deep = x.deep + 1, .id = d.id }));
+                        ///
                         /// 两边选的行要一样；返回的同 cte：当数据源、join 进来
-                        pub fn recursive(
-                            self: Bound(Q), name: []const u8, step: Fn(Cte(Q.Schema, Q.Row)) $Q2
-                        ) !Cte(Q.Schema, Q.Row) {
-                            return recursive(self.s.a, name, self.q, step); // 模块里的那个：带 self 的方法排在模块的名字后面
+                        pub fn recursive(self: Bound(Q), name: []const u8) !Cte(Q.Schema, Q.Row) {
+                            return recursive(self.s.a, name, self.q); // 模块里的那个：带 self 的方法排在模块的名字后面
                         }
 
                         /// SELECT DISTINCT

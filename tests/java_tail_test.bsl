@@ -134,8 +134,9 @@ fn trees(db: *const $S) !void {
     // 往下：从总部起
     const down = try depts.where(|d| => d.id == 2)
         .select(|d| => .{ .deep = 0 as i64, .id = d.id, .pid = d.pid, .name = d.name })
-        .recursive("jtl_down", |t| => t.join(depts, |x, d| => d.pid == x.id)
-            .select(|x, d| => .{ .deep = x.deep + 1, .id = d.id, .pid = d.pid, .name = d.name }));
+        .recursive("jtl_down");
+    try down.step(db.a, down.join(depts, |x, d| => d.pid == x.id)
+        .select(|x, d| => .{ .deep = x.deep + 1, .id = d.id, .pid = d.pid, .name = d.name }));
     const below = try db.query(down.order_by(|x| => x.id).select(|x| => .{ .id = x.id, .deep = x.deep })).to_list();
     try #expect(below.len == 5 and below[0].id == 2 and below[0].deep == 0);
     try #expect(below[1].id == 21 and below[1].deep == 1 and below[4].id == 222 and below[4].deep == 2);
@@ -143,8 +144,9 @@ fn trees(db: *const $S) !void {
     const names = [_][]const u8{ "abc-算法部", "abc-渠道部" };
     const up = try depts.where(|d| => d.name in names)
         .select(|d| => .{ .deep = 0 as i64, .id = d.id, .pid = d.pid, .name = d.name })
-        .recursive("jtl_up", |t| => t.join(depts, |x, d| => d.id == x.pid)
-            .select(|x, d| => .{ .deep = x.deep + 1, .id = d.id, .pid = d.pid, .name = d.name }));
+        .recursive("jtl_up");
+    try up.step(db.a, up.join(depts, |x, d| => d.id == x.pid)
+        .select(|x, d| => .{ .deep = x.deep + 1, .id = d.id, .pid = d.pid, .name = d.name }));
     const above = try db.query(up.order_by(|x| => x.id)
         .then_by(|x| => x.deep)
         .select(|x| => .{ .id = x.id, .deep = x.deep }))

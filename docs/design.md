@@ -196,6 +196,20 @@ const row: #TypeOf(post_card).Row = …;                                        
 - 以前的写法（`@View` 的结构体 + 体是一句 return 的函数）去掉了：函数体照普通代码查，实体上没有关系的字段，导航和列表
   写不了。现在函数返回一行会报错、提示改成视图；返回一个值的函数（可复用的条件、表达式，上一节）照旧。
 
+### 5.3.00 查询值是借用的（2026-12-24，用户定）
+
+链拼出来的查询值（`const q = users.where(…).select(…);`）只在写它的那个函数里有效：它的参数、连接进来的源、`in` 的
+子查询、子查询直接读的源都是指回那个函数的指针和切片。所以：
+
+- **不能返回、不能存到外面**（全局变量、结构体里带出去）：编译器报 S031。以前没有检查，带参数的查询返回以后再执行是
+  悄悄坏掉的（参数成了垃圾）。参数传进来的查询值可以接着加修饰再返回（它借的是调用方的）。
+- **要复用**：投影声明成视图（第 5.3.0 节），条件写成函数（第 5.3 节），或者写一个收会话和参数、当场执行、返回结果的函数。
+  起了名字的 CTE（`q.cte(a, "名字")`、`recursive`）当场计划好、放在分配器上，能带着走。
+- **换来的**：查询值从 55296 字节降到 4864 字节（以前按值装着十七份子查询的计划，每份里又有按张数定长的“换成哪张表”）；
+  连几张表、连进来几条查询、几个 `in` 子查询、子查询直接读几个源都不设上限。UNION 的成员还是按值放、最多四个。
+- 实现：连接的源由编译器按地址交来（`run_join(树, &参数, &.{ 源… }, lambda)`），`Joined` 只留一个指针和一个按下标取
+  的函数，plan 时再问每个源“换成哪张表 / 是哪条查询”；编译期翻好的计划是指向静态数据的指针。
+
 ### 5.3.1 拦截器
 
 租户、数据权限、审计这类“每条语句都要带上的东西”用拦截器（用户 2026-12-21 定：去掉 `@Scope`，照 easy-query-ts 做拦截器，方便用户自己写；
@@ -382,7 +396,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     //   存下来接着写：const own = db.from(Post).where(…); own.where(…).select(…).update() 和一口气写下来的一样（条件、排序并进去，不套派生表）；
     //     里面取过一段、连过别的表、选过列的当派生表，不能改、删（not_a_table）
     //   先写好条件的查询能当子查询的源：const top = db.from(Post).order_by_desc(…).take(3); users.where(|u| => top.any(|p| => p.user_id == u.id))
-    //     变成派生表；软删除、租户这些条件按里面那条查询自己的来，外面不再加一遍。一条查询里直接读的不同的源最多 4 个（多了编译期报）
+    //     变成派生表；软删除、租户这些条件按里面那条查询自己的来，外面不再加一遍。一条查询里直接读几个不同的源不设上限（2026-12-24；原来最多 4 个）
     //   去重再拼：join_text_distinct(|p| => p.tag, ",")（按自己排；SQLite 只能用逗号）
     //   算式照内存里的规矩：括号照写的来；整数除整数去掉小数（MySQL 用 DIV）；分组的键能接着算（g.key / 2，MySQL 写成 MIN(键) / 2）
     //   随机排、随机抽：order_by(|p| => nums.random()).take(3)；留几位小数 x.round_to(2)（一半的远离 0，三家和内存里一样）
@@ -445,7 +459,7 @@ Java 的每条语句、每个导航各写一遍）：
 
 不靠关系的子查询（对照 easy-query 的 `expression().exists(…)`）：条件、select 里直接用另一个源，和外层的行怎么对上写在 lambda 里——
 `posts.any(|p| => p.author == u.name)`、`posts.all(…)`、`posts.count(…)`、`posts.sum(|p| => p.score)`、`posts.where(…).order_by_desc(…).select(|p| => p.score).first()`
-（`const posts = db.from(Post);`，换过表名、关掉拦截器的也行；一条查询里最多 4 个；分组的查询里还不行）。
+（`const posts = db.from(Post);`，换过表名、关掉拦截器的也行；个数不设上限；分组的查询里还不行）。
 日期写成文字：`dates.format(a, u.created_at, "yyyy年MM月dd日")`，条件、分组键、排序、select 里都行，内存里算出来一样。
 `IN` 的子查询里也能用外面那行（2026-12-22）：`a.code in same.where(|x| => x.city_code == a.city.code).select(|x| => x.code)`、`u.id in u.cards.select(|c| => c.uid)`——翻成 `EXISTS`
 （`NOT IN` 是 `NOT EXISTS`，子查询里有 NULL 时也和内存里的一样）；没用到外面那行的照旧是独立的 `IN (SELECT …)`。嵌套投影的 `take(n)` 写在 `select` 前面、后面都行。
@@ -489,7 +503,7 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
 （一对多、一对一都行；列表里没有的按 `.removed` 留着 / 删掉 / 断开，同一个键给了两行报 `duplicate_save_key`，别的父行的子行默认报 `owned_by_another`、写 `.adopt = true` 才改归过来）、
 `db.save_links(User, key, .roles, &.{ 角色的主键… }, .{ .removed = .delete })`（多对多：没连着的往中间表插、不在列表里的断开，给 `{ added, removed }`；中间表还有别的必填列时编译报错，那样的当一对多存）/ `db.remove(E, key, &.{.rel})`（聚合，多对多的只删中间表的行；字段名、关系名都是枚举：`query.Field(E)`、`query.RelName(App, E)`，写错是编译错误）、`db.sql_query(text, args, Row)` / `db.sql_exec(text, args)`（原生 SQL）、
 `.where(…).with_descendants(.id, .parent_id, .{ .levels = n })` / `with_ancestors`（前面的条件挑出来的行连着整棵子树，条件只管从哪些行出发）、
-要把第几层当一列（对照 Java 的 `setDeepColumnName`）就自己写递归的查询：`起点.select(|d| => .{ .deep = 0 as i64, .id = d.id }).recursive("down", |t| => t.join(depts, |x, d| => d.pid == x.id).select(|x, d| => .{ .deep = x.deep + 1, .id = d.id }))`
+要把第几层当一列（对照 Java 的 `setDeepColumnName`）就自己写递归的查询：`const down = try 起点.select(|d| => .{ .deep = 0 as i64, .id = d.id }).recursive("down");` 再 `try down.step(db.a, down.join(depts, |x, d| => d.pid == x.id).select(|x, d| => .{ .deep = x.deep + 1, .id = d.id }));`（两步：递归部分的源就是返回的那个 CTE；2026-12-24 以前是一个返回查询的 lambda，查询值改成借用以后不行了——lambda 返回时它连接的源就不在了）
 （会话上的查询的 `.recursive`，2026-12-23；PostgreSQL 的参数没有类型，单独选出来的数直接写进语句）、
 `db.from(E).of_sql(text, args)`（一段原生 SQL 当表：接着 where、连接、分页、当子查询；软删除这些照样加在外面；不能写）、
 `db.create_table(E)` / `db.drop_table(E)`、`db.begin(.{})`（事务：`tx.session` 是带着事务的会话）。
@@ -514,7 +528,7 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
   分片键不能按条件改（编译错误）；`for_update` 要在事务里（不然报 `lock_needs_transaction`：语句一完锁就放了，等于没锁），要落在一张表上，锁一行用 `tx.lock`；`insert_into` 不能插进分了表的实体。分库（几个库之间路由）还没做。
 - 能搜索的加密列（自己定的做法，对照 Java 版的 supportQueryLike）：`col.text().encrypted("pii").searchable()`，库里存 `密文|片段的指纹`——每个字起取够 4 个半角宽的一段
   （两个汉字、四个数字）的 HMAC（48 位），搜就是对指纹 `LIKE`，库里没有明文。搜的词不够一段报 `encrypted_search_too_short`；代价是看得出两行有没有一样的片段、列更长。
-- 一条查询最多连十六张表（用户 2026-12-24 定从十张调大；连进来的是另一条查询的最多四个），`join` / `left_join` / `right_join` / `cross_join` 随便混；后面的 lambda 都收全部范围变量，连接以后分组也一样：`g.sum(|t, b, c| => t.stars + b.star)`。
+- 连几张表、连进来几条查询都不设上限（用户 2026-12-24 定；原来最多十张表、四条查询），`join` / `left_join` / `right_join` / `cross_join` 随便混；后面的 lambda 都收全部范围变量，连接以后分组也一样：`g.sum(|t, b, c| => t.stars + b.star)`。
   实现上只有一个入口 `run_join(树, 参数, .{ 连接的源… }, lambda)`：lambda 参数的类型由编译器给，不按张数各写一份（自己定的；十张是 `max_tables`，编译器那边是 `max_joins`）。
 - 查询当别的查询的一部分（`db.from(…)` 出来的）：当源接着写、`left_join(一条查询, …)`、放进 `in`、`group_by`，它自己带着 UNION 或者源也是查询的也行——内层当场用会话的分配器计划好，
   不用先 `cte("名字")`（不在会话上的查询值还要）。连接以后能 `group_by(|a, b| => …)`，也能只选连进来的那张表的整行：`select(|t, b| => b)`。

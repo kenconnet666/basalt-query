@@ -30,7 +30,11 @@ import ..sql.translate.{
 
 const MetaFn = *const fn () *const Meta;
 
-/// 一个编译好的查询：树是常量，参数的值是运行时的；渲染成 SQL 之前先 plan 成 Select
+/// 一个编译好的查询：树是常量，参数的值是运行时的；渲染成 SQL 之前先 plan 成 Select。
+/// 查询值是**借用**的（用户 2026-12-24 定）：参数、连接进来的源、`in` 的子查询、子查询直接读的源都指回写这条链的
+/// 函数，所以它只在那个函数里有效——返回出去、存到外面编译器报 S031。要复用：投影声明成视图（view），条件写成函数，
+/// 或者当场执行、返回结果。这样查询值小（以前按值装着十七份子查询的计划、每份里又有按张数定长的表，共 55 KB），
+/// 连几张表、几个子查询也不用设上限
 pub fn Query(G: type, R: type, E: type) type {
     return struct {
         pub const Schema = G; // 关系图：这条查询当派生表时，lambda 里的导航按它找
@@ -39,7 +43,7 @@ pub fn Query(G: type, R: type, E: type) type {
         pub const Target = E; // 查询的根实体（from 的源；按条件改、删改的就是它的表）
         pub const has_nested = comptime has_nested_field(R); // 结果行里有没有嵌套投影的占位字段（Nested）
         tree: Tree,
-        base: Select, // tree 在编译期翻好的 Plan（参数是占位）；take / skip / 聚合在运行时作用在它上面
+        base: *const Select, // tree 在编译期翻好的 Plan（参数是占位；指着编译期的数据）；take / skip / 聚合在运行时作用在它上面
         toggle: Toggle = .{}, // 这条查询的拦截器开关（no_interceptor / use_interceptor / with_deleted）
         whole_table: bool = false, // all()：按条件删、改时明确要整张表
         lock: LockMode = .none, // for_update()：读的时候锁行
@@ -47,13 +51,8 @@ pub fn Query(G: type, R: type, E: type) type {
         union_all_flags: [4]bool = undefined,
         nunions: u8 = 0,
         cut_member: bool = false, // 接 UNION 以前就写了 take / skip（只截第一个成员，SQL 里没这种写法）；接了以后写的管整条
-        subqs: [4]SubPlan = undefined, // x in 子查询 的子查询（run_query 的最后一个参数给；最多 4 个）
-        nsubqs: u8 = 0,
-        free_subs: [max_slots]SubPlan = undefined, // 子查询直接读的源是一条查询的（first.any(|b| => …)）：下标同 late.slots，is_query 说是不是
-        is_query: [max_slots]bool = .{ false, false, false, false },
-        reads_queries: bool = false,
+        subqs: []const SubPlan = &.{}, // x in 子查询 的子查询（run_query 的最后一个参数给的切片，借用）
         sub: ?SubPlan = null, // 数据源是另一条查询（posts.select(…).where(…)）：内层的计划，plan 时当派生表
-        join_subs: JoinSubs = .{}, // 显式 join 进来的是另一条查询（join(stats, …)）的那几个，plan 时当派生表
         params: []const Value,
         metas: []const MetaFn, // 范围变量的实体元数据（编译期的）：第 0 个是 from 的，后面是显式 join 的
         late: Late = .{}, // 运行时才定的：按键筛、树、去重、换的表名
@@ -112,8 +111,17 @@ pub fn Query(G: type, R: type, E: type) type {
                 .late = self.late,
                 .meta = self.metas[0],
                 .has_unions = self.nunions != 0,
-                .nested_source = self.sub != null or self.join_subs.len != 0 or self.nsubqs != 0 or self.reads_queries
+                .nested_source = self.sub != null
+                    or self.late.joined.has_sub
+                    or self.subqs.len != 0
+                    or self.reads_queries()
             };
+        }
+
+        // 子查询直接读的源里有查询（first.any(|b| => …) 的 first 是一条查询）
+        fn reads_queries(self: *const Query(G, R, E)) bool {
+            for f in self.late.frees { if (f.sub != null) return true; }
+            return false;
         }
 
         /// 起个名字（WITH 名字 AS (…)，对照 easy-query 的 db.with）：当数据源、join 进来时写成名字，定义提到语句最前面；
@@ -321,10 +329,11 @@ pub fn Query(G: type, R: type, E: type) type {
             var t = self.tree;
             const vars = mem.alloc(a, Var, self.metas.len);
             for i in [0..self.metas.len) {
+                const at = self.late.table_at(i);
                 vars[i] = .{
                     .name = "",
                     .meta = self.metas[i],
-                    .at = if (self.late.at[i].empty()) null else &mem.dupe(a, TableAt, self.late.at[i .. i + 1])[0]
+                    .at = if (at.empty()) null else &mem.dupe(a, TableAt, &.{at})[0]
                 };
             }
             t.vars = vars;
@@ -425,10 +434,10 @@ pub fn Query(G: type, R: type, E: type) type {
 
         /// (查询).join(另一个源, …).group_by(|x, o| => …)：第一张是这条查询的派生表
         pub fn group_join(
-            self: Query(G, R, E), joins: $J, f: $F
+            self: Query(G, R, E), joins: *const $J, f: $F
         ) GroupSrcs(G, R, Query(G, R, E), J, #return_type(F)) {
             _ = f;
-            return .{ .sub = self.as_sub(), .at = places(.{}, joins), .subs = subs_of(joins) };
+            return .{ .sub = self.as_sub(), .joined = Joined.of(joins) };
         }
 
         pub fn run_query(
@@ -464,7 +473,7 @@ pub fn Query(G: type, R: type, E: type) type {
             self: Query(G, R, E),
             comptime tree: Tree,
             params: []const Value,
-            joins: $J,
+            joins: *const $J,
             f: $F,
             subs: []const SubPlan = &.{},
             frees: []const FreeAt = &.{}
@@ -475,27 +484,29 @@ pub fn Query(G: type, R: type, E: type) type {
 
         // 子查询直接读的源各换成了什么
         fn slots(self: *const Query(G, R, E), a: mem.Allocator) ![]const TableAt {
-            const out = mem.dupe(a, TableAt, self.late.slots[0..self.late.nslots]);
-            for *at, i in out, [0..) {
-                if (!self.is_query[i]) continue;
+            const out = mem.alloc(a, TableAt, self.late.frees.len);
+            for f, i in self.late.frees, [0..) {
+                out[i] = f.at;
+                const sub = f.sub ?? continue; // 读的是一条查询：当派生表
                 const t = mem.create(a, TableRef);
-                t.* = try self.free_subs[i].derived(a, "");
-                at.* = .{ .query = t };
+                t.* = try sub.derived(a, "");
+                out[i] = .{ .query = t };
             }
             return out;
         }
 
         pub fn plan(self: *const Query(G, R, E), a: mem.Allocator) !Select {
-            var sel = try self.late.settle(a, self.base, self.params, self.toggle, self.metas[0]);
+            var sel = try self.late.settle(a, self.base.*, self.params, self.toggle, self.metas[0]);
             sel.lock = if (self.tree.agg == .none) self.lock else .none; // 数一数、求和不带锁：PostgreSQL 不许聚合锁行
             sel.slots = try self.slots(a);
             if (self.sub) |s| {
                 if (!try s.merge(a, &sel, self.tree.agg == .none)) sel.from = try s.derived(a, sel.from.alias);
             }
-            if (self.join_subs.len != 0) { // join 进来的查询：那张表换成派生表（别名同第 k 个范围变量）
+            if (self.late.joined.has_sub) { // join 进来的查询：那张表换成派生表（别名同第 k 个范围变量）
                 const joins = mem.dupe(a, Join, sel.joins);
-                for *js, i in self.join_subs.items[0..self.join_subs.len], [0..) {
-                    const alias = alias_name(a, self.join_subs.var_[i]);
+                for k in [0..self.late.joined.len) {
+                    const js = self.late.joined.item(k).sub ?? continue;
+                    const alias = alias_name(a, k + 1);
                     for *j in joins {
                         if (j.table.alias == alias) j.table = try js.derived(a, alias);
                     }
@@ -503,11 +514,9 @@ pub fn Query(G: type, R: type, E: type) type {
                 sel.joins = joins;
             }
             if (self.nunions != 0) sel.unions = try self.union_parts(a, sel);
-            if (self.nsubqs != 0) { // x in 子查询：各自的计划带上自己的参数
-                if (self.nsubqs > 4) return error.too_many_subqueries;
-                const subs = mem.alloc(a, Select, self.nsubqs);
-                for i in [0..self.nsubqs) {
-                    const u = self.subqs[i];
+            if (self.subqs.len != 0) { // x in 子查询：各自的计划带上自己的参数
+                const subs = mem.alloc(a, Select, self.subqs.len);
+                for *u, i in self.subqs, [0..) {
                     if (u.agg != .none) return error.unsupported_subquery;
                     subs[i] = try u.plan(a);
                 }
@@ -586,7 +595,7 @@ pub fn Shapes(E: type) type {
 /// 起了名字的查询（Query.cte / recursive 给的）：当数据源（big.where(…)）、join 进来（.join(totals, |u, t| => …)）时写成名字
 pub fn Cte(G: type, R: type) type {
     return struct {
-        def: *const CteDef,
+        def: *CteDef,
         pub const Schema = G; // 结果行是实体时关系照样按它找
         pub const Row = R;
         pub const Entity = R;
@@ -611,9 +620,19 @@ pub fn Cte(G: type, R: type) type {
             return .{ .sub = self.as_sub() };
         }
 
+        /// 递归的部分（recursive 给的 CTE 上；WITH RECURSIVE 里 UNION ALL 后面那一段）：next 的数据源就是这个 CTE 自己，
+        /// 每一轮拿上一轮的行再走一步，直到走不出新的行。当场计划好（next 借着的东西这时都还在），两边选的行要一样
+        pub fn step(self: Cte(G, R), a: mem.Allocator, next: $Q2) !void {
+            comptime {
+                if (Q2.Row != R)
+                    #compile_error("recursive: the recursive part selects the same row type as the anchor");
+            }
+            self.def.step = try next.plan(a);
+        }
+
         pub fn as_sub(self: Cte(G, R)) SubPlan {
             return .{
-                .base = self.def.sel,
+                .base = &self.def.sel,
                 .params = &.{},
                 .names = self.def.names,
                 .meta = Cte(G, R).meta,
@@ -636,9 +655,11 @@ pub fn Cte(G: type, R: type) type {
             return .{ .sub = self.as_sub() };
         }
 
-        pub fn group_join(self: Cte(G, R), joins: $J, f: $F) GroupSrcs(G, R, Cte(G, R), J, #return_type(F)) {
+        pub fn group_join(
+            self: Cte(G, R), joins: *const $J, f: $F
+        ) GroupSrcs(G, R, Cte(G, R), J, #return_type(F)) {
             _ = f;
-            return .{ .sub = self.as_sub(), .at = places(.{}, joins), .subs = subs_of(joins) };
+            return .{ .sub = self.as_sub(), .joined = Joined.of(joins) };
         }
 
         /// (查询).join(另一个源, |x, o| => …)：这条查询是派生表，接着连
@@ -646,7 +667,7 @@ pub fn Cte(G: type, R: type) type {
             self: Cte(G, R),
             comptime tree: Tree,
             params: []const Value,
-            joins: $J,
+            joins: *const $J,
             f: $F,
             subs: []const SubPlan = &.{},
             frees: []const FreeAt = &.{}
@@ -684,20 +705,16 @@ pub fn Cte(G: type, R: type) type {
     };
 }
 
-/// 递归的 CTE（WITH RECURSIVE，对照 easy-query 的 withRecursive）：锚点 UNION ALL 递归部分，递归部分的源是它自己——
-/// `try query.recursive(a, "seq", companies.where(|c| => c.id == 1).select(|c| => .{ .n = c.id }), |s| => s.where(|x| => x.n < 5).select(|x| => .{ .n = x.n + 1 }))`
-pub fn recursive(
-    a: mem.Allocator, name: []const u8, anchor: $Q, step: Fn(Cte(Q.Schema, Q.Row)) $Q2
-) !Cte(Q.Schema, Q.Row) {
-    comptime {
-        if (Q2.Row != Q.Row) #compile_error("recursive: the recursive part selects the same row type as the anchor");
-    }
+/// 递归的 CTE（WITH RECURSIVE，对照 easy-query 的 withRecursive）：锚点 UNION ALL 递归部分，递归部分的源是它自己。
+/// 分两步写，都在同一个函数里（2026-12-24 改：以前递归部分是一个返回查询的 lambda——查询值借着写它的函数，
+/// lambda 返回以后它连接的源、参数就不在了）：
+///
+///     const seq = try query.recursive(a, "seq", companies.where(|c| => c.id == 1).select(|c| => .{ .n = c.id }));
+///     try seq.step(a, seq.where(|x| => x.n < 5).select(|x| => .{ .n = x.n + 1 }));
+pub fn recursive(a: mem.Allocator, name: []const u8, anchor: $Q) !Cte(Q.Schema, Q.Row) {
     const def = mem.create(a, CteDef);
     def.* = .{ .name = name, .sel = try anchor.plan(a), .names = comptime source_columns(Q.Schema, Q.Row) };
-    const me = Cte(Q.Schema, Q.Row){ .def = def };
-    const rec = step(me);
-    def.step = try rec.plan(a);
-    return me;
+    return .{ .def = def };
 }
 
 /// left join 进来的查询（Query.left() 给的）：范围变量是 ?行；元数据、计划同那条查询
@@ -866,7 +883,7 @@ pub fn GroupSrc(G: type, E: type, K: type) type {
                 .params = params,
                 .metas = comptime &.{GroupSrc(G, E, K).meta},
                 .sub = self.sub,
-                .late = .{ .at = places(self.at, .{}) }
+                .late = .{ .first = self.at }
             };
         }
     };
@@ -955,8 +972,8 @@ pub fn GroupRows(K: type) type {
 pub fn GroupSrcs(G: type, E: type, S: type, J: type, K: type) type {
     return struct {
         sub: ?SubPlan = null, // 第一张是一条查询 / CTE：plan 时当派生表
-        at: [max_tables]TableAt,
-        subs: JoinSubs,
+        first: TableAt = .{}, // from 的那张表换成哪一张
+        joined: Joined = .{}, // 连接进来的各个源（指回调用处，借用）
         pub const Entity = GroupRows(K);
         pub const Schema = G;
         pub const Base = E;
@@ -985,22 +1002,15 @@ pub fn GroupSrcs(G: type, E: type, S: type, J: type, K: type) type {
                 .params = params,
                 .metas = Tables(S, J).metas,
                 .sub = self.sub,
-                .join_subs = self.subs,
-                .late = .{ .at = self.at }
+                .late = .{ .first = self.first, .joined = self.joined }
             };
         }
     };
 }
 
-/// 一条查询最多连几张表（from 的算一张）；超了由 places 在编译期报（编译器那边不设限）。原来是十张，用户 2026-12-24 要调大、
-/// 最好不设明显的上限：先到十六张——查询值里每张表的“换成哪张表”按这个数定长，连同带着的子查询一共放十八份
-/// （十六张时查询值 55 KB，改成 64 张要一百多 KB，一个函数里几十条查询就把栈占满）。查询值瘦身以后再提到数据库
-/// 自己的上限（SQLite 64 张、MySQL 61 张），见 docs/plan.md
-const max_tables = 16;
-
 // 开头的源是一条查询（或 CTE）、后面还连着别的：两边的派生表 plan 时各自换上
 fn joined_query(
-    G: type, R: type, S: type, first: SubPlan, comptime tree: Tree, params: []const Value, joins: $J,
+    G: type, R: type, S: type, first: SubPlan, comptime tree: Tree, params: []const Value, joins: *const $J,
     subs: []const SubPlan,
     frees: []const FreeAt, Out: type
 ) Query(G, Out, R) {
@@ -1016,20 +1026,55 @@ fn joined_query(
             .params = params,
             .metas = Tables(S, J).metas,
             .sub = first,
-            .join_subs = subs_of(joins),
-            .late = .{ .at = places(.{}, joins) }
+            .late = .{ .joined = Joined.of(joins) }
         },
         subs,
         frees
     );
 }
 
-// 连进来的是另一条查询的那几个（join(stats, …)）：plan 时当派生表
-const JoinSubs = struct {
-    items: [4]SubPlan = undefined,
-    var_: [4]u8 = undefined, // 第几个范围变量
-    len: u8 = 0,
+// 连接进来的各个源：指回调用处的那个元组（编译器交来的是它的地址；查询值借着它，同参数），用到时按下标取——
+// 表给“换成哪一张”，查询 / CTE 给它的计划（plan 时当派生表）。以前按“最多几张表”定长拷进查询值，现在不设张数的上限
+pub const Joined = struct {
+    at: ?*const anyopaque = null,
+    get: ?*const fn (*const anyopaque, usize) FreeAt = null,
+    len: usize = 0,
+    has_sub: bool = false, // 里面有查询 / CTE
+
+    pub fn of(joins: *const $J) Joined {
+        return .{ .at = joins, .get = JoinedOf(J).get, .len = #fields(J).len, .has_sub = comptime joins_sub(J) };
+    }
+
+    /// 第 k 个连接的源（范围变量 k + 1）
+    pub fn item(self: *const Joined, k: usize) FreeAt {
+        const f = self.get ?? return .{};
+        return f(self.at.!, k);
+    }
 };
+
+fn JoinedOf(J: type) type {
+    return struct {
+        pub fn get(p: *const anyopaque, k: usize) FreeAt {
+            const joins = p as *const J;
+            for f, i in #fields(J), [0..) {
+                if (i == k) return ref_of(#field(joins.*, f.name));
+            }
+            return .{};
+        }
+    };
+}
+
+fn joins_sub(J: type) bool {
+    for f in #fields(J) { if (#has_method(f.type, "as_sub")) return true; }
+    return false;
+}
+
+// 一个连接进来的源是什么：查询、CTE 给它的计划，表给换成的那张
+fn ref_of(o: $O) FreeAt {
+    if (comptime #has_method(O, "as_sub")) return .{ .sub = o.as_sub() };
+    if (comptime #has_method(O, "own_table")) return o.own_table();
+    return .{};
+}
 
 // from 的源 S 和连接的源的元组 J：各个范围变量的元数据、关掉的拦截器
 fn Tables(S: type, J: type) type {
@@ -1055,38 +1100,6 @@ fn table_skips(S: type, J: type) []const []const []const u8 {
     return &all;
 }
 
-// 各个范围变量那张表换成哪一张
-fn places(first: TableAt, joins: $J) [max_tables]TableAt {
-    comptime {
-        if (#fields(J).len + 1 > max_tables) #compile_error("a query joins at most 15 other sources");
-    }
-    var out: [max_tables]TableAt = undefined;
-    for *x in &out { x.* = .{}; }
-    out[0] = first;
-    for f, i in #fields(J), [0..) { out[i + 1] = place_of(#field(joins, f.name)); }
-    return out;
-}
-
-fn subs_of(joins: $J) JoinSubs {
-    comptime {
-        var n: usize = 0;
-        for f in #fields(J) { if (#has_method(f.type, "as_sub")) n += 1; }
-        if (n > 4) #compile_error("a query joins at most 4 other queries (joining entities has no such limit)");
-    }
-    var out = JoinSubs{};
-    for f, i in #fields(J), [0..) {
-        if (#has_method(f.type, "as_sub")) {
-            out.items[out.len] = #field(joins, f.name).as_sub();
-            out.var_[out.len] = (i + 1) as u8;
-            out.len += 1;
-        }
-    }
-    return out;
-}
-
-const max_slots = 4; // 子查询直接读的源最多几个（同一个名字用几次算一个）
-
-/// 子查询直接读的源（posts.any(|p| => …)）是什么：一张表（换没换过），或者另一条查询
 pub const FreeAt = struct { at: TableAt = .{}, sub: ?SubPlan = null };
 
 // 按它筛的那个字段的列；库里转换的列不能当键（要比的是转换以后的值）
@@ -1103,9 +1116,14 @@ const Late = struct {
     dedupe: bool = false, // distinct_rows()：SELECT DISTINCT
     distinct_on: []const []const u8 = &.{}, // 根实体的字段
     hint: []const u8 = "",
-    slots: [max_slots]TableAt = undefined, // 子查询直接读的源换成的表（最多 4 个）
-    nslots: u8 = 0,
-    at: [max_tables]TableAt = comptime places(.{}, .{}), // 各范围变量那张表换成哪一张（源上的 as_table 这些）
+    frees: []const FreeAt = &.{}, // 子查询直接读的源各换成了什么（run_* 最后一个参数给的切片，借用）
+    first: TableAt = .{}, // from 的那张表换成哪一张（源上的 as_table 这些）
+    joined: Joined = .{}, // 连接进来的各个源
+
+    // 第 i 个范围变量的表换成哪一张
+    fn table_at(self: *const Late, i: usize) TableAt {
+        return if (i == 0) self.first else self.joined.item(i - 1).at;
+    }
 
     fn settle(
         self: *const Late, a: mem.Allocator, base: Select, params: []const Value, toggle: Toggle, meta: MetaFn
@@ -1138,7 +1156,9 @@ const Late = struct {
             sel.distinct_on = keys;
             sel.order = order.to_owned_slice();
         }
-        sel.slots = mem.dupe(a, TableAt, self.slots[0..self.nslots]);
+        const slots = mem.alloc(a, TableAt, self.frees.len);
+        for f, i in self.frees, [0..) { slots[i] = f.at; }
+        sel.slots = slots;
         if (sel.where) |w| sel.where = fold_params(a, w, params); // 空值过滤：只看参数的条件按这次的值折掉
         if (sel.having) |h| sel.having = fold_params(a, h, params);
         self.place(a, &sel);
@@ -1157,10 +1177,11 @@ const Late = struct {
 
     // 第 k 个范围变量的表（别名 tk）换过的写进计划
     fn place(self: *const Late, a: mem.Allocator, sel: *Select) void {
-        for *t, k in &self.at, [0..) {
+        for k in [0 .. self.joined.len + 1) {
+            const t = self.table_at(k);
             if (t.empty()) continue;
             const at = mem.create(a, TableAt);
-            at.* = t.*;
+            at.* = t;
             if (k == 0) {
                 sel.from.at = at;
                 continue;
@@ -1175,7 +1196,7 @@ const Late = struct {
 
 /// 当数据源的那条内层查询：编译期翻好的计划、它自己的参数和 take / skip；外层 plan 时变成派生表 (SELECT … AS 字段名) t0
 pub const SubPlan = struct {
-    base: Select, // 编译期翻好的
+    base: *const Select, // 编译期翻好的（CTE 的是定义里那份）
     params: []const Value,
     toggle: Toggle = .{},
     limit: ?u64 = null,
@@ -1211,7 +1232,7 @@ pub const SubPlan = struct {
         if (self.broken) |e| return e;
         if (self.ready) |s| return s.*;
         if (self.nested_source or self.has_unions) return error.nested_derived_needs_cte; // 不在会话上的查询值：先 q.cte(a, "名字")
-        var sel = try self.late.settle(a, self.base, self.params, self.toggle, self.meta);
+        var sel = try self.late.settle(a, self.base.*, self.params, self.toggle, self.meta);
         sel.limit = self.limit;
         sel.offset = self.offset;
         return sel;
@@ -1272,18 +1293,8 @@ pub fn appended(xs: []const []const u8, x: []const u8) []const []const u8 {
 // run_* 收到的子查询（x in 子查询）、子查询直接读的源换成的表记进 Query
 fn with_subs(Q: type, q: Q, subs: []const SubPlan, frees: []const FreeAt) Q {
     var out = q;
-    for f, i in frees, [0..) {
-        out.late.slots[i] = f.at;
-        const sub = f.sub ?? continue;
-        out.free_subs[i] = sub;
-        out.is_query[i] = true;
-        out.reads_queries = true;
-    }
-    out.late.nslots = frees.len as u8;
-    for u, i in subs, [0..) {
-        if (i < 4) out.subqs[i] = u;
-    }
-    out.nsubqs = subs.len as u8;
+    out.late.frees = frees;
+    out.subqs = subs;
     return out;
 }
 
@@ -1565,10 +1576,10 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
 
         /// join 以后的 group_by：各个范围变量上分组（聚合的 lambda 也收这几个）
         pub fn group_join(
-            self: Src(G, E, opt, skip), joins: $J, f: $F
+            self: Src(G, E, opt, skip), joins: *const $J, f: $F
         ) GroupSrcs(G, E, Src(G, E, opt, skip), J, #return_type(F)) {
             _ = f;
-            return .{ .at = places(self.at, joins), .subs = subs_of(joins) };
+            return .{ .first = self.at, .joined = Joined.of(joins) };
         }
 
         /// 参数转 Value：整数、浮点、布尔、文本，可选的 null 是 SQL 的 NULL
@@ -1597,7 +1608,7 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
                     .base = comptime base_plan(tree, &.{Src(G, E, opt, skip).meta}, &.{skip}),
                     .params = params,
                     .metas = comptime &.{Src(G, E, opt, skip).meta},
-                    .late = .{ .at = places(self.at, .{}) }
+                    .late = .{ .first = self.at }
                 },
                 subs,
                 frees
@@ -1609,7 +1620,7 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
             self: Src(G, E, opt, skip),
             comptime tree: Tree,
             params: []const Value,
-            joins: $J,
+            joins: *const $J,
             f: $F,
             subs: []const SubPlan = &.{},
             frees: []const FreeAt = &.{}
@@ -1628,20 +1639,13 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
                     ),
                     .params = params,
                     .metas = Tables(Src(G, E, opt, skip), J).metas,
-                    .join_subs = subs_of(joins),
-                    .late = .{ .at = places(self.at, joins) }
+                    .late = .{ .first = self.at, .joined = Joined.of(joins) }
                 },
                 subs,
                 frees
             );
         }
     };
-}
-
-// join 进来的源换的表（查询、CTE 没有）
-fn place_of(o: $O) TableAt {
-    if (comptime (#has_method(O, "own_table") and !#has_method(O, "as_sub"))) return o.own_table().at;
-    return .{};
 }
 
 // 编译期翻不了的原因（编译错误里就是这句）
@@ -1652,14 +1656,16 @@ fn plan_failed(e: anyerror) noreturn {
 }
 
 // 树在编译期翻成 Plan（参数留 Expr.param 占位）：跑的是和运行时同一个 translate，只是分配器是个占位（解释器把分配落在求值的格子上）
-fn base_plan(tree: Tree, metas: []const MetaFn, skips: []const []const []const u8 = &.{}) Select {
-    var vars: [max_tables]Var = undefined;
-    for m, i in metas, [0..) { vars[i] = .{ .name = "", .meta = m, .skip = if (i < skips.len) skips[i] else &.{} }; }
-    var t = tree;
-    t.vars = vars[0..metas.len];
+fn base_plan(tree: Tree, metas: []const MetaFn, skips: []const []const []const u8 = &.{}) *const Select {
     var buf: [1]u8 = undefined;
     var fb = mem.FixedBuffer.init(&buf);
-    return translate_sym(fb.allocator(), &t) catch |e| plan_failed(e);
+    const vars = mem.alloc(fb.allocator(), Var, metas.len);
+    for m, i in metas, [0..) { vars[i] = .{ .name = "", .meta = m, .skip = if (i < skips.len) skips[i] else &.{} }; }
+    var t = tree;
+    t.vars = vars;
+    const out = mem.create(fb.allocator(), Select);
+    out.* = translate_sym(fb.allocator(), &t) catch |e| plan_failed(e);
+    return out;
 }
 
 // 编译期校验出错时的消息（tree_problem 给的码）；#compile_error 放在调用处的 comptime 块里：写在普通函数里一分析就会触发
@@ -1670,19 +1676,16 @@ fn problem_message(code: u8) []const u8 {
         return "this query navigates a relation in a way SQL can't (use any / count for one-to-many and many-to-many)";
     if (code == 5)
         return "this query uses a whole embedded value object (@Embed) as one value: compare or select its fields (c.home.city), or select the whole entity";
-    if (code == 7)
-        return "the subqueries of one query read at most 4 different sources directly (posts.any(…)); use relations, or join them";
     return "this query doesn't match its entities";
 }
 
 /// 编译期校验一棵树：对着实体的元数据查字段名、关系名（translate.check_tree，不分配）；给 0 是对得上，别的是哪一类对不上（调用处的 comptime 块按它报编译错误）
 fn tree_problem(tree: Tree, metas: []const MetaFn) u8 {
-    if (tree.frees.len > max_slots) return 7;
+    var buf: [1]u8 = undefined;
+    var fb = mem.FixedBuffer.init(&buf);
+    const vars = mem.alloc(fb.allocator(), Var, metas.len);
+    for m, i in metas, [0..) { vars[i] = .{ .name = "", .meta = m }; }
     var t = tree;
-    var vars: [max_tables]Var = undefined;
-    for m, i in metas, [0..) {
-        vars[i] = .{ .name = "", .meta = m };
-    }
-    t.vars = vars[0..metas.len];
+    t.vars = vars;
     return check_tree(&t);
 }

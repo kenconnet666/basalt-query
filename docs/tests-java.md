@@ -1362,7 +1362,7 @@
 | mysql8/MySQL8Test3.java#testTree5 | 不合适 | 不移植 | 结果类型里没有挂树用的键：编译期就报 |  |
 | mysql8/MySQL8Test3.java#testQueryFirstLimit2 | 需要转化 | 已核对 | tests/exec_test.bsl one_of_many；tests/java_bank_test.bsl first | `` SELECT t2.`code`,t2.`type`,t2.`open_time`,t2.`uid` AS `__relation__uid` FROM (SE… `` |
 | mysql8/MySQL8Test5.java#testSysDeptCTE | 需要转化 | 已核对 | tests/java_tail_test.bsl trees；往上走带层数；拼成树在内存里做 |  |
-| pgsql/QueryCteTest.java#tree7 | 需要转化 | 已核对 | tests/java_tail_test.bsl trees；第几层当一列：会话上的 .recursive(名字, | `` WITH RECURSIVE \ `` |
+| pgsql/QueryCteTest.java#tree7 | 需要转化 | 已核对 | tests/java_tail_test.bsl trees；第几层当一列：会话上的 .recursive(名字) 加 step( | `` WITH RECURSIVE \ `` |
 | pgsql/QueryTest19.java#tree7 | 需要转化 | 已核对 | tests/exec_test.bsl 挂成树；树接着连、分组、放进 IN、选成别的样子再挂；第几层看 children 套了几层 | `` WITH RECURSIVE \ `` |
 | pgsql/QueryTest19.java#tree8 | 需要转化 | 已核对 | tests/exec_test.bsl 挂成树；树接着连、分组、放进 IN、选成别的样子再挂；第几层看 children 套了几层 | `` WITH RECURSIVE \ `` |
 

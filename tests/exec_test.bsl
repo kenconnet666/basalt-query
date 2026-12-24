@@ -864,12 +864,8 @@ fn case_14(D: type) !void {
         .select(|t| => .{ .user_id = t.user_id, .total = t.total }))
         .to_list();
     try #expect(tot.len == 2 and tot[0].total.! == 2010.5 and tot[1].total.! == 4.25);
-    const seq = try query.recursive(
-        a,
-        "seq",
-        posts.where(|p| => p.id == 1).select(|p| => .{ .n = p.id }),
-        |s| => s.where(|x| => x.n < 5).select(|x| => .{ .n = x.n + 1 })
-    );
+    const seq = try query.recursive(a, "seq", posts.where(|p| => p.id == 1).select(|p| => .{ .n = p.id }));
+    try seq.step(a, seq.where(|x| => x.n < 5).select(|x| => .{ .n = x.n + 1 }));
     const ns = try orm.query(seq.order_by(|s| => s.n).select(|s| => s.n)).to_list();
     try #expect(ns.len == 5 and ns[0] == 1 and ns[4] == 5);
     const hit = try orm.query(posts.join(seq, |p, s| => p.id == s.n).order_by(|p, s| => p.id).select(|p, s| => p.id))
@@ -2070,8 +2066,8 @@ fn case_61(D: type) !void {
         .values(&.{ .{ .id = 1, .user_id = 1, .title = "hi" }, .{ .id = 2, .user_id = 2, .title = "yo" } })
         .execute();
     const users = query.SourceIn(MtApp, MtUser){};
-    // 连十六张表（现在的上限，原来是十张）：同一张表自己连自己，每张都落在同一个人上；用不到的表写 _
-    const sixteen = try orm.query(users
+    // 连四十张表（不设上限：连接的源指回这里，不按张数拷进查询值；原来最多十张）：同一张表自己连自己，用不到的表写 _
+    const forty = try orm.query(users
         .join(users, |t, q| => t.id == q.id)
         .join(users, |t, _, q| => t.id == q.id)
         .join(users, |t, _, _, q| => t.id == q.id)
@@ -2087,10 +2083,96 @@ fn case_61(D: type) !void {
         .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
         .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
         .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
-        .where(|t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.name == "alice" and q.age == 30)
-        .select(|t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => .{ .first = t.name, .last = q.name }))
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(users, |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id)
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .join(
+            users,
+            |t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.id == q.id
+        )
+        .where(|t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => t.name == "alice"
+            and q.age == 30)
+        .select(|t, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, q| => .{
+            .first = t.name,
+            .last = q.name
+        }))
         .to_list();
-    try #expect(sixteen.len == 1 and sixteen[0].first == "alice" and sixteen[0].last == "alice");
+    try #expect(forty.len == 1 and forty[0].first == "alice" and forty[0].last == "alice");
+    // 六个 in 子查询、连进来五条查询（原来各最多四个）
+    const ids = users.where(|u| => u.age > 0).select(|u| => u.id);
+    const picked = try orm.query(users
+        .where(|u| => u.id in ids and u.id in ids and u.id in ids and u.id in ids and u.id in ids and u.id in ids)
+        .order_by(|u| => u.id)
+        .select(|u| => u.name))
+        .to_list();
+    try #expect(picked.len == 2 and picked[0] == "alice");
+    const adults = users.where(|u| => u.age >= 18).select(|u| => .{ .id = u.id, .name = u.name });
+    const five = try orm.query(users.join(adults, |u, a1| => u.id == a1.id)
+        .join(adults, |u, _, a2| => u.id == a2.id)
+        .join(adults, |u, _, _, a3| => u.id == a3.id)
+        .join(adults, |u, _, _, _, a4| => u.id == a4.id)
+        .join(adults, |u, _, _, _, _, a5| => u.id == a5.id)
+        .select(|u, _, _, _, _, a5| => .{ .name = u.name, .again = a5.name }))
+        .to_list();
+    try #expect(five.len == 1 and five[0].name == "alice" and five[0].again == "alice");
+    // 查询值的大小：借用以后是几 KB（原来 55 KB）
+    try #expect(#size_of(#TypeOf(ids)) < 8192);
     // 连六张表、select 里再套列表：嵌套列表的变量号和表的号分开排（原来表到第五张就和它撞上）
     const six = try orm.query(users
         .join(users, |t, q| => t.id == q.id)
@@ -2123,7 +2205,7 @@ fn case_61(D: type) !void {
     try orm.drop_table(MtUser);
 }
 
-test "连很多张表：十六张；六张表加嵌套列表（变量号不相撞）；一个 select 里五个列表" for d in dbs {
+test "不设上限的：连四十张表、六个 in 子查询、连五条查询；六张表加嵌套列表（变量号不相撞）；一个 select 里五个列表" for d in dbs {
     switch (d) {
         .sqlite => try case_61(Sqlite),
         .postgres => try case_61(Postgres),
