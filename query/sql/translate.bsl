@@ -1583,7 +1583,8 @@ fn keys_match(a: mem.Allocator, key: []const Expr, keys: []const Value) Expr {
 }
 
 // 直达关系的嵌套投影：从第一段往前一段段连到目标（第一段要是一对多 / 多对多：它指向父行的那一列当外键，IN 父行的键），
-// 选目标的列 + 外键；经几条路到同一行只要一行（DISTINCT）
+// 选目标的列 + 外键；经几条路到同一行只要一行（DISTINCT）。第一段接在父表不是主键的列上时连回父表、每一列都对上，
+// 父行的键还是主键（同普通的一对多）
 fn plan_nested_path(
     a: mem.Allocator, t: *Tr, root: *const Meta, r: *const RelMeta, term: NestedTerm, keys: []const Value
 ) !Select {
@@ -1601,17 +1602,15 @@ fn plan_nested_path(
         const na = alias_name(a, t.next_alias);
         t.next_alias += 1;
         if (si == 0) { // 第一段：外键在它这边（一对多的 to、多对多中间表的 through_from；几列的一一对上）
-            // 父行按主键拼回：这一段要接在父表的主键上（接在别的列上的还没做）
-            if (!same_columns(s.from, root.pk)) return error.nested_needs_single_pk;
             first_from = s.from;
+            const width = if (s.from.len != 0) s.from.len else root.pk.len; // 这一段按父表的几列接
             if (s.kind == .has_many) {
-                if (s.to.len != root.pk.len) return error.nested_needs_single_pk;
+                if (s.to.len != width) return error.nested_needs_single_pk;
                 from = .{ .name = nt.table, .of = nt, .alias = na };
                 fks = mem.alloc(a, Expr, s.to.len);
                 for c, i in s.to, [0..) { fks[i] = col_of(na, column_of(nt, c)); }
             } else if (s.kind == .many_to_many) {
-                if (s.through_from.len != root.pk.len
-                        or s.through_to.len != (if (s.to.len != 0) s.to.len else nt.pk.len))
+                if (s.through_from.len != width or s.through_to.len != (if (s.to.len != 0) s.to.len else nt.pk.len))
                     return error.nested_needs_single_pk;
                 const mid = s.through.!();
                 const ma = alias_name(a, t.next_alias);
@@ -1691,12 +1690,39 @@ fn plan_nested_path(
         items.push(.{ .expr = try t.expr(n) });
     }
     // 父键：和主查询多选的那几列一一对应（父表的主键，按主键的次序）
-    if (fks.len != root.pk.len) return error.nested_needs_single_pk;
     const key = mem.alloc(a, Expr, root.pk.len);
-    for p, pi in root.pk, [0..) {
-        var at: usize = if (first_from.len == 0) pi else 0;
-        for c, i in first_from, [0..) { if (c == p) at = i; }
-        key[pi] = fks[at];
+    if (first_from.len == 0 or same_columns(first_from, root.pk)) {
+        if (fks.len != root.pk.len) return error.nested_needs_single_pk;
+        for p, pi in root.pk, [0..) {
+            var at: usize = if (first_from.len == 0) pi else 0;
+            for c, i in first_from, [0..) { if (c == p) at = i; }
+            key[pi] = fks[at];
+        }
+    } else {
+        // 第一段接在父表不是主键的列上（按编号、名字这类列关联）：连回父表、每一列都对上，父行的键取父表的主键；
+        // 文本的关联键是空串、全空白的不算（同普通的一对多）
+        const owner = t.tree.nodes[term.owner];
+        const pa = alias_name(a, t.next_alias);
+        t.next_alias += 1;
+        var on: ?Expr = null;
+        for c, i in first_from, [0..) {
+            const fcol = col_of(pa, column_of(root, c));
+            var eq = bin(a, .eq, fcol, fks[i]);
+            if ((root.field(c) ?? return error.unknown_member).text)
+                eq = bin(a, .and_, eq, bin(a, .ne, call(a, .trim, &.{fcol}), .{ .lit = .{ .text = "" } }));
+            on = if (on) |x| bin(a, .and_, x, eq) else eq;
+        }
+        joins.push(.{
+            .kind = .inner,
+            .table = .{
+                .name = root.table,
+                .of = root,
+                .alias = pa,
+                .at = if (owner.n < t.tree.vars.len as i64) t.tree.vars[owner.n as usize].at else null
+            },
+            .on = on ?? return error.nested_needs_single_pk
+        });
+        for p, i in root.pk, [0..) { key[i] = col_of(pa, column_of(root, p)); }
     }
     for k in key { items.push(.{ .expr = k }); }
     var where: Expr = keys_match(a, key, keys);

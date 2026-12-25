@@ -47,9 +47,8 @@ pub fn Query(G: type, R: type, E: type) type {
         toggle: Toggle = .{}, // 这条查询的拦截器开关（no_interceptor / use_interceptor / with_deleted）
         whole_table: bool = false, // all()：按条件删、改时明确要整张表
         lock: LockMode = .none, // for_update()：读的时候锁行
-        unions: [4]SubPlan = undefined, // union_all / union_distinct 接上的查询（最多 4 个）
-        union_all_flags: [4]bool = undefined,
-        nunions: u8 = 0,
+        unions: ?*const SetMember = null, // union_all / union_distinct 接上的查询：最后接的那个，往前一个个连着（在给的分配器里，借用）
+        nunions: usize = 0, // 接了几个（不设上限）
         cut_member: bool = false, // 接 UNION 以前就写了 take / skip（只截第一个成员，SQL 里没这种写法）；接了以后写的管整条
         subqs: []const SubPlan = &.{}, // x in 子查询 的子查询（run_query 的最后一个参数给的切片，借用）
         sub: ?SubPlan = null, // 数据源是另一条查询（posts.select(…).where(…)）：内层的计划，plan 时当派生表
@@ -57,27 +56,27 @@ pub fn Query(G: type, R: type, E: type) type {
         metas: []const MetaFn, // 范围变量的实体元数据（编译期的）：第 0 个是 from 的，后面是显式 join 的
         late: Late = .{}, // 运行时才定的：按键筛、树、去重、换的表名
 
+        /// 成员放在 a 里（数量不限；会话上的查询用会话的分配器，不用给：db.from(…).union_all(另一条)）。
         /// UNION ALL：后面接上另一条查询的结果（两条查询选的行类型一样；成员里不能有 order_by / take / skip；接了以后写的 take / skip 管整条，要排序先 cte 起名再查）
-        pub fn union_all(self: Query(G, R, E), other: $Q2) Query(G, R, E) {
-            return self.set_op(other, true);
+        pub fn union_all(self: Query(G, R, E), a: mem.Allocator, other: $Q2) Query(G, R, E) {
+            return self.set_op(a, other, true);
         }
 
         /// UNION：同 union_all，去掉重复的行（union 是 basalt 的关键字）
-        pub fn union_distinct(self: Query(G, R, E), other: $Q2) Query(G, R, E) {
-            return self.set_op(other, false);
+        pub fn union_distinct(self: Query(G, R, E), a: mem.Allocator, other: $Q2) Query(G, R, E) {
+            return self.set_op(a, other, false);
         }
 
-        fn set_op(self: Query(G, R, E), other: $Q2, all: bool) Query(G, R, E) {
+        fn set_op(self: Query(G, R, E), a: mem.Allocator, other: $Q2, all: bool) Query(G, R, E) {
             comptime {
                 if (Q2.Row != R) #compile_error("union: both queries must select the same row type");
             }
             var q = self;
             if (q.nunions == 0 and (q.tree.limit != null or q.tree.offset != null)) q.cut_member = true;
-            if (q.nunions < 4) {
-                q.unions[q.nunions] = other.as_sub();
-                q.union_all_flags[q.nunions] = all;
-            }
-            q.nunions += 1; // 超过 4 个在 plan 时报错
+            const m = mem.create(a, SetMember);
+            m.* = .{ .sub = other.as_sub(), .all, .prev = q.unions };
+            q.unions = m;
+            q.nunions += 1;
             return q;
         }
 
@@ -378,16 +377,19 @@ pub fn Query(G: type, R: type, E: type) type {
 
         // UNION 的成员：各自的计划带上自己的参数；成员（包括第一条）不能有排序、分页、聚合
         fn union_parts(self: *const Query(G, R, E), a: mem.Allocator, first: Select) ![]const SetOp {
-            if (self.nunions > 4) return error.too_many_unions;
             if (first.order.len != 0 or self.cut_member) return error.union_member_ordered;
             const out = mem.alloc(a, SetOp, self.nunions);
-            for i in [0..self.nunions) {
-                const u = self.unions[i];
+            // 连着的是从最后接的往前：倒着填
+            var at = self.unions;
+            var i = self.nunions;
+            while (at) |m| : (at = m.prev) {
+                i -= 1;
+                const u = m.sub;
                 if (u.base.order.len != 0 or u.limit != null or u.offset != null or u.agg != .none or u.has_unions)
                     return error.union_member_ordered;
                 const p = mem.create(a, Select);
                 p.* = try u.plan(a);
-                out[i] = .{ .all = self.union_all_flags[i], .sel = p };
+                out[i] = .{ .all = m.all, .sel = p };
             }
             return out;
         }
@@ -1193,6 +1195,9 @@ const Late = struct {
         }
     }
 };
+
+/// UNION 接上的一个成员：它的计划、是 ALL 还是去重、前一个成员
+pub const SetMember = struct { sub: SubPlan, all: bool, prev: ?*const SetMember = null };
 
 /// 当数据源的那条内层查询：编译期翻好的计划、它自己的参数和 take / skip；外层 plan 时变成派生表 (SELECT … AS 字段名) t0
 pub const SubPlan = struct {

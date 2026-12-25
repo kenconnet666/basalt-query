@@ -1355,13 +1355,13 @@ fn case_19(D: type) !void {
     const from_id: i64 = 2;
     const one = users.where(|u| => u.id == first_id).select(|u| => .{ .name = u.name });
     const later = users.where(|u| => u.id >= from_id).select(|u| => .{ .name = u.name });
-    const both = try orm.query(one.union_all(later)).to_list();
+    const both = try orm.query(one.union_all(a, later)).to_list();
     try #expect(both.len == 3);
-    try #expect((try orm.query(one.union_all(one)).to_list()).len == 2);
-    const once = try orm.query(one.union_distinct(one)).to_list();
+    try #expect((try orm.query(one.union_all(a, one)).to_list()).len == 2);
+    const once = try orm.query(one.union_distinct(a, one)).to_list();
     try #expect(once.len == 1 and once[0].name == "alice");
     const sorted = users.order_by(|u| => u.id).select(|u| => .{ .name = u.name });
-    if (orm.query(sorted.union_all(later)).to_list()) |_| try #expect(false)
+    if (orm.query(sorted.union_all(a, later)).to_list()) |_| try #expect(false)
     else |e| try #expect(e == error.union_member_ordered);
     // 原生 SQL：? 换成方言的占位符、切片展开、Ident 是加引号的标识符；字符串里的 ? 不算；空的列表、个数对不上报错
     const raw_ids = [_]i64{ 1, 3 };
@@ -2201,11 +2201,24 @@ fn case_61(D: type) !void {
         and lists[0].c.items.len == 0
         and lists[0].d.items[0].id == lists[0].b.items[0]
         and lists[0].e.items[0] == 1);
+    // UNION 的成员不设上限（原来最多四个）：循环里接二十个——ALL 的是二十一行，去重的还是那一行
+    const just = users.where(|u| => u.name == "alice").select(|u| => u.name);
+    var every = just;
+    var once = just;
+    for _ in [0..20) {
+        every = every.union_all(a, just);
+        once = once.union_distinct(a, just);
+    }
+    try #expect((try orm.query(every).to_list()).len == 21);
+    const single = try orm.query(once).to_list();
+    try #expect(single.len == 1 and single[0] == "alice");
+    // 成员不放在查询值里了：查询值又小了一截
+    try #expect(#size_of(#TypeOf(just)) < 2048);
     try orm.drop_table(MtPost);
     try orm.drop_table(MtUser);
 }
 
-test "不设上限的：连四十张表、六个 in 子查询、连五条查询；六张表加嵌套列表（变量号不相撞）；一个 select 里五个列表" for d in dbs {
+test "不设上限的：连四十张表、六个 in 子查询、连五条查询；六张表加嵌套列表（变量号不相撞）；一个 select 里五个列表；二十个 UNION 成员" for d in dbs {
     switch (d) {
         .sqlite => try case_61(Sqlite),
         .postgres => try case_61(Postgres),
@@ -3846,10 +3859,16 @@ const KnAuthor = query.table("kn_authors")
 const KnBook = query.table("kn_books")
     .fields(.{ .id = col.bigint().pk().auto(), .author_name = col.text().length(40), .title = col.text().length(40) });
 
-const KnApp = query.Schema(.{ .KnAuthor = KnAuthor, .KnBook = KnBook }, .{ .KnAuthor = .{ .books = query.many(KnBook, .{
-    .from = .name,
-    .to = .author_name
-}) } });
+const KnChapter = query.table("kn_chapters")
+    .fields(.{ .id = col.bigint().pk().auto(), .book_id = col.bigint(), .title = col.text().length(40) });
+
+const KnApp = query.Schema(.{ .KnAuthor = KnAuthor, .KnBook = KnBook, .KnChapter = KnChapter }, .{
+    .KnAuthor = .{
+        .books = query.many(KnBook, .{ .from = .name, .to = .author_name }),
+        .chapters = query.path(KnChapter, query.via(.books, .chapters)) // 隔着书；第一段（books）接在名字上，不是主键
+    },
+    .KnBook = .{ .chapters = query.many(KnChapter, .{ .to = .book_id }) },
+});
 
 fn case_46(D: type) !void {
     var arena = mem.Arena.init(testing.allocator());
@@ -3889,6 +3908,42 @@ fn case_46(D: type) !void {
     if (db.save_children(KnAuthor, id + 1000, .books, &.{}, .{ .removed = .delete })) |_| try #expect(false)
     else |e| try #expect(e == error.no_rows);
     try #expect(try db.from(KnBook).count() == 2);
+    // 直达关系的嵌套列表，第一段接在父表不是主键的列上（作者的名字）：连回父表、按父行的主键拼回（原来报 nested_needs_single_pk）
+    db.drop_table(KnChapter) catch {};
+    try db.create_table(KnChapter);
+    const book_ids = try db.from(KnBook)
+        .order_by(|b| => b.id)
+        .select(|b| => .{ .id = b.id, .who = b.author_name })
+        .to_list();
+    for b in book_ids {
+        _ = try db.insert(KnChapter)
+            .values(&.{
+                .{ .id = 0, .book_id = b.id, .title = if (b.who == "jia") "j1" else "y1" },
+                .{ .id = 0, .book_id = b.id, .title = if (b.who == "jia") "j2" else "y2" }
+            })
+            .execute();
+    }
+    const shelves = try db.from(KnAuthor)
+        .order_by(|x| => x.id)
+        .select(|x| => .{ .name = x.name, .chapters = x.chapters.order_by(|c| => c.id).select(|c| => c.title) })
+        .to_list();
+    try #expect(shelves.len == 2 and shelves[0].name == "jia" and shelves[1].name == "yi");
+    try #expect(shelves[0].chapters.items.len == 2
+        and shelves[0].chapters.items[0] == "j1"
+        and shelves[0].chapters.items[1] == "j2");
+    try #expect(shelves[1].chapters.items.len == 2 and shelves[1].chapters.items[0] == "y1");
+    // 每个父行取前一条也行
+    const firsts = try db.from(KnAuthor)
+        .order_by(|x| => x.id)
+        .select(|x| => .{
+            .name = x.name,
+            .chapters = x.chapters.order_by_desc(|c| => c.id).take(1).select(|c| => c.title)
+        })
+        .to_list();
+    try #expect(firsts[0].chapters.items.len == 1
+        and firsts[0].chapters.items[0] == "j2"
+        and firsts[1].chapters.items[0] == "y2");
+    try db.drop_table(KnChapter);
     try db.drop_table(KnBook);
     try db.drop_table(KnAuthor);
 }

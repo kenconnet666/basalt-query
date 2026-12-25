@@ -1277,11 +1277,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// UNION ALL / UNION：后面接上另一条查询的结果（两条选的行类型一样；成员里不能有排序、分页；接了以后写的 take / skip / page 管整条）
                         pub fn union_all(self: Bound(Q), other: $Q2) Bound(Q) {
-                            return self.with_q(self.q.union_all(other));
+                            return self.with_q(self.q.union_all(self.s.a, other));
                         }
 
                         pub fn union_distinct(self: Bound(Q), other: $Q2) Bound(Q) {
-                            return self.with_q(self.q.union_distinct(other));
+                            return self.with_q(self.q.union_distinct(self.s.a, other));
                         }
 
                         /// 起个名字（WITH 名字 AS (…)）：返回的能当数据源、join 进来，见 Query.cte

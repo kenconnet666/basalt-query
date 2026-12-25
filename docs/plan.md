@@ -1,14 +1,17 @@
 # basalt-query 计划
 
-**现在的状态（2026-12-23）**：下面的表和逐日的记录是做过的事；要找“还差什么”看这一段。
+**现在的状态（2026-12-24）**：下面的表和逐日的记录是做过的事；要找“还差什么”看这一段。
 
 - **Java 版 easy-query 的 2404 条用例对完了**（`docs/tests-java.md`，对应表 `tests/parity_java.jsonc`）：已核对 1854、不移植 315、暂缓 235，没有待核对的。
 - **暂缓的 235 条不做了（用户 2026-12-24 定）**：只做 MySQL、PostgreSQL、SQLite 三个库，别的数据库的方言（SQL Server、达梦、HANA、DuckDB、
   Oracle、ClickHouse、人大金仓，约 190 条）不做；分库（45 条：几个库之间路由、归并）不做（分表做了：`query.by_mod` / `by_year` /
   `by_month` / `by_day`）；二级缓存不做。
-- **零散的、还没做的**：直达关系（path）的嵌套投影第一段要接在父表的主键上（复合键 2026-12-23、每个父行取前几条 12-24 都做了）；
-  连表、连进来的查询、`in` 子查询、子查询直接读的源都不设上限了（用户 2026-12-24 定：查询值改成借用，设计文档
-  第 5.3.00 节；原来十张表 / 四条 / 四个 / 四个，查询值 55296 字节，现在 4864）。UNION 的成员还是最多四个（按值放）。（改版本号的脚本 `tools/bump.py` 2026-12-24 做了：不带参数只看，给 `x.y.z` 或 `--major` / `--minor` / `--patch` 一次改全部成员。）
+- **范围以内没有已知没做的了（2026-12-24 用户要“把 ORM 的做完”，把剩下的两处补上，并把下面几句过时的“没做”改掉）**：
+  直达关系（path）的嵌套投影第一段接在父表不是主键的列上也行了（连回父表、每一列都对上，父行的键还是主键；复合键 12-23、
+  每个父行取前几条 12-24 做的）；UNION 的成员不设上限了（成员放进分配器、一个连一个：会话上的查询用会话的分配器、写法不变，
+  不在会话上的查询值写 `q1.union_all(a, q2)`——自己定的，同 `cte(a, 名字)`、`step(a, …)` 的约定；原来按值放、最多四个）。
+  连表、连进来的查询、`in` 子查询、子查询直接读的源早一步不设上限了（用户 2026-12-24 定：查询值改成借用，设计文档
+  第 5.3.00 节；原来十张表 / 四条 / 四个 / 四个）。查询值 55296 字节 → 4864 → 现在不到 2048。（改版本号的脚本 `tools/bump.py` 2026-12-24 做了：不带参数只看，给 `x.y.z` 或 `--major` / `--minor` / `--patch` 一次改全部成员。）
 
 | 步 | 内容 | 状态 |
 |---|---|---|
@@ -50,7 +53,7 @@
   - `left join` 的变量在 `orderby` 的键里：内存里不做空值传播（要写 `o?.id`），SQL 里照常。
   - SQL 对 `orderby` 键相同的几行不定先后；内存里是源的顺序。
 - 2026-12-21：行为属性做了（实体字段上的 `@SoftDelete`：delete 改成更新、读的各处自动过滤；`@Version`：乐观锁；`@InsertOnly` / `@Default` / `@OnUpdate`），`Meta` 记 `soft_delete` / `version` 的字段下标；SQLite / PostgreSQL / MySQL 真库测过。（`@Encrypted`、`@Scope`、单条查询里绕开软删除后来都做了）。
-- 2026-12-21：`Query.with_deleted()`（回收站：绕开 @SoftDelete 的读侧过滤，`Tree.include_deleted`），三个真库测过。`@Scope` 要把用户的函数翻进查询（语言侧内联函数调用），还没做；`@Encrypted` 没做。
+- 2026-12-21：`Query.with_deleted()`（回收站：绕开 @SoftDelete 的读侧过滤，`Tree.include_deleted`），三个真库测过。`@Scope`、`@Encrypted` 当时还没做（后来都做了：`@Scope` 下一条做了又换成拦截器，加密的列见 `run/crypt.bsl`、设计文档第 6 节）。
 - 2026-12-21：查询里调用户的函数（体是一句 return 的，编译器内联成 SQL；设计文档 5.3 的可复用条件）。`@Scope` 做了（用户定：值挂在会话上、条件按列）：`@Scope(.{ .field, .key })` + `A.scoped(conn, 作用域)`，读（根表、联接、导航、子查询、嵌套投影）自动加条件，insert 填作用域的值，按主键 / 按条件的 update、delete 带条件；不带作用域报 `scope_missing`；不支持 upsert。SQLite / PostgreSQL / MySQL 真库测过。（`@Encrypted` 后来做了）。
 - 2026-12-21：`@Scope` 去掉，换成拦截器（用户定，照 easy-query-ts；设计文档 5.3.1）：`query.Interceptor` 接口（filter、before_insert、before_update、delete_as、after_write、enabled、protected），
   内置 `Tenant`、`Touch`，`@SoftDelete` 也按拦截器开关（`"softDelete"`）；会话 `session(&conn, .{ .interceptors, .keys })`，开关在会话和语句上（`with_interceptors`、`no_interceptor`、`use_interceptor`），名字写错报 `unknown_interceptor`。
@@ -96,7 +99,7 @@
 - 2026-12-21：查询改成链式（用户定：去掉 `from … select`，改成 easy-query-ts 式的链，方案 B：编译器翻译调用链）。① 编译器把 SQL 数据源上的子句链
   （where / order_by / then_by / join / left_join / right_join / cross_join / group_by / select）拼成查询、照旧翻成节点树，lambda 里关系上的链是嵌套投影、
   别的源上的是子查询，`(….select(…)).where(…)` 是派生表；ORM 加 `db.from(E)`（带会话的源）、分组以后的 `Grouped`、Bound 上的运行时修饰。
-  ② 三个包的执行测试（约 800 条查询）用脚本改成链，三个真库全过。还没做：差分测试里内存那一半（等 std.seq 补齐，第 ③ 步）（实体的构建链后来做了）。
+  ② 三个包的执行测试（约 800 条查询）用脚本改成链，三个真库全过。差分测试里内存那一半当时还没做（后来 std.seq 补齐以后做了：三个库的 `diff_test.bsl`；实体的构建链也是后来做的）。
 - 2026-12-21：接口重构（用户定的，对照 easy-query-ts 的 db 和 Java 的 client）：会话拿着分配器（`sqlite.session(a, &conn)`）；读的出口在 `db.query(q)` 上
   （to_list / first / single / count / page / to_map / to_sql……）；写实体是 `db.insert(E)` / `db.update(E)` / `db.delete(E)` 的构建器 + `execute()`
   （values / value / on_conflict / return_id / return_entity；entity / entities / only / ignore_version；hard；每个都有拦截器的开关和 expect_rows）；
@@ -200,7 +203,7 @@
 - 2026-12-21：`x in 子查询`（子查询存在变量里或者直接写在 in 后面；not in；能再聚合）：编译器把子查询收起来、`run_query(…, f, &.{ q.as_sub(), … })`
   多给一个参数（默认空的，没用到时调用不变），Query 记着最多 4 个；plan 时成 `Select.subs`，渲染 `IN (SELECT …)` 时里面的参数取子查询自己的。
   不能用外层的范围变量（相关子查询照旧写 any / count）；和 group 一起还不行。三个真库测过。
-- 2026-12-21：`q1.union_all(q2)` / `q1.union_distinct(q2)`（union 是 basalt 的关键字）：两条查询选的行类型一样（编译期查），Query 记着最多 4 个成员的计划
+- 2026-12-21：`q1.union_all(q2)` / `q1.union_distinct(q2)`（union 是 basalt 的关键字）：两条查询选的行类型一样（编译期查），Query 记着各个成员的计划（当时最多 4 个，2026-12-24 起不设上限）
   （SubPlan：编译期的计划、自己的参数），渲染时接 ` UNION [ALL] `、成员里的参数取成员自己的；成员有 orderby / take / skip / 聚合报 union_member_ordered，
   UNION 以后再筛、再选、总数 / 聚合 / 翻页都算上后面接的（整个 UNION 当派生表）；不在会话上的查询值要当源先起名字（`.cte("u")`）。三个真库测过。
 - 2026-12-21：修了 MySQL 上 contains / starts_with / ends_with 的 `ESCAPE '\'`：MySQL 的字符串里反斜杠本身是转义（默认的 sql_mode），`'\'` 没有结束，
@@ -225,7 +228,8 @@
   编译器让 from / join 后面能写 `源.skipping(…)`。SQLite 测过（软删除的根表、join 的表各自关）。
 - 2026-12-21：`Query.distinct_rows()`（SELECT DISTINCT；`distinct` 是 basalt 的关键字）、去重以后再聚合走派生表（`SELECT COUNT(*) / SUM(x.c0) FROM (SELECT DISTINCT …) x`）；
   `Query.for_share()`（FOR SHARE，PG / MySQL；SQLite 报 unsupported）。三个真库测过。
-  ROLLUP / CUBE 先不做（自己定的）：小计行的分组键是 NULL，`g.key` 的类型要跟着变成可空，得改编译器里 group 的类型；SQLite 也没有。
+  ROLLUP / CUBE 当时先没做（小计行的分组键是 NULL，`g.key` 的类型要跟着变成可空）；后来做了：`query.grouping.rollup / cube`（键的每一列可空；
+  PostgreSQL 都有、MySQL 只有 WITH ROLLUP、SQLite 报不支持）。
 - 2026-12-21：空值也能比的相等 `query.nulls.same(a, b)`（自己定的：不改 `==` 的意思，`==` 照旧翻成 `=` 能用索引）：内存里 null 和 null 相等，
   SQL：SQLite `IS`、PG `IS NOT DISTINCT FROM`、MySQL `<=>`。三个真库测过。
 - 2026-12-21：日期截断 `query.dates`（query/funcs/dates.bsl）：`dates.trunc(dt, .month)`（DateTime）、`dates.trunc_date(d, .week)`（Date），单位 year / quarter / month / week（星期一起）/ day / hour；
