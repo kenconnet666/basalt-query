@@ -19,7 +19,7 @@ pub fn load_dir(a: mem.Allocator, dir: []const u8, dialect: []const u8) ![]const
     for e in entries {
         if (e.is_dir) continue;
         const p = parse_name(a, e.name) ?? continue;
-        if (p.dialect != null and p.dialect.! != dialect) continue;
+        if (p.dialect != null and p.dialect != dialect) continue;
         const sql = try fs.read_file(io.blocking(), a, fmt.alloc_print(a, $"{dir}/{e.name}"));
         const m = load(a, e.name, sql, dialect) ?? continue;
         const is_specific = p.dialect != null;

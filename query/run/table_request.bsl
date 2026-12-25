@@ -601,7 +601,7 @@ pub fn parse_search_request(a: mem.Allocator, pairs: []const [2][]const u8, opts
                     suffix = tail;
                 }
             }
-            if (opts.strict and opts.fields != null and !contains_name(opts.fields.!, name))
+            if (opts.strict and opts.fields != null and !contains_name(opts.fields, name))
                 return error.unknown_search_field;
             const fi = find_field(&fields, name);
             if (suffix == "op") {
