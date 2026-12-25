@@ -68,8 +68,15 @@ pub const User = query.table("t_user").columns(.as_is).fields(.{
     .updated_at = col.bigint().on_update(now),    // 更新时调
     .secret = col.text().encrypted("pii"),        // AES-256-GCM（.deterministic() 时能当相等的条件，.searchable() 时还能 contains / starts_with / ends_with）
     .total = col.float().generated("price * qty"),// 生成列
+    .price = col.decimal(d64).digits(8, 2),       // NUMERIC(8, 2)（SQLite 的小数存成文本，不写位数）
+    .email = col.text().rule(schema.str().email()), // 值要合的规则（标准库 std.core.schema），query.check 查
 });
 ```
+
+- **写库以前查一遍**（`model/check.bsl`，用例 `query/model/check_test.bsl`；2026-12-25，对照 easy-query-ts 的 `validators`）：
+  `query.check(User, &form, &bad)` 按实体的声明查长度（按字数，不按字节）、小数位、`.rule(…)`、该给的给了没有，值对象一层层查进去（`address.city`）；
+  `query.check_patch` 查一份改动，null 是没给。表单是任意的结构体，字段按名字对到实体（没有的是编译错误）。给的数是几处不对，`query.Invalid` 里有字段、
+  是哪一种、上限、一句英文的原因。枚举、整数、日期、JSON 列的形状由类型管住，不用查。写库（insert / update）不会自己去查：要查的自己调。
 
 - **列的入口**（`col.`）：`int`（i32）、`bigint`（i64）、`float`（f64）、`boolean`、`text`、`bytes`、`date`、`datetime`、`uuid`、`decimal(T)`、`json(T)`、`embed(T)`、`of(T)`、`stored(T, store)`。
   basalt 的类型名（`i64`、`bool`）不能当函数名，所以整数叫 `int` / `bigint`，别的一律 `of(T)`。

@@ -33,6 +33,7 @@ pub import .run.intercept.{
     Interceptor, Filter, Values, Toggle, Active, StatementKind, WriteEvent, ExecEvent, Tenant, Touch, soft_delete_name
 };
 pub import .model.relations.{Kind, Relation, Options, belongs_to, has_one, has_many};
+pub import .model.check.{check, check_patch, Invalid};
 pub import .sql.plan.{
     Value, Hook, LockMode, TableRef, Col, BinOp, Expr, Bin, Func, Call, InList, Like, Exists, JoinKind, Join,
     SelectItem, Order, Select, Insert, Assign, FromClause, Update, Delete, col_ref, col_of, int_lit, text_lit, bin, not,

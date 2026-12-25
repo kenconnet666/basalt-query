@@ -19,7 +19,7 @@ import std.core.mem;
 import std.core.time.{Date, DateTime};
 import std.core.bytes.{Uuid};
 import sql;
-import sql.{value_of};
+import sql.{is_decimal, value_of};
 import ..sql.shard.{Shard};
 
 const SqlValue = sql.Value; // 列的描述里自己有个 Value（字段的类型）
@@ -112,6 +112,7 @@ pub const TableSpec = struct {
                         or !same(name, f.name)
                         or c.store != .default
                         or c.len != 0
+                        or c.precision != 0
                         or c.is_unique
                         or c.type_text.len != 0) {
                     at = #attr_set(
@@ -119,6 +120,8 @@ pub const TableSpec = struct {
                             .name = if (same(name, f.name)) "" else name,
                             .store = c.store,
                             .length = c.len,
+                            .precision = c.precision,
+                            .scale = c.scale,
                             .unique = c.is_unique,
                             .db_type = c.type_text
                         }},
@@ -149,6 +152,11 @@ pub const TableSpec = struct {
                 if (c.on_update_by) |u| at = #attr_set(.{OnUpdate{ .by = u }}, at);
                 if (c.db_default_sql) |d| at = #attr_set(.{DbDefault{ .sql = d }}, at);
                 if (c.comment_text) |t| at = #attr_set(.{Comment{ .text = t }}, at);
+                if (c.rule_fn) |r| at = #attr_set(.{Rule{ .reason = r }}, at);
+                if (c.precision != 0 and (c.scale > c.precision or !is_decimal(Bare(ValueOf(f.type)))))
+                    #compile_error("digits(total, scale): '"
+                        ++ f.name
+                        ++ "' must be a decimal column, and scale can't be more than total");
                 if (c.renamed_from_name) |o| at = #attr_set(.{RenamedFrom{ .from = o }}, at);
                 fs[i].attrs = at;
             }
@@ -179,6 +187,20 @@ pub fn table(name: []const u8) TableSpec {
     return .{ .name = name };
 }
 
+// 一条规则收成一个函数：列的描述里只放得下地址
+fn RuleOf(T: type, R: type, comptime r: R) type {
+    return struct {
+        pub fn reason(v: *const anyopaque) ?[]const u8 {
+            return r.reason((v as *const Bare(T)).*); // 可空的列：null 不查，v 指着里面的
+        }
+    };
+}
+
+// ?T 是 T，别的是自己
+fn Bare(T: type) type {
+    return if (#type_kind(T) == .optional) #elem(T) else T;
+}
+
 /// 一列的描述：T 是字段的类型（做在类型参数里：描述本身是普通的值，能当编译期参数）
 pub fn ColT(T: type) type {
     return struct {
@@ -187,7 +209,10 @@ pub fn ColT(T: type) type {
         col_name: []const u8 = "",
         store: Store = .default,
         len: u32 = 0,
+        precision: u32 = 0,
+        scale: u32 = 0,
         type_text: []const u8 = "",
+        rule_fn: ?*const fn (*const anyopaque) ?[]const u8 = null,
         convert: ?SqlConvert = null,
         insert_expr: ?SqlFn = null,
         is_unique: bool = false,
@@ -247,7 +272,8 @@ pub fn ColT(T: type) type {
         /// 可空：字段的类型变成 ?T
         pub fn nullable(self: ColT(T)) ColT(?T) {
             return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store,
-                .len = self.len, .type_text = self.type_text, .convert = self.convert, .insert_expr = self.insert_expr,
+                .len = self.len, .precision = self.precision, .scale = self.scale, .rule_fn = self.rule_fn,
+                .type_text = self.type_text, .convert = self.convert, .insert_expr = self.insert_expr,
                 .is_unique = self.is_unique,
                 .is_embed = self.is_embed, .embed_prefix = self.embed_prefix, .generated_sql = self.generated_sql,
                 .enc_key = self.enc_key, .enc_det = self.enc_det, .enc_search = self.enc_search,
@@ -269,6 +295,22 @@ pub fn ColT(T: type) type {
         pub fn length(self: ColT(T), n: u32) ColT(T) {
             var c = self;
             c.len = n;
+            return c;
+        }
+
+        /// 小数列一共几位、小数点后几位：建表时写成 NUMERIC(total, scale)，query.check 也照它查
+        pub fn digits(self: ColT(T), total: u32, scale: u32) ColT(T) {
+            var c = self;
+            c.precision = total;
+            c.scale = scale;
+            return c;
+        }
+
+        /// 值要合的规则（标准库 std.core.fmt.schema 的）：query.check 查，写库时不查。
+        /// `col.text().length(120).rule(schema.str().min(1).email())`
+        pub fn rule(comptime self: ColT(T), comptime r: $R) ColT(T) {
+            comptime var c = self;
+            c.rule_fn = RuleOf(T, R, r).reason;
             return c;
         }
 

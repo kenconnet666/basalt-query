@@ -487,6 +487,8 @@ fn type_of_column(out: *List(u8), a: mem.Allocator, d: Dialect, ct: ColType, c: 
         out.append_slice(c.db_type);
     } else if (ct == .text and c.length != 0) {
         out.append_slice(fmt.alloc_print(a, $"VARCHAR({c.length})"));
+    } else if (ct == .decimal and c.precision != 0 and !d.text_decimals) { // SQLite 的小数存成文本
+        out.append_slice(fmt.alloc_print(a, $"NUMERIC({c.precision}, {c.scale})"));
     } else if (ct == .text and (is_key or c.unique)) {
         out.append_slice(d.text_key);
     } else {

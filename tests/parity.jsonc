@@ -1,5 +1,9 @@
 // 逐条覆盖 tools/tests_inventory.py 按文件名给的默认判定（键是 “文件::用例名”）；状态：todo / ported / rewrite / defer / na，见脚本开头
 {
+  "packages/test/test/validators.test.ts::插入：必填、可省（自增、默认值、可空）、多余字段": { "status": "ported", "ours": "query/model/check_test.bsl 校验", "note": "query.check：表单里写成 ?T 的没给就报 required（自增、版本、默认值、可空的不报）；多余字段是编译错误" },
+  "packages/test/test/validators.test.ts::更新都可省；整行每列都要有": { "status": "ported", "ours": "query/model/check_test.bsl 校验", "note": "query.check_patch：null 是没给；整行就是实体自己，少写字段是编译错误；整数、日期由类型管住" },
+  "packages/test/test/validators.test.ts::长度、小数位、枚举、JSON 列的校验器、值对象": { "status": "ported", "ours": "query/model/check_test.bsl 校验", "note": "长度按字数、.digits(总位数, 小数位)、值对象里的写全 address.city；枚举、JSON 由类型管住；自己的规则写 .rule(schema…)" },
+  "packages/test/test/validators.test.ts::实现 Standard Schema：通过时 value 就是输入": { "status": "na", "ours": "", "note": "Standard Schema 是 JS 各校验库之间的约定；我们的规则直接接 std.core.schema" },
   "packages/test/src/suite.ts::routes inserts by the sharding key and prunes the tables a query reads": { "status": "ported", "ours": "tests/shard_test.bsl 按取模分表", "note": "query.by_mod；另外测了按行改删、upsert、锁行、分组" },
   "packages/test/src/suite.ts::prunes month tables by range and updates or deletes table by table": { "status": "ported", "ours": "tests/shard_test.bsl 按月分表", "note": "query.by_month；插到没有表的月份报 no_shard_table" },
   "packages/pg/test/live.test.ts::stops the statement on the server when the timeout fires or the signal aborts, also inside a transaction": { "status": "ported", "ours": "tests/limits_test.bsl 语句限时、取消", "note": "db.with_timeout(ms) 报 timed_out，db.with_canceler(&stop) 报 canceled；驱动等服务器回了“已取消”才返回" },

@@ -30,6 +30,8 @@ pub const Column = struct {
     name: []const u8 = "",
     store: Store = .default,
     length: u32 = 0, // 建表时文本列写成 VARCHAR(length)（0 是各家默认的文本类型）
+    precision: u32 = 0, // 小数列一共几位（0 是各家默认的）、小数点后几位：NUMERIC(precision, scale)
+    scale: u32 = 0,
     unique: bool = false, // 建表时加 UNIQUE
     db_type: []const u8 = "", // 建表时的类型照写（POINT、VARCHAR(20) CHARACTER SET ascii）；空的按字段的类型定
 };
@@ -84,6 +86,9 @@ pub const InsertSql = struct { sql: SqlFn };
 
 /// 改过列名（code-first 同步：库里还是旧名字的列改成新名字，数据留着）
 pub const RenamedFrom = struct { from: []const u8 };
+
+/// 值要合的规则（列的 .rule(…)）：不合的给原因。只有 query.check 用；v 指着值（可空的列指着里面的）
+pub const Rule = struct { reason: *const fn (*const anyopaque) ?[]const u8 };
 
 /// 列的注释（建表时：MySQL 写在列上，PostgreSQL 另一条 COMMENT ON，SQLite 没有）
 pub const Comment = struct { text: []const u8 };

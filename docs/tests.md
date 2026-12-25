@@ -8,10 +8,10 @@
 | 状态 | 数量 |
 |---|---|
 | 待移植 | 0 |
-| 重写 | 32 |
+| 重写 | 28 |
 | 暂缓 | 87 |
-| 不适合 | 26 |
-| 已移植 | 285 |
+| 不适合 | 27 |
+| 已移植 | 288 |
 
 ## 按区域
 
@@ -56,7 +56,8 @@
 | 方言：SQLite（真库） | 已移植 | 1 | 只是在 SQLite 上跑一遍共用套件：我们的用例都是 for d in dbs，三个库各跑一遍 |
 | 方言：TDengine | 暂缓 | 5 | 时序库，以后再说 |
 | 方言：达梦 | 暂缓 | 4 | 以后做达梦方言时移植 |
-| 校验 | 重写 | 4 | 写入前的校验器；意图保留 |
+| 校验 | 不适合 | 1 | Standard Schema 是 JS 各校验库之间的约定；我们的规则直接接 std.core.schema |
+| 校验 | 已移植 | 3 | query.check：表单里写成 ?T 的没给就报 required（自增、版本、默认值、可空的不报）；多余字段是编译错误 |
 | 核心 | 不适合 | 6 | 计算属性是普通函数（post_count(u)），名字和实体的字段不在一个地方，没有重名的问题 |
 | 核心 | 已移植 | 96 | 会话的 Schema 只管关系：没列进去的实体照样建表、from、写，只是没有导航 |
 | 租户 | 已移植 | 6 | query.Tenant：根表、join、子查询、导航的表都加租户条件 |
@@ -382,7 +383,7 @@
 | ${name}: streaming, cancellation and transactions / streams inside a transaction and reports the streamed rows to onExecute | 已移植 | sqlite / postgres / mysql 的 执行钩子 | tx.session 上 stream，读完时报读了几行 |
 | ${name}: streaming, cancellation and transactions / begins a transaction manually and rolls back unless committed | 已移植 | 三个库的 exec_test.bsl 事务：var tx = try db.begin(.{}); defer tx.rollback(); | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: streaming, cancellation and transactions / stops waiting when the signal is aborted | 已移植 | tests/limits_test.bsl 语句限时、取消 | 取消以后查、写、流都不发出去 |
-| ${name}: views / reuses and nests projections | 已移植 | sqlite / postgres / mysql 的 query.view | 视图是交给 ORM 的 lambda（2026-12-24 改；以前是体为一句 return 的函数） |
+| ${name}: views / reuses and nests projections | 已移植 | sqlite / postgres / mysql 的 @View | 视图是体为一句 return 的函数 |
 | ${name}: column rules / turns delete into an update and hides soft-deleted rows | 已移植 | 三个库的 exec_test.bsl 行为属性：软删除；软删除的读侧 | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / fills client defaults on insert and update-time values on update | 已移植 | 三个库的 exec_test.bsl 行为属性：@Default / @OnUpdate（col.….default(f) / on_update(f)） | 同一批用例在各方言的真库上跑（suite.ts） |
 | ${name}: column rules / validates enum values on write and read | 已移植 | 三个库的 exec_test.bsl 枚举列：库里是不认识的值读时报 bad_value | 同一批用例在各方言的真库上跑（suite.ts） |
@@ -904,10 +905,10 @@
 
 | 用例 | 状态 | 我们的 | 备注 |
 |---|---|---|---|
-| validators / 插入：必填、可省（自增、默认值、可空）、多余字段 | 重写 |  | 写入前的校验器；意图保留 |
-| validators / 更新都可省；整行每列都要有 | 重写 |  | 写入前的校验器；意图保留 |
-| validators / 长度、小数位、枚举、JSON 列的校验器、值对象 | 重写 |  | 写入前的校验器；意图保留 |
-| validators / 实现 Standard Schema：通过时 value 就是输入 | 重写 |  | 写入前的校验器；意图保留 |
+| validators / 插入：必填、可省（自增、默认值、可空）、多余字段 | 已移植 | query/model/check_test.bsl 校验 | query.check：表单里写成 ?T 的没给就报 required（自增、版本、默认值、可空的不报）；多余字段是编译错误 |
+| validators / 更新都可省；整行每列都要有 | 已移植 | query/model/check_test.bsl 校验 | query.check_patch：null 是没给；整行就是实体自己，少写字段是编译错误；整数、日期由类型管住 |
+| validators / 长度、小数位、枚举、JSON 列的校验器、值对象 | 已移植 | query/model/check_test.bsl 校验 | 长度按字数、.digits(总位数, 小数位)、值对象里的写全 address.city；枚举、JSON 由类型管住；自己的规则写 .rule(schema…) |
+| validators / 实现 Standard Schema：通过时 value 就是输入 | 不适合 |  | Standard Schema 是 JS 各校验库之间的约定；我们的规则直接接 std.core.schema |
 
 ### `packages/test/test/write-events.test.ts`（核心）
 
