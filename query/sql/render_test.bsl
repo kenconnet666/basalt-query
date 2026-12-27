@@ -175,9 +175,8 @@ test "大 INSERT 按参数上限拆" {
     defer arena.deinit();
     const a = arena.allocator();
     const rows = mem.alloc(a, []const Expr, 40000);
-    for *row in rows {
-        row.* = &.{ text_lit("u"), int_lit(0) };
-    }
+    const one = [_]Expr{ text_lit("u"), int_lit(0) };
+    for *row in rows { row.* = &one; }
     const xs = try insert(a, ansi, .{ .table = "t_user", .columns = &.{ "name", "created_at" }, .rows = rows });
     try #expect(xs.len == 3);
     try #expect(xs[0].params.len == 32766 and xs[1].params.len == 32766 and xs[2].params.len == 14468);
