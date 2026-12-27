@@ -7,7 +7,7 @@ import std.core.mem;
 import std.core.fmt;
 import query;
 import query.{col};
-import query_sqlite.{sqlite_dialect};
+import query.sqlite.{sqlite_dialect};
 
 const Card = struct { card_no: []const u8, holder: ?[]const u8 };
 const Method = union(enum) { card: Card, wechat: struct { open_id: []const u8, fee: i32 }, cash };

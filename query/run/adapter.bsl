@@ -99,6 +99,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 hard_delete: HardDelete = .allow,
 
                 /// 开事务：返回的 Tx 用 defer 收尾（没提交就回滚），tx.session 是带着这个事务的会话（tx.bsl）
+                @also_called("transaction", "start_transaction", "begin_transaction")
                 pub fn begin(self: *const Session, opts: TxOptions) !Tx {
                     const a = self.a;
                     if (self.hooks != null) return error.already_in_transaction; // 嵌套用 tx.savepoint()
@@ -210,6 +211,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                 /// 链式查询的起点（同 easy-query-ts 的 db.queryable(E)）：`db.from(User).where(|u| => …).order_by(|u| => …).select(|u| => …).to_list()`；
                 /// 子句由编译器拼成查询、编译期翻成 SQL 计划（basalt 的 query_chain.bsl），出口接在链后面（Bound）
+                @also_called("queryable", "query_of", "table", "select")
                 pub fn from(self: *const Session, E: type) From(Src(Sch, E, false, &.{})) {
                     return .{ .s = self.*, .src = .{} };
                 }
@@ -227,6 +229,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 /// 建 Schema 里的全部表（按列的先后）；foreign_keys 时多对一 / 一对多的关系写成外键（被引用的表要列在前面）
+                @also_called("create_all", "ensure_created", "migrate")
                 pub fn create_tables(self: *const Session, opts: CreateTables) !void {
                     for st in try create_tables_stmts(Sch, self.a, d, opts.foreign_keys, self.tables) {
                         _ = try run_rendered(self.armed(), st);
@@ -293,11 +296,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 /// 原生 SQL 的查询：text 里的 ? 依次换成 args（值是参数、切片展开、query.Ident 是加引号的标识符），结果解码成 Row
+                @also_called("raw", "query_raw", "raw_query", "execute_query", "native_query")
                 pub fn sql_query(self: *const Session, text: []const u8, args: $Args, Row: type) ![]Row {
                     return all_rendered(self.a, self.armed(), try render.raw(self.a, d, text, args), Row);
                 }
 
                 /// 原生 SQL 的写（没有结果行）：同 sql_query 的写法
+                @also_called("execute", "exec", "execute_raw", "run_sql", "execute_sql")
+                @discardable
                 pub fn sql_exec(self: *const Session, text: []const u8, args: $Args) !sql.Exec {
                     return self.run(try render.raw(self.a, d, text, args));
                 }
@@ -396,6 +402,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 /// 按主键取一行（带拦截器的条件、加密的列解密），没有是 null
+                @also_called("get_by_id", "find_by_id", "find_by_pk", "find_one", "get")
                 pub fn find(self: *const Session, E: type, key: KeyOf(E)) !?E {
                     const a = self.a;
                     const w = try self.wctx(a, .{});
@@ -403,23 +410,25 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 /// 按主键取一行，没有报 no_rows
+                @also_called("get_one", "find_unique_or_throw", "find_or_fail")
                 pub fn find_or_error(self: *const Session, E: type, key: KeyOf(E)) !E {
                     return (try self.find(E, key)) ?? return error.no_rows;
                 }
 
                 /// 写实体（同 easy-query-ts 的 db.insert(E) / Java 的 insertable）：`db.insert(User).values(&rows).execute()`、
                 /// `.value(row).return_id()`、`.return_entity()`、`.on_conflict(.{ … })`（upsert）；选项都在 Insert 上
+                @also_called("add", "create", "insert_into")
                 pub fn insert(self: *const Session, E: type) Insert(E) {
                     return .{ .s = self.* };
                 }
 
                 /// 按主键改实体（同 db.update(E).entity(row) / updatable）：`db.update(User).entity(row).execute()`、`.entities(&rows)`（批量）、
-                /// `.only(&.{ .name })`、`.ignore_version()`；按条件改是 `db.query(q).update()` / `.set(…)`
+                /// `.only(&.{ .name })`、`.ignore_version()`；按条件改是 `db.from(User).where(…).set(…)`
                 pub fn update(self: *const Session, E: type) Update(E, &.{}) {
                     return .{ .s = self.* };
                 }
 
-                /// 按主键删实体（同 db.delete(E).entity(row) / deletable）：`db.delete(User).entity(row).execute()`、`.hard()`；按条件删是 `db.query(q).delete()`
+                /// 按主键删实体（同 db.delete(E).entity(row) / deletable）：`db.delete(User).entity(row).execute()`、`.hard()`；按条件删是 `db.from(User).where(…).delete()`
                 pub fn delete(self: *const Session, E: type) Delete(E) {
                     return .{ .s = self.* };
                 }
@@ -892,9 +901,6 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     };
                 }
 
-                /// 会话上的一条查询（Session.query 给的）：会话的一份拷贝和查询本身，按值传，所以能连着写 `db.query(q).to_list()`。
-                /// 读的出口（同 easy-query 的 toList / firstOrNull / singleOrNull / count / any / sum / toPageResult / toMap / toSQL）和按条件写的出口
-                /// （同 EF Core 的 ExecuteDelete / ExecuteUpdate：delete、update、set、update_json）。读到的行、渲染的 SQL 都拷进会话的分配器
                 /// db.from(E) 给的：链式查询的数据源（带着会话）。编译器在它上面认 Entity / run_query（同 query.Source），
                 /// 翻译时调的 param / rel / shape / left / nest / group_by 这些转给里面的源；run_query 给带着会话的 Bound
                 pub fn From(S: type) type {
@@ -1032,7 +1038,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     };
                 }
 
+                /// 会话上的一条查询（链式查询、Session.query 给的）：会话的一份拷贝和查询本身，按值传，所以能连着写 `db.from(User).where(…).to_list()`。
+                /// 读的出口（同 easy-query 的 toList / firstOrNull / singleOrNull / count / any / sum / toPageResult / toMap / toSQL）和按条件写的出口
+                /// （同 EF Core 的 ExecuteDelete / ExecuteUpdate：delete、update、set、update_json）。读到的行、渲染的 SQL 都拷进会话的分配器
                 pub fn Bound(Q: type) type {
+                    if (#type_kind(Q) != .struct_ or !#has_decl(Q, "Row"))
+                        #compile_error("db.query takes a query value (db.from(User).where(…), kept in a variable); SQL text is db.sql_query(text, .{ args… }, Row)");
                     return struct {
                         s: Session,
                         q: Q,
@@ -1267,10 +1278,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             ));
                         }
 
+                        /// 最多取前 n 行（LIMIT）；在它后面再写条件是对着这 n 行筛
+                        @also_called("limit", "top", "fetch_first")
                         pub fn take(self: Bound(Q), n: u64) Bound(Q) {
                             return self.with_q(self.q.take(n));
                         }
 
+                        /// 跳过前 n 行（OFFSET）
+                        @also_called("offset")
                         pub fn skip(self: Bound(Q), n: u64) Bound(Q) {
                             return self.with_q(self.q.skip(n));
                         }
@@ -1301,6 +1316,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// SELECT DISTINCT
+                        @also_called("distinct", "unique")
                         pub fn distinct_rows(self: Bound(Q)) Bound(Q) {
                             return self.with_q(self.q.distinct_rows());
                         }
@@ -1382,6 +1398,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 全部结果行（有嵌套投影的再发子查询拼回）
+                        @also_called("find_many", "get_all", "fetch", "fetch_all", "execute", "run", "exec", "get", "list", "to_array", "all_rows")
                         pub fn to_list(self: Bound(Q)) ![]Q.Row {
                             if (self.s.max_rows != 0 and self.q.tree.limit == null and self.q.tree.agg == .none) { // 护栏：没写 take 的读超了就报错（多取一行看超没超）
                                 const rows = try fetch_in(
@@ -1430,11 +1447,13 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 一行一行读（驱动的游标是流式的：大结果集不用一次装进内存）。嵌套投影不行（要先读完父行的键）；用完 deinit（defer）
+                        @also_called("iterate", "cursor", "iter", "as_iterator")
                         pub fn stream(self: Bound(Q)) !RowStream(C, Q.Row) {
                             return stream_in(self.s.a, self.s.armed(), self.q, self.s.reads(), self.s.keys);
                         }
 
                         /// 第一行（LIMIT 1），没有是 null
+                        @also_called("find_first", "first_or_default", "first_or_null", "first_or_none", "fetch_one", "find_one", "get_one", "one_or_none", "one")
                         pub fn first(self: Bound(Q)) !?Q.Row {
                             const rows = try self.s.query(self.q.take(1)).to_list();
                             return if (rows.len > 0) rows[0] else null;
@@ -1446,6 +1465,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 正好一行：没有报 no_rows，多于一行报 many_rows（LIMIT 2 看有没有第二行）；聚合的查询本来就一行，照原样跑
+                        @also_called("single_or_default", "sole")
                         pub fn single(self: Bound(Q)) !Q.Row {
                             return only_row(
                                 Q.Row,
@@ -1454,10 +1474,12 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 聚合：count、any 是 i64 / bool，sum / min / max 是 ?值（没有行时 null），avg 是 ?f64
+                        @also_called("length", "size", "count_rows")
                         pub fn count(self: Bound(Q)) !i64 {
                             return self.s.query(self.q.count()).single();
                         }
 
+                        @also_called("exists", "exist")
                         pub fn any(self: Bound(Q)) !bool {
                             return self.s.query(self.q.any()).single();
                         }
@@ -1483,6 +1505,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 分页：第 index 页（从 1 数）、每页 size 行，带上不分页时一共几行（总数另发一条 COUNT(*)；查询自己的 take / skip 不算数）
+                        @also_called("paginate", "to_page_result", "find_and_count")
                         pub fn page(self: Bound(Q), index: u64, size: u64) !Page(Q.Row) {
                             return page_in(self.s.a, self.s.armed(), self.q, index, size, self.s.reads(), self.s.keys);
                         }
@@ -1516,6 +1539,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 按条件删除（表达式删除：条件取查询的 where，选什么无所谓）：@SoftDelete 的实体同按主键删一样是标记删除；返回删了几行
+                        @also_called("remove", "delete_many", "execute_delete")
+                        @discardable
                         pub fn delete(self: Bound(Q)) !u64 {
                             if (self.s.hard_delete == .forbid and !has_soft_delete(Q.Target))
                                 return error.hard_delete_forbidden; // 要真删写 .hard_delete()
@@ -1549,6 +1574,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 查到的行直接在库里插进 E（INSERT … SELECT，一条语句）：select 的字段名、类型对着 E 的字段，编译期检查；返回插了几行。
                         /// `db.from(Post).where(|p| => p.year < 2024).select(|p| => .{ .id = p.id, .title = p.title }).insert_into(OldPost)`
+                        @discardable
                         pub fn insert_into(self: Bound(Q), E: type) !u64 {
                             comptime {
                                 if (Q.has_nested)
@@ -1573,14 +1599,16 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 按条件真删（不管 @SoftDelete）
+                        @discardable
                         pub fn hard_delete(self: Bound(Q)) !u64 {
                             var b = self;
                             b.q = self.q.no_interceptor(soft_delete_name);
                             return b.delete_as(u64);
                         }
 
-                        /// 按条件改、值是表达式：`db.query(users.where(|u| => u.name == "alice").select(|u| => .{ .age = u.age + 1 })).update()`——
+                        /// 按条件改、值是表达式：`db.from(User).where(|u| => u.vip).select(|u| => .{ .score = u.score + 10 }).update()`；改成给的值用 `.set(.{ … })`。
                         /// select 的字段名是要改的字段（实体里要有），值是 SET 的表达式（这张表自己的列、参数、函数）；返回改了几行
+                        @discardable
                         pub fn update(self: Bound(Q)) !u64 {
                             return self.change(u64, self.computed());
                         }
@@ -1617,7 +1645,9 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return got.out();
                         }
 
-                        /// 按条件改成给的值：`db.query(users.where(|u| => u.age < 18)).set(.{ .status = "minor" })`；返回改了几行
+                        /// 按条件改成给的值：`db.from(User).where(|u| => u.age < 18).set(.{ .status = "minor" })`；返回改了几行
+                        @also_called("update_many", "execute_update", "update_set")
+                        @discardable
                         pub fn set(self: Bound(Q), @like(Q.Target) sets: $S) !u64 {
                             comptime shard_key_kept(Q.Target, S);
                             return self.change(u64, SetValues(Q.Target, S){ .sets });
@@ -1729,6 +1759,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         expect: ?u64 = null,
 
                         /// 要写的几行（一条语句写几行，参数超过方言的上限时拆成几条）
+                        @also_called("rows", "entities")
                         pub fn values(self: Insert(E), rows: []const E) Insert(E) {
                             var x = self;
                             x.rows = rows;
@@ -1736,6 +1767,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 写一行（拷进会话的分配器）
+                        @also_called("row", "entity")
                         pub fn value(self: Insert(E), row: E) Insert(E) {
                             var x = self;
                             x.rows = mem.dupe(self.s.a, E, &.{row});
@@ -1775,6 +1807,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 写，返回影响的行数
+                        @also_called("save", "run", "exec")
+                        @discardable
                         pub fn execute(self: Insert(E)) !u64 {
                             const n = if (self.conflict) |o| try self.s.upsert_rows(E, self.rows, o, self.toggle)
                                 else try self.s.insert_rows(E, self.rows, self.toggle);
@@ -1782,18 +1816,21 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 写一行，返回新行的主键（RETURNING 或者自增列的新值；要求实体恰好一个主键列）
+                        @also_called("returning_id", "insert_id", "last_insert_id", "execute_insert_id", "insert_one")
                         pub fn return_id(self: Insert(E)) !PkType(E) {
                             if (self.rows.len != 1 or self.conflict != null) return error.returning_needs_one_plain_row;
                             return self.s.insert_id(E, self.rows[0], self.toggle);
                         }
 
                         /// 写几行，照行的次序返回每行的主键（对照 Java 的 executeRows(true)）；太多拆成几条语句也一样
+                        @also_called("returning_ids")
                         pub fn return_ids(self: Insert(E)) ![]PkType(E) {
                             if (self.conflict != null) return error.returning_needs_plain_rows;
                             return self.s.insert_ids(E, self.rows, self.toggle);
                         }
 
                         /// 写一行，读回整行（库里的默认值、@Default 的值、自增的主键；加密的列解密）
+                        @also_called("returning", "returning_all", "return_row", "execute_insert_entity")
                         pub fn return_entity(self: Insert(E)) !E {
                             if (self.rows.len != 1 or self.conflict != null) return error.returning_needs_one_plain_row;
                             return self.s.insert_entity(E, self.rows[0], self.toggle);
@@ -1923,6 +1960,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 改，返回改了几行（@Version 的实体版本对不上的行不算）
+                        @also_called("save", "run", "exec")
+                        @discardable
                         pub fn execute(self: Update(E, fields)) !u64 {
                             if (self.also != null and self.rows.len > 1) return error.matching_needs_one_row;
                             var n: u64 = 0;
@@ -2007,6 +2046,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 删，返回删了几行（@SoftDelete 的是标记删除）
+                        @also_called("run", "exec")
+                        @discardable
                         pub fn execute(self: Delete(E)) !u64 {
                             if (self.s.hard_delete == .forbid and !self.really and !has_soft_delete(E))
                                 return error.hard_delete_forbidden; // 要真删写 .hard()

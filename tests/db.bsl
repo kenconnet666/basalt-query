@@ -23,9 +23,9 @@ import std.io;
 import sqlite;
 import postgres;
 import mysql;
-import query_sqlite;
-import query_postgres;
-import query_mysql;
+import query.sqlite as query_sqlite;
+import query.postgres as query_postgres;
+import query.mysql as query_mysql;
 import query.{Issue};
 
 pub const Kind = enum { sqlite, postgres, mysql };

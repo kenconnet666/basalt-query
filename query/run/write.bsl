@@ -607,7 +607,7 @@ pub fn delete_where_stmt(a: mem.Allocator, d: Dialect, meta: *const Meta, sel: S
     });
 }
 
-/// 按条件删除（db.query(q).delete()）：实体有 @SoftDelete（而且软删除这个拦截器开着）时同按主键删一样改成更新——标记列写成已删除、
+/// 按条件删除（db.from(E).where(…).delete()）：实体有 @SoftDelete（而且软删除这个拦截器开着）时同按主键删一样改成更新——标记列写成已删除、
 /// @Version 的列加一，拦截器的 delete_as 补的列也写；不然是 DELETE。条件取查询的 where（带 order_by / take 时只动排在前面的）
 pub fn delete_where_plan(E: type, a: mem.Allocator, d: Dialect, sel: Select, w: WriteCtx = .{}) !Deleted {
     if (sel.group.len != 0) return error.delete_needs_a_single_table;

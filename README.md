@@ -6,6 +6,81 @@ ORM for the [basalt](https://github.com/kenconnet666/basalt) language: translate
 
 内存里的查询（对数组、列表）在 basalt 仓库里（`left join`、`group … into` 等已做），这个仓库只做“翻成 SQL”。**翻译不了的写法是编译错误**（用户 2026-12-20 定），不留到运行时。
 
+## 上手
+
+`package.jsonc` 里写上核心、数据库的适配包和驱动（名字就用包名）：
+
+```jsonc
+"deps": {
+  "query":        { "path": "../basalt-query/query" },
+  "query.sqlite": { "path": "../basalt-query/sqlite" },
+  "sqlite":       { "path": "../basalt-sql-drive/sqlite" }
+}
+```
+
+```zig run
+import std.core.mem;
+import std.io;
+import sqlite;
+import query;
+import query.{col};
+import query.sqlite.{session};
+
+const User = query.table("users").fields(.{
+    .id = col.bigint().pk().auto(),
+    .name = col.text(),
+});
+
+const Post = query.table("posts").fields(.{
+    .id = col.bigint().pk().auto(),
+    .user_id = col.bigint(),
+    .title = col.text(),
+    .likes = col.int().default(|| => 1),        // 没给值时写什么
+});
+
+const App = query.Schema(.{ User, Post }, .{    // 表之间的关系
+    .User = .{ .posts = query.many(Post, .{ .to = .user_id }) },
+    .Post = .{ .author = query.one(User, .{ .from = .user_id }) },
+});
+
+pub fn main() !void {
+    var arena = mem.Arena.init(mem.c_allocator());   // 读出来的行都放在这里，最后一起放掉
+    defer arena.deinit();
+    var conn = try sqlite.Db.open("blog.db");
+    defer conn.close();
+    const db = session(App, arena.allocator(), &conn);
+    try db.create_tables(.{});
+
+    const ada = try db.insert(User).value(.{ .id = 0, .name = "ada" }).return_id();
+    try db.insert(Post).values(&.{ .{ .id = 0, .user_id = ada, .title = "你好", .likes = 0 } }).execute();
+
+    // 每个人连同他的文章（一条查询带出一对多，不会一行一查）
+    const users = try db.from(User).select(|u| => .{ .name = u.name, .posts = u.posts }).to_list();
+    for u in users {
+        io.println($"{u.name}: {u.posts.items.len} 篇");
+        for p in u.posts.items { io.println($"  {p.title}（{p.likes} 个赞）"); }
+    }
+
+    const top = try db.from(Post)
+        .where(|p| => p.title.contains("你") and p.author.name == "ada")   // 走关系，自动连表
+        .order_by_desc(|p| => p.likes)
+        .take(10)
+        .to_list();
+    io.println($"{top.len}");
+
+    try db.from(Post).where(|p| => p.id == 1).set(.{ .likes = 5 });       // 按条件改，返回改了几行（不要可以不接）
+    try db.from(Post).where(|p| => p.likes < 1).delete();
+}
+```
+
+```text
+ada: 1 篇
+  你好（1 个赞）
+1
+```
+
+从别的 ORM 过来的叫法写错了会说这里叫什么（`filter` → `where`，`limit` → `take`，`include` → 写在 `select` 里）。全部写法见 [docs/design.md 第 9 节](docs/design.md)。
+
 ## 包
 
 | 包 | 目录 | 放什么 |

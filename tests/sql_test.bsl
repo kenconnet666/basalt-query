@@ -8,9 +8,9 @@ import std.core.time.{DateTime};
 import query;
 import query.{col};
 import query.text;
-import query_mysql.{mysql_dialect};
-import query_postgres.{postgres_dialect};
-import query_sqlite.{sqlite_dialect};
+import query.mysql.{mysql_dialect};
+import query.postgres.{postgres_dialect};
+import query.sqlite.{sqlite_dialect};
 
 const SqUser = query.table("t_user")
     .fields(.{

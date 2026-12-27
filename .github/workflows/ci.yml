@@ -38,6 +38,12 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: README 里的例子真编真跑
+        working-directory: basalt
+        run: >-
+          python3 tools/check/snippets.py build/linux-debug/basalt ../basalt-query/README.md
+          --dep=query=../basalt-query/query --dep=query.sqlite=../basalt-query/sqlite --dep=sqlite=../basalt-sql-drive/sqlite
+
   postgres:
     runs-on: ubuntu-24.04
     timeout-minutes: 120

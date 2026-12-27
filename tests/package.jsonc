@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "deps": {
     "query": { "path": "../query" },
-    "query_sqlite": { "path": "../sqlite" },
-    "query_postgres": { "path": "../postgres" },
-    "query_mysql": { "path": "../mysql" },
+    "query.sqlite": { "path": "../sqlite" },
+    "query.postgres": { "path": "../postgres" },
+    "query.mysql": { "path": "../mysql" },
     "sql": { "path": "../../basalt-sql-drive/sql" },
     "sqlite": { "path": "../../basalt-sql-drive/sqlite" },
     "postgres": { "path": "../../basalt-sql-drive/postgres" },
