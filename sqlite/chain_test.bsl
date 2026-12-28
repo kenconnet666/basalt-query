@@ -1,5 +1,6 @@
 // 链式查询（用户 2026-12-21 定：去掉 from … select，改成 easy-query-ts 式的链；编译器把子句链拼成查询、编译期翻成 SQL 计划）
 import std.core.testing;
+import std.diag;
 import std.core.mem;
 import sqlite;
 import query;
@@ -152,4 +153,91 @@ test "分组的键走关系：按订单上的人汇总，多列的键、组里�
         .select(|g| => .{ .who = g.key.who, .big = g.key.big, .c = g.count() })
         .to_list();
     try #expect(two.len == 3);
+}
+
+@inline(.never)
+fn dirty(n: usize) usize { // 用掉一段栈：查询里的参数要是已经交还了，这里就盖掉
+    var xs: [512]usize = undefined;
+    for *x, i in &xs, [0..) { x.* = n + i; }
+    return xs[n % 512];
+}
+
+@inline(.never)
+fn search(db: *const A.SessionOf(App), min: ?i32, dept: ?[]const u8, word: ?[]const u8) ![]const []const u8 {
+    var q = db.from(ChUser).order_by(|u| => u.id);
+    if (min) |least| {
+        const age = least + 1; // 里层块的变量：值拷进查询，出了块照样能用
+        q = q.where(|u| => u.age >= age);
+    }
+    _ = dirty(1);
+    if (dept != null) q = q.where(|u| => u.dept == dept);
+    _ = dirty(2);
+    if (word) |w| q = q.where(|u| => u.name.contains(w));
+    _ = dirty(3);
+    return q.select(|u| => u.name).to_list();
+}
+
+test "带条件一步步拼 where：每种组合的条件都在、参数都对（release 档参数的存储曾经收早了）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(App, arena.allocator(), &conn);
+    try seed(&db);
+    try #expect((try search(&db, null, null, null)).len == 3);
+    try #expect((try search(&db, 17, null, null)).len == 2);
+    try #expect((try search(&db, null, "ops", null))[0] == "bob");
+    const both = try search(&db, 40, "eng", null);
+    try #expect(both.len == 1 and both[0] == "cy");
+    const all = try search(&db, 17, "eng", "d");
+    try #expect(all.len == 1 and all[0] == "ada");
+    try #expect((try search(&db, 60, "eng", "d")).len == 0);
+}
+
+const Member = query.table("ch_members").fields(.{
+    .id = col.bigint().pk().auto(),
+    .email = col.text().unique(),
+});
+const Club = query.Schema(.{Member}, .{});
+
+test "主键、唯一约束重了报 unique_violation，数据库的说明附在错误上；sync_tables 再跑一次不动已有的表" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(Club, arena.allocator(), &conn);
+    try db.sync_tables();
+    try db.insert(Member).value(.{ .email = "a@x" }).execute();
+    try #expect((try db.sync_tables(.{})).statements.len == 0);
+    try #expect_error(error.unique_violation, db.insert(Member).value(.{ .email = "a@x" }).execute());
+    var buf: [100]u8 = undefined;
+    try #expect(diag.error_said(&buf) == "UNIQUE constraint failed: ch_members.email");
+    try #expect((try db.from(Member).count()) == 1);
+}
+
+const Note = query.table("ch_notes").fields(.{
+    .id = col.bigint().pk().auto(),
+    .text = col.text().default(|| => "没写"),
+    .stars = col.int().default(|| => 5),
+    .tag = col.text().nullable(),
+});
+const Notes = query.Schema(.{Note}, .{});
+
+test "insert(E).value(.{ … })：写了 0、空串的照写，没写的才用列的默认值" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(Notes, arena.allocator(), &conn);
+    try db.sync_tables();
+    const zero = try db.insert(Note).value(.{ .text = "", .stars = 0 }).return_entity();
+    try #expect(zero.stars == 0 and zero.text == "" and zero.tag == null);
+    const left = try db.insert(Note).value(.{ .tag = "x" }).return_entity();
+    try #expect(left.stars == 5 and left.text == "没写" and left.tag.! == "x");
+    const some: i32 = 0;
+    try db.insert(Note).value(.{ .stars = some }).execute();
+    try #expect((try db.from(Note).where(|n| => n.stars == 0).count()) == 2);
+    // 整个实体的变量分不出写没写：0 当没写
+    const row = Note{ .stars = 0, .text = "y" };
+    try #expect((try db.insert(Note).value(row).return_entity()).stars == 5);
 }

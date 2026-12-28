@@ -95,12 +95,13 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 max_rows: u64 = 0, // 护栏（SessionOptions 的说明）
                 limit: sql.Limit = .{}, // 每条语句最多跑多久、看着哪个取消的开关（with_timeout / with_canceler）
                 writes_off: bool = false, // read_only()：写报 read_only_session
+                given: ?[]const []const u8 = null, // insert(E).value(.{ … }) 写了哪几个字段（write.bsl 的 WriteCtx）
                 dry: ?*List(Rendered) = null, // dry_run(&out)：写语句记进去、不发
                 hard_delete: HardDelete = .allow,
 
                 /// 开事务：返回的 Tx 用 defer 收尾（没提交就回滚），tx.session 是带着这个事务的会话（tx.bsl）
                 @also_called("transaction", "start_transaction", "begin_transaction")
-                pub fn begin(self: *const Session, opts: TxOptions) !Tx {
+                pub fn begin(self: *const Session, opts: TxOptions = .{}) !Tx {
                     const a = self.a;
                     if (self.hooks != null) return error.already_in_transaction; // 嵌套用 tx.savepoint()
                     for st in d.begin(opts) {
@@ -228,21 +229,24 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     }
                 }
 
-                /// 建 Schema 里的全部表（按列的先后）；foreign_keys 时多对一 / 一对多的关系写成外键（被引用的表要列在前面）
-                @also_called("create_all", "ensure_created", "migrate")
-                pub fn create_tables(self: *const Session, opts: CreateTables) !void {
+                /// 建 Schema 里的全部表（按列的先后）；foreign_keys 时多对一 / 一对多的关系写成外键（被引用的表要列在前面）。
+                /// 空库用；已经有这些表的（程序第二次起来）报错——那种用 sync_tables：缺哪张表、哪一列就补哪个
+                @also_called("create_all")
+                pub fn create_tables(self: *const Session, opts: CreateTables = .{}) !void {
                     for st in try create_tables_stmts(Sch, self.a, d, opts.foreign_keys, self.tables) {
                         _ = try run_rendered(self.armed(), st);
                     }
                 }
 
                 /// code-first 同步的计划（只算不跑）：没有的表、列，改过名的列；不自动改的差异列在 differences。见 query.sync
-                pub fn plan_sync(self: *const Session, opts: SyncOptions) !SyncPlan {
+                pub fn plan_sync(self: *const Session, opts: SyncOptions = .{}) !SyncPlan {
                     return sync.plan_sync(Sch, self.a, d, opts, TableReader{ .s = self }, self.tables);
                 }
 
-                /// 按 plan_sync 的计划改库（跑 statements），返回这份计划
-                pub fn sync_tables(self: *const Session, opts: SyncOptions) !SyncPlan {
+                /// 库跟着 Schema 走：没有的表、列建出来，已经一样的什么都不做——程序每次起来调一遍就行。返回做了什么（plan_sync 的计划）
+                @also_called("ensure_created", "create_tables_if_not_exists", "migrate")
+                @discardable
+                pub fn sync_tables(self: *const Session, opts: SyncOptions = .{}) !SyncPlan {
                     const plan = try self.plan_sync(opts);
                     for st in plan.statements { _ = try run_rendered(self.armed(), st); }
                     return plan;
@@ -335,7 +339,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         .ic = try self.active(a, t),
                         .keys = self.keys,
                         .seen = seen,
-                        .max_packet = self.max_packet
+                        .max_packet = self.max_packet,
+                        .given = self.given
                     };
                 }
 
@@ -1773,11 +1778,13 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return x;
                         }
 
-                        /// 写一行（拷进会话的分配器）
+                        /// 写一行（拷进会话的分配器）：`.value(.{ .name = "ada", .likes = 0 })`——写了的照写的，没写的才用列的默认值；
+                        /// 交来的是整个实体的变量、或者 values 的几行时分不出写没写，0、空串、null 当没写
                         @also_called("row", "entity")
-                        pub fn value(self: Insert(E), row: E) Insert(E) {
+                        pub fn value(self: Insert(E), @like(E) row: $R) Insert(E) {
                             var x = self;
-                            x.rows = mem.dupe(self.s.a, E, &.{row});
+                            x.rows = mem.dupe(self.s.a, E, &.{whole_row(E, row)});
+                            x.s.given = given_fields(E, R);
                             return x;
                         }
 

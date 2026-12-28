@@ -49,10 +49,10 @@ pub fn main() !void {
     var conn = try sqlite.Db.open("blog.db");
     defer conn.close();
     const db = session(App, arena.allocator(), &conn);
-    try db.create_tables(.{});
+    try db.sync_tables();                                  // 没有的表、列建出来；下次再跑什么也不动
 
     const ada = try db.insert(User).value(.{ .id = 0, .name = "ada" }).return_id();
-    try db.insert(Post).values(&.{ .{ .id = 0, .user_id = ada, .title = "你好", .likes = 0 } }).execute();
+    try db.insert(Post).values(&.{ .{ .id = 0, .user_id = ada, .title = "你好" } }).execute();
 
     // 每个人连同他的文章（一条查询带出一对多，不会一行一查）
     const users = try db.from(User).select(|u| => .{ .name = u.name, .posts = u.posts }).to_list();
@@ -70,8 +70,17 @@ pub fn main() !void {
 
     try db.from(Post).where(|p| => p.id == 1).set(.{ .likes = 5 });       // 按条件改，返回改了几行（不要可以不接）
     try db.from(Post).where(|p| => p.likes < 1).delete();
+
+    // 条件一步步拼：值拷进查询，写在里层的块里也行
+    var q = db.from(Post);
+    const word: ?[]const u8 = "你";
+    if (word) |w| q = q.where(|p| => p.title.contains(w));
+    io.println($"{try q.count()}");
 }
 ```
+
+违反约束分开报，三个库一样：`error.unique_violation`、`foreign_key_violation`、`not_null_violation`、`check_violation`，
+还有 `deadlock`（事务重来一遍）、`lock_timeout`；数据库自己的说明附在错误上（`std.diag.error_said`）。
 
 ```text
 ada: 1 篇

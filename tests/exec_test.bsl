@@ -482,7 +482,7 @@ fn case_9(D: type) !void {
     );
     const orm = D.session(App, a, &conn, .{});
     const id1 = try orm.insert(Note)
-        .value(.{ .id = 0, .title = "one", .author = "ada", .created = 0, .touched = 0, .rev = 0, .deleted = false })
+        .value(.{ .id = 0, .title = "one", .author = "ada", .touched = 0, .rev = 0, .deleted = false })
         .return_id();
     const id2 = try orm.insert(Note)
         .value(.{ .id = 0, .title = "two", .author = "bob", .created = 77, .touched = 0, .rev = 0, .deleted = false })
@@ -1025,7 +1025,7 @@ fn case_15(D: type) !void {
         "create table ret_docs(id bigserial primary key, title text, status varchar(20) not null default 'draft', created bigint)"
     );
     const orm = D.session(App, a, &conn, .{});
-    const d1 = try orm.insert(RetDoc).value(.{ .id = 0, .title = "t", .status = "", .created = 0 }).return_entity();
+    const d1 = try orm.insert(RetDoc).value(.{ .id = 0, .title = "t" }).return_entity();
     try #expect(d1.id >= 1 and d1.title == "t" and d1.status == "draft" and d1.created == 1700000000);
     const d2 = try orm.insert(RetDoc).value(.{ .id = 0, .title = "u", .status = "", .created = 5 }).return_entity();
     try #expect(d2.id == d1.id + 1 and d2.created == 5);

@@ -19,7 +19,8 @@ import std.core.fmt;
 import std.core.time.{Date, DateTime};
 import std.core.collections.{List};
 import ..model.attrs.{
-    Auto, Generated, Default, OnUpdate, InsertOnly, InsertSql, Version, SoftDelete, Encrypted, Pk, Column, Store
+    Auto, Generated, Default, DbDefault, OnUpdate, InsertOnly, InsertSql, Version, SoftDelete, Encrypted, Pk, Column,
+    Store
 };
 import std.core.io;
 import std.core.json;
@@ -30,6 +31,7 @@ import .intercept.{Active, Values};
 import .arrays.{array_text};
 import .source.{field_names};
 import ..sql.dialect.{Dialect};
+import ..model.entity.{blank, has_blank};
 import ..model.meta.{MetaOf, Meta, EmbedOf, FieldType, is_embed, KeyOf, key_values};
 import ..sql.plan.{
     read_col, write_value, insert_value, Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin,
@@ -232,6 +234,7 @@ pub const WriteCtx = struct {
     also: ?Expr = null, // 按行写时除了主键（和版本）再带的条件（still_same）
     ignore_version: bool = false, // 不管 @Version（按主键改的不带版本条件，都不动版本列；对照 easy-query 的 ignoreVersion）
     max_packet: usize = 0, // 一条插入语句大约最多几个字节（0 照方言的）
+    given: ?[]const []const u8 = null, // 插入时明确写了的字段（insert(E).value(.{ … })）：写了 0 就是 0；null 是分不出来
     version_to: ?Value = null, // 按条件改的 with_version(v)：版本列写成它（下一个版本）
 };
 
@@ -268,6 +271,44 @@ fn seal_values(a: mem.Allocator, meta: *const Meta, v: *Values, keys: []const Da
     }
 }
 
+/// insert(E).value(.{ … }) 只写了几个字段的，补成一整行：没写的用实体里的默认值（自增的主键、可空的、有 default 的这些）；必须写的没写是编译错误
+pub fn whole_row(T: type, row: $S) T {
+    if (S == T) return row;
+    if (#type_kind(T) == .optional) return whole_row(#elem(T), row);
+    if (#type_kind(T) != .struct_ or #type_kind(S) != .struct_) return row;
+    var out: T = undefined;
+    for f in #fields(T) {
+        if (comptime #has_field(S, f.name)) #field(out, f.name) = whole_row(f.type, #field(row, f.name))
+        else if (comptime #has_default(T, f.name)) #field(out, f.name) = f.default
+        else if (comptime (filled_in(f) and has_blank(f.type))) #field(out, f.name) = blank(f.type)
+        else #compile_error("the row doesn't give '" ++ f.name ++ "', and that column has no default");
+    }
+    return out;
+}
+
+// 库或者 ORM 会填的列：直接写 struct 的实体没给字段默认值，也可以不写
+fn filled_in(comptime f: #StructField) bool {
+    return #attr(f, Auto) != null
+        or #attr(f, Default) != null
+        or #attr(f, DbDefault) != null
+        or #attr(f, Version) != null
+        or #attr(f, SoftDelete) != null
+        or #attr(f, OnUpdate) != null
+        or #attr(f, Generated) != null;
+}
+
+/// 写了哪几个字段；整个的 E 分不出来，是 null
+pub fn given_fields(E: type, S: type) ?[]const []const u8 {
+    return if (S == E) null else comptime names_in(S);
+}
+
+fn names_in(S: type) []const []const u8 {
+    var names: [#fields(S).len][]const u8 = undefined;
+    for f, i in #fields(S), [0..) { names[i] = f.name; }
+    const all = names;
+    return &all;
+}
+
 // 一行要写的值：@Auto 以外的字段（@Default 补上；with_pk 时主键即使是 @Auto 也写），交给 before_insert，再加密
 fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteCtx, with_pk: bool) !Values {
     var v = Values.init(a, meta);
@@ -277,7 +318,7 @@ fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
         const made_here = #attr(f, Auto) != null and #attr(f, InsertSql) == null; // 库自己生成的；写了 insert_sql 的由我们写
         if ((!made_here and #attr(f, Generated) == null) or (with_pk and is_pk)) { // 生成列由数据库算，不写
             const x = #field(row, f.name);
-            if (not_given(f.type, x)) { // 没给值：@Default 的函数、自己定规则的版本的第一个
+            if (if (w.given) |names| !names.contains(f.name) else not_given(f.type, x)) { // 没给值：@Default 的函数、自己定规则的版本的第一个
                 if (#attr(f, Default)) |dflt| {
                     v.set(f.name, dflt.by());
                     continue;

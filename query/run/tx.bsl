@@ -1,10 +1,10 @@
 //*
 ORM 的事务（对照 easy-query-ts 的 db.transaction / afterCommit / lock）：资源照 Zig 写，`var` + `defer`，不用回调。
 
-    var tx = try db.begin(a, .{ .isolation = .serializable });   // db 是 query_pg.session(&conn, …) 给的会话
+    var tx = try db.begin();                                     // 要隔离级别、只读写 db.begin(.{ .isolation = .serializable })
     defer tx.rollback();                                         // 没提交就回滚（提交过的什么也不做）
-    if (!try tx.lock(Instance, id)) return error.not_found;     // 锁住这一行直到事务结束（SELECT … FOR UPDATE）
-    try tx.session.insert(a, Order, &.{order});                  // tx.session：同一个连接上、带着事务的会话
+    if (!try tx.lock(Instance, id)) return error.not_found;      // 锁住这一行直到事务结束（SELECT … FOR UPDATE）
+    try tx.session.insert(Order).value(order).execute();         // tx.session：同一个连接上、带着事务的会话
     tx.after_commit(#fn_box(a, [order] || => mailer.send(order)));  // 提交以后才做；回滚了不做
     var sp = try tx.savepoint();                                 // 嵌套：SAVEPOINT，回滚只回到这里
     defer sp.rollback();

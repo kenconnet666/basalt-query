@@ -593,13 +593,13 @@ test "行为属性：软删除读不到、乐观锁冲突返回 0 行、@Default
     try db.exec("create table notes(id integer primary key autoincrement, title text, author text, created integer, touched integer, rev integer, deleted integer)");
     const orm = session(App, a, &db);
     const id1 = try orm.insert(Note)
-        .value(.{ .id = 0, .title = "one", .author = "ada", .created = 0, .touched = 0, .rev = 0, .deleted = false })
+        .value(.{ .id = 0, .title = "one", .author = "ada", .touched = 0, .rev = 0, .deleted = false })
         .return_id();
     const id2 = try orm.insert(Note)
         .value(.{ .id = 0, .title = "two", .author = "bob", .created = 77, .touched = 0, .rev = 0, .deleted = false })
         .return_id();
     const notes = query.SourceIn(App, Note){};
-    // @Default：created 是 0 用函数的值、给了值用给的
+    // @Default：created 没写用函数的值、写了用写的
     const made = try orm.query(notes.order_by(|n| => n.id).select(|n| => .{ .id = n.id, .created = n.created }))
         .to_list();
     try #expect(made.len == 2 and made[0].created == 1700000000 and made[1].created == 77);

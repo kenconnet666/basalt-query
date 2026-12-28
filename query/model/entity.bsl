@@ -442,7 +442,7 @@ fn Erased(T: type, comptime f: *const fn () T) type {
 }
 
 // “没给”的值：数是 0、文本是空串、日期 / UUID 全是 0
-fn blank(T: type) T {
+pub fn blank(T: type) T {
     if (comptime !has_blank(T)) {
         unreachable; // 每个字段都会实例化：没有空值的类型走不到这里
     } else if (comptime #type_kind(T) == .slice) {
@@ -452,7 +452,7 @@ fn blank(T: type) T {
     }
 }
 
-fn has_blank(T: type) bool {
+pub fn has_blank(T: type) bool {
     return switch (#type_kind(T)) {
         .int, .float, .bool, .slice => true,
         else => T == Date or T == DateTime or T == Uuid,
