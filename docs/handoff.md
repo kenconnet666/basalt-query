@@ -14,6 +14,7 @@
 | `C:\Users\lionheart\IdeaProjects\easy-query-ts` | 对照的参考（测试在 packages/test） | — |
 
 真库容器在 WSL：`bsl-pg` 127.0.0.1:55432、`bsl-mysql` 53306（用户、密码、库都是 basalt）；连不上时 pg / mysql 的测试自己跳过。
+2026-12-27 清磁盘时用户让把 WSL 里的 Docker 整个清空了，这两个容器和镜像都没了：要跑真库测试先重新拉 `postgres:latest`、`mysql:lts` 建起来。
 
 ## 推送的顺序和全量
 
