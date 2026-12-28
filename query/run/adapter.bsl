@@ -1398,7 +1398,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 全部结果行（有嵌套投影的再发子查询拼回）
-                        @also_called("find_many", "get_all", "fetch", "fetch_all", "execute", "run", "exec", "get", "list", "to_array", "all_rows")
+                        @also_called(
+                            "find_many", "get_all", "fetch", "fetch_all", "execute", "run", "exec", "get", "list",
+                            "to_array", "all_rows"
+                        )
                         pub fn to_list(self: Bound(Q)) ![]Q.Row {
                             if (self.s.max_rows != 0 and self.q.tree.limit == null and self.q.tree.agg == .none) { // 护栏：没写 take 的读超了就报错（多取一行看超没超）
                                 const rows = try fetch_in(
@@ -1453,7 +1456,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 第一行（LIMIT 1），没有是 null
-                        @also_called("find_first", "first_or_default", "first_or_null", "first_or_none", "fetch_one", "find_one", "get_one", "one_or_none", "one")
+                        @also_called(
+                            "find_first", "first_or_default", "first_or_null", "first_or_none", "fetch_one", "find_one",
+                            "get_one", "one_or_none", "one"
+                        )
                         pub fn first(self: Bound(Q)) !?Q.Row {
                             const rows = try self.s.query(self.q.take(1)).to_list();
                             return if (rows.len > 0) rows[0] else null;
@@ -1645,7 +1651,8 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return got.out();
                         }
 
-                        /// 按条件改成给的值：`db.from(User).where(|u| => u.age < 18).set(.{ .status = "minor" })`；返回改了几行
+                        /// 按条件改成给的值，照原来的值算的（库存减二）写 .select(|p| => .{ .stock = p.stock - 2 }).update()。
+                        /// `db.from(User).where(|u| => u.age < 18).set(.{ .status = "minor" })`；返回改了几行
                         @also_called("update_many", "execute_update", "update_set")
                         @discardable
                         pub fn set(self: Bound(Q), @like(Q.Target) sets: $S) !u64 {
@@ -1839,6 +1846,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 /// db.update(E) 给的：按主键改的行和选项；fields 不空时只改这几个字段（only）
+                @instead("set", "where", "filter", "db.from(T).where(|x| => …).set(.{ … })")
                 pub fn Update(E: type, comptime fields: []const []const u8) type {
                     return struct {
                         s: Session,
@@ -1994,6 +2002,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 }
 
                 /// db.delete(E) 给的：按主键删的行和选项
+                @instead("where", "filter", "db.from(T).where(|x| => …).delete()")
                 pub fn Delete(E: type) type {
                     return struct {
                         s: Session,
@@ -2094,6 +2103,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     }
 
                     /// 回滚：没提交过才做（放在 defer 里）；错误吞掉，回滚以后做 after_rollback 登记的事
+                    @also_called("deinit", "close", "end", "abort", "cancel")
                     pub fn rollback(self: *Tx) void {
                         if (self.closed) return;
                         self.closed = true;

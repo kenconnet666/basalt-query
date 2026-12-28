@@ -7,30 +7,36 @@ import std.core.time.{Date, DateTime};
 import std.core.bytes.{Uuid};
 
 /// i32
+@also_called("integer", "int32", "i32", "serial")
 pub fn int() ColT(i32) {
     return .{};
 }
 
 /// i64
+@also_called("int64", "big_integer", "big_int", "long", "i64", "bigserial")
 pub fn bigint() ColT(i64) {
     return .{};
 }
 
 /// f64
+@also_called("double", "real", "float64", "f64")
 pub fn float() ColT(f64) {
     return .{};
 }
 
+@also_called("bool", "bit")
 pub fn boolean() ColT(bool) {
     return .{};
 }
 
 /// 文本（[]const u8）
+@also_called("string", "varchar", "char", "nvarchar", "str")
 pub fn text() ColT([]const u8) {
     return .{};
 }
 
 /// 二进制（[]const u8，库里是 BLOB / BYTEA）
+@also_called("blob", "bytea", "binary")
 pub fn bytes() ColT([]const u8) {
     return .{ .store = .bytes };
 }
@@ -39,35 +45,42 @@ pub fn date() ColT(Date) {
     return .{};
 }
 
+@also_called("timestamp", "timestamptz", "date_time")
 pub fn datetime() ColT(DateTime) {
     return .{};
 }
 
+@also_called("guid")
 pub fn uuid() ColT(Uuid) {
     return .{};
 }
 
 /// 十进制（d64 / d128 …）
+@also_called("numeric", "money")
 pub fn decimal(T: type) ColT(T) {
     return .{};
 }
 
 /// 结构体 / 切片存成 JSON 列
+@also_called("jsonb")
 pub fn json(T: type) ColT(T) {
     return .{ .store = .json };
 }
 
 /// 值对象：展开成带前缀的几列（.prefix("h_")，默认 字段名_）
+@also_called("embedded", "owned")
 pub fn embed(T: type) ColT(T) {
     return .{ .is_embed = true };
 }
 
 /// 别的类型：枚举、distinct、带 DbType 的、宽的整数 / 浮点……
+@also_called("enum_", "enumeration", "enum_type", "custom")
 pub fn of(T: type) ColT(T) {
     return .{};
 }
 
 /// 数组列（只有 PostgreSQL；别的库建表报 array_columns_unsupported）：字段是 []const T，条件用 query.postgres.pg 的 has / has_all / has_any / array_len
+@also_called("list")
 pub fn array(T: type) ColT([]const T) {
     return .{ .store = .array };
 }

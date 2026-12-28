@@ -119,3 +119,37 @@ pub const App = query.Schema(.{ ChUser, ChPost }, .{
     .ChUser = .{ .posts = query.many(ChPost, .{ .to = .user_id }) },
     .ChPost = .{ .user = query.one(ChUser, .{ .from = .user_id }) },
 });
+
+// ---------------------------------------------------------------- 分组走关系
+
+const Sale = query.table("sales").fields(.{ .id = col.bigint().pk().auto(), .who = col.text(), .fee = col.int() });
+const SaleLine = query.table("sale_lines")
+    .fields(.{ .id = col.bigint().pk().auto(), .sale_id = col.bigint(), .n = col.int() });
+const Till = query.Schema(.{ Sale, SaleLine }, .{ .SaleLine = .{ .sale = query.one(Sale, .{ .from = .sale_id }) } });
+
+test "分组的键走关系：按订单上的人汇总，多列的键、组里的聚合也走得了" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(Till, arena.allocator(), &conn);
+    try db.create_tables(.{});
+    try db.insert(Sale)
+        .values(&.{ .{ .who = "ann", .fee = 3 }, .{ .who = "bob", .fee = 4 }, .{ .who = "ann", .fee = 5 } })
+        .execute();
+    try db.insert(SaleLine).values(&.{
+        .{ .sale_id = 1, .n = 2 }, .{ .sale_id = 2, .n = 7 }, .{ .sale_id = 3, .n = 5 }, .{ .sale_id = 1, .n = 1 }
+    }).execute();
+    const by = try db.from(SaleLine)
+        .group_by(|l| => l.sale.who)
+        .order_by(|g| => g.key)
+        .select(|g| => .{ .who = g.key, .n = g.sum(|l| => l.n), .top = g.max(|l| => l.sale.fee) })
+        .to_list();
+    try #expect(by.len == 2 and by[0].who.! == "ann" and by[0].n.! == 8 and by[0].top.! == 5);
+    try #expect(by[1].who.! == "bob" and by[1].n.! == 7 and by[1].top.! == 4);
+    const two = try db.from(SaleLine)
+        .group_by(|l| => .{ .who = l.sale.who, .big = l.n > 2 })
+        .select(|g| => .{ .who = g.key.who, .big = g.key.big, .c = g.count() })
+        .to_list();
+    try #expect(two.len == 3);
+}
