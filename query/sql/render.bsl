@@ -361,6 +361,8 @@ const Printer = struct {
                     }
                     if (pg) out.push('"');
                 },
+                // 不补零的、月份和星期的名字：几家的写法不一样，名字还跟着数据库的语言走——查出来以后用 to_text 写
+                else => return self.fail("this date format is for to_text; in SQL use yyyy, MM, dd, HH, mm, ss"),
             }
         }
         self.put(switch (style) { .to_char => "to_char(", .strftime => "strftime(", .date_format => "DATE_FORMAT(" });
