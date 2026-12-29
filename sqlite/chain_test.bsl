@@ -1,10 +1,11 @@
 // 链式查询（用户 2026-12-21 定：去掉 from … select，改成 easy-query-ts 式的链；编译器把子句链拼成查询、编译期翻成 SQL 计划）
 import std.core.testing;
 import std.diag;
+import std.core.json;
 import std.core.mem;
 import sqlite;
 import query;
-import query.{col};
+import query.{col, Row};
 
 const ChUser = query.table("ch_users").fields(.{
     .id = col.bigint().pk().auto(),
@@ -279,4 +280,31 @@ test "布尔、枚举的列也能有默认值：没写到的才补；库的默�
     try #expect(back.phase == .draft and !back.shown and back.kind == .live and back.cost == 1.5);
     const id = try add_task(&db, false);
     try #expect((try db.from(Task).where(|t| => t.id == id and !t.shown and t.phase == .live).count()) == 1);
+}
+
+const Shelf = query.table("ch_shelves").fields(.{ .id = col.bigint().pk().auto(), .name = col.text() });
+const Label = query.table("ch_labels").fields(.{ .shelf_id = col.bigint().pk(), .text = col.text().pk() });
+const Shop = query.Schema(.{ Shelf, Label }, .{ .Shelf = .{ .labels = query.many(Label, .{ .to = .shelf_id }) } });
+
+@Row
+const ShelfRow = struct { name: []const u8, labels: query.Nested([]const u8, Label) };
+
+test "子列表写成 JSON 是数组（没有 items 那一层），读得回来；有名字的行、一页的结果也是" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(Shop, a, &conn);
+    try db.sync_tables();
+    const id = try db.insert(Shelf).value(.{ .name = "a" }).return_id();
+    for text in [_][]const u8{ "x", "y" } { try db.insert(Label).value(.{ .shelf_id = id, .text }).execute(); }
+    try db.insert(Shelf).value(.{ .name = "b" }).execute();
+    const q = db.from(Shelf).order_by(|s| => s.id);
+    const page = try q.select(|s| => .{ .name = s.name, .labels = s.labels.select(|l| => l.text) }).page(1, 10);
+    const text = try json.to_text(a, page);
+    try #expect(text == "{\"total\":2,\"rows\":[{\"name\":\"a\",\"labels\":[\"x\",\"y\"]},{\"name\":\"b\",\"labels\":[]}]}");
+    const rows = try q.select(|s| => ShelfRow{ .name = s.name, .labels = s.labels.select(|l| => l.text) }).to_list();
+    const back = try json.parse([]const ShelfRow, a, try json.to_text(a, rows), .{});
+    try #expect(back.len == 2 and back[0].labels.items.len == 2 and back[0].labels.items[1] == "y");
 }

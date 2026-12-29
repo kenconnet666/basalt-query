@@ -91,6 +91,15 @@ fn like(db: *const Session(App), post: i64) !void {
 }
 ```
 
+子列表写成 JSON 就是数组：`json.to_text(a, rows)`、`req.respond_json(200, rows)` 给出 `"posts":[…]`。结果行要有名字（写接口、当返回类型）时
+自己写一个 `@Row` 结构体，子列表的字段写 `query.Nested(子行, 子表)`：
+
+```zig
+@Row
+const Card = struct { name: []const u8, posts: query.Nested([]const u8, Post) };
+const cards = try db.from(User).select(|u| => Card{ .name = u.name, .posts = u.posts.select(|p| => p.title) }).to_list();
+```
+
 违反约束分开报，三个库一样：`error.unique_violation`、`foreign_key_violation`、`not_null_violation`、`check_violation`，
 还有 `deadlock`（事务重来一遍）、`lock_timeout`；数据库自己的说明附在错误上（`std.diag.error_said`）。
 

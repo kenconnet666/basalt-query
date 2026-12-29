@@ -12,6 +12,8 @@ import std.core.mem;
 import ..funcs.grouping.{Subtotals};
 import ..funcs.text.{ColMethods};
 import std.core.collections.{List};
+import std.core.io;
+import std.core.json;
 import ..sql.plan.{
     Hook, scoped,
     Order, Value, Select, SelectItem, TableRef, LockMode, SetOp, Join, CteDef, InList, Expr, fold_params, keys_cond,
@@ -742,6 +744,7 @@ pub fn LeftQuery(Q: type) type {
 pub fn Page(Row: type) type {
     return struct {
         total: u64,
+        @also_called("items", "data", "results", "content", "list")
         rows: []Row,
     };
 }
@@ -753,13 +756,22 @@ pub fn Opt(T: type) type {
 }
 
 /// 嵌套投影的占位类型（select 里 `.posts = u.posts.select(|p| => …)` 在结果行里的字段）：items 是子查询的结果；
-/// E 是子行的实体（子行下面还有一层时按它的主键拼孙行）
+/// E 是子行的实体（子行下面还有一层时按它的主键拼孙行）。写成 JSON 就是一个数组（"tags": ["a", "b"]），没有 items 那一层。
+/// 行自己起了名字（@Row struct）时字段这么写：tags: query.Nested([]const u8, Tag)
 pub fn Nested(R: type, E: type) type {
     return struct {
         pub const Item = R;
         pub const Entity = E;
         pub const is_nested = true;
         items: []const R = &.{},
+
+        pub fn json_write(self: Self, w: io.Writer, opts: json.Options) !void {
+            try json.write_with(w, self.items, opts);
+        }
+
+        pub fn json_parse(p: *json.Parser) !Self {
+            return .{ .items = try p.read([]const R) };
+        }
     };
 }
 
