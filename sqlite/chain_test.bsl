@@ -243,6 +243,7 @@ test "insert(E).value(.{ … })：写了 0、空串的照写，没写的才用�
 }
 
 const Phase = enum { draft, live, closed };
+const Level = enum(i32) { low = 1, high = 5, pub const DbType = i32; }; // 没有值是 0 的成员
 const Task = query.table("ch_tasks").fields(.{
     .id = col.bigint().pk().auto(),
     .phase = col.of(Phase).default(|| => .live),
@@ -250,6 +251,7 @@ const Task = query.table("ch_tasks").fields(.{
     .tries = col.int().db_default("3"),
     .kind = col.of(Phase).db_default("'closed'"),
     .cost = col.decimal(d64, 12, 2).default(|| => 1.5),
+    .level = col.of(Level).default(|| => .high),
 });
 const Tasks = query.Schema(.{Task}, .{});
 
@@ -265,13 +267,14 @@ test "布尔、枚举的列也能有默认值：没写到的才补；库的默�
     const db = session(Tasks, arena.allocator(), &conn);
     try db.sync_tables();
     const all = try db.insert(Task).value(.{ .cost = 2 }).return_entity();
-    try #expect(all.phase == .live and all.shown and all.tries == 3 and all.kind == .closed and all.cost == 2);
+    try #expect(all.phase == .live and all.shown and all.tries == 3 and all.kind == .closed and all.cost == 2
+        and all.level == .high);
     const own = try db.insert(Task)
         .value(.{ .phase = .draft, .shown = false, .tries = 0, .kind = .draft })
         .return_entity();
     try #expect(own.phase == .draft and !own.shown and own.tries == 0 and own.kind == .draft and own.cost == 1.5);
     // 整个实体的：布尔、枚举照写的来
-    const row = Task{ .phase = .draft, .shown = false, .tries = 1, .kind = .live };
+    const row = Task{ .phase = .draft, .shown = false, .tries = 1, .kind = .live, .level = .low };
     const back = try db.insert(Task).value(row).return_entity();
     try #expect(back.phase == .draft and !back.shown and back.kind == .live and back.cost == 1.5);
     const id = try add_task(&db, false);

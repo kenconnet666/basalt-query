@@ -282,10 +282,16 @@ pub fn whole_row(T: type, row: $S) T {
         else if (comptime #has_default(T, f.name)) #field(out, f.name) = f.default
         else if (comptime (filled_in(f) and has_blank(f.type))) #field(out, f.name) = blank(f.type)
         else if (comptime ((#attr(f, Default) != null or #attr(f, DbDefault) != null) and S != T))
-            #field(out, f.name) = #zero(f.type) // 枚举、自己的类型：先占个位，写的时候换成默认的
+            #field(out, f.name) = stand_in(f.type) // 枚举、自己的类型：先占个位，写的时候换成默认的
         else #compile_error("the row doesn't give '" ++ f.name ++ "', and that column has no default");
     }
     return out;
+}
+
+// 没写到、写的时候会换成默认值的列先放什么：枚举不一定有值是 0 的成员，放头一个
+fn stand_in(T: type) T {
+    if (comptime #type_kind(T) == .enum_) return #fields(T)[0].value as T;
+    return #zero(T);
 }
 
 // 库或者 ORM 会填的列：直接写 struct 的实体没给字段默认值，也可以不写
