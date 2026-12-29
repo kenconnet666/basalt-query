@@ -57,10 +57,9 @@ test "迁移：出错的文件整个回滚、没有历史记录" {
     const v1 = migrate.load(a, "V1__ok.sql", "create table t(id integer);", "sqlite").!;
     const bad = migrate.load(a, "V2__bad.sql", "create table u(id integer); insert into nope values (1);", "sqlite").!;
     const files = [_]migrate.Migration{ v1, bad };
-    var failed = false;
-    _ = migrate.up(Migrator, a, &m, files[0..], .{}) catch {
-        failed = true;
-        return;
-    };
-    try #expect(false);
+    if (migrate.up(Migrator, a, &m, files[0..], .{})) |_| try #expect(false) else |_| {}
+    // 头一个文件照样在；出错的那个连它前半截建的表都没留下（同名的还能建），历史里也没有它
+    const past = try m.applied(a);
+    try #expect(past.len == 1 and past[0].version == 1);
+    try reset(&db, "create table u(id integer); drop table t");
 }

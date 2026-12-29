@@ -7,13 +7,9 @@ import ..run.tx.{TxOptions, Isolation};
 
 pub const Placeholder = enum { question, dollar_n, question_n }; // ? / $1 / ?1
 
-/// 能力表：用到没有的写法是错误（渲染时报 error.unsupported，带名字）
+/// 能力表：几家不一样、用到没有的是错误（渲染时报 error.unsupported，带名字）的那些；三家都有的（RIGHT JOIN、窗口函数）不在这里
 pub const Caps = struct {
-    full_join: bool = false,
-    right_join: bool = false,
     returning: bool = false,
-    window: bool = false,
-    cte: bool = true,
     row_locks: bool = false, // SELECT … FOR UPDATE [NOWAIT | SKIP LOCKED]
     key_locks: bool = false, // FOR NO KEY UPDATE、FOR KEY SHARE
     distinct_on: bool = false, // SELECT DISTINCT ON (…)

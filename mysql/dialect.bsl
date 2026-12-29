@@ -64,7 +64,7 @@ pub const mysql_dialect = Dialect{
     .placeholder = .question,
     .quote_open = '`',
     .quote_close = '`',
-    .caps = .{ .right_join = true, .window = true, .row_locks = true },
+    .caps = .{ .row_locks = true },
     .grouping = .mysql,
     .type_name = mysql_type_name,
     .auto_pk = "BIGINT AUTO_INCREMENT PRIMARY KEY",

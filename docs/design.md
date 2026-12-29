@@ -20,7 +20,7 @@
       name: []const u8,
       placeholder: enum { question, dollar_n, question_n },   // ? / $1 / ?1
       quote_open: u8, quote_close: u8,                         // " " 或 ` `
-      caps: Caps,                                              // 能力表：full_join、right_join、returning、window、cte、lateral、bool_type、json……
+      caps: Caps,                                              // 能力表：returning、lateral、bool_type、json……
       pub fn limit(self, p: *Printer, limit: ?u64, offset: ?u64) void;   // LIMIT/OFFSET 的写法（SQL Server 以后是 OFFSET/FETCH）
       pub fn func(self, name: Func, p: *Printer, args: []const Expr) bool; // 中性函数 → SQL 文本；false 是这个方言没有（编译错误）
   };

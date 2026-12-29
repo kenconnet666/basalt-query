@@ -59,7 +59,7 @@ pub const sqlite_dialect = Dialect{
     .placeholder = .question,
     .quote_open = '"',
     .quote_close = '"',
-    .caps = .{ .full_join = true, .right_join = true, .returning = true, .window = true },
+    .caps = .{ .returning = true },
     .func_name = func_name,
     .offset_needs_limit = true,
     .comma_only_distinct = true,
