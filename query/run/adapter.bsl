@@ -67,7 +67,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
         }
 
         /// 会话：拦截器（intercept.bsl：tenant、touch、自己写的）和数据密钥（@Encrypted）都挂在上面，读写都经它
-        pub fn session(Sch: type, a: mem.Allocator, conn: *C, opts: SessionOptions = .{}) SessionOf(Sch) {
+        pub fn session(Sch: type, @arena a: mem.Allocator, conn: *C, opts: SessionOptions = .{}) SessionOf(Sch) {
             return .{
                 .a,
                 .conn,
@@ -84,7 +84,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
             return struct {
                 const Session = SessionOf(Sch);
 
-                a: mem.Allocator, // 这个会话的分配器：读出来的行、渲染的 SQL 都拷进它（通常是一次请求的 arena）
+                @arena a: mem.Allocator, // 这个会话的分配器：读出来的行、渲染的 SQL 都拷进它（通常是一次请求的 arena）
                 conn: *C,
                 interceptors: []const Interceptor = &.{},
                 keys: []const DataKey = &.{},
@@ -732,7 +732,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         fresh.push(x);
                     }
                     var done = LinksSaved{};
-                    if (fresh.items.len != 0) done.added = try self.insert_rows(Link, fresh.items, .{});
+                    if (fresh.items.len != 0) {
+                        var s = self.*; // 两个外键以外的没写：有 default 的补上
+                        s.given = &.{ mine, theirs };
+                        done.added = try s.insert_rows(Link, fresh.items, .{});
+                    }
                     if (comptime opts.removed == .delete) {
                         for x in linked {
                             var kept = false;

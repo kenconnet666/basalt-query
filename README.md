@@ -24,7 +24,7 @@ import std.io;
 import sqlite;
 import query;
 import query.{col};
-import query.sqlite.{session};
+import query.sqlite.{Session, session};
 
 const User = query.table("users").fields(.{
     .id = col.bigint().pk().auto(),
@@ -40,19 +40,20 @@ const Post = query.table("posts").fields(.{
 
 const App = query.Schema(.{ User, Post }, .{    // 表之间的关系
     .User = .{ .posts = query.many(Post, .{ .to = .user_id }) },
-    .Post = .{ .author = query.one(User, .{ .from = .user_id }) },
+    .Post = .{ .author = query.one(User, .{ .from = .user_id, .required = true }) },   // 一定有作者：点出来的不可空
 });
 
 pub fn main() !void {
     var arena = mem.Arena.init(mem.c_allocator());   // 读出来的行都放在这里，最后一起放掉
     defer arena.deinit();
-    var conn = try sqlite.Db.open("blog.db");
+    // 文件库开 WAL：读写互不挡，提交快得多（量过 2000 个事务：18 秒 → 0.6 秒；.normal 在断电时可能丢最后几次提交，库不会坏）
+    var conn = try sqlite.Db.open("blog.db", .{ .journal_mode = .wal, .synchronous = .normal });
     defer conn.close();
     const db = session(App, arena.allocator(), &conn);
     try db.sync_tables();                                  // 没有的表、列建出来；下次再跑什么也不动
 
-    const ada = try db.insert(User).value(.{ .id = 0, .name = "ada" }).return_id();
-    try db.insert(Post).values(&.{ .{ .id = 0, .user_id = ada, .title = "你好" } }).execute();
+    const ada = try db.insert(User).value(.{ .name = "ada" }).return_id();
+    try db.insert(Post).values(&.{ .{ .user_id = ada, .title = "你好" } }).execute();
 
     // 每个人连同他的文章（一条查询带出一对多，不会一行一查）
     const users = try db.from(User).select(|u| => .{ .name = u.name, .posts = u.posts }).to_list();
@@ -76,6 +77,17 @@ pub fn main() !void {
     const word: ?[]const u8 = "你";
     if (word) |w| q = q.where(|p| => p.title.contains(w));
     io.println($"{try q.count()}");
+
+    try like(&db, 1);
+}
+
+// 会话能传给函数：类型是 Session(App)。几句要么都成、要么都不成的放在事务里
+fn like(db: *const Session(App), post: i64) !void {
+    var tx = try db.begin();
+    defer tx.rollback();                                  // 没提交就回滚
+    const n = try tx.session.from(Post).where(|p| => p.id == post).select(|p| => .{ .likes = p.likes + 1 }).update();
+    if (n == 0) return error.no_such_post;
+    try tx.commit();
 }
 ```
 

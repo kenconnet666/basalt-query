@@ -330,8 +330,8 @@ test "查询：group_by（GROUP BY、HAVING、g.key、g.count()、g.sum(|x| => �
     const orm = session(App, a, &db);
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 2);
-    try #expect(rows[0].user == 3 and rows[0].n == 2 and rows[0].sum.! == 51 and rows[0].biggest.! == 50);
-    try #expect(rows[1].user == 1 and rows[1].n == 3 and rows[1].sum.! == 35 and rows[1].biggest.! == 20);
+    try #expect(rows[0].user == 3 and rows[0].n == 2 and rows[0].sum == 51 and rows[0].biggest.! == 50);
+    try #expect(rows[1].user == 1 and rows[1].n == 3 and rows[1].sum == 35 and rows[1].biggest.! == 20);
 }
 
 test "LINQ：join 以后 group（聚合的 lambda 收两个范围变量）" {
@@ -353,8 +353,8 @@ test "LINQ：join 以后 group（聚合的 lambda 收两个范围变量）" {
     const orm = session(App, a, &db);
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 2);
-    try #expect(rows[0].name == "ada" and rows[0].n == 2 and rows[0].total.! == 30);
-    try #expect(rows[1].name == "bob" and rows[1].n == 1 and rows[1].total.! == 5);
+    try #expect(rows[0].name == "ada" and rows[0].n == 2 and rows[0].total == 30);
+    try #expect(rows[1].name == "bob" and rows[1].n == 1 and rows[1].total == 5);
 }
 
 test "LINQ：多对多的嵌套投影（中间表出发连目标表，一条 IN 查询）" {

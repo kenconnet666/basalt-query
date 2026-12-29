@@ -3,7 +3,7 @@ query.postgres：PostgreSQL 的方言（dialect.bsl）+ 经 basalt-sql-drive 的
 *//
 
 pub import .dialect.{postgres_dialect};
-pub import .exec.{A, session};
+pub import .exec.{A, Session, session};
 pub import .migrator.{Migrator};
 pub import .verify.{verify};
 pub import .pg;

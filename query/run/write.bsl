@@ -156,7 +156,7 @@ fn json_text(a: mem.Allocator, v: $T) []const u8 {
 
 fn not_given(T: type, v: T) bool {
     switch (#type_kind(T)) {
-        .int, .float => return v == 0,
+        .int, .float, .decimal => return v == 0,
         .slice => return v.len == 0,
         .optional => return v == null,
         .struct_ => {
@@ -281,6 +281,8 @@ pub fn whole_row(T: type, row: $S) T {
         if (comptime #has_field(S, f.name)) #field(out, f.name) = whole_row(f.type, #field(row, f.name))
         else if (comptime #has_default(T, f.name)) #field(out, f.name) = f.default
         else if (comptime (filled_in(f) and has_blank(f.type))) #field(out, f.name) = blank(f.type)
+        else if (comptime ((#attr(f, Default) != null or #attr(f, DbDefault) != null) and S != T))
+            #field(out, f.name) = #zero(f.type) // 枚举、自己的类型：先占个位，写的时候换成默认的
         else #compile_error("the row doesn't give '" ++ f.name ++ "', and that column has no default");
     }
     return out;
@@ -321,6 +323,10 @@ fn insert_values(E: type, a: mem.Allocator, meta: *const Meta, row: E, w: WriteC
             if (if (w.given) |names| !names.contains(f.name) else not_given(f.type, x)) { // 没给值：@Default 的函数、自己定规则的版本的第一个
                 if (#attr(f, Default)) |dflt| {
                     v.set(f.name, dflt.by());
+                    continue;
+                }
+                if (w.given != null and #attr(f, DbDefault) != null) { // 明知道没写：让库用它自己的默认值
+                    v.set(f.name, .null_);
                     continue;
                 }
                 if (#attr(f, Version)) |at| {

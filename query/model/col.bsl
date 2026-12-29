@@ -55,10 +55,11 @@ pub fn uuid() ColT(Uuid) {
     return .{};
 }
 
-/// 十进制（d64 / d128 …）
+/// 十进制（d64 / d128 …）。钱这样要定位数的写上：col.decimal(d64, 12, 2) 是一共 12 位、小数点后 2 位（同后面接 .digits(12, 2)）
 @also_called("numeric", "money")
-pub fn decimal(T: type) ColT(T) {
-    return .{};
+pub fn decimal(T: type, total: u32 = 0, scale: u32 = 0) ColT(T) {
+    const c = ColT(T){};
+    return if (total == 0) c else c.digits(total, scale);
 }
 
 /// 结构体 / 切片存成 JSON 列
@@ -73,7 +74,7 @@ pub fn embed(T: type) ColT(T) {
     return .{ .is_embed = true };
 }
 
-/// 别的类型：枚举、distinct、带 DbType 的、宽的整数 / 浮点……
+/// 别的类型：枚举（col.of(State)）、distinct、带 DbType 的、宽的整数 / 浮点……
 @also_called("enum_", "enumeration", "enum_type", "custom")
 pub fn of(T: type) ColT(T) {
     return .{};

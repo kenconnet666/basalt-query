@@ -9,6 +9,7 @@ SQL 的数据源（编译器的查询改写要的接口，basalt 仓库 selfhost
 *//
 
 import std.core.mem;
+import ..funcs.grouping.{Subtotals};
 import ..funcs.text.{ColMethods};
 import std.core.collections.{List};
 import ..sql.plan.{
@@ -779,6 +780,12 @@ pub fn has_nested_field(R: type) bool {
     return false;
 }
 
+/// 组里的和是什么类型：值本身不可空的就不可空；键是 rollup / cube 的例外（空表上那一行总计）
+pub fn SumOf(K: type, R: type) type {
+    if (#type_kind(K) == .struct_) { if (#attr(K, Subtotals) != null) return Opt(R); }
+    return R;
+}
+
 /// 分组以后的 g（只为了在 lambda 里推类型：key 字段、聚合方法；翻译在 translate 里，这些函数体从不运行）
 pub fn GroupView(E: type, K: type) type {
     return struct {
@@ -814,10 +821,10 @@ pub fn GroupView(E: type, K: type) type {
         }
 
         /// 组里不同的值的和、平均（SUM(DISTINCT 值)）
-        pub fn sum_distinct(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
+        pub fn sum_distinct(self: GroupView(E, K), f: Fn(E) $R) SumOf(K, R) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
 
         pub fn avg_distinct(self: GroupView(E, K), f: Fn(E) $R) ?f64 {
@@ -826,10 +833,11 @@ pub fn GroupView(E: type, K: type) type {
             return null;
         }
 
-        pub fn sum(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
+        /// 组里的和。组里至少有一行：值本身不可空的，和也不可空（同内存里的 Grouping.sum）
+        pub fn sum(self: GroupView(E, K), f: Fn(E) $R) SumOf(K, R) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
 
         pub fn min(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
@@ -917,10 +925,10 @@ pub fn GroupRows(K: type) type {
         }
 
         /// 组里不同的值的和、平均（SUM(DISTINCT 值)）
-        pub fn sum_distinct(self: GroupRows(K), f: $F) Opt(#return_type(F)) {
+        pub fn sum_distinct(self: GroupRows(K), f: $F) SumOf(K, #return_type(F)) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
 
         pub fn avg_distinct(self: GroupRows(K), f: $F) ?f64 {
@@ -929,10 +937,10 @@ pub fn GroupRows(K: type) type {
             return null;
         }
 
-        pub fn sum(self: GroupRows(K), f: $F) Opt(#return_type(F)) {
+        pub fn sum(self: GroupRows(K), f: $F) SumOf(K, #return_type(F)) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
 
         pub fn min(self: GroupRows(K), f: $F) Opt(#return_type(F)) {

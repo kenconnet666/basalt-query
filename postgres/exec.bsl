@@ -13,8 +13,18 @@ import .dialect.{postgres_dialect};
 /// postgres 的那一份
 pub const A = query.Adapter(postgres.Conn, postgres_dialect);
 
+/// 会话的类型，写在函数的参数里、结构体的字段里：fn place(db: *const Session(App), …) !i64
+pub fn Session(Sch: type) type {
+    return A.SessionOf(Sch);
+}
+
 /// 会话：读写都经它；Sch 是关系图（query.Schema(…)，没有时 query.NoSchema）。（查询的出口在 db.query(q) 上，写实体在 db.insert / update / delete 上）
-pub fn session(Sch: type, a: mem.Allocator, conn: *postgres.Conn, opts: A.SessionOptions = .{}) A.SessionOf(Sch) {
+pub fn session(
+    Sch: type,
+    @arena a: mem.Allocator,
+    conn: *postgres.Conn,
+    opts: A.SessionOptions = .{}
+) A.SessionOf(Sch) {
     return A.session(Sch, a, conn, opts);
 }
 

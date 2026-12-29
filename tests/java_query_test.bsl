@@ -206,7 +206,7 @@ fn joined(db: *const $S) !void {
         .order_by(|g| => g.key)
         .select(|g| => .{ .id = g.key, .score = g.sum(|_t, b| => b.score) });
     const gp = try grouped.page(1, 20);
-    try #expect(gp.total == 100 and gp.rows.len == 20 and gp.rows[0].id == "0" and gp.rows[0].score.! == 1.2);
+    try #expect(gp.total == 100 and gp.rows.len == 20 and gp.rows[0].id == "0" and gp.rows[0].score == 1.2);
     try #expect(try grouped.count() == 100 and (try grouped.skip(2).take(2).to_list()).len == 2);
     // query19、query20、query21：分组的结果当表连、直接读
     const counts = db.from(Topic)
@@ -448,7 +448,7 @@ fn functions(db: *const $S, a: mem.Allocator) !void {
             .n = g.count(|b| => b.status == 0)
         })
         .to_list())[0];
-    try #expect(all.sum.! == 120
+    try #expect(all.sum == 120
         and all.some.! == 2.4
         and all.kinds == 1
         and all.n == 34
@@ -631,7 +631,7 @@ fn many_tables(db: *const $S) !void {
         and groups[0].id == "5"
         and groups[0].big == 1
         and groups[2].big == 0
-        and groups[0].stars.! == 110
+        and groups[0].stars == 110
         and groups[1].titles == 1
         and groups[2].avg.! == 2);
 }
@@ -714,11 +714,11 @@ fn group_totals(db: *const $S) !void {
     try #expect(groups.len == 2
         and groups[0].n == 34
         and groups[1].n == 66
-        and groups[0].stars.! == 1683
-        and groups[1].stars.! == 3267);
-    try #expect(groups[1].score.! == 79.2
-        and groups[0].once.! == 1.2
-        and groups[1].once.! == 1.2
+        and groups[0].stars == 1683
+        and groups[1].stars == 3267);
+    try #expect(groups[1].score == 79.2
+        and groups[0].once == 1.2
+        and groups[1].once == 1.2
         and groups[1].mean.! == 1.5
         and groups[0].kinds == 1
         and groups[1].kinds == 2);
@@ -743,7 +743,7 @@ fn group_totals(db: *const $S) !void {
         .select(|g| => .{ .id = g.key, .sum = g.sum_distinct(|t, b, c, d| => d.star) })
         .take(10)
         .to_list();
-    try #expect(ids.len == 3 and ids[0].id == "2" and ids[2].id == "5" and ids[2].sum.! == 5);
+    try #expect(ids.len == 3 and ids[0].id == "2" and ids[2].id == "5" and ids[2].sum == 5);
 }
 
 // QueryTest4：和子查询的最大值比、日期写成文字、?? 连着写、连很多张表再分组、JSON 的列
@@ -1359,7 +1359,7 @@ fn query_test_rest(db: *const $S, a: mem.Allocator) !void {
     try #expect(try by_content.count() == 100
         and part.len == 2
         and part[0].id == "content10"
-        and part[0].score.! == 1.2);
+        and part[0].score == 1.2);
     // query17、query27、query39、query72 … query79：只选几列、改名字、两张表各拿一些
     const slim = db.from(Topic)
         .join(db.from(Blog), |t, b| => t.id == b.id)
@@ -1546,7 +1546,7 @@ fn query_test12(db: *const $S, a: mem.Allocator) !void {
     try #expect((try db.from(Blog).where(|b| => b.id == "50" or b.create_time <= plus_days(3)).to_list()).len == 5);
     const zero = try db.from(Blog)
         .group_by(|b| => b.deleted)
-        .select(|g| => .{ .d = (g.sum(|b| => b.score) ?? 0) - (g.sum(|b| => b.score) ?? 0), .n = g.count() })
+        .select(|g| => .{ .d = (g.sum(|b| => b.score)) - (g.sum(|b| => b.score)), .n = g.count() })
         .to_list();
     try #expect(zero.len == 1 and zero[0].n == 100 and zero[0].d == 0);
     const math = try db.from(Blog)
@@ -1568,7 +1568,7 @@ fn query_test12(db: *const $S, a: mem.Allocator) !void {
         .even = g.sum(|b| => if (b.is_top) 1 as i64 else 0),
         .low = g.min(|b| => if (b.score == 1) 1 as i32 else 0)
     }).to_list();
-    try #expect(cases.len == 2 and cases[0].even.! == 17 and cases[1].even.! == 33 and cases[0].low.! == 0);
+    try #expect(cases.len == 2 and cases[0].even == 17 and cases[1].even == 33 and cases[0].low.! == 0);
     const same = try db.from(Blog)
         .where(|b| => (b.url ?? "yy") == (if (b.title == b.id or b.title.contains("e12")) b.url ?? "xx" else "2"))
         .select(|b| => .{ .id = b.id, .v = if (b.id == "12") b.score else b.order }).to_list();
@@ -2020,7 +2020,7 @@ fn query_test11(db: *const $S, a: mem.Allocator) !void {
         and try topics.where(|t| => !(t.id in ids)).count() == 97);
     const page = try topics.join(blogs, |t, b| => t.id == b.id).where(|t, b| => b.title != "").group_by(|t, b| => b.id)
         .order_by(|g| => g.key).select(|g| => .{ .id = g.key, .score = g.sum(|t, b| => b.score) }).page(1, 20);
-    try #expect(page.total == 100 and page.rows.len == 20 and page.rows[0].score.! == 1.2);
+    try #expect(page.total == 100 and page.rows.len == 20 and page.rows[0].score == 1.2);
     // testx9：取一段再连、选好再连
     const some = topics.order_by(|t| => t.stars).take(10).select(|t| => .{ .id = t.id, .stars = t.stars });
     const one = some.join(blogs, |t, b| => t.id == b.id).select(|t, b| => .{ .url = t.id, .title = b.title });
@@ -2148,7 +2148,7 @@ fn query_test27(db: *const $S, a: mem.Allocator) !void {
     const rates = try blogs.group_by(|b| => b.status).order_by(|g| => g.key).select(|g| => .{
         .kind = g.key,
         .rate = (100 - ((g.sum(|b| => b.score)
-            ?? 0) + (g.sum(|b| => b.order) ?? 0)) * 100 / (g.sum(|b| => if (b.star == 0) null
+        ) + (g.sum(|b| => b.order))) * 100 / (g.sum(|b| => if (b.star == 0) null
             else b.star as d128) ?? 1)).round_to(3),
         .none = if (g.sum(|b| => b.star) == 0) null else g.count()
     }).to_list();
@@ -2589,7 +2589,7 @@ fn query_test17(db: *const $S, a: mem.Allocator) !void {
         .select(|g| => .{ .top = g.key, .score = g.sum(|x, t| => x.score), .n = g.count(|x, t| => t.stars > 0) })
         .order_by(|x| => x.top)
         .to_list();
-    try #expect(per.len == 2 and per[0].n == 5 and per[1].score.!.round_to(1) == 6);
+    try #expect(per.len == 2 and per[0].n == 5 and per[1].score.round_to(1) == 6);
     const cte = try picked.cte("jt_picked");
     const named = try db.query(cte.left_join(
         db.from(Topic).where(|t| => t.stars > 195),

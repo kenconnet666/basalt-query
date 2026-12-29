@@ -81,6 +81,7 @@ pub const TableSpec = struct {
                 if (#type_kind(ValueOf(f.type)) == .optional) { // 可空的列：不写就是 null
                     fs[i].default = null;
                 } else if (has_blank(ValueOf(f.type))
+                        and !(c.default_by != null and #type_kind(ValueOf(f.type)) == .bool)
                         and (c.is_auto
                             or c.is_version
                             or c.is_soft_delete
@@ -412,11 +413,10 @@ pub fn ColT(T: type) type {
             return c;
         }
 
-        /// 插入时没给值就写 f() 的值。没给：数是 0、文本是空串、可空的是 null、日期 / UUID 全是 0（写实体时这一列可以不写）；
-        /// bool 和枚举没有“没给”的值：用 nullable() 或者库里的 db_default
+        /// 插入时没给值就写 f() 的值：insert(E).value(.{ … }) 里没写这一列就是没给。
+        /// 整个实体变量插进去的分不出来，照值看：数是 0、文本是空串、可空的是 null、日期 / UUID 全是 0 算没给；
+        /// bool 和枚举哪个值都是值，写实体时这一列一定要写、照写的来
         pub fn default(self: ColT(T), comptime f: *const fn () T) ColT(T) {
-            if (#type_kind(T) == .bool or #type_kind(T) == .enum_)
-                #compile_error("default(f): a bool or an enum has no value that means 'not given'; make the column nullable() or use db_default");
             var c = self;
             c.default_by = Erased(T, f).call;
             return c;
@@ -447,6 +447,8 @@ pub fn blank(T: type) T {
         unreachable; // 每个字段都会实例化：没有空值的类型走不到这里
     } else if (comptime #type_kind(T) == .slice) {
         return &.{};
+    } else if (comptime #type_kind(T) == .decimal) {
+        return 0;
     } else {
         return #zero(T);
     }
@@ -454,7 +456,7 @@ pub fn blank(T: type) T {
 
 pub fn has_blank(T: type) bool {
     return switch (#type_kind(T)) {
-        .int, .float, .bool, .slice => true,
+        .int, .float, .bool, .slice, .decimal => true,
         else => T == Date or T == DateTime or T == Uuid,
     };
 }

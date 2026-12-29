@@ -63,6 +63,7 @@ pub fn now() DateTime {
 
 /// 日期按格式写成文字：yyyy MM dd HH mm ss（补零；Date 没有时分秒），别的 ASCII 字母放在单引号里；格式是字符串字面量，写错的是编译错误
 @SqlCall(.{ .func = "date_text", .args = "$2 $3" })
+@also_called("to_text", "to_string", "date_format", "to_char", "strftime")
 pub fn format(a: mem.Allocator, d: $T, comptime pattern: []const u8) []const u8 {
     comptime {
         if (T != Date and T != DateTime) #compile_error("dates.format takes a Date or a DateTime");

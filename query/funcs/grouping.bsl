@@ -12,13 +12,16 @@ PostgreSQL 都有；MySQL 只有 rollup（写成 GROUP BY a, b WITH ROLLUP）；
 
 import ..model.attrs.{SqlGroup};
 
+/// 键里有小计的记号：空表上也有一行总计，那行的 SUM 是 NULL（g.sum 因此可空；普通的分组至少有一行，不会）
+pub const Subtotals = struct {};
+
 /// 键的每一列都变成可空的（小计、总计的行上是 null）
 pub fn Nullable(K: type) type {
     comptime var fs: [#fields(K).len]#StructField = undefined;
     for f, i in #fields(K), [0..) {
         fs[i] = .{ .name = f.name, .type = if (#type_kind(f.type) == .optional) f.type else ?f.type };
     }
-    return #Struct(&fs);
+    return #Struct(&fs, #attr_set(.{Subtotals{}}));
 }
 
 /// GROUP BY ROLLUP(…)：逐级小计再加总计（只在 SQL 数据源的查询里有意义；这里给类型）

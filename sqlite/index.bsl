@@ -6,6 +6,6 @@ query.sqlite：SQLite 的方言（dialect.bsl）+ 经 basalt-sql-drive 的 sqlit
 *//
 
 pub import .dialect.{sqlite_dialect};
-pub import .exec.{A, session};
+pub import .exec.{A, Session, session};
 pub import .migrator.{Migrator};
 pub import .verify.{verify};

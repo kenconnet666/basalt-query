@@ -232,8 +232,8 @@ fn case_5(D: type) !void {
     const orm = D.session(App, a, &conn, .{});
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 2);
-    try #expect(rows[0].user == 3 and rows[0].n == 2 and rows[0].sum.! == 51 and rows[0].biggest.! == 50);
-    try #expect(rows[1].user == 1 and rows[1].n == 3 and rows[1].sum.! == 35 and rows[1].biggest.! == 20);
+    try #expect(rows[0].user == 3 and rows[0].n == 2 and rows[0].sum == 51 and rows[0].biggest.! == 50);
+    try #expect(rows[1].user == 1 and rows[1].n == 3 and rows[1].sum == 35 and rows[1].biggest.! == 20);
 }
 
 test "查询：group_by（GROUP BY、HAVING、g.key、聚合）" for d in dbs {
@@ -774,13 +774,16 @@ const WinPost = query.table("win_posts")
 
 fn rolls_up(orm: $S, posts: query.Source(WinPost)) !void {
     const rolled = try orm.query(posts.group_by(|p| => grouping.rollup(.{ .u = p.user_id }))
-        .select(|g| => .{ .u = g.key.u, .n = g.count() }))
+        .select(|g| => .{ .u = g.key.u, .n = g.count(), .money = g.sum(|p| => p.amount) }))
         .to_list();
     var grand: i64 = 0;
+    var money: f64 = 0;
     for r in rolled {
-        if (r.u == null) grand = r.n;
+        if (r.u != null) { money += r.money.!; continue; } // 带小计的和是可空的：空表上那行总计是 null
+        grand = r.n;
+        money -= r.money.!;
     }
-    try #expect(rolled.len == 3 and grand == 4);
+    try #expect(rolled.len == 3 and grand == 4 and #abs(money) < 0.001);
 }
 
 // 键的每种组合都小计——(u, big) 3 组、(u) 2 组、(big) 2 组、总计 1 行
@@ -863,7 +866,7 @@ fn case_14(D: type) !void {
     const tot = try orm.query(totals.order_by(|t| => t.user_id)
         .select(|t| => .{ .user_id = t.user_id, .total = t.total }))
         .to_list();
-    try #expect(tot.len == 2 and tot[0].total.! == 2010.5 and tot[1].total.! == 4.25);
+    try #expect(tot.len == 2 and tot[0].total == 2010.5 and tot[1].total == 4.25);
     const seq = try query.recursive(a, "seq", posts.where(|p| => p.id == 1).select(|p| => .{ .n = p.id }));
     try seq.step(a, seq.where(|x| => x.n < 5).select(|x| => .{ .n = x.n + 1 }));
     const ns = try orm.query(seq.order_by(|s| => s.n).select(|s| => s.n)).to_list();

@@ -146,8 +146,8 @@ test "分组的键走关系：按订单上的人汇总，多列的键、组里�
         .order_by(|g| => g.key)
         .select(|g| => .{ .who = g.key, .n = g.sum(|l| => l.n), .top = g.max(|l| => l.sale.fee) })
         .to_list();
-    try #expect(by.len == 2 and by[0].who.! == "ann" and by[0].n.! == 8 and by[0].top.! == 5);
-    try #expect(by[1].who.! == "bob" and by[1].n.! == 7 and by[1].top.! == 4);
+    try #expect(by.len == 2 and by[0].who.! == "ann" and by[0].n == 8 and by[0].top.! == 5);
+    try #expect(by[1].who.! == "bob" and by[1].n == 7 and by[1].top.! == 4);
     const two = try db.from(SaleLine)
         .group_by(|l| => .{ .who = l.sale.who, .big = l.n > 2 })
         .select(|g| => .{ .who = g.key.who, .big = g.key.big, .c = g.count() })
@@ -240,4 +240,40 @@ test "insert(E).value(.{ … })：写了 0、空串的照写，没写的才用�
     // 整个实体的变量分不出写没写：0 当没写
     const row = Note{ .stars = 0, .text = "y" };
     try #expect((try db.insert(Note).value(row).return_entity()).stars == 5);
+}
+
+const Phase = enum { draft, live, closed };
+const Task = query.table("ch_tasks").fields(.{
+    .id = col.bigint().pk().auto(),
+    .phase = col.of(Phase).default(|| => .live),
+    .shown = col.boolean().default(|| => true),
+    .tries = col.int().db_default("3"),
+    .kind = col.of(Phase).db_default("'closed'"),
+    .cost = col.decimal(d64, 12, 2).default(|| => 1.5),
+});
+const Tasks = query.Schema(.{Task}, .{});
+
+fn add_task(db: *const Session(Tasks), shown: bool) !i64 { // 会话的类型写得出来：能当参数
+    return db.insert(Task).value(.{ .shown }).return_id();
+}
+
+test "布尔、枚举的列也能有默认值：没写到的才补；库的默认值没写到时由库给；写了 false、第一个成员的照写" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(Tasks, arena.allocator(), &conn);
+    try db.sync_tables();
+    const all = try db.insert(Task).value(.{ .cost = 2 }).return_entity();
+    try #expect(all.phase == .live and all.shown and all.tries == 3 and all.kind == .closed and all.cost == 2);
+    const own = try db.insert(Task)
+        .value(.{ .phase = .draft, .shown = false, .tries = 0, .kind = .draft })
+        .return_entity();
+    try #expect(own.phase == .draft and !own.shown and own.tries == 0 and own.kind == .draft and own.cost == 1.5);
+    // 整个实体的：布尔、枚举照写的来
+    const row = Task{ .phase = .draft, .shown = false, .tries = 1, .kind = .live };
+    const back = try db.insert(Task).value(row).return_entity();
+    try #expect(back.phase == .draft and !back.shown and back.kind == .live and back.cost == 1.5);
+    const id = try add_task(&db, false);
+    try #expect((try db.from(Task).where(|t| => t.id == id and !t.shown and t.phase == .live).count()) == 1);
 }

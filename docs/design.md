@@ -488,6 +488,8 @@ Java 的每条语句、每个导航各写一遍）：
 不靠关系的子查询（对照 easy-query 的 `expression().exists(…)`）：条件、select 里直接用另一个源，和外层的行怎么对上写在 lambda 里——
 `posts.any(|p| => p.author == u.name)`、`posts.all(…)`、`posts.count(…)`、`posts.sum(|p| => p.score)`、`posts.where(…).order_by_desc(…).select(|p| => p.score).first()`
 （`const posts = db.from(Post);`，换过表名、关掉拦截器的也行；个数不设上限；分组的查询里还不行）。
+分组里的和 `g.sum(…)`：组里至少有一行，值本身不可空的，和也不可空（2026-12-29，同内存里的 `Grouping.sum`，不用再写 `?? 0`）；`rollup` / `cube` 的例外，空表上那行总计是 NULL，照旧可空。整张表、子查询的 `sum` 照旧可空。
+翻不成 SQL 的写法，报错里会说库里哪个函数是干这个的（`o.made.format(…)` → `dates.format(…)`）。
 日期写成文字：`dates.format(a, u.created_at, "yyyy年MM月dd日")`，条件、分组键、排序、select 里都行，内存里算出来一样。
 `IN` 的子查询里也能用外面那行（2026-12-22）：`a.code in same.where(|x| => x.city_code == a.city.code).select(|x| => x.code)`、`u.id in u.cards.select(|c| => c.uid)`——翻成 `EXISTS`
 （`NOT IN` 是 `NOT EXISTS`，子查询里有 NULL 时也和内存里的一样）；没用到外面那行的照旧是独立的 `IN (SELECT …)`。嵌套投影的 `take(n)` 写在 `select` 前面、后面都行。
@@ -568,7 +570,8 @@ PostgreSQL 同一个参数用同一个编号；MySQL 的占位符没有编号，
 - 文字的长度：`x.len` 是字节数（和内存里一样，一个汉字 3），按字数用 `text.char_count(x)`；取子串 `x[0..2]` 按字，算出来的文字也能接着取：`(t.title ?? "")[0..2]`。
 - 逗号分隔的列：`text.csv_has(r.book_ids, b.id)`，能写在 where 里，也能当 `many_on` 的条件（嵌套投影、`any`、`count` 都行；条件函数能调别的函数）。
 - 回收站：`….select(…).with_deleted()`，这条查询的根表和显式 join 的表里已删的也读出来（导航、`any` / `count`、嵌套投影还是只看没删的；这条查询的 Plan 在运行时翻）。
-- `.insert_only()`：`update` 不改这一列。`.default(f)`：insert 时没给值（数是 0、文本是空串、可空的是 null、日期全 0；写实体时这一列可以不写）就写 `f()`。`.on_update(f)`：改的时候写 `f()`。`f` 的返回类型就是列的类型（`fn now() DateTime`）。
+- `.insert_only()`：`update` 不改这一列。`.default(f)`：insert 时没给值就写 `f()`。`insert(E).value(.{ … })` 里没写到这一列就是没给，写了 0、`false` 照写；整个实体变量插进去的分不出来，照值看（数是 0、文本是空串、可空的是 null、日期全 0 算没给；布尔、枚举哪个值都是值，照写的来，写实体时一定要写这一列）。
+  布尔、枚举、小数的列也能写默认值（2026-12-29，以前不许）；`db_default` 的列没写到时交给库（以前非空的列会写成 0）。`.on_update(f)`：改的时候写 `f()`。`f` 的返回类型就是列的类型（`fn now() DateTime`）。
 - 按条件改（`set`、`update`、`update_json`）同样写 `on_update` 的列、换下一个版本（整数的是 `rev = rev + 1`）；明确给了这一列的照给的，不想动版本写 `.ignore_version()`。（2026-12-22 改：以前按条件改不写这两样，和 easy-query-ts 的默认不一样——移植用例时漏看了原文写着 `.ignoreVersion()`。）
 
 整棵 LINQ 树在**编译期**翻成 Plan（参数留占位，运行时只填参数和 take / skip / 聚合）；字段名、关系名写错是编译错误。
