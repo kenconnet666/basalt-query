@@ -1,6 +1,7 @@
 // 链式查询（用户 2026-12-21 定：去掉 from … select，改成 easy-query-ts 式的链；编译器把子句链拼成查询、编译期翻成 SQL 计划）
 import std.core.testing;
 import std.diag;
+import std.core.collections.{List};
 import std.core.json;
 import std.core.mem;
 import sqlite;
@@ -270,6 +271,35 @@ test "定了两位小数的列：库里算出来的也收成两位（PostgreSQL�
     const id = try db.insert(Task).value(.{ .cost = 0.25 }).return_id();
     try db.from(Task).where(|t| => t.id == id).select(|t| => .{ .cost = t.cost * 0.9 }).update();
     try #expect((try db.from(Task).where(|t| => t.id == id).select(|t| => t.cost).first_or_error()) == 0.23);
+}
+
+const Taking = query.table("takings").fields(.{
+    .id = col.bigint().pk().auto(), .n = col.int(), .shop = col.text()
+});
+
+test "一次写几个排序键：order_by(|x| => .{ 头一个, 第二个 })，后面还能接 then_by" {
+    const Takings = query.Schema(.{Taking}, .{});
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(Takings, a, &conn);
+    try db.sync_tables();
+    try db.insert(Taking)
+        .values(&.{ .{ .n = 2, .shop = "b" }, .{ .n = 1, .shop = "b" }, .{ .n = 9, .shop = "a" } })
+        .execute();
+    const shown: Fn([]const Taking) []const u8 = |rows| => {
+        var out = List(u8).init(a);
+        for s in rows { out.print($"{s.shop}{s.n} "); }
+        return out.items;
+    };
+    try #expect(shown(try db.from(Taking).order_by(|x| => .{ x.shop, x.n }).to_list()) == "a9 b1 b2 ");
+    try #expect(shown(try db.from(Taking).order_by_desc(|x| => .{ x.shop, x.n }).to_list()) == "b2 b1 a9 ");
+    try #expect(shown(try db.from(Taking)
+        .order_by(|x| => .{x.shop})
+        .then_by_desc(|x| => x.n)
+        .to_list()) == "a9 b2 b1 ");
 }
 
 test "布尔、枚举的列也能有默认值：没写到的才补；库的默认值没写到时由库给；写了 false、第一个成员的照写" {
