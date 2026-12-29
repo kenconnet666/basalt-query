@@ -88,6 +88,8 @@ ada: 1 篇
 1
 ```
 
+要让函数写得出返回类型，给结构体标 `@query.Row`、`select` 里写它：`.select(|g| => ShelfCount{ .shelf = g.key, .n = g.count() })` 给 `[]ShelfCount`。
+
 从别的 ORM 过来的叫法写错了会说这里叫什么（`filter` → `where`，`limit` → `take`，`include` → 写在 `select` 里）。全部写法见 [docs/design.md 第 9 节](docs/design.md)。
 
 ## 包

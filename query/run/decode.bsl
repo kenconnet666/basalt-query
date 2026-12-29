@@ -8,7 +8,7 @@ select 里整个实体（`.user = u`、`.company = u.company`、嵌套投影的 
 
 import std.core.mem;
 import sql;
-import ..model.attrs.{Table};
+import ..model.attrs.{Row as RowShape, Table};
 import ..model.meta.{EmbedOf, payload_width, embed_width, is_embed, FieldType};
 import .write.{pk_field};
 
@@ -188,10 +188,10 @@ fn width(T: type) i32 {
     return 1;
 }
 
-// 按字段接着读的结构体：没写类型的（select 里的 .{ … }，视图展开出来的也是它）、实体
+// 按字段接着读的结构体：没写类型的（select 里的 .{ … }，视图展开出来的也是它）、标了 @Row 的、实体
 fn is_flat(T: type) bool {
     if (#is_anon(T)) return true;
-    return is_entity(T);
+    return is_entity(T) or (#type_kind(T) == .struct_ and #attr(T, RowShape) != null);
 }
 
 fn is_entity(T: type) bool {

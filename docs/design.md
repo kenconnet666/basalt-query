@@ -177,6 +177,24 @@ fn of_tenant(row: $R, id: i64) bool {            // 编译期约束：R 必须�
 orders.where(|o| => of_tenant(o, 7))                 // 到处能用：体只是一句 return 的函数，编译器内联翻成 SQL
 ```
 
+##### 选成自己的结构体：`@query.Row`（2026-12-28，自己定的）
+
+没写类型的 `.{ … }` 函数的返回类型写不出来。给结构体标上 `@query.Row`，`select` 里写它的字面量，查出来的一行就是它：
+
+```zig
+@query.Row
+const ShelfCount = struct { shelf: []const u8, n: i64 };
+
+fn shelves(db: *const $S) ![]ShelfCount {
+    return db.from(Book).group_by(|b| => b.shelf).select(|g| => ShelfCount{ .shelf = g.key, .n = g.count() }).to_list();
+}
+```
+
+- 要标：结构体在行里本来是一列 JSON，这里是挨着的几列，两样看写法分不开；没标就写进 `select` 的，报错里说加上它。
+- 每个字段都要选（有默认值的也要写：读的时候一个字段一列）；写的先后随便，编译器照声明的先后排。类型对不上指着那一项报。
+- 套着用（`.by = Who{ … }`）、嵌套的列表里（`a.books.select(|b| => Line{ … })`）、视图里（类型在视图自己的模块里认）、连接的、`first` 都行。
+- 套着的一行（`.by = .{ … }` 也是）在上面接着查得了：`….where(|x| => x.by.name == "…")`。以前到运行时才报 `derived_columns_mismatch`。
+
 ### 5.3.0 视图：可复用的投影（2026-12-24，用户定：视图写成交给 ORM 的 lambda）
 
 对照 easy-query-ts 的 `defineView(schema, 实体, lambda)`。lambda 里和 `select` 里一样写——列、导航、关系上的聚合、嵌套的

@@ -10,7 +10,7 @@ import std.core.time.{Date, DateTime};
 import std.core.collections.{List};
 import sql.{Value, value_of};
 import ..sql.shard.{Shard};
-import .attrs.{SqlFn, SqlConvert, Table, Pk, Column, SoftDelete, Version, Embed, DbDefault, InsertSql};
+import .attrs.{Row as RowShape, SqlFn, SqlConvert, Table, Pk, Column, SoftDelete, Version, Embed, DbDefault, InsertSql};
 import .relations.{Kind, Relation};
 import .schema.{NoSchema, in_graph};
 
@@ -371,10 +371,10 @@ fn build_wholes(G: type, E: type) [comptime whole_count(E)]Whole {
     return out;
 }
 
-// 结果行里选出来的整个实体（select 的 .blog = b）：T 是实体或者 ?实体
+// 结果行里占着挨着的几列的：选出来的整个实体（select 的 .blog = b；也可以是 ?实体）、套着的一行（.by = .{ … }、.by = Who{ … }）
 fn is_whole(T: type) bool {
-    if (#type_kind(EmbedOf(T)) != .struct_ or #is_anon(EmbedOf(T))) return false;
-    return #attr(EmbedOf(T), Table) != null;
+    if (#type_kind(EmbedOf(T)) != .struct_) return false;
+    return #is_anon(EmbedOf(T)) or #attr(EmbedOf(T), Table) != null or #attr(EmbedOf(T), RowShape) != null;
 }
 
 // 一个值对象的各列（定长：值对象至多 64 个字段）

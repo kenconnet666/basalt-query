@@ -15,6 +15,15 @@ pub const Table = struct {
     renamed_from: []const u8 = "" // 以前叫什么：同步时库里还是旧名字就改名
 };
 
+/// 能 select 进去的结构体：查出来的一行就是它，函数的返回类型写得出来（fn shelves(…) ![]ShelfCount）
+///
+///     @query.Row
+///     const ShelfCount = struct { shelf: []const u8, n: i64 };
+///     db.from(Book).group_by(|b| => b.shelf).select(|g| => ShelfCount{ .shelf = g.key, .n = g.count() }).to_list()
+///
+/// 它的字段是行里挨着的几列（每个都要选）；没标的结构体在行里是一列 JSON，所以要写明。套着的（.card = Card{ … }）一样
+pub const Row = struct {};
+
 /// 写在函数上、给编译器看的：调这个函数、最后一个实参是 lambda，就是声明一个视图（query.view，见 run/source.bsl）。
 /// 编译器把 `f(a…, |p| => 值)` 当成 `f(a…, .{}).select(|p| => 值).as_view()` 查
 pub const SqlView = struct {};
