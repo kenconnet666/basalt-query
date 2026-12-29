@@ -1013,7 +1013,10 @@ pub fn update_set_stmt(
     for n, i in names, [0..) {
         const fm = meta.field(n) ?? return error.no_such_field;
         if (fm.enc_key.len != 0) return error.update_set_encrypted;
-        sets.push(.{ .column = fm.column, .value = write_value(a, fm, from_relation(a, sel.items[i].expr, sel)) });
+        sets.push(.{
+            .column = fm.column, .value = write_value(a, fm, from_relation(a, sel.items[i].expr, sel)),
+            .scale = fm.scale
+        });
     }
     try push_own_sets(E, a, meta, &sets, names, sel, w);
     return update(a, d, .{

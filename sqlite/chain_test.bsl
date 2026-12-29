@@ -260,6 +260,18 @@ fn add_task(db: *const Session(Tasks), shown: bool) !i64 { // 会话的类型写
     return db.insert(Task).value(.{ .shown }).return_id();
 }
 
+test "定了两位小数的列：库里算出来的也收成两位（PostgreSQL、MySQL 自己收，SQLite 不管）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(Tasks, arena.allocator(), &conn);
+    try db.sync_tables();
+    const id = try db.insert(Task).value(.{ .cost = 0.25 }).return_id();
+    try db.from(Task).where(|t| => t.id == id).select(|t| => .{ .cost = t.cost * 0.9 }).update();
+    try #expect((try db.from(Task).where(|t| => t.id == id).select(|t| => t.cost).first_or_error()) == 0.23);
+}
+
 test "布尔、枚举的列也能有默认值：没写到的才补；库的默认值没写到时由库给；写了 false、第一个成员的照写" {
     var arena = mem.Arena.init(testing.allocator());
     defer arena.deinit();

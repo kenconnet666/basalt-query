@@ -38,6 +38,9 @@ const MetaFn = *const fn () *const Meta;
 /// 函数，所以它只在那个函数里有效——返回出去、存到外面编译器报 S031。要复用：投影声明成视图（view），条件写成函数，
 /// 或者当场执行、返回结果。这样查询值小（以前按值装着十七份子查询的计划、每份里又有按张数定长的表，共 55 KB），
 /// 连几张表、几个子查询也不用设上限
+@instead("to_list", "to_array", "all", "fetch", "execute", "run", "db.query(q).to_list()")
+@instead("first", "first_or_null", "find_one", "db.query(q).first()")
+@instead("count", "db.query(q).count()")
 pub fn Query(G: type, R: type, E: type) type {
     return struct {
         pub const Schema = G; // 关系图：这条查询当派生表时，lambda 里的导航按它找

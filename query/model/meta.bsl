@@ -28,7 +28,8 @@ pub const FieldMeta = struct {
     array: bool = false,
     read: ?SqlFn = null,
     write: ?SqlFn = null,
-    insert: ?SqlFn = null
+    insert: ?SqlFn = null,
+    scale: ?u32 = null // 定了位数的小数列（digits）：小数点后几位
 }; // read / write：@SqlConvert，读写时套的 SQL；insert：@InsertSql，只在插入时套 // db_default：建表时有库里的默认值（插入时值是 null 就用它）；text：值是文本（[]const u8、?[]const u8）；enc_key：@Encrypted 的密钥名（空的不加密）；json：@Column(.{ .store = .json })，存成 JSON 文本；bytes：.store = .bytes，二进制
 
 pub const RelMeta = struct {
@@ -587,7 +588,8 @@ fn build_fields(E: type, comptime n: usize) [n]FieldMeta {
                 .db_default = #attr(f, DbDefault) != null,
                 .read = if (#attr(f, SqlConvert)) |cv| cv.read else null,
                 .write = if (#attr(f, SqlConvert)) |cv| cv.write else null,
-                .insert = if (#attr(f, InsertSql)) |x| x.sql else null
+                .insert = if (#attr(f, InsertSql)) |x| x.sql else null,
+                .scale = if (#attr(f, Column)) |c| (if (c.precision != 0) c.scale else null) else null
             };
             i += 1;
         }

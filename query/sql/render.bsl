@@ -1480,7 +1480,11 @@ pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
         if (i != 0) p.put(", ");
         p.ident(s.column);
         p.put(" = ");
+        // 打九折存回两位小数的价格：PostgreSQL、MySQL 自己收成两位，SQLite 存着 0.225（2026-12-29）
+        const rounds = s.scale != null and d.text_decimals and s.value not in .{ .param, .value };
+        if (rounds) p.put("ROUND(");
         p.expr(s.value);
+        if (rounds) p.put(fmt.alloc_print(a, $", {s.scale.!})"));
     }
     if (u.from) |f| {
         p.put(" FROM ");

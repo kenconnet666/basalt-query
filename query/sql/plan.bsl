@@ -303,7 +303,10 @@ pub const Insert = struct {
     max_packet: usize = 0
 }; // ic：会话上换的表名；max_packet：一条语句大约最多几个字节（0 是照方言的）
 
-pub const Assign = struct { column: []const u8, value: Expr };
+pub const Assign = struct {
+    column: []const u8, value: Expr,
+    scale: ?u32 = null // 定了小数点后几位的列（col.decimal(d64, 10, 2)）、值是库里算出来的：SQLite 不管位数，要替它收
+};
 
 /// UPDATE … FROM（改的条件要连别的表时）：from 的表和它的连接
 pub const FromClause = struct { table: TableRef, joins: []const Join = &.{} };
