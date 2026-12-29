@@ -1336,6 +1336,7 @@ fn case_19(D: type) !void {
         .to_list();
     try #expect(listed.len == 2 and listed[1] == "carol");
     try #expect((try orm.query(users.where(|u| => u.id not in .{ 1, 3 }).select(|u| => u.id)).to_list()).len == 1);
+    try #expect((try orm.query(users.where(|u| => u.id in .{ 1, in [3..9] }).select(|u| => u.id)).to_list()).len == 2); // 列出的里面有一段
     const empty: []const i64 = &.{};
     try #expect((try orm.query(users.where(|u| => u.id in empty).select(|u| => u.id)).to_list()).len == 0);
     try #expect((try orm.query(users.where(|u| => u.id in [2..3]).order_by(|u| => u.id).select(|u| => u.id))
