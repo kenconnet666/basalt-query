@@ -1315,20 +1315,6 @@ test "@Encrypted：会话带密钥，写入加密、读出解密（整行、投�
     else |e| try #expect(e == error.key_missing);
 }
 
-// 只看成年人：dn_users 上加 age >= 18（别的表不加）——根表、连进来的表（条件进 ON）、子查询、嵌套投影都带上
-const Adults = struct {
-    pub fn name(self: *Adults) []const u8 {
-        _ = self;
-        return "adults";
-    }
-    pub fn filter(self: *Adults, f: *query.Filter) void {
-        _ = self;
-        if (f.table() != "dn_users") return;
-        const c = f.col("age") ?? return;
-        f.add(query.bin(f.a, .ge, c, .{ .value = .{ .int = 18 } }));
-    }
-};
-
 const DnCompany = query.table("dn_companies").fields(.{
     .id = col.bigint().pk(),
     .name = col.text(),

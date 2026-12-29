@@ -182,28 +182,6 @@ const ScopedOrder = query.table("scoped_orders").fields(.{
     .deleted_by = col.text().nullable(),
 });
 
-// 删除改成记下删除人、读时过滤掉；写入后数一下
-const MarkDeleted = struct {
-    who: []const u8,
-    writes: u64 = 0,
-    pub fn name(self: *MarkDeleted) []const u8 {
-        _ = self;
-        return "markDeleted";
-    }
-    pub fn filter(self: *MarkDeleted, f: *query.Filter) void {
-        _ = self;
-        if (f.kind == .select) {
-            if (f.col("deleted_by")) |c| f.add(query.is_null(f.a, c));
-        }
-    }
-    pub fn delete_as(self: *MarkDeleted, set: *query.Values) void {
-        set.set("deleted_by", .{ .text = self.who });
-    }
-    pub fn after_write(self: *MarkDeleted, ev: *const query.WriteEvent) !void {
-        self.writes += ev.affected;
-    }
-};
-
 // 事务的测试单独一张表（测试并行跑，不和别的测试抢 scoped_orders）
 const TxOrder = query.table("tx_orders").fields(.{
     .id = col.bigint().pk().auto(),
@@ -258,20 +236,6 @@ const PersonEnc = query.table("people_enc").fields(.{
     .name = col.text(),
     .ssn = col.text().encrypted("default"),
 });
-
-// 只看成年人：dn_users 上加 age >= 18（别的表不加）——根表、连进来的表（条件进 ON）、子查询、嵌套投影都带上
-const Adults = struct {
-    pub fn name(self: *Adults) []const u8 {
-        _ = self;
-        return "adults";
-    }
-    pub fn filter(self: *Adults, f: *query.Filter) void {
-        _ = self;
-        if (f.table() != "dn_users") return;
-        const c = f.col("age") ?? return;
-        f.add(query.bin(f.a, .ge, c, .{ .value = .{ .int = 18 } }));
-    }
-};
 
 const DnCompany = query.table("dn_companies").fields(.{
     .id = col.bigint().pk(),

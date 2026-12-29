@@ -15,10 +15,7 @@ import query.win;
 import query.dates;
 import query.nulls;
 import query.grouping;
-import query.{Pk, Auto, DataKey, Column, Embed};
-
-const Person = query.table("persons_t")
-    .fields(.{ .id = col.bigint(), .name = col.text(), .age = col.int().nullable() });
+import query.{DataKey, Column, Embed};
 
 const VerRow = query.table("ver_t")
     .fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.int().nullable() });
@@ -353,14 +350,6 @@ test "类型钩子：参数、字段、单列、可选的 NULL" for d in dbs {
         .mysql => try case_7(Mysql),
     }
 }
-
-// 写入：insert / insert_one / update / delete
-const Gadget = struct {
-    @Pk @Auto id: i64,
-    name: []const u8,
-    price: Money,
-    note: ?[]const u8,
-};
 
 const GadgetUp = query.table("gadgets_up").fields(.{
     .id = col.bigint().pk().auto(),
