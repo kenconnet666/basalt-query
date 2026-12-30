@@ -1680,7 +1680,14 @@ pub fn Src(G: type, E: type, comptime opt: bool, comptime skip: []const []const 
 fn plan_failed(e: anyerror) noreturn {
     if (e == error.encrypted_column_in_sql)
         #panic("query: an encrypted column can't be used like this: comparing it with == / != needs .deterministic(), contains / starts_with / ends_with need .searchable(), sorting and joining don't work");
-    #panic("query: translating the query failed at compile time");
+    #panic(switch (e) {
+        error.not_a_value => "query: a whole row isn't a value in SQL: take one of its columns, or compare it with null",
+        error.embedded_not_a_value => "query: a whole value object isn't one value in SQL: take one of its fields",
+        error.unsupported_navigation => "query: a relation to many rows has no single value here: use any(…), count(), sum(…), select(…) on it",
+        error.nested_needs_single_pk => "query: this needs an entity whose primary key is one column",
+        error.unknown_member => "query: a name in this query is neither a column nor a relation of its entity",
+        else => "query: translating the query failed at compile time"
+    });
 }
 
 // 树在编译期翻成 Plan（参数留 Expr.param 占位）：跑的是和运行时同一个 translate，只是分配器是个占位（解释器把分配落在求值的格子上）

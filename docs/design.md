@@ -412,7 +412,9 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     const by = try db.from(User).group_by(|u| => u.dept).select(|g| => .{ .dept = g.key, .n = g.count(), .oldest = g.max(|x| => x.age) }).to_list();
     //   组里的聚合：g.count()、g.count(|x| => 条件)（COUNT(CASE WHEN … THEN 1 END)）、g.count_distinct(|x| => 值)、sum / min / max / avg / join_text；
     //   键、组里的聚合都能走关系：group_by(|l| => l.order.customer.name)、g.max(|l| => l.order.fee)（键是 ?T：外键那头可能没有行；2026-12-27）
-    //   group_by(…).count() 是有几组（分组的查询当派生表再数）；查询里的 if (c) a else b 是 CASE
+    //   group_by(…).count() 是有几组（分组的查询当派生表再数）；查询里的 if (c) a else b 是 CASE；
+    //   if (t.owner) |p| p.name else "没人"、if (t.points) |n| n * 2 else 0：不空时 p、n 就是那个关系 / 那一列（也是 CASE）
+    //   关系能和 null 比：t.owner == null（没指派人的）、t.owner.boss != null——看连过来的那一行的主键（2026-12-30）
     //   关系上的聚合默认是相关子查询；写 u.posts.group_join().count() / sum(…) 时同一行同一个关系上的聚合共用一个
     //   LEFT JOIN (SELECT 外键, 聚合… FROM 目标 GROUP BY 外键)（对照 easy-query 的 groupJoin；聚合多、父行多时快），只认顶层的一对多
     //   先排好、取一段再聚合（对照 easy-query 的 elements(a, b)）：u.posts.order_by(|p| => p.id).skip(1).take(2).any(…) / count() / join_text(…)，

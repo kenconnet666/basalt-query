@@ -1259,7 +1259,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// `.with_descendants(.id, .parent_id, .{ .levels = 2 })`。条件只管从哪些行出发；数据里可能成环时写 levels
                         @also_called("subtree", "with_children", "connect_by", "tree_of", "as_tree_cte")
                         pub fn with_descendants(
-                            self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), how: Levels = .{}
+                            self: Bound(Q),
+                            comptime key: Field(Q.Target),
+                            comptime parent: Field(Q.Target),
+                            how: Levels = .{}
                         ) Bound(Q) {
                             return self.with_q(self.q.with_tree(
                                 #tag_name(key), #tag_name(parent), true, how.levels, null
@@ -1281,7 +1284,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 同上，往上：它们和全部上级
                         pub fn with_ancestors(
-                            self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), how: Levels = .{}
+                            self: Bound(Q),
+                            comptime key: Field(Q.Target),
+                            comptime parent: Field(Q.Target),
+                            how: Levels = .{}
                         ) Bound(Q) {
                             return self.with_q(self.q.with_tree(
                                 #tag_name(key), #tag_name(parent), false, how.levels, null

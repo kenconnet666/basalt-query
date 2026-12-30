@@ -271,6 +271,7 @@ pub fn ColT(T: type) type {
         }
 
         /// 可空：字段的类型变成 ?T
+        @also_called("optional", "null", "allow_null", "is_nullable")
         pub fn nullable(self: ColT(T)) ColT(?T) {
             return .{ .is_pk = self.is_pk, .is_auto = self.is_auto, .col_name = self.col_name, .store = self.store,
                 .len = self.len, .precision = self.precision, .scale = self.scale, .rule_fn = self.rule_fn,

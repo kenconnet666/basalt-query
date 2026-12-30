@@ -938,6 +938,16 @@ const Tr = struct {
         return .{ .window = w };
     }
 
+    // 和 null 比的那一边：关系（t.assignee == null：没指派人）、连过来的整行，看它的主键——LEFT JOIN 没连上时是空的；别的就是它的值
+    fn maybe_row(self: *Tr, n: u32) !Expr {
+        if (self.tree.nodes[n].kind not in .{ .field, .var_ }) return self.expr(n);
+        return switch (try self.place(n)) {
+            .entity => |e| if (e.meta.pk.len == 0) error.not_a_value
+                else col_of(e.alias, column_of(e.meta, e.meta.pk[0])),
+            else => self.expr(n),
+        };
+    }
+
     fn expr(self: *Tr, n: u32) !Expr {
         const node = self.tree.nodes[n];
         const a = self.a;
@@ -963,8 +973,8 @@ const Tr = struct {
                 else .{ .value = if (self.params.len == 0) .null_ else self.params[node.n as usize] }, // 编译期校验时没有参数的值（params 是空的）：当 null
             .bin => try self.bin_node(node),
             .not => not(a, try self.expr(node.a)),
-            .is_null => is_null(a, try self.expr(node.a)),
-            .is_not_null => is_not_null(a, try self.expr(node.a)),
+            .is_null => is_null(a, try self.maybe_row(node.a)),
+            .is_not_null => is_not_null(a, try self.maybe_row(node.a)),
             .call => if (node.func == .coalesce) call(a, .coalesce, try self.alike(node.a, node.b))
                 else call(a, node.func, if (node.a == node.b) &.{try self.expr(node.a)} else &.{
                     try self.expr(node.a), try self.expr(node.b)
