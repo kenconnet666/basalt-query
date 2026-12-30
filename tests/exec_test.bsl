@@ -3238,6 +3238,16 @@ fn case_36(D: type) !void {
     try #expect(try orm.from(DtEv)
         .where(|e| => e.at.add_hours(1) > e.at and e.day.add_months(1).day_of_year() > 31)
         .count() == 1);
+    // 时间落在哪天：按天分组、接着算日期、和日期的列比
+    _ = try orm.insert(DtEv).values(&.{
+        .{ .id = 0, .at = t0.add_hours(20), .day = t0.date() }, .{ .id = 0, .at = t0.add_hours(21), .day = t0.date() }
+    }).execute();
+    const daily = try orm.from(DtEv).group_by(|e| => e.at.date())
+        .select(|g| => .{ .day = g.key, .n = g.count() }).order_by(|r| => r.day).to_list();
+    try #expect(daily.len == 2 and daily[0].day == t0.date() and daily[0].n == 2 and daily[1].day.month == 2);
+    try #expect(try orm.from(DtEv).where(|e| => e.at.date() == e.day).count() == 2);
+    const next = try orm.from(DtEv).select(|e| => .{ .d = e.at.date().add_days(1), .n = e.at.date().to_days() }).to_list();
+    try #expect(next[0].d.day == 1 and next[0].n == t0.date().to_days());
 }
 
 test "日期函数（对照 date functions）：加时分秒 / 月 / 年、差、星期、一年里第几天，条件里也能用" for d in dbs {

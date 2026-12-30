@@ -490,7 +490,7 @@ Java 的每条语句、每个导航各写一遍）：
 （`const posts = db.from(Post);`，换过表名、关掉拦截器的也行；个数不设上限；分组的查询里还不行）。
 分组里的和 `g.sum(…)`：组里至少有一行，值本身不可空的，和也不可空（2026-12-29，同内存里的 `Grouping.sum`，不用再写 `?? 0`）；`rollup` / `cube` 的例外，空表上那行总计是 NULL，照旧可空。整张表、子查询的 `sum` 照旧可空。
 翻不成 SQL 的写法，报错里会说库里哪个函数是干这个的（`o.made.format(…)` → `dates.format(…)`）。
-日期写成文字：`dates.format(a, u.created_at, "yyyy年MM月dd日")`，条件、分组键、排序、select 里都行，内存里算出来一样。
+只要日期、不要钟点：`o.at.date()`（按天分组、和日期的列比、接着 `.add_days(…)` 都行）。日期写成文字：`dates.format(a, u.created_at, "yyyy年MM月dd日")`，条件、分组键、排序、select 里都行，内存里算出来一样。
 `IN` 的子查询里也能用外面那行（2026-12-22）：`a.code in same.where(|x| => x.city_code == a.city.code).select(|x| => x.code)`、`u.id in u.cards.select(|c| => c.uid)`——翻成 `EXISTS`
 （`NOT IN` 是 `NOT EXISTS`，子查询里有 NULL 时也和内存里的一样）；没用到外面那行的照旧是独立的 `IN (SELECT …)`。嵌套投影的 `take(n)` 写在 `select` 前面、后面都行。
 
