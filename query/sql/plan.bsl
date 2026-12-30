@@ -8,6 +8,7 @@ import ..run.intercept.{StatementKind, Active, Toggle};
 import ..run.crypt.{DataKey, EncCol};
 import ..model.attrs.{SqlFn};
 import .tables.{TableAt};
+import std.core.collections.{List};
 import std.core.mem;
 import sql;
 import ..model.meta.{Meta, FieldMeta};
@@ -217,17 +218,16 @@ pub const Call = struct { func: Func, args: []const Expr, native: ?SqlFn = null,
 /// x IN (a, b, …)；sel 不是 null 时是 x IN (SELECT …)（items 不用）
 pub const InList = struct { expr: Expr, items: []const Expr, negate: bool = false, sel: ?*const Select = null };
 
-/// x LIKE ? ESCAPE '\'：pattern 是已经转义好的文本（用 like_pattern / starts_with 这些造）
-/// LIKE：pattern 是拼好的模式；param 不空时模式是第 param 个参数的文本转义以后前后按 pre / post 加 %（渲染时才有值；值是 null 时整个是 NULL）
-/// pat 不空时模式是这个表达式（列：c.path.starts_with(d.path)），前后按 pre / post 用方言的拼接加 %；值里的 % _ 不转义
+/// 包含 / 以……开头 / 以……结尾（pre、post：前后还能有别的），照字面、分大小写地找；SQL 里写成 LIKE 还是 GLOB 看方言。找什么三选一：
+/// 参数（渲染时才有值；值是 null 时整个是 NULL）、一个表达式（另一列：c.path.starts_with(d.path)）、写死的文字
 pub const Like = struct {
     expr: Expr,
-    pattern: []const u8 = "",
-    negate: bool = false,
+    text: []const u8 = "",
     param: ?u32 = null,
+    pat: ?Expr = null,
     pre: bool = false,
     post: bool = false,
-    pat: ?Expr = null
+    negate: bool = false
 };
 
 pub const Exists = struct { sel: Select, negate: bool = false };
@@ -357,7 +357,8 @@ pub fn insert_value(a: mem.Allocator, f: *const FieldMeta, v: Expr) Expr {
     return if (f.insert) |x| native_call(a, x, v) else write_value(a, f, v);
 }
 
-fn native_call(a: mem.Allocator, f: SqlFn, x: Expr) Expr {
+/// x 套进一段 SQL 模板（$1 是它）
+pub fn native_call(a: mem.Allocator, f: SqlFn, x: Expr) Expr {
     const n = mem.create(a, Call);
     n.* = .{ .func = .lower, .args = mem.dupe(a, Expr, &.{x}), .native = f }; // native 给了，func 不用
     return .{ .call = n };
@@ -459,47 +460,45 @@ pub fn escape_like(a: mem.Allocator, s: []const u8) []const u8 {
     return out;
 }
 
-fn like_with(a: mem.Allocator, x: Expr, pre: []const u8, s: []const u8, post: []const u8, negate: bool) Expr {
-    const esc = escape_like(a, s);
-    const pat = mem.alloc(a, u8, pre.len + esc.len + post.len);
-    mem.copy(pat[0..pre.len], pre);
-    mem.copy(pat[pre.len .. pre.len + esc.len], esc);
-    mem.copy(pat[pre.len + esc.len ..], post);
+/// 找的文字 s 写成模式：特殊字符照字面，前后按 pre / post 加通配符。LIKE 的（配 ESCAPE '\'）特殊的是 \ % _；GLOB 的是 * ? [，各放进一对方括号
+pub fn like_pattern(a: mem.Allocator, s: []const u8, pre: bool, post: bool, glob: bool) []const u8 {
+    var out = List(u8).init(a);
+    const any: u8 = if (glob) '*' else '%';
+    if (pre) out.push(any);
+    if (!glob) out.append_slice(escape_like(a, s)) else for ch in s {
+        if (ch == '*' or ch == '?' or ch == '[') out.append_slice(&.{ '[', ch, ']' }) else out.push(ch);
+    };
+    if (post) out.push(any);
+    return out.to_owned_slice();
+}
+
+fn like(a: mem.Allocator, l: Like) Expr {
     const n = mem.create(a, Like);
-    n.* = .{ .expr = x, .pattern = pat, .negate = negate };
+    n.* = l;
     return .{ .like = n };
 }
 
-/// 模式是运行时的参数（x.starts_with(f.title.!)）：渲染时按参数的值转义、加 %
+/// 找的是运行时的参数（x.starts_with(f.title.!)）
 pub fn like_param(a: mem.Allocator, x: Expr, param: u32, pre: bool, post: bool) Expr {
-    const n = mem.create(a, Like);
-    n.* = .{ .expr = x, .param = param, .pre = pre, .post = post };
-    return .{ .like = n };
+    return like(a, .{ .expr = x, .param = param, .pre, .post });
 }
 
-/// 模式是一个表达式（另一列）：LIKE ('%' || 列 || '%')
+/// 找的是一个表达式（另一列）
 pub fn like_expr(a: mem.Allocator, x: Expr, pat: Expr, pre: bool, post: bool) Expr {
-    const n = mem.create(a, Like);
-    n.* = .{ .expr = x, .pat = pat, .pre = pre, .post = post };
-    return .{ .like = n };
+    return like(a, .{ .expr = x, .pat = pat, .pre, .post });
 }
 
-/// 模式的文本：前后的 % 加上转义过的 s
-pub fn like_pattern(a: mem.Allocator, s: []const u8, pre: bool, post: bool) []const u8 {
-    return like_with(a, .{ .lit = .null_ }, if (pre) "%" else "", s, if (post) "%" else "", false).like.pattern;
-}
-
-/// 包含（%s%）、以……开头（s%）、以……结尾（%s）：s 里的 \ % _ 字面匹配
+/// 包含、以……开头、以……结尾：s 照字面匹配
 pub fn contains(a: mem.Allocator, x: Expr, s: []const u8) Expr {
-    return like_with(a, x, "%", s, "%", false);
+    return like(a, .{ .expr = x, .text = s, .pre = true, .post = true });
 }
 
 pub fn starts_with(a: mem.Allocator, x: Expr, s: []const u8) Expr {
-    return like_with(a, x, "", s, "%", false);
+    return like(a, .{ .expr = x, .text = s, .post = true });
 }
 
 pub fn ends_with(a: mem.Allocator, x: Expr, s: []const u8) Expr {
-    return like_with(a, x, "%", s, "", false);
+    return like(a, .{ .expr = x, .text = s, .pre = true });
 }
 
 /// 式子（计划里的任何一块）用没用到别名是 alias 的那张表的列。按类型一层层走，加了新的 Expr 不用来这里补

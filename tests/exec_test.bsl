@@ -708,6 +708,53 @@ test "查询：?? / if / % / 字符串和数的方法翻成 SQL（COALESCE、CAS
     }
 }
 
+const Word = query.table("like_words")
+    .fields(.{ .id = col.bigint().pk(), .name = col.text(), .part = col.text() });
+
+fn same_ids(got: []const i64, want: []const i64) !void {
+    try #expect(got.eql(want));
+}
+
+fn case_like(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    try D.setup(&conn, "drop table if exists like_words");
+    try D.setup(&conn, "create table like_words(id bigint primary key, name varchar(40), part varchar(40))");
+    const db = D.session(App, a, &conn, .{});
+    const rows = [_]Word{
+        .{ .id = 1, .name = "100% sure", .part = "100%" }, .{ .id = 2, .name = "100 percent", .part = "100%" },
+        .{ .id = 3, .name = "a_b.c", .part = "a_b" }, .{ .id = 4, .name = "axb.c", .part = "a_b" },
+        .{ .id = 5, .name = "back\\slash", .part = "back\\" }, .{ .id = 6, .name = "[x]*?!", .part = "[x]*?!" },
+        .{ .id = 7, .name = "xyz", .part = "[x]*?!" }, .{ .id = 8, .name = "Zoo", .part = "" }
+    };
+    _ = try db.insert(Word).values(rows[0..]).execute();
+    const word = db.from(Word).order_by(|w| => w.id);
+    // 找的是另一列：里面的 % _ \ * ? [ ! 都照字面
+    try same_ids(try word.where(|w| => w.name.starts_with(w.part)).select(|w| => w.id).to_list(), &.{ 1, 3, 5, 6, 8 });
+    try same_ids(try word.where(|w| => w.name.contains(w.part)).select(|w| => w.id).to_list(), &.{ 1, 3, 5, 6, 8 });
+    // 写死的、参数里的也是
+    const star: []const u8 = "]*?";
+    try same_ids(try word.where(|w| => w.name.contains("]*?")).select(|w| => w.id).to_list(), &.{6});
+    try same_ids(try word.where(|w| => w.name.contains(star)).select(|w| => w.id).to_list(), &.{6});
+    try same_ids(try word.where(|w| => w.name.ends_with("_b.c")).select(|w| => w.id).to_list(), &.{3});
+    // 分大小写（MySQL 看列的排序规则，默认的不分，和它的 = 一样）
+    if (comptime D != Mysql) {
+        try same_ids(try word.where(|w| => w.name.starts_with("zoo")).select(|w| => w.id).to_list(), &.{});
+        try same_ids(try word.where(|w| => w.name.starts_with("Zoo")).select(|w| => w.id).to_list(), &.{8});
+    }
+}
+
+test "contains / starts_with / ends_with：要找的里面的通配符照字面（写死的、参数、另一列），分大小写" for d in dbs {
+    switch (d) {
+        .sqlite => try case_like(Sqlite),
+        .postgres => try case_like(Postgres),
+        .mysql => try case_like(Mysql),
+    }
+}
+
 const DayRow = query.table("dates_t")
     .fields(.{ .id = col.bigint().pk(), .title = col.text(), .day = col.of(time.Date) });
 

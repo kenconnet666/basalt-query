@@ -11,7 +11,7 @@ import std.core.time.{DatePattern};
 import .plan.{
     Scoped,
     SetOp, Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet,
-    bin, call, CteDef, like_pattern
+    bin, call, CteDef, like_pattern, native_call
 };
 import ..run.crypt.{DataKey, find_key, seal_det, seal_searchable, grams};
 import ..run.intercept.{Active, StatementKind, Toggle};
@@ -28,6 +28,11 @@ pub const Rendered = struct { sql: []const u8, params: []const Value };
 // SQL 里各种写法的优先级（三家一样的那部分）：数字大的先算
 const compare_level: u8 = 3;
 const atom_level: u8 = 6;
+
+// 当模式用的值里，! % _ 照字面（配 ESCAPE '!'）
+const literal_like = SqlFn{ .sql = "REPLACE(REPLACE(REPLACE($1, '!', '!!'), '%', '!%'), '_', '!_')" };
+// 同上，GLOB 的 [ * ?（[ 先换：后两个换出来的也有 [）
+const literal_glob = SqlFn{ .sql = "REPLACE(REPLACE(REPLACE($1, '[', '[[]'), '*', '[*]'), '?', '[?]')" };
 
 fn precedence(op: BinOp) u8 {
     return switch (op) {
@@ -682,20 +687,27 @@ const Printer = struct {
                 self.put(")");
             },
             .like => |l| {
+                const glob = self.d.glob;
                 self.inside(l.expr, compare_level + 1);
-                self.put(if (l.negate) " NOT LIKE " else " LIKE ");
-                if (l.pat) |pe| { // 模式是表达式：前后用方言的拼接加 %
-                    var pat = pe;
-                    if (l.post) pat = call(self.a, .concat, &.{ pat, .{ .lit = .{ .text = "%" } } });
-                    if (l.pre) pat = call(self.a, .concat, &.{ .{ .lit = .{ .text = "%" } }, pat });
+                if (l.negate) self.put(" NOT");
+                self.put(if (glob) " GLOB " else " LIKE ");
+                if (l.pat) |pe| { // 找的是表达式：值里的特殊字符用 REPLACE 转义，前后用方言的拼接加通配符
+                    const any = Expr{ .lit = .{ .text = if (glob) "*" else "%" } };
+                    var pat = native_call(self.a, if (glob) literal_glob else literal_like, pe);
+                    if (l.post) pat = call(self.a, .concat, &.{ pat, any });
+                    if (l.pre) pat = call(self.a, .concat, &.{ any, pat });
                     self.expr(pat);
-                } else if (l.param) |i| { // 模式是参数：值转义、加 %；null 是 NULL（条件不成立）
-                    const v = if (i as usize < self.bound.len) self.bound[i as usize] else Value.null_;
-                    if (v == .text) self.param(.{ .text = like_pattern(self.a, v.text, l.pre, l.post) })
-                    else self.put("NULL");
-                } else {
-                    self.param(.{ .text = l.pattern });
+                    if (!glob) self.put(" ESCAPE '!'");
+                    return;
                 }
+                var text = l.text;
+                if (l.param) |i| { // 参数是 null 就是 NULL（条件不成立）
+                    const v = if (i as usize < self.bound.len) self.bound[i as usize] else Value.null_;
+                    if (v != .text) return self.put("NULL");
+                    text = v.text;
+                }
+                self.param(.{ .text = like_pattern(self.a, text, l.pre, l.post, glob) });
+                if (glob) return;
                 self.put(" ESCAPE ");
                 self.put(self.d.like_escape);
             },

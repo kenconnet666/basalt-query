@@ -54,6 +54,8 @@
   - `orderby` 的键是 `?T` 时：SQL 可以（NULL 排最前或最后看数据库：SQLite / MySQL 最前、PostgreSQL 最后）；内存里 `?T` 没有 `<`，是编译错误，要先 `where … != null` 或取值。
   - `left join` 的变量在 `orderby` 的键里：内存里不做空值传播（要写 `o?.id`），SQL 里照常。
   - SQL 对 `orderby` 键相同的几行不定先后；内存里是源的顺序。
+  - 可空的列和值比 `!=`：SQL 里 NULL 那几行不算（`<>` 的规矩），内存里 `null != "x"` 是真（自己定的：照 SQL，easy-query-ts 的 `ne` 也是这样，另给 null 安全的写法）。要连空的一起：`p.m == null or p.m != "x"`，或者 `!nulls.same(p.m, "x")`。
+  别的用随机生成的表达式比过（`tools/fuzz_expr.py`，2026-12-29：条件和取值各种套法一千三百多个，SQLite 和内存没有一处不一样）。它翻出来的两处：`starts_with(另一列)` 里的 `%`、`_`、`\` 没转义；SQLite 的 `LIKE` 不分 ASCII 大小写——`contains` / `starts_with` / `ends_with` 在 SQLite 上改用 `GLOB`（分大小写，前缀的还能用上普通索引）。
 - 2026-12-21：行为属性做了（实体字段上的 `@SoftDelete`：delete 改成更新、读的各处自动过滤；`@Version`：乐观锁；`@InsertOnly` / `@Default` / `@OnUpdate`），`Meta` 记 `soft_delete` / `version` 的字段下标；SQLite / PostgreSQL / MySQL 真库测过。（`@Encrypted`、`@Scope`、单条查询里绕开软删除后来都做了）。
 - 2026-12-21：`Query.with_deleted()`（回收站：绕开 @SoftDelete 的读侧过滤，`Tree.include_deleted`），三个真库测过。`@Scope`、`@Encrypted` 当时还没做（后来都做了：`@Scope` 下一条做了又换成拦截器，加密的列见 `run/crypt.bsl`、设计文档第 6 节）。
 - 2026-12-21：查询里调用户的函数（体是一句 return 的，编译器内联成 SQL；设计文档 5.3 的可复用条件）。`@Scope` 做了（用户定：值挂在会话上、条件按列）：`@Scope(.{ .field, .key })` + `A.scoped(conn, 作用域)`，读（根表、联接、导航、子查询、嵌套投影）自动加条件，insert 填作用域的值，按主键 / 按条件的 update、delete 带条件；不带作用域报 `scope_missing`；不支持 upsert。SQLite / PostgreSQL / MySQL 真库测过。（`@Encrypted` 后来做了）。

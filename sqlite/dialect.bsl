@@ -68,6 +68,7 @@ pub const sqlite_dialect = Dialect{
     .explain_col = 3,
     .begin = sqlite_begin,
     .func_sql = sqlite_func_sql,
+    .glob = true,
     .row_lock = .write_back, // 没有行锁：同一时刻只有一个写者，UPDATE 一下就拿到写锁
 };
 
