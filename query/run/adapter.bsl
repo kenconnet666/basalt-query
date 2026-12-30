@@ -1255,10 +1255,11 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 前面的条件挑出来的那些行，连着它们的全部下级（对照 easy-query 的 asTreeCTE）：
-                        /// `db.from(Dept).where(|d| => d.name == "研发").with_descendants(.id, .parent_id, .{ .levels = 2 }).to_list()`。
-                        /// 条件只管从哪些行出发；数据里可能成环时写 levels
+                        /// `db.from(Dept).where(|d| => d.name == "研发").with_descendants(.id, .parent_id).to_list()`；只要两层写
+                        /// `.with_descendants(.id, .parent_id, .{ .levels = 2 })`。条件只管从哪些行出发；数据里可能成环时写 levels
+                        @also_called("subtree", "with_children", "connect_by", "tree_of", "as_tree_cte")
                         pub fn with_descendants(
-                            self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), how: Levels
+                            self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), how: Levels = .{}
                         ) Bound(Q) {
                             return self.with_q(self.q.with_tree(
                                 #tag_name(key), #tag_name(parent), true, how.levels, null
@@ -1269,7 +1270,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         /// setChildFilter）：`roots.with_descendants_in(db.from(Dept).where(|d| => !d.closed), .id, .parent_id, .{})`。起点不受它管
                         pub fn with_descendants_in(
                             self: Bound(Q), inside: $B, comptime key: Field(Q.Target),
-                            comptime parent: Field(Q.Target), how: Levels
+                            comptime parent: Field(Q.Target), how: Levels = .{}
                         ) Bound(Q) {
                             const step = mem.create(self.s.a, SubPlan);
                             step.* = inside.as_sub();
@@ -1280,7 +1281,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
 
                         /// 同上，往上：它们和全部上级
                         pub fn with_ancestors(
-                            self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), how: Levels
+                            self: Bound(Q), comptime key: Field(Q.Target), comptime parent: Field(Q.Target), how: Levels = .{}
                         ) Bound(Q) {
                             return self.with_q(self.q.with_tree(
                                 #tag_name(key), #tag_name(parent), false, how.levels, null
@@ -1313,7 +1314,7 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return self.q.cte(self.s.a, name);
                         }
 
-                        /// 递归的（WITH RECURSIVE）：这条查询是起点；接着在返回的 CTE 上用 step 说怎么接着走一步（它的源就是
+                        /// 自己写一步步怎么走的递归查询（WITH RECURSIVE）；一棵树的全部下级用 with_descendants。这条查询是起点；接着在返回的 CTE 上用 step 说怎么接着走一步（它的源就是
                         /// 这个 CTE 自己），直到走不出新的行。树带着第几层：
                         ///
                         ///     const down = try depts.where(|d| => d.id == 2).select(|d| => .{ .deep = 0 as i64, .id = d.id }).recursive("down");
