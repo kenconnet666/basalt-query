@@ -3204,6 +3204,8 @@ test "拼文字（join_text）：组里、关系上；分隔符带单引号" for
     }
 }
 
+fn day_after(d: time.Date) time.Date { return d.add_days(1); }
+
 const DtEv = query.table("dt_events")
     .fields(.{ .id = col.bigint().pk().auto(), .at = col.datetime(), .day = col.date() });
 
@@ -3291,6 +3293,20 @@ fn case_36(D: type) !void {
         and spread[1].month == 2
         and spread[1].wd == 6);
     try #expect(spread[1].latest == t0.add_hours(21));
+    // 组里的最大最小、截断、窗口函数、自己的函数给的日期：一样当日期算
+    const whole = try orm.from(DtEv).group_by(|e| => e.day).select(|g| => .{
+        .secs = g.min(|e| => e.at).seconds_until(g.max(|e| => e.at)),
+        .days = g.max(|e| => e.at).date() - g.min(|e| => e.day),
+    }).to_list();
+    try #expect(whole.len == 1 and whole[0].secs == 21 * 3600 and whole[0].days == 1);
+    const cut = try orm.from(DtEv).order_by(|e| => e.at).select(|e| => .{
+        .into = e.day - dates.trunc_date(e.day, .week), .week = e.day - e.day.start_of(.week),
+        .month = dates.trunc(e.at, .month).date() - new_year, .hour = e.at.start_of(.hour).minute,
+        .next = day_after(e.day) - new_year,
+        .gap = e.at.date() - (win.lag(e.at.date(), win.over().order_by(e.at)) ?? e.at.date()),
+    }).to_list();
+    try #expect(cut[0].into == 5 and cut[0].week == 5 and cut[0].month == 0 and cut[2].month == 31);
+    try #expect(cut[0].hour == 0 and cut[0].next == 31 and cut[0].gap == 0 and cut[1].gap == 0 and cut[2].gap == 1);
     const late = try orm.from(DtEv).group_by(|e| => e.at.date() - e.day).order_by(|g| => g.key)
         .select(|g| => .{ .late = g.key, .n = g.count() }).to_list();
     try #expect(late.len == 2 and late[0].late == 0 and late[0].n == 2 and late[1].late == 1 and late[1].n == 1);

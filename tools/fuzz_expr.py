@@ -27,7 +27,7 @@ import std.heap;
 import std.io;
 import sqlite;
 import query;
-import query.{col, nulls, text};
+import query.{col, dates, nulls, text};
 import query.sqlite.{session};
 
 const Row = query.table("rows").fields(.{
@@ -149,8 +149,12 @@ class Gen:
         r = self.r
         if d <= 0 or r.random() < 0.3:
             return r.choice(["p.d", "p.e", "p.d", "p.e", "time.Date.of(2024, 2, 29)"])
-        k = r.randrange(5)
+        k = r.randrange(7)
         x = self.date(d - 1)
+        if k == 5:
+            return f"{x}.start_of(.{r.choice(['week', 'month', 'year'])})"
+        if k == 6:
+            return f"dates.trunc_date({x}, .{r.choice(['week', 'month', 'quarter', 'year'])})"
         if k == 0:
             return f"({x} {r.choice(['+', '-'])} {self.small()})"
         if k == 1:
@@ -174,7 +178,8 @@ class Gen:
         if k == 2:
             return f"({x} {r.choice(['+', '-'])} time.Duration.from_{r.choice(['minutes(90)', 'hours(25)', 'secs(1)'])})"
         if k == 3:
-            return x
+            return r.choice([f"{x}.start_of(.{r.choice(['minute', 'hour', 'day', 'week', 'month', 'year'])})",
+                             f"dates.trunc({x}, .{r.choice(['minute', 'hour', 'day', 'week', 'month', 'quarter', 'year'])})"])
         return f"(if ({self.bool(d - 1)}) {x} else {self.moment(d - 1)})"
 
     def int_v(self, d):

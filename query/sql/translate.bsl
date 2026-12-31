@@ -1849,8 +1849,9 @@ const Resolved = struct {
     json: bool = false,
     embed: []const u8 = "",
     variant: []const u8 = "",
-    tagged: bool = false
-}; // variant：多态的值对象里的一个变体；tagged：多态的值对象本身（它的标签能当值用）
+    tagged: bool = false,
+    date: bool = false
+}; // variant：多态的值对象里的一个变体；tagged：多态的值对象本身（它的标签能当值用）；date：日期、时刻的列
 
 fn resolve(tree: *const Tree, n: u32) Resolved {
     const node = tree.nodes[n];
@@ -1882,11 +1883,11 @@ fn resolve(tree: *const Tree, n: u32) Resolved {
                 const inner = m.embedded_in(base.embed, node.s) ?? return .{ .meta = null, .code = 1 };
                 return .{ .meta = m, .code = 0, .embed = inner }; // 值对象里的值对象：接着取它的字段
             };
-            return .{ .meta = null, .code = 0, .json = f.json };
+            return .{ .meta = null, .code = 0, .json = f.json, .date = f.date };
         }
         if (m.whole(node.s)) |w| return .{ .meta = w, .code = 0 };
         if (m.embedded(node.s)) return .{ .meta = m, .code = 0, .embed = node.s, .tagged = m.field(node.s) != null };
-        if (m.field(node.s)) |f| return .{ .meta = null, .code = 0, .json = f.json };
+        if (m.field(node.s)) |f| return .{ .meta = null, .code = 0, .json = f.json, .date = f.date };
         if (m.rel(node.s)) |r| {
             if (r.kind == .has_many or r.kind == .many_to_many) return .{ .meta = null, .code = 4 };
             if (r.kind == .path and !path_to_one(m, r)) return .{ .meta = null, .code = 4 };
@@ -1938,7 +1939,8 @@ fn rows_read(tree: *const Tree, rel: []const u8, owner: u32) Resolved {
 
 /// 编译期校验一棵树（tree.vars 已经填好各范围变量的实体）：字段名、关系名、导航的方式对不对。不分配，编译期能跑。
 /// 0 是对得上；1 字段或关系名不存在；2 在不是实体的东西上取字段；4 一对多 / 多对多的关系不能直接导航（用 any / count）；
-/// 5 整个值对象（@Embed）当一个值用
+/// 5 整个值对象（@Embed）当一个值用；6 日期当数加减乘除（编译器没认出它是日期：认得的早换成 add_days、to_days 相减了。
+/// 不拦的话 SQLite 上是两段文字相减，悄悄得 0）
 pub fn check_tree(tree: *const Tree) u8 {
     for term in tree.nested { // 没用到内层的列也要查：关系名、是不是一对多
         const r = rows_read(tree, term.rel, term.owner);
@@ -1962,9 +1964,35 @@ pub fn check_tree(tree: *const Tree) u8 {
         } else if (is_sub(node.kind)) {
             const r = rows_read(tree, node.s, node.a);
             if (r.code != 0) return r.code;
+        } else if (node.kind == .bin and node.op in .{ .add, .sub, .mul, .div, .idiv, .mod }) {
+            if (bad == 0 and (is_date(tree, node.a) or is_date(tree, node.b))) bad = 6;
         }
     }
     return bad;
+}
+
+// 节点 n 算出来是不是日期、时刻
+fn is_date(tree: *const Tree, n: u32) bool {
+    const node = &tree.nodes[n];
+    return switch (node.kind) {
+        .field => resolve(tree, n).date,
+        .call => switch (node.func) {
+            .add_days, .add_months, .ts_add_seconds, .ts_add_months, .trunc_year, .trunc_quarter, .trunc_month,
+            .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter, .ts_trunc_month, .ts_trunc_week, .ts_trunc_day,
+            .ts_trunc_hour, .ts_trunc_minute, .ts_trunc_second => true,
+            .coalesce, .least, .greatest => is_date(tree, node.a),
+            else => false,
+        },
+        .agg => node.func in .{ .min, .max } and is_date(tree, node.a),
+        .rel_agg => node.func in .{ .min, .max } and node.b != 0 and is_date(tree, node.b - 1),
+        .cond => is_date(tree, node.b),
+        .group_key => is_date(tree, if (node.n == 0) tree.group - 1 else tree.group_keys[(node.n - 1) as usize]),
+        .window => {
+            const w = &tree.windows[node.n as usize];
+            return w.args.len != 0 and w.args[0] != 0 and is_date(tree, w.args[0] - 1); // win.lag(e.day, …)
+        },
+        else => false,
+    };
 }
 
 // 有别的字段节点以节点 n 为底（c.home 后面接着 .city）

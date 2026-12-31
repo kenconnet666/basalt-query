@@ -1716,6 +1716,8 @@ fn problem_message(code: u8) []const u8 {
         return "this query navigates a relation in a way SQL can't (use any / count for one-to-many and many-to-many)";
     if (code == 5)
         return "this query uses a whole embedded value object (@Embed) as one value: compare or select its fields (c.home.city), or select the whole entity";
+    if (code == 6)
+        return "this query adds or subtracts a date that isn't recognized as one here: 'a.days_until(b)' is the days between two dates, 'd.add_days(n)' a later one; or bring the date out in a select first and compute with it in the next";
     return "this query doesn't match its entities";
 }
 
