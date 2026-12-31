@@ -490,8 +490,10 @@ Java 的每条语句、每个导航各写一遍）：
 不靠关系的子查询（对照 easy-query 的 `expression().exists(…)`）：条件、select 里直接用另一个源，和外层的行怎么对上写在 lambda 里——
 `posts.any(|p| => p.author == u.name)`、`posts.all(…)`、`posts.count(…)`、`posts.sum(|p| => p.score)`、`posts.where(…).order_by_desc(…).select(|p| => p.score).first()`
 （`const posts = db.from(Post);`，换过表名、关掉拦截器的也行；个数不设上限；分组的查询里还不行）。
-分组里的和 `g.sum(…)`：组里至少有一行，值本身不可空的，和也不可空（2026-12-29，同内存里的 `Grouping.sum`，不用再写 `?? 0`）；`rollup` / `cube` 的例外，空表上那行总计是 NULL，照旧可空。整张表、子查询的 `sum` 照旧可空。
+分组里的 `g.sum / min / max / avg(…)`：组里至少有一行，值本身不可空的，结果也不可空（和是 2026-12-29、其余 2026-12-30，内存里的 `Group` 一起改了，不用再写 `?? 0`、`.!`）；`rollup` / `cube` 的例外，空表上那行总计是 NULL，照旧可空。整张表、子查询的 `sum` 照旧可空。
 翻不成 SQL 的写法，报错里会说库里哪个函数是干这个的（`o.made.format(…)` → `dates.format(…)`）。
+日期的 `-`、`+` 照内存里的意思翻（2026-12-30：以前当普通的减号写进 SQL，SQLite 上是两段文字相减，悄悄得 0）：`a.day - b.day` 是差几天、`d + 7`、`t - Duration.from_hours(1)`；
+两个时刻相减是一段时长、SQL 里没有这种值，是编译错误，写 `a.seconds_until(b)`。按日期分的组，键照样当日期用（`g.key - start`、`g.key.month`、`g.key.weekday()`）。
 只要日期、不要钟点：`o.at.date()`（按天分组、和日期的列比、接着 `.add_days(…)` 都行）。日期写成文字：`dates.format(a, u.created_at, "yyyy年MM月dd日")`，条件、分组键、排序、select 里都行，内存里算出来一样。
 `IN` 的子查询里也能用外面那行（2026-12-22）：`a.code in same.where(|x| => x.city_code == a.city.code).select(|x| => x.code)`、`u.id in u.cards.select(|c| => c.uid)`——翻成 `EXISTS`
 （`NOT IN` 是 `NOT EXISTS`，子查询里有 NULL 时也和内存里的一样）；没用到外面那行的照旧是独立的 `IN (SELECT …)`。嵌套投影的 `take(n)` 写在 `select` 前面、后面都行。

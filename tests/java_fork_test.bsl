@@ -166,7 +166,7 @@ fn times(db: *const $S) !void {
     const spent = try jobs.where(|j| => j.completed_at != null).group_by(|j| => j.kind)
         .select(|g| => .{ .kind = g.key, .seconds = g.avg(|j| => j.created_at.seconds_until(j.completed_at.!)) })
         .to_list();
-    try #expect(spent.len == 1 and spent[0].kind == "a" and spent[0].seconds.! == 120);
+    try #expect(spent.len == 1 and spent[0].kind == "a" and spent[0].seconds == 120);
 }
 
 // DocTest.testLikeOr、testSubQuerySelect、testSubQuerySelect2：按几个前缀“或”；select 里放一条相关的子查询

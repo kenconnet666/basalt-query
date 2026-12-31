@@ -229,8 +229,8 @@ fn case_5(D: type) !void {
     const orm = D.session(App, a, &conn, .{});
     const rows = try orm.query(q).to_list();
     try #expect(rows.len == 2);
-    try #expect(rows[0].user == 3 and rows[0].n == 2 and rows[0].sum == 51 and rows[0].biggest.! == 50);
-    try #expect(rows[1].user == 1 and rows[1].n == 3 and rows[1].sum == 35 and rows[1].biggest.! == 20);
+    try #expect(rows[0].user == 3 and rows[0].n == 2 and rows[0].sum == 51 and rows[0].biggest == 50);
+    try #expect(rows[1].user == 1 and rows[1].n == 3 and rows[1].sum == 35 and rows[1].biggest == 20);
 }
 
 test "查询：group_by（GROUP BY、HAVING、g.key、聚合）" for d in dbs {
@@ -3246,8 +3246,43 @@ fn case_36(D: type) !void {
         .select(|g| => .{ .day = g.key, .n = g.count() }).order_by(|r| => r.day).to_list();
     try #expect(daily.len == 2 and daily[0].day == t0.date() and daily[0].n == 2 and daily[1].day.month == 2);
     try #expect(try orm.from(DtEv).where(|e| => e.at.date() == e.day).count() == 2);
-    const next = try orm.from(DtEv).select(|e| => .{ .d = e.at.date().add_days(1), .n = e.at.date().to_days() }).to_list();
+    const next = try orm.from(DtEv)
+        .select(|e| => .{ .d = e.at.date().add_days(1), .n = e.at.date().to_days() })
+        .to_list();
     try #expect(next[0].d.day == 1 and next[0].n == t0.date().to_days());
+    // 日期的 - 和 +（2026-12-30：以前 SQLite 上是两段文字相减，悄悄得 0）
+    const new_year = time.Date.of(2026, 1, 1);
+    const gap: i64 = 3;
+    const math = try orm.from(DtEv).order_by(|e| => e.at).select(|e| => .{
+        .since = e.at.date() - new_year,
+        .left = new_year.add_years(1) - e.day,
+        .apart = e.at.date() - e.day,
+        .week = e.day + 7,
+        .before = e.day - gap,
+        .soon = e.at + time.Duration.from_minutes(90),
+        .ago = e.at - time.Duration.from_hours(1),
+    }).to_list();
+    try #expect(math[0].since == 30 and math[0].left == 335 and math[0].apart == 0 and math[2].apart == 1);
+    try #expect(math[0].week == time.Date.of(2026, 2, 7) and math[0].before == time.Date.of(2026, 1, 28));
+    try #expect(math[0].soon == t0.add_minutes(90) and math[0].ago == t0.add_hours(-1));
+    try #expect(try orm.from(DtEv).where(|e| => (e.at.date() + 1) - e.day >= 2).count() == 1);
+    const spread = try orm.from(DtEv).group_by(|e| => e.at.date()).order_by(|g| => g.key)
+        .select(|g| => .{
+            .n = g.key - new_year,
+            .month = g.key.month,
+            .wd = g.key.weekday(),
+            .latest = g.max(|e| => e.at)
+        })
+        .to_list();
+    try #expect(spread.len == 2
+        and spread[0].n == 30
+        and spread[1].n == 31
+        and spread[1].month == 2
+        and spread[1].wd == 6);
+    try #expect(spread[1].latest == t0.add_hours(21));
+    const late = try orm.from(DtEv).group_by(|e| => e.at.date() - e.day).order_by(|g| => g.key)
+        .select(|g| => .{ .late = g.key, .n = g.count() }).to_list();
+    try #expect(late.len == 2 and late[0].late == 0 and late[0].n == 2 and late[1].late == 1 and late[1].n == 1);
 }
 
 test "日期函数（对照 date functions）：加时分秒 / 月 / 年、差、星期、一年里第几天，条件里也能用" for d in dbs {

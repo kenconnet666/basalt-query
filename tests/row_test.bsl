@@ -44,7 +44,7 @@ const card = query.view(App, Book, |b| => Card{
 fn shelves(db: *const $S) ![]ShelfCount {
     return db.from(Book)
         .group_by(|b| => b.shelf)
-        .select(|g| => ShelfCount{ .n = g.count(), .most = g.max(|b| => b.stars) ?? 0, .shelf = g.key })
+        .select(|g| => ShelfCount{ .n = g.count(), .most = g.max(|b| => b.stars), .shelf = g.key })
         .order_by(|x| => x.shelf)
         .to_list();
 }

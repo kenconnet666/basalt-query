@@ -80,7 +80,7 @@ test "链式：where / order_by / then_by / select、出口、join、group_by、
         .order_by(|g| => g.key)
         .select(|g| => .{ .dept = g.key, .n = g.count(), .oldest = g.max(|x| => x.age) })
         .to_list();
-    try #expect(by_dept.len == 2 and by_dept[0].dept == "eng" and by_dept[0].n == 2 and by_dept[0].oldest.! == 52);
+    try #expect(by_dept.len == 2 and by_dept[0].dept == "eng" and by_dept[0].n == 2 and by_dept[0].oldest == 52);
 
     // 空值过滤：只看参数的条件按这次的值折掉（参数是 null / false 时那一截条件没了，SQL 里也不写）
     const no_name: ?[]const u8 = null;

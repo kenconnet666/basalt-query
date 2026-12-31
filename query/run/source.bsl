@@ -795,10 +795,15 @@ pub fn has_nested_field(R: type) bool {
     return false;
 }
 
-/// 组里的和是什么类型：值本身不可空的就不可空；键是 rollup / cube 的例外（空表上那一行总计）
+/// 组里的和、最大最小是什么类型：组里至少有一行，值本身不可空的就不可空；键是 rollup / cube 的例外（空表上那一行总计）
 pub fn SumOf(K: type, R: type) type {
     if (#type_kind(K) == .struct_) { if (#attr(K, Subtotals) != null) return Opt(R); }
     return R;
+}
+
+/// 平均是小数，可空不可空同上
+pub fn AvgOf(K: type, R: type) type {
+    return if (#type_kind(SumOf(K, R)) == .optional) ?f64 else f64;
 }
 
 /// 分组以后的 g（只为了在 lambda 里推类型：key 字段、聚合方法；翻译在 translate 里，这些函数体从不运行）
@@ -842,35 +847,35 @@ pub fn GroupView(E: type, K: type) type {
             return undefined;
         }
 
-        pub fn avg_distinct(self: GroupView(E, K), f: Fn(E) $R) ?f64 {
+        pub fn avg_distinct(self: GroupView(E, K), f: Fn(E) $R) AvgOf(K, R) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
 
-        /// 组里的和。组里至少有一行：值本身不可空的，和也不可空（同内存里的 Grouping.sum）
+        /// 组里的和、最小、最大、平均。组里至少有一行：值本身不可空的，它们也不可空（同内存里的 Group）
         pub fn sum(self: GroupView(E, K), f: Fn(E) $R) SumOf(K, R) {
             _ = self;
             _ = f;
             return undefined;
         }
 
-        pub fn min(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
+        pub fn min(self: GroupView(E, K), f: Fn(E) $R) SumOf(K, R) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
 
-        pub fn max(self: GroupView(E, K), f: Fn(E) $R) Opt(R) {
+        pub fn max(self: GroupView(E, K), f: Fn(E) $R) SumOf(K, R) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
 
-        pub fn avg(self: GroupView(E, K), f: Fn(E) $R) ?f64 {
+        pub fn avg(self: GroupView(E, K), f: Fn(E) $R) AvgOf(K, R) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
     };
 }
@@ -946,10 +951,10 @@ pub fn GroupRows(K: type) type {
             return undefined;
         }
 
-        pub fn avg_distinct(self: GroupRows(K), f: $F) ?f64 {
+        pub fn avg_distinct(self: GroupRows(K), f: $F) AvgOf(K, #return_type(F)) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
 
         pub fn sum(self: GroupRows(K), f: $F) SumOf(K, #return_type(F)) {
@@ -958,22 +963,22 @@ pub fn GroupRows(K: type) type {
             return undefined;
         }
 
-        pub fn min(self: GroupRows(K), f: $F) Opt(#return_type(F)) {
+        pub fn min(self: GroupRows(K), f: $F) SumOf(K, #return_type(F)) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
 
-        pub fn max(self: GroupRows(K), f: $F) Opt(#return_type(F)) {
+        pub fn max(self: GroupRows(K), f: $F) SumOf(K, #return_type(F)) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
 
-        pub fn avg(self: GroupRows(K), f: $F) ?f64 {
+        pub fn avg(self: GroupRows(K), f: $F) AvgOf(K, #return_type(F)) {
             _ = self;
             _ = f;
-            return null;
+            return undefined;
         }
 
         /// 组里的值拼成一段文字（GROUP_CONCAT / string_agg）

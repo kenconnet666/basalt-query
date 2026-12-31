@@ -452,8 +452,8 @@ fn functions(db: *const $S, a: mem.Allocator) !void {
         and all.some.! == 2.4
         and all.kinds == 1
         and all.n == 34
-        and all.avg.! > 1.19
-        and all.avg.! < 1.21);
+        and all.avg > 1.19
+        and all.avg < 1.21);
     const texts = try db.from(Blog)
         .where(|b| => b.star < 4)
         .group_by(|b| => b.status)
@@ -545,8 +545,8 @@ fn general(db: *const $S) !void {
         and all.titles == 100
         and all.scores == 1
         and all.others == 99
-        and all.max.! == "99"
-        and all.min.! == "0"
+        and all.max == "99"
+        and all.min == "0"
         and all.best.! == 98);
     const old = try db.find_or_error(Topic, "30");
     var clash = old;
@@ -633,7 +633,7 @@ fn many_tables(db: *const $S) !void {
         and groups[2].big == 0
         and groups[0].stars == 110
         and groups[1].titles == 1
-        and groups[2].avg.! == 2);
+        and groups[2].avg == 2);
 }
 
 // QueryTest3 剩下的、QueryTest2：条件的各种写法、分组的聚合（去重的也算）、右连接、和子查询比
@@ -719,13 +719,13 @@ fn group_totals(db: *const $S) !void {
     try #expect(groups[1].score == 79.2
         and groups[0].once == 1.2
         and groups[1].once == 1.2
-        and groups[1].mean.! == 1.5
+        and groups[1].mean == 1.5
         and groups[0].kinds == 1
         and groups[1].kinds == 2);
-    try #expect(groups[0].last.!.to_unix() == plus_days(99).to_unix()
+    try #expect(groups[0].last.to_unix() == plus_days(99).to_unix()
         and groups[0].publish == null
-        and groups[0].least.! == 0
-        and groups[1].least.! == 1.2);
+        and groups[0].least == 0
+        and groups[1].least == 1.2);
     // query118、query123：右连接；分组以后只要键、去重
     const right = db.from(Topic)
         .left_join(db.from(Blog), |t, b| => t.id == b.id)
@@ -1568,7 +1568,7 @@ fn query_test12(db: *const $S, a: mem.Allocator) !void {
         .even = g.sum(|b| => if (b.is_top) 1 as i64 else 0),
         .low = g.min(|b| => if (b.score == 1) 1 as i32 else 0)
     }).to_list();
-    try #expect(cases.len == 2 and cases[0].even == 17 and cases[1].even == 33 and cases[0].low.! == 0);
+    try #expect(cases.len == 2 and cases[0].even == 17 and cases[1].even == 33 and cases[0].low == 0);
     const same = try db.from(Blog)
         .where(|b| => (b.url ?? "yy") == (if (b.title == b.id or b.title.contains("e12")) b.url ?? "xx" else "2"))
         .select(|b| => .{ .id = b.id, .v = if (b.id == "12") b.score else b.order }).to_list();
@@ -1727,7 +1727,7 @@ fn my_test1(db: *const $S) !void {
         .order_by(|g| => g.key)
         .select(|g| => .{ .key = g.key, .longest = g.max(|b| => text.char_count(b.content ?? "")), .n = g.count() })
         .to_list();
-    try #expect(lengths.len == 2 and lengths[0].n == 4 and lengths[1].n == 6 and lengths[0].longest.! == 8);
+    try #expect(lengths.len == 2 and lengths[0].n == 4 and lengths[1].n == 6 and lengths[0].longest == 8);
     const at = DateTime{ .year = 2022, .month = 1, .day = 2, .hour = 3, .minute = 4, .second = 5 };
     const upd = DateTime{ .year = 2022, .month = 2, .day = 3, .hour = 4, .minute = 5, .second = 6 };
     _ = try db.insert(Topic).values(&.{.{ .id = "zz9", .stars = 1, .title = "z", .create_time = at }}).execute();
@@ -1759,7 +1759,7 @@ fn my_test1(db: *const $S) !void {
     try #expect(m.mul == 208 and m.sub == 5 and m.div == 100 and m.cmp and m.none);
     const g2 = try db.from(Topic).group_by(|t| => t.stars / 10).order_by(|g| => g.key)
         .select(|g| => .{ .k = g.key, .twice = g.key / 2, .n = g.count() / 3, .top = g.max(|t| => t.stars) }).to_list();
-    try #expect(g2.len == 10 and g2[1].k == 11 and g2[1].twice == 5 and g2[1].n == 3 and g2[1].top.! == 119);
+    try #expect(g2.len == 10 and g2[1].k == 11 and g2[1].twice == 5 and g2[1].n == 3 and g2[1].top == 119);
     // testExists、testSelect10：另一张表的子查询当条件、当一列
     const blogs = db.from(Blog);
     const both = try db.from(Topic)
@@ -1800,7 +1800,7 @@ fn my_test1(db: *const $S) !void {
     try #expect(rich.len == 5
         and rich[0].head == "5"
         and rich[0].top.! == "标题59"
-        and rich[0].low.! == 105
+        and rich[0].low == 105
         and rich[0].ids.!.len == 1 + 10 * 3);
     // testGroup19 … testGroup22：连接以后按两个键分组，键是算出来的
     const pair = try db.from(Topic).left_join(blogs, |t, b| => t.id == b.id).where(|t, b| => b?.score != null)
@@ -2056,7 +2056,7 @@ fn query_test11(db: *const $S, a: mem.Allocator) !void {
     const whole = try topics.group_by(|t| => 1 as i32)
         .select(|g| => .{ .n = g.count(), .one = g.key, .top = g.max(|t| => t.stars) })
         .to_list();
-    try #expect(whole.len == 1 and whole[0].n == 100 and whole[0].one == 1 and whole[0].top.! == 199);
+    try #expect(whole.len == 1 and whole[0].n == 100 and whole[0].one == 1 and whole[0].top == 199);
     try #expect((try topics.where(|t| => t.stars < 0)
         .group_by(|t| => true)
         .select(|g| => g.count())
@@ -2182,7 +2182,7 @@ fn query_test27(db: *const $S, a: mem.Allocator) !void {
         .order_by_desc(|x| => x.n)
         .then_by(|x| => x.head)
         .to_list();
-    try #expect(heads.len == 10 and heads[0].head == "title1" and heads[0].n == 11 and heads[0].top.! == 39);
+    try #expect(heads.len == 10 and heads[0].head == "title1" and heads[0].n == 11 and heads[0].top == 39);
     try #expect(try blogs.join(topics, |b, t| => weight(b) == t.stars - 100)
         .where(|b, t| => short_title(b) == "title4")
         .order_by(|b, t| => weight(b))
@@ -2359,7 +2359,7 @@ fn query_test20(db: *const $S) !void {
         .order_by_desc(|x| => x.last)
         .to_list();
     try #expect(totals.len == 3 and totals[0].title == "title12" and totals[2].title == "title10");
-    try #expect(totals[0].stars == 12 and totals[0].n == 1 and totals[0].last.! == plus_days(12));
+    try #expect(totals[0].stars == 12 and totals[0].n == 1 and totals[0].last == plus_days(12));
     const same = try mine.select(|b| => b).order_by(|b| => b.star).to_list();
     try #expect((try mine.to_list()).len == 10
         and same.len == 10
@@ -2512,7 +2512,7 @@ fn query_test9(db: *const $S, a: mem.Allocator) !void {
             .most = g.max(|t| => dates.format(a, t.create_time, "yyyy/MM/dd"))
         })
         .to_list();
-    try #expect(days.len == 2 and days[0].day == "2020/01/02" and days[1].most.! == "2020/01/03" and days[1].n == 1);
+    try #expect(days.len == 2 and days[0].day == "2020/01/02" and days[1].most == "2020/01/03" and days[1].n == 1);
     // testDsl3 … testDsl5、testQuery5 … 7：默认值、空文字、列和列比
     try #expect(try topics.where(|t| => t.create_time <= t.create_time and t.id != "" and (t.title ?? t.id) != t.id)
         .count() == 100);

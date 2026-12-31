@@ -66,7 +66,7 @@ fn only_in_queries() noreturn {
     #panic("query.win: window functions are only for queries on a SQL source");
 }
 
-/// 窗口里的序号（从 1 起）
+/// 窗口里的序号（从 1 起）：每人里分数从高到低，win.row_number(win.over().partition_by(p.user_id).order_by_desc(p.score))
 @SqlFn(.{ .sql = "ROW_NUMBER()" })
 pub fn row_number(o: Over) i64 {
     _ = o;
@@ -94,7 +94,7 @@ pub fn count(o: Over) i64 {
     only_in_queries();
 }
 
-/// 窗口里的和（有 order_by 时是累计）
+/// 窗口里的和（有 order_by 时是累计）：win.sum(p.amount, win.over().order_by(p.at))
 @SqlFn(.{ .sql = "SUM($1)" })
 pub fn sum(v: $T, o: Over) T {
     _ = v;
@@ -123,7 +123,7 @@ pub fn max(v: $T, o: Over) T {
     only_in_queries();
 }
 
-/// 窗口里前一行的值（第一行是 null）
+/// 窗口里前一行的值（第一行是 null）：win.lag(p.title, win.over().order_by(p.id))
 @SqlFn(.{ .sql = "LAG($1)" })
 pub fn lag(v: $T, o: Over) ?T {
     _ = v;
