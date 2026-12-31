@@ -1844,7 +1844,10 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         }
 
                         /// 写一行，返回新行的主键（RETURNING 或者自增列的新值；要求实体恰好一个主键列）
-                        @also_called("returning_id", "insert_id", "last_insert_id", "execute_insert_id", "insert_one")
+                        @also_called(
+                            "returning_id", "insert_id", "last_insert_id", "execute_insert_id", "insert_one", "insert_get_id",
+                            "returning_key", "execute_returning_key"
+                        )
                         pub fn return_id(self: Insert(E)) !PkType(E) {
                             if (self.rows.len != 1) return error.returning_needs_one_plain_row;
                             return self.s.insert_id(E, self.rows[0], self.toggle);

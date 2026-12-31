@@ -41,8 +41,7 @@ pub fn seal_det(a: mem.Allocator, key: [32]u8, ad: []const u8, plain: []const u8
     for c, i in ad, [0..) { msg[i] = c; }
     msg[ad.len] = 0;
     for c, i in plain, [0..) { msg[ad.len + 1 + i] = c; }
-    var mac: [32]u8 = undefined;
-    Hmac(Sha256).create(&mac, msg, &key);
+    const mac = Hmac(Sha256).mac(&key, msg);
     var nonce: [12]u8 = undefined;
     for i in [0..12) { nonce[i] = mac[i]; }
     return seal_with(a, key, ad, plain, nonce);
@@ -74,8 +73,7 @@ pub fn grams(a: mem.Allocator, key: [32]u8, ad: []const u8, text: []const u8) ?[
         if (wide < gram_width) break;
         const msg = fmt.alloc_print(a, $"gram\x00{ad}\x00{text[at..end]}"); // 开头和 seal_det 的（表.列）分得开
         defer mem.free(a, msg);
-        var mac: [32]u8 = undefined;
-        Hmac(Sha256).create(&mac, msg, &key);
+        const mac = Hmac(Sha256).mac(&key, msg);
         for b in mac[0..6] {
             out.push("0123456789abcdef"[b >> 4]);
             out.push("0123456789abcdef"[b & 15]);
