@@ -65,6 +65,7 @@ pub const TableSpec = struct {
     }
 
     /// 建表时一起建的索引（CREATE [UNIQUE] INDEX；Index 的 columns 是字段名）
+    @also_called("index", "with_indexes", "create_index", "indices")
     pub fn indexes(self: TableSpec, xs: []const Index) TableSpec {
         var t = self;
         t.index_list = xs;
@@ -257,6 +258,7 @@ pub fn ColT(T: type) type {
         }
 
         /// 主键（几列都标就是复合主键）
+        @also_called("primary_key", "primary", "is_primary", "key", "id")
         pub fn pk(self: ColT(T)) ColT(T) {
             var c = self;
             c.is_pk = true;
@@ -264,6 +266,7 @@ pub fn ColT(T: type) type {
         }
 
         /// 库里生成（自增 / identity）：insert 不写它，生成的值回填
+        @also_called("auto_increment", "autoincrement", "identity", "serial", "generated_id")
         pub fn auto(self: ColT(T)) ColT(T) {
             var c = self;
             c.is_auto = true;
@@ -287,6 +290,7 @@ pub fn ColT(T: type) type {
         }
 
         /// 列名（不按表的命名规则算）
+        @also_called("column", "column_name", "rename", "db_name", "name")
         pub fn named(self: ColT(T), n: []const u8) ColT(T) {
             var c = self;
             c.col_name = n;
@@ -294,6 +298,7 @@ pub fn ColT(T: type) type {
         }
 
         /// 建表时文本列写成 VARCHAR(n)
+        @also_called("max_length", "max_len", "size", "varchar")
         pub fn length(self: ColT(T), n: u32) ColT(T) {
             var c = self;
             c.len = n;
@@ -301,6 +306,7 @@ pub fn ColT(T: type) type {
         }
 
         /// 小数列一共几位、小数点后几位：建表时写成 NUMERIC(total, scale)，query.check 也照它查
+        @also_called("precision", "scale", "numeric")
         pub fn digits(self: ColT(T), total: u32, scale: u32) ColT(T) {
             var c = self;
             c.precision = total;
@@ -317,6 +323,7 @@ pub fn ColT(T: type) type {
         }
 
         /// 建表时的类型照写（库里才有的类型、要带字符集的）：`col.text().db_type("CITEXT")`
+        @also_called("sql_type", "type_name", "column_type")
         pub fn db_type(self: ColT(T), name: []const u8) ColT(T) {
             var c = self;
             c.type_text = name;
@@ -355,6 +362,7 @@ pub fn ColT(T: type) type {
         }
 
         /// 生成列：值由数据库按 sql 算（GENERATED ALWAYS AS (sql) STORED），写入时不写它
+        @also_called("computed", "generated_as", "stored_as")
         pub fn generated(self: ColT(T), sql_text: []const u8) ColT(T) {
             var c = self;
             c.generated_sql = sql_text;
@@ -384,6 +392,7 @@ pub fn ColT(T: type) type {
         }
 
         /// 乐观锁的版本列（整数，每次改加一）
+        @also_called("row_version", "concurrency_token", "optimistic_lock")
         pub fn version(self: ColT(T)) ColT(T) {
             if (#type_kind(T) != .int)
                 #compile_error("version() is for an integer column; give another type its rule: version_by(next)");
@@ -401,6 +410,7 @@ pub fn ColT(T: type) type {
         }
 
         /// 逻辑删除的标记列
+        @also_called("deleted_flag", "paranoid")
         pub fn soft_delete(self: ColT(T)) ColT(T) {
             var c = self;
             c.is_soft_delete = true;
@@ -417,6 +427,7 @@ pub fn ColT(T: type) type {
         /// 插入时没给值就写 f() 的值：insert(E).value(.{ … }) 里没写这一列就是没给。
         /// 整个实体变量插进去的分不出来，照值看：数是 0、文本是空串、可空的是 null、日期 / UUID 全是 0 算没给；
         /// bool 和枚举哪个值都是值，写实体时这一列一定要写、照写的来
+        @also_called("default_value", "with_default", "initial")
         pub fn default(self: ColT(T), comptime f: *const fn () T) ColT(T) {
             var c = self;
             c.default_by = Erased(T, f).call;
@@ -424,6 +435,7 @@ pub fn ColT(T: type) type {
         }
 
         /// 更新时写 f() 的值（按主键改、按条件改都是）；按条件改时明确给了这一列的照给的
+        @also_called("updated", "auto_update")
         pub fn on_update(self: ColT(T), comptime f: *const fn () T) ColT(T) {
             var c = self;
             c.on_update_by = Erased(T, f).call;
