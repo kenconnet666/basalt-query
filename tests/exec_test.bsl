@@ -1377,6 +1377,61 @@ fn case_same_instant(D: type) !void {
     try #expect(times.len == 3 and times[1] == noon);
 }
 
+const Shop = query.table("shops").fields(.{
+    .id = col.bigint().pk(), .opens = col.time(), .shuts = col.time().nullable(),
+});
+
+test "一天里的时刻：TIME 列建表、写、当条件比、排序、读回来" for d in dbs {
+    switch (d) {
+        .sqlite => try case_time_of_day(Sqlite),
+        .postgres => try case_time_of_day(Postgres),
+        .mysql => try case_time_of_day(Mysql),
+    }
+}
+
+fn case_time_of_day(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    const db = D.session(query.Schema(.{ Shop, Stamp }, .{}), arena.allocator(), &conn, .{});
+    try D.setup(&conn, "drop table if exists shops");
+    try D.setup(&conn, "drop table if exists stamps");
+    try db.create_tables();
+    const nine = time.TimeOfDay.of(9, 30);
+    _ = try db.insert(Shop).values(&.{
+        .{ .id = 1, .opens = nine + .from_ms(500), .shuts = null },
+        .{ .id = 2, .opens = nine, .shuts = .of(23, 59, 59) },
+        .{ .id = 3, .opens = .{}, .shuts = nine },
+    }).execute();
+    const open = try db.from(Shop).where(|s| => s.opens >= nine).order_by(|s| => s.opens).to_list();
+    try #expect(open.len == 2 and open[0].id == 2 and open[0].shuts == time.TimeOfDay.of(23, 59, 59));
+    try #expect(open[1].opens == nine + .from_ms(500) and open[1].shuts == null);
+    const at = try db.from(Shop).where(|s| => s.shuts == nine).select(|s| => s.opens).to_list();
+    try #expect(at.len == 1 and at[0] == time.TimeOfDay{});
+    try #expect(try db.from(Shop).where(|s| => s.opens < s.shuts).count() == 2);
+    const parts = try db.from(Shop).where(|s| => s.opens.hour >= 9).order_by(|s| => s.id)
+        .select(|s| => .{ .h = s.opens.hour, .m = s.opens.minute, .s = s.opens.second }).to_list();
+    try #expect(parts.len == 2 and parts[0].h == 9 and parts[0].m == 30 and parts[0].s == 0);
+
+    // 时刻里的那一段：每天这个时间以后的
+    try D.setup(&conn, "drop table if exists stamps");
+    try D.setup(
+        &conn,
+        "create table stamps(id bigint primary key, at " ++ (if (D == Mysql) "datetime(6)"
+            else if (D == Sqlite) "text"
+            else "timestamptz") ++ ")"
+    );
+    const day = time.Date{ .year = 2026, .month = 12, .day = 31 };
+    _ = try db.insert(Stamp).values(&.{
+        .{ .id = 1, .at = nine.on(day) }, .{ .id = 2, .at = time.TimeOfDay.of(8).on(day) },
+        .{ .id = 3, .at = time.TimeOfDay.of(20, 15).on(day.add_days(-40)) },
+    }).execute();
+    const late = try db.from(Stamp).where(|s| => s.at.time_of_day() >= nine).order_by(|s| => s.at.time_of_day())
+        .select(|s| => .{ .id = s.id, .t = s.at.time_of_day() }).to_list();
+    try #expect(late.len == 2 and late[0].id == 1 and late[0].t == nine and late[1].t == time.TimeOfDay.of(20, 15));
+}
+
 // 不满一秒的：PostgreSQL、MySQL 存到微秒，SQLite 存到秒；取秒、秒差、当分组键的比较三家都和内存里一样
 test "时刻的小数秒：存得下、取秒不进位、秒差只看整秒、写进 SQL 的字面量对得上" for d in dbs {
     switch (d) {

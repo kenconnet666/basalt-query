@@ -202,7 +202,8 @@ pub const Hook = struct {
 /// 日期的：year … second 取一部分（Date / DateTime 的同名字段），add_days(d, n)、to_days(d)（1970-01-01 起的天数）同 std.core.time.Date 的方法
 pub const Func = enum {
     lower, upper, length, octet_length, trim, ltrim, rtrim, coalesce, abs, least, greatest, year, month, day, hour,
-    minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, day_of_year,
+    minute, second, add_days, to_days, add_months, ts_add_seconds, ts_add_months, ts_seconds_between, ts_time_of_day,
+    day_of_year,
     weekday, substr, concat, sqrt, floor, ceil, round, exp, ln, log2, log10, sin, cos, tan, asin, acos, atan, power,
     atan2, trunc_num, trunc_year, trunc_quarter, trunc_month, trunc_week, trunc_day, ts_trunc_year, ts_trunc_quarter,
     ts_trunc_month, ts_trunc_week, ts_trunc_day, ts_trunc_hour, ts_trunc_minute, ts_trunc_second, date_text, collate,

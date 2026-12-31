@@ -3,7 +3,7 @@
 basalt 的类型名（i64、bool……）不能当函数名：整数是 int / bigint / of(T)。
 *//
 
-import std.core.time.{Date, DateTime};
+import std.core.time.{Date, DateTime, TimeOfDay};
 import std.core.bytes.{Uuid};
 
 /// i32
@@ -42,6 +42,12 @@ pub fn bytes() ColT([]const u8) {
 }
 
 pub fn date() ColT(Date) {
+    return .{};
+}
+
+/// 一天里的时刻（TimeOfDay）：PostgreSQL 的 TIME、MySQL 的 TIME(6)；SQLite 存成 09:30:00 这样的文字
+@also_called("local_time", "time_only", "time_of_day")
+pub fn time() ColT(TimeOfDay) {
     return .{};
 }
 

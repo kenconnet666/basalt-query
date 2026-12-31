@@ -256,7 +256,7 @@ fn op_of(s: []const u8) ?Op {
 // ---------------------------------------------------------------- 结果列
 
 /// 结果列的类型：怎么从文字读值、能不能做关键字筛选
-pub const Kind = enum { text, int, float, boolean, date, datetime, decimal, uuid, other };
+pub const Kind = enum { text, int, float, boolean, date, time, datetime, decimal, uuid, other };
 
 /// 结果行的列：名字和类型
 pub const Columns = struct { names: []const []const u8, kinds: []const Kind };
@@ -301,6 +301,7 @@ fn kind_of(T0: type) Kind {
     const T = if (#type_kind(T0) == .optional) #elem(T0) else T0;
     if (T == []const u8) return .text;
     if (T == time.Date) return .date;
+    if (T == time.TimeOfDay) return .time;
     if (T == time.DateTime) return .datetime;
     if (T == bytes.Uuid) return .uuid;
     if (comptime decimal_type(T)) return .decimal;
@@ -334,6 +335,7 @@ pub fn value_of_text(kind: Kind, s: []const u8) !Value {
             else if (s == "false" or s == "0") Value{ .boolean = false }
             else error.bad_value,
         .date => .{ .date = time.Date.parse(s) catch return error.bad_value },
+        .time => .{ .time = time.TimeOfDay.parse(s) catch return error.bad_value },
         .datetime => .{ .datetime = time.DateTime.parse(s) catch return error.bad_value },
         .decimal => .{ .dec = decimal.parse(d128, s) ?? return error.bad_value },
         .uuid => .{ .uuid = bytes.Uuid.parse(s) catch return error.bad_value },

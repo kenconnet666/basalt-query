@@ -128,6 +128,9 @@ try http.serve(.{ .port = 8080, .stop = .asked }, |req| => answer(&pool, req));
 SQLite 上大块的列（图片、长文）写在表的最后，或者单独一张表：一行是照列的先后存的，排在它后面的列要翻过整块才读得到
 （一张 3 MB 的照片排在时间前面，按时间排序一页 37 毫秒；挪到最后 0.1 毫秒）。
 
+一天里的时刻（开门的时间、每天几点提醒）用 `col.time()`，类型是标准库的 `TimeOfDay`：PostgreSQL 的 `TIME`、MySQL 的
+`TIME(6)`、SQLite 的 `09:30:00`；查询里能取 `s.opens.hour`，时刻的列能写 `e.at.time_of_day() >= nine`。
+
 时刻（`col.datetime()`）一律存 UTC，读回来也是 UTC。PostgreSQL、MySQL（`DATETIME(6)`）到微秒；SQLite 没有时间类型，存成
 `2026-03-04T05:06:07Z` 这样的文字、到秒（带小数秒的文字排不出先后）。以前建的 MySQL 表是 `DATETIME`，写进去会四舍五入到秒，
 同步表结构时会列出来，自己改成 `DATETIME(6)`。

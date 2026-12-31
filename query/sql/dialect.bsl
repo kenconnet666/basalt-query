@@ -24,7 +24,8 @@ pub const GroupingStyle = enum { none, standard, mysql };
 /// 建表时一列的类型（query/ddl/ddl.bsl 按字段的类型定，各方言给自己的类型名）。
 /// 放不进 BIGINT 的整数分三档：uint64（u64）、int128（65 … 128 位）、int256（129 … 256 位）；wide_float 是 f80 / f128（要精确：PG NUMERIC，别家存文本）
 pub const ColType = enum {
-    int, bigint, uint64, int128, int256, float, wide_float, bool_, text, decimal, date, datetime, uuid, json, bytes
+    int, bigint, uint64, int128, int256, float, wide_float, bool_, text, decimal, date, time, datetime, uuid, json,
+    bytes
 };
 
 /// 建表时注释的写法
@@ -140,7 +141,7 @@ pub fn sqlite_type_name(t: ColType) []const u8 {
         .float => "REAL",
         .decimal => "NUMERIC",
         .bytes => "BLOB",
-        .text, .date, .datetime, .uuid, .json => "TEXT",
+        .text, .date, .time, .datetime, .uuid, .json => "TEXT",
     };
 }
 
@@ -163,6 +164,7 @@ pub fn ansi_func_sql(f: Func) ?[]const u8 {
         .ts_add_months => "($1 + ($2) * INTERVAL '1 month')",
         // 两边都只看整秒（同 DateTime.seconds_until）
         .ts_seconds_between => "CAST(floor(EXTRACT(EPOCH FROM $2)) - floor(EXTRACT(EPOCH FROM $1)) AS BIGINT)",
+        .ts_time_of_day => "CAST($1 AS TIME)",
         .day_of_year => "CAST(EXTRACT(DOY FROM $1) AS INTEGER)",
         .weekday => "(CAST(EXTRACT(ISODOW FROM $1) AS INTEGER) - 1)", // 星期一是 0
         .to_days => "($1 - DATE '1970-01-01')",
@@ -243,7 +245,7 @@ fn ansi_func(f: Func) ?[]const u8 {
         .log2 => "log2", // PG 走 func_sql 的模板
         .trunc_num => "trunc",
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months,
-        .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
+        .ts_seconds_between, .ts_time_of_day, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter,
         .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .ts_trunc_minute, .ts_trunc_second, .date_text,
         .collate => null, // 日期截断：func_sql 的模板

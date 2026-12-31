@@ -45,7 +45,7 @@ fn func_name(f: Func) ?[]const u8 {
         .log2 => "log2",
         .trunc_num => null, // func_sql：TRUNCATE(x, 0)
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months,
-        .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
+        .ts_seconds_between, .ts_time_of_day, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter,
         .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .ts_trunc_minute, .ts_trunc_second, .date_text,
         .collate => null, // 日期截断：func_sql 的模板
@@ -106,6 +106,7 @@ fn mysql_func_sql(f: Func) ?[]const u8 {
         .add_months, .ts_add_months => "DATE_ADD($1, INTERVAL $2 MONTH)",
         .ts_add_seconds => "DATE_ADD($1, INTERVAL $2 SECOND)",
         .ts_seconds_between => "(TO_SECONDS($2) - TO_SECONDS($1))", // 两边都只看整秒（TIMESTAMPDIFF 连小数一起减）
+        .ts_time_of_day => "TIME($1)",
         .day_of_year => "DAYOFYEAR($1)",
         .weekday => "WEEKDAY($1)", // 星期一是 0
         .to_days => "DATEDIFF($1, '1970-01-01')",
@@ -150,6 +151,7 @@ fn mysql_type_name(t: ColType) []const u8 {
         .text => "TEXT",
         .decimal => "DECIMAL(38, 10)",
         .date => "DATE",
+        .time => "TIME(6)",
         .datetime => "DATETIME(6)", // 光写 DATETIME 只到秒，还四舍五入：刚写的一行会比现在晚
         .uuid => "CHAR(36)",
         .json => "JSON",

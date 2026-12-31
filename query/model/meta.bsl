@@ -6,7 +6,7 @@
 *//
 
 import std.core.mem;
-import std.core.time.{Date, DateTime};
+import std.core.time.{Date, DateTime, TimeOfDay};
 import std.core.collections.{List};
 import sql.{Value, value_of};
 import ..sql.shard.{Shard};
@@ -24,7 +24,7 @@ pub const FieldMeta = struct {
     enc_search: bool = false,
     bytes: bool = false,
     text: bool = false,
-    date: bool = false, // Date / DateTime（可空的也算）：加减不是数的加减（translate.check_tree）
+    date: bool = false, // Date / DateTime / TimeOfDay（可空的也算）：加减不是数的加减（translate.check_tree）
     db_default: bool = false,
     array: bool = false,
     read: ?SqlFn = null,
@@ -586,7 +586,7 @@ fn build_fields(E: type, comptime n: usize) [n]FieldMeta {
                 .enc_search,
                 .bytes,
                 .text = f.type == []const u8 or f.type == ?[]const u8,
-                .date = f.type in .{ Date, ?Date, DateTime, ?DateTime },
+                .date = f.type in .{ Date, ?Date, DateTime, ?DateTime, TimeOfDay, ?TimeOfDay },
                 .db_default = #attr(f, DbDefault) != null,
                 .read = if (#attr(f, SqlConvert)) |cv| cv.read else null,
                 .write = if (#attr(f, SqlConvert)) |cv| cv.write else null,

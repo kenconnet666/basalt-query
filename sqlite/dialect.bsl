@@ -44,7 +44,7 @@ fn func_name(f: Func) ?[]const u8 {
         .log2 => "log2",
         .trunc_num => "trunc",
         .year, .month, .day, .hour, .minute, .second, .add_days, .to_days, .add_months, .ts_add_seconds, .ts_add_months,
-        .ts_seconds_between, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
+        .ts_seconds_between, .ts_time_of_day, .day_of_year, .weekday, .concat => null, // 日期、拼接、空值也能比的相等：func_sql 的模板
         .trunc_year, .trunc_quarter, .trunc_month, .trunc_week, .trunc_day, .ts_trunc_year, .ts_trunc_quarter,
         .ts_trunc_month, .ts_trunc_week, .ts_trunc_day, .ts_trunc_hour, .ts_trunc_minute, .ts_trunc_second, .date_text,
         .collate => null, // 日期截断：func_sql 的模板
@@ -89,6 +89,7 @@ fn sqlite_func_sql(f: Func) ?[]const u8 {
         .ts_add_seconds => "strftime('%Y-%m-%dT%H:%M:%SZ', $1, ($2) || ' seconds')", // 写成库里存的样子（ISO、Z）
         .ts_add_months => "strftime('%Y-%m-%dT%H:%M:%SZ', $1, ($2) || ' months', 'floor')",
         .ts_seconds_between => "(CAST(strftime('%s', $2) AS INTEGER) - CAST(strftime('%s', $1) AS INTEGER))",
+        .ts_time_of_day => "strftime('%H:%M:%S', $1)", // 同 TIME 列存的样子，直接比
         .day_of_year => "CAST(strftime('%j', $1) AS INTEGER)",
         .weekday => "((CAST(strftime('%w', $1) AS INTEGER) + 6) % 7)", // 星期一是 0
         .to_days => "CAST(julianday($1) - 2440587.5 AS INTEGER)",

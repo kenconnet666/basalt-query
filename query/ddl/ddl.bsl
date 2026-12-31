@@ -17,7 +17,7 @@
 import std.core.mem;
 import std.core.fmt;
 import std.core.text.ascii;
-import std.core.time.{Date, DateTime};
+import std.core.time.{Date, DateTime, TimeOfDay};
 import std.core.bytes.{Uuid};
 import std.core.collections.{List};
 import sql.{is_decimal};
@@ -577,6 +577,7 @@ fn col_type(T: type, c: Column, encrypted: bool) ColType {
     }
     if (T == bool) return .bool_;
     if (T == Date) return .date;
+    if (T == TimeOfDay) return .time;
     if (T == DateTime) return .datetime;
     if (T == Uuid) return .uuid;
     if (comptime is_decimal(T)) return .decimal;

@@ -44,6 +44,7 @@ fn push_element(out: *List(u8), a: mem.Allocator, v: Value) void {
         .boolean => |x| if (x) "t" else "f",
         .text => |x| x,
         .date => |x| fmt.alloc_print(a, $"{x}"),
+        .time => |x| fmt.alloc_print(a, $"{x}"),
         .datetime => |x| fmt.alloc_print(a, $"{x}"),
         .uuid => |x| fmt.alloc_print(a, $"{x}"),
         .dec => |x| fmt.alloc_print(a, $"{x}"),

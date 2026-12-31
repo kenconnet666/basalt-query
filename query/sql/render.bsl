@@ -241,9 +241,9 @@ const Printer = struct {
         if (cast) self.put("CAST(");
         defer if (cast) self.put(" AS NUMERIC)");
         // PG 的参数不带类型：$1 + 7 会当整数认、$1 + interval '…' 会当一段时间认，日期函数里的要写明
-        const day = self.dating and self.d.placeholder == .dollar_n and (v == .date or v == .datetime);
+        const day = self.dating and self.d.placeholder == .dollar_n and v in .{ .date, .time, .datetime };
         if (day) self.put("CAST(");
-        defer if (day) self.put(if (v == .date) " AS DATE)" else " AS TIMESTAMPTZ)");
+        defer if (day) self.put(if (v == .date) " AS DATE)" else if (v == .time) " AS TIME)" else " AS TIMESTAMPTZ)");
         switch (self.d.placeholder) {
             .question => self.put("?"),
             .dollar_n => self.put(fmt.alloc_print(self.a, $"${n}")),
@@ -303,6 +303,7 @@ const Printer = struct {
             .boolean => |x| self.put(if (x) "TRUE" else "FALSE"),
             .text => |t| self.text(t),
             .date => |x| self.text(fmt.alloc_print(self.a, $"{x}")),
+            .time => |x| self.text(fmt.alloc_print(self.a, $"{x}")),
             // 写成字面量的只有 MySQL（Dialect.group_params_inline）：它的 DATETIME 没有时区，存的是 UTC
             .datetime => |x| self.text(sql.plain_utc(self.a, x)),
             else => self.param(v),
@@ -1789,8 +1790,8 @@ fn safe_json_key(s: []const u8) bool {
 // 头一个参数是日期、时刻的函数
 fn of_dates(f: Func) bool {
     return switch (f) {
-        .add_days, .add_months, .to_days, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .day_of_year, .weekday,
-        .year, .month, .day, .hour, .minute, .second => true,
+        .add_days, .add_months, .to_days, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .ts_time_of_day,
+        .day_of_year, .weekday, .year, .month, .day, .hour, .minute, .second => true,
         else => false,
     };
 }

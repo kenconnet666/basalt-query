@@ -16,7 +16,7 @@
 *//
 
 import std.core.mem;
-import std.core.time.{Date, DateTime};
+import std.core.time.{Date, DateTime, TimeOfDay};
 import std.core.bytes.{Uuid};
 import sql;
 import sql.{is_decimal, value_of};
@@ -470,7 +470,7 @@ pub fn blank(T: type) T {
 pub fn has_blank(T: type) bool {
     return switch (#type_kind(T)) {
         .int, .float, .bool, .slice, .decimal => true,
-        else => T == Date or T == DateTime or T == Uuid,
+        else => T in .{ Date, DateTime, TimeOfDay, Uuid },
     };
 }
 

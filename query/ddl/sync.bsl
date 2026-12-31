@@ -161,7 +161,7 @@ fn plan_columns(
             used.push(c.name);
             const want = family(column_type_name(E, f.name, d));
             const have = family(c.type_name);
-            const coarse = d.date_text == .date_format and want == .datetime and have == .datetime
+            const coarse = d.date_text == .date_format and want == have and want in .{ .datetime, .time }
                 and second_digits(c.type_name) != second_digits(column_type_name(E, f.name, d));
             if (want != have and want != .other and have != .other or coarse)
                 diffs.push(fmt.alloc_print(
@@ -266,7 +266,7 @@ fn lower(c: u8) u8 {
 }
 
 /// 类型的大类：各家的写法（INTEGER / int8 / bigint(20)、TEXT / varchar / character varying……）归到一类再比
-pub const Family = enum { int, float, text, boolean, date, datetime, decimal, bytes, json, uuid, other };
+pub const Family = enum { int, float, text, boolean, date, time, datetime, decimal, bytes, json, uuid, other };
 
 // MySQL 的 datetime(6)：秒的小数存几位，光写 datetime 是 0
 fn second_digits(t: []const u8) u8 {
@@ -288,6 +288,7 @@ pub fn family(t0: []const u8) Family {
     if (t.contains("dec") or t.contains("numeric")) return .decimal;
     if (t.contains("timestamp") or t.contains("datetime")) return .datetime;
     if (t == "date") return .date;
+    if (t.starts_with("time")) return .time; // time(6)、time without time zone
     if (t.contains("blob") or t.contains("bytea") or t.contains("binary")) return .bytes;
     return .other;
 }
