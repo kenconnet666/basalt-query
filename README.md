@@ -8,7 +8,15 @@ ORM for the [basalt](https://github.com/kenconnet666/basalt) language: translate
 
 ## 上手
 
-`package.jsonc` 里写上核心、数据库的适配包和驱动（名字就用包名）：
+在自己的包里加上核心、数据库的适配包和驱动（SQLite 的；PostgreSQL、MySQL 把 `sqlite` 换成 `postgres`、`mysql`）：
+
+```
+basalt add github.com/kenconnet666/basalt-query --dir=query
+basalt add github.com/kenconnet666/basalt-query --dir=sqlite
+basalt add github.com/kenconnet666/basalt-sql-drive --dir=sqlite
+```
+
+几个仓库摆在一起自己改的，`package.jsonc` 里写路径：
 
 ```jsonc
 "deps": {

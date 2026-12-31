@@ -4,6 +4,11 @@
   "name": "query",
   "version": "0.1.0",
   "deps": {
-    "sql": { "path": "../../basalt-sql-drive/sql" },
+    "sql": {
+      "path": "../../basalt-sql-drive/sql",
+      "url": "https://github.com/kenconnet666/basalt-sql-drive/archive/556b00906a54142c538677eceeba0d35691e5892.tar.gz",
+      "hash": "sha256-1cb5fd6699d6a5ec1c83e1809bc48fafca089f7cd249404f1116fa31a5df5b83",
+      "dir": "sql"
+    },
   },
 }

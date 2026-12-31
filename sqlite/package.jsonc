@@ -5,8 +5,19 @@
   "deps": {
     "query": { "path": "../query" },
     "migrate": { "path": "../migrate" },
-    // 驱动（basalt-sql-drive 仓库：sql 是统一抽象，sqlite 是具体的驱动）：开发时指向并排放着的本机仓库；发布时换成 release 的 url + hash（basalt pack）
-    "sql": { "path": "../../basalt-sql-drive/sql" },
-    "sqlite": { "path": "../../basalt-sql-drive/sqlite" },
+    // 驱动（basalt-sql-drive 仓库：sql 是统一抽象，sqlite 是具体的驱动）：并排放着本机的仓库就用它，没有（别人从 GitHub 加过来的）用钉死的那一版——
+    // 驱动推送以后在每个包里跑一遍 basalt update 换新
+    "sql": {
+      "path": "../../basalt-sql-drive/sql",
+      "url": "https://github.com/kenconnet666/basalt-sql-drive/archive/556b00906a54142c538677eceeba0d35691e5892.tar.gz",
+      "hash": "sha256-1cb5fd6699d6a5ec1c83e1809bc48fafca089f7cd249404f1116fa31a5df5b83",
+      "dir": "sql"
+    },
+    "sqlite": {
+      "path": "../../basalt-sql-drive/sqlite",
+      "url": "https://github.com/kenconnet666/basalt-sql-drive/archive/556b00906a54142c538677eceeba0d35691e5892.tar.gz",
+      "hash": "sha256-1cb5fd6699d6a5ec1c83e1809bc48fafca089f7cd249404f1116fa31a5df5b83",
+      "dir": "sqlite"
+    },
   },
 }

@@ -7,8 +7,23 @@
     "query.sqlite": { "path": "../sqlite" },
     "query.postgres": { "path": "../postgres" },
     "query.mysql": { "path": "../mysql" },
-    "sqlite": { "path": "../../basalt-sql-drive/sqlite" },
-    "postgres": { "path": "../../basalt-sql-drive/postgres" },
-    "mysql": { "path": "../../basalt-sql-drive/mysql" },
+    "sqlite": {
+      "path": "../../basalt-sql-drive/sqlite",
+      "url": "https://github.com/kenconnet666/basalt-sql-drive/archive/556b00906a54142c538677eceeba0d35691e5892.tar.gz",
+      "hash": "sha256-1cb5fd6699d6a5ec1c83e1809bc48fafca089f7cd249404f1116fa31a5df5b83",
+      "dir": "sqlite"
+    },
+    "postgres": {
+      "path": "../../basalt-sql-drive/postgres",
+      "url": "https://github.com/kenconnet666/basalt-sql-drive/archive/556b00906a54142c538677eceeba0d35691e5892.tar.gz",
+      "hash": "sha256-1cb5fd6699d6a5ec1c83e1809bc48fafca089f7cd249404f1116fa31a5df5b83",
+      "dir": "postgres"
+    },
+    "mysql": {
+      "path": "../../basalt-sql-drive/mysql",
+      "url": "https://github.com/kenconnet666/basalt-sql-drive/archive/556b00906a54142c538677eceeba0d35691e5892.tar.gz",
+      "hash": "sha256-1cb5fd6699d6a5ec1c83e1809bc48fafca089f7cd249404f1116fa31a5df5b83",
+      "dir": "mysql"
+    },
   },
 }
