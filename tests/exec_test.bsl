@@ -1097,21 +1097,36 @@ fn upsert_computes(D: type) !void {
     );
     const db = D.session(App, a, &conn, .{});
     const all = db.from(UpStock).order_by(|x| => x.sku);
-    const add = |rows: []const UpStock| => db.insert(UpStock).values(rows).on_conflict(.{ .conflict = &.{.sku} })
+    const add = |rows: []const UpStock| => db.insert(UpStock).values(rows).on_conflict(.{ .conflict = &.{ .sku } })
         .select(|x| => .{ .n = x.n + query.incoming(x.n) }).execute();
-    _ = try add(&.{ .{ .id = 0, .sku = "a", .n = 5, .seen = 1, .note = null }, .{ .id = 0, .sku = "b", .n = 1, .seen = 1, .note = null } });
-    _ = try add(&.{ .{ .id = 0, .sku = "a", .n = 3, .seen = 9, .note = null }, .{ .id = 0, .sku = "c", .n = 7, .seen = 1, .note = "x" } });
+    _ = try add(&.{
+        .{ .id = 0, .sku = "a", .n = 5, .seen = 1, .note = null },
+        .{ .id = 0, .sku = "b", .n = 1, .seen = 1, .note = null }
+    });
+    _ = try add(&.{
+        .{ .id = 0, .sku = "a", .n = 3, .seen = 9, .note = null },
+        .{ .id = 0, .sku = "c", .n = 7, .seen = 1, .note = "x" }
+    });
     const one = try all.to_list();
-    try #expect(one.len == 3 and one[0].n == 8 and one[0].seen == 1 and one[1].n == 1 and one[2].n == 7 and one[2].note.! == "x");
+    try #expect(one.len == 3
+        and one[0].n == 8
+        and one[0].seen == 1
+        and one[1].n == 1
+        and one[2].n == 7
+        and one[2].note.! == "x");
 
     // 程序里的值也行；没给的列（note）不动
     const times: i64 = 10;
-    try db.insert(UpStock).value(.{ .sku = "a", .n = 1, .seen = 0, .note = "new" }).on_conflict(.{ .conflict = &.{.sku} })
+    try db.insert(UpStock)
+        .value(.{ .sku = "a", .n = 1, .seen = 0, .note = "new" })
+        .on_conflict(.{ .conflict = &.{ .sku } })
         .select(|x| => .{ .n = x.n * times + query.incoming(x.n), .note = x.note ?? "none" }).execute();
     try #expect((try all.to_list())[0].n == 81 and (try all.to_list())[0].note.! == "none");
 
     // where：不满足的不改（MySQL 一列一列判：条件看的那一列排在最后，不然先改了它、后面几列就判错）
-    const newer = |sku: []const u8, n: i64, seen: i64| => db.insert(UpStock).value(.{ .sku, .n, .seen }).on_conflict(.{ .conflict = &.{.sku} })
+    const newer = |sku: []const u8, n: i64, seen: i64| => db.insert(UpStock)
+        .value(.{ .sku, .n, .seen })
+        .on_conflict(.{ .conflict = &.{ .sku } })
         .where(|x| => x.seen < query.incoming(x.seen))
         .select(|x| => .{ .seen = query.incoming(x.seen), .n = query.incoming(x.n) }).execute();
     _ = try newer("a", 100, 1);
@@ -1121,15 +1136,15 @@ fn upsert_computes(D: type) !void {
     try #expect(two.len == 4 and two[0].n == 81 and two[1].n == 200 and two[1].seen == 2 and two[3].n == 300);
 
     // 只写 where：满足的整行改成这次给的
-    try db.insert(UpStock).value(.{ .sku = "b", .n = 1, .seen = 1 }).on_conflict(.{ .conflict = &.{.sku} })
+    try db.insert(UpStock).value(.{ .sku = "b", .n = 1, .seen = 1 }).on_conflict(.{ .conflict = &.{ .sku } })
         .where(|x| => x.n < query.incoming(x.n)).execute();
-    try db.insert(UpStock).value(.{ .sku = "c", .n = 9, .seen = 9 }).on_conflict(.{ .conflict = &.{.sku} })
+    try db.insert(UpStock).value(.{ .sku = "c", .n = 9, .seen = 9 }).on_conflict(.{ .conflict = &.{ .sku } })
         .where(|x| => x.n < query.incoming(x.n)).execute();
     const three = try all.to_list();
     try #expect(three[1].n == 200 and three[2].n == 9 and three[2].seen == 9 and three[2].note == null);
 
     // 条件看了两列、两列都要改：MySQL 怎么排都不对，报错，不悄悄写坏
-    const both = db.insert(UpStock).value(.{ .sku = "c", .n = 10, .seen = 10 }).on_conflict(.{ .conflict = &.{.sku} })
+    const both = db.insert(UpStock).value(.{ .sku = "c", .n = 10, .seen = 10 }).on_conflict(.{ .conflict = &.{ .sku } })
         .where(|x| => x.seen < query.incoming(x.seen) and x.n < 100)
         .select(|x| => .{ .seen = query.incoming(x.seen), .n = x.n + 1 }).execute();
     if (comptime D.kind == .mysql) (try #expect_error(error.on_conflict_reads_what_it_sets, both))
@@ -1139,7 +1154,7 @@ fn upsert_computes(D: type) !void {
     }
     // 改什么说了两遍
     try #expect_error(error.on_conflict_says_it_twice, db.insert(UpStock).value(.{ .sku = "c", .n = 1, .seen = 1 })
-        .on_conflict(.{ .conflict = &.{.sku}, .merge = &.{.n} }).select(|x| => .{ .n = x.n }).execute());
+        .on_conflict(.{ .conflict = &.{ .sku }, .merge = &.{ .n } }).select(|x| => .{ .n = x.n }).execute());
 }
 
 test "upsert：照原来的值算（库存累加）、带条件、只写条件" for d in dbs {
@@ -1326,6 +1341,77 @@ test "save：父行和子行一起存（新的读回主键、子行外键跟上�
 }
 
 const Stamp = query.table("stamps").fields(.{ .id = col.bigint().pk(), .at = col.of(time.DateTime) });
+
+// 同一刻：写成哪个时区的都一样，写进去、当条件比、排序都按时刻
+test "带偏移的时刻：和 UTC 写的同一刻相等，先后按时刻" for d in dbs {
+    switch (d) {
+        .sqlite => try case_same_instant(Sqlite),
+        .postgres => try case_same_instant(Postgres),
+        .mysql => try case_same_instant(Mysql),
+    }
+}
+
+fn case_same_instant(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    for sq in [_][]const u8{
+        "drop table if exists stamps", "create table stamps(id bigint primary key, at timestamp)"
+    } {
+        try D.setup(&conn, sq);
+    }
+    const db = D.session(App, arena.allocator(), &conn, .{});
+    const noon = time.DateTime.from_unix(1772600767); // 2026-03-04T05:06:07Z
+    _ = try db.insert(Stamp).values(&.{
+        .{ .id = 1, .at = noon.in_offset(8 * 3600) }, .{ .id = 2, .at = noon.add_hours(1) },
+        .{ .id = 3, .at = noon.add_hours(-1).in_offset(-5 * 3600) },
+    }).execute();
+    const same = try db.from(Stamp).where(|s| => s.at == noon).to_list();
+    try #expect(same.len == 1 and same[0].id == 1 and same[0].at == noon);
+    const later = try db.from(Stamp).where(|s| => s.at > noon.in_offset(9 * 3600)).to_list();
+    try #expect(later.len == 1 and later[0].id == 2);
+    const sorted = try db.from(Stamp).order_by(|s| => s.at).select(|s| => s.id).to_list();
+    try #expect(sorted.eql(&.{ 3, 1, 2 }));
+    const times = try db.from(Stamp).order_by(|s| => s.at).select(|s| => s.at).to_list(); // 只选一列时刻：是一个值，不是一行
+    try #expect(times.len == 3 and times[1] == noon);
+}
+
+// 不满一秒的：PostgreSQL、MySQL 存到微秒，SQLite 存到秒；取秒、秒差、当分组键的比较三家都和内存里一样
+test "时刻的小数秒：存得下、取秒不进位、秒差只看整秒、写进 SQL 的字面量对得上" for d in dbs {
+    switch (d) {
+        .sqlite => try case_under_a_second(Sqlite, "text"),
+        .postgres => try case_under_a_second(Postgres, "timestamptz"),
+        .mysql => try case_under_a_second(Mysql, "datetime(6)"),
+    }
+}
+
+fn case_under_a_second(D: type, comptime column: []const u8) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    try D.setup(&conn, "drop table if exists stamps");
+    try D.setup(&conn, "create table stamps(id bigint primary key, at " ++ column ++ ")");
+    const db = D.session(App, arena.allocator(), &conn, .{});
+    const base = try time.DateTime.parse("2026-03-04T05:06:59.7Z");
+    const rows = [_]time.DateTime{ base, base + .from_ms(400), base + .from_ns(1_500_000_000) }; // 59.7、00.1、01.2
+    for at, i in rows, [1..) { _ = try db.insert(Stamp).values(&.{.{ .id = i as i64, .at }}).execute(); }
+
+    const back = try db.from(Stamp).order_by(|s| => s.at).select(|s| => s.at).to_list();
+    try #expect(back.len == 3);
+    for got, want in back, rows { try #expect(got == if (D == Sqlite) want.start_of(.second) else want); }
+    try #expect((try db.from(Stamp).where(|s| => s.at == base).to_list()).len == 1);
+
+    const parts = try db.from(Stamp).order_by(|s| => s.id)
+        .select(|s| => .{ .second = s.at.second, .since = base.seconds_until(s.at) }).to_list();
+    for x, at in parts, rows { try #expect(x.second == at.second and x.since == base.seconds_until(at)); }
+
+    const cut = base.in_offset(8 * 3600);
+    const halves = try db.from(Stamp).group_by(|s| => s.at > cut).order_by(|g| => g.key)
+        .select(|g| => .{ .late = g.key, .n = g.count() }).to_list();
+    try #expect(halves.len == 2 and halves[0].n == 1 and halves[1].n == 2);
+}
 
 const TruncDay = query.table("trunc_days")
     .fields(.{ .id = col.bigint().pk(), .title = col.text(), .day = col.of(time.Date) });

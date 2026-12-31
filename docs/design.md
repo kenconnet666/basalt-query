@@ -430,6 +430,7 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     //   随机排、随机抽：order_by(|p| => nums.random()).take(3)；留几位小数 x.round_to(2)（一半的远离 0，三家和内存里一样）
     //   树（with_descendants / with_ancestors）走的每一步都按软删除、租户这些条件：删掉的那一层不过去，它下面的也不出来
     //   日期用 < <= > >= 直接比，两边一样（DateTime 比的是时刻，不看偏移）；x.sign() 是 SIGN(x)
+    //   时刻的列 PostgreSQL、MySQL（DATETIME(6)）存到微秒，SQLite 存成文字、到秒；取秒、秒差（seconds_until）只看整秒，三家和内存里一样
     //   空值排最后（NULLS LAST）：.order_by(|p| => p.score == null).then_by_desc(|p| => p.score)，三个库一样
     const tree = try db.from(User).select(|u| => .{ .name = u.name, .titles = u.posts.where(|p| => p.published).select(|p| => p.title) }).to_list();   // 嵌套投影
     const cards = try db.from(Post).select(post_card).to_list();   // 视图（query.view，第 5.3.0 节）：可复用的投影

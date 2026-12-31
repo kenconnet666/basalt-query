@@ -34,6 +34,7 @@ pub fn trunc(d: DateTime, comptime unit: Unit) DateTime {
     }
     if (unit not in .{ .minute, .second }) out.minute = 0;
     if (unit != .second) out.second = 0;
+    out.nanos = 0;
     return out;
 }
 
@@ -52,14 +53,14 @@ pub fn trunc_date(d: Date, comptime unit: Unit) Date {
     };
 }
 
-/// 现在的时刻（UTC）：内存里是这台机器的，查询里是数据库的（几台机器写一个库时钟不会不齐；到秒）
+/// 现在的时刻（UTC）：内存里是这台机器的，查询里是数据库的（几台机器写一个库时钟不会不齐）。到微秒，SQLite 的列只到秒
 @SqlFn(.{
     .sqlite = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
-    .postgres = "date_trunc('second', now())",
-    .mysql = "UTC_TIMESTAMP()"
+    .postgres = "now()",
+    .mysql = "UTC_TIMESTAMP(6)"
 })
 pub fn now() DateTime {
-    return trunc(DateTime.now_utc(), .second);
+    return DateTime.now_utc();
 }
 
 /// 日期按格式写成文字：yyyy MM dd HH mm ss（补零；Date 没有时分秒），别的 ASCII 字母放在单引号里；格式是字符串字面量，写错的是编译错误

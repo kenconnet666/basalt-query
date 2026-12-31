@@ -106,7 +106,7 @@ fn at_start(unit: ShardUnit, v: Value) bool {
         .datetime => |t| day_of(t),
         else => return false,
     };
-    if (v == .datetime and v.datetime.to_unix() != d.to_days() * 86400) return false;
+    if (v == .datetime and (v.datetime.nanos != 0 or v.datetime.to_unix() != d.to_days() * 86400)) return false;
     return switch (unit) {
         .mod => false,
         .year => d.month == 1 and d.day == 1,

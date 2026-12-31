@@ -45,6 +45,7 @@ pub fn date() ColT(Date) {
     return .{};
 }
 
+/// 时刻，存 UTC：PostgreSQL 的 TIMESTAMPTZ、MySQL 的 DATETIME(6) 到微秒；SQLite 存成文字、到秒（小数秒的文字比不出先后）
 @also_called("timestamp", "timestamptz", "date_time")
 pub fn datetime() ColT(DateTime) {
     return .{};

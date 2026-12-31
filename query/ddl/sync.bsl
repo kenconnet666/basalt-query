@@ -161,7 +161,9 @@ fn plan_columns(
             used.push(c.name);
             const want = family(column_type_name(E, f.name, d));
             const have = family(c.type_name);
-            if (want != have and want != .other and have != .other)
+            const coarse = d.date_text == .date_format and want == .datetime and have == .datetime
+                and second_digits(c.type_name) != second_digits(column_type_name(E, f.name, d));
+            if (want != have and want != .other and have != .other or coarse)
                 diffs.push(fmt.alloc_print(
                     a,
                     $"{table}.{fm.column}: type is {c.type_name} in the database, the entity wants {column_type_name(E, f.name, d)}"
@@ -266,6 +268,12 @@ fn lower(c: u8) u8 {
 /// 类型的大类：各家的写法（INTEGER / int8 / bigint(20)、TEXT / varchar / character varying……）归到一类再比
 pub const Family = enum { int, float, text, boolean, date, datetime, decimal, bytes, json, uuid, other };
 
+// MySQL 的 datetime(6)：秒的小数存几位，光写 datetime 是 0
+fn second_digits(t: []const u8) u8 {
+    const at = t.index_of("(") ?? return 0;
+    return if (at + 1 < t.len and t[at + 1] >= '0' and t[at + 1] <= '6') t[at + 1] - '0' else 0;
+}
+
 pub fn family(t0: []const u8) Family {
     var buf: [64]u8 = undefined;
     const n = if (t0.len < buf.len) t0.len else buf.len;
@@ -282,4 +290,10 @@ pub fn family(t0: []const u8) Family {
     if (t == "date") return .date;
     if (t.contains("blob") or t.contains("bytea") or t.contains("binary")) return .bytes;
     return .other;
+}
+
+test "MySQL 的 datetime 存几位小数秒" {
+    try #expect(second_digits("datetime") == 0
+        and second_digits("DATETIME(6)") == 6
+        and second_digits("datetime(3)") == 3);
 }

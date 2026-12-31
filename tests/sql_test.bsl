@@ -134,6 +134,19 @@ test "SQLite 的文本：参数按列的类型写、原生 SQL 展开切片和�
         and raw.params[3] == .null_);
 }
 
+test "时刻：MySQL 的分组键里写成字面量，换成 UTC；取秒不进位、秒差只看整秒" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const cut = try DateTime.parse("2026-01-01T08:00:00.25+08:00");
+    const late = query.Source(SqUser){}.group_by(|u| => u.created_at > cut).select(|g| => g.count());
+    try #expect((try sql_of(a, mysql_dialect, late)).sql.contains("> '2026-01-01 00:00:00.250000'"));
+    const second = query.Source(SqUser){}.select(|u| => u.created_at.second);
+    try #expect((try sql_of(a, postgres_dialect, second)).sql.contains("floor(EXTRACT(SECOND FROM"));
+    const since = query.Source(SqUser){}.select(|u| => cut.seconds_until(u.created_at));
+    try #expect((try sql_of(a, mysql_dialect, since)).sql.contains("TO_SECONDS("));
+}
+
 const SqDoc = query.table("t_gdoc").indexes(&.{
     .{ .name = "t_gdoc_attrs_gin", .columns = &.{"attrs"}, .using = "gin" },
     .{ .name = "t_gdoc_live", .columns = &.{"qty"}, .where = "qty > 0" },

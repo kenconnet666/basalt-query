@@ -19,6 +19,7 @@ import .dialect.{Dialect};
 import ..run.arrays.{many_text};
 import .shard.{Prune, shard_of};
 import .tables.{TableAt, table_at, push_table, push_ident, valid_link, table_sql};
+import sql;
 import sql.{value_of};
 import sql.{Many};
 import ..model.attrs.{SqlFn, incoming_sql};
@@ -302,7 +303,8 @@ const Printer = struct {
             .boolean => |x| self.put(if (x) "TRUE" else "FALSE"),
             .text => |t| self.text(t),
             .date => |x| self.text(fmt.alloc_print(self.a, $"{x}")),
-            .datetime => |x| self.text(x.to_text(self.a, "yyyy-MM-dd HH:mm:ss") catch unreachable),
+            // 写成字面量的只有 MySQL（Dialect.group_params_inline）：它的 DATETIME 没有时区，存的是 UTC
+            .datetime => |x| self.text(sql.plain_utc(self.a, x)),
             else => self.param(v),
         }
     }

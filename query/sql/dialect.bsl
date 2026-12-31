@@ -156,12 +156,13 @@ pub fn ansi_func_sql(f: Func) ?[]const u8 {
         .day => "CAST(EXTRACT(DAY FROM $1) AS INTEGER)",
         .hour => "CAST(EXTRACT(HOUR FROM $1) AS INTEGER)",
         .minute => "CAST(EXTRACT(MINUTE FROM $1) AS INTEGER)",
-        .second => "CAST(EXTRACT(SECOND FROM $1) AS INTEGER)",
+        .second => "CAST(floor(EXTRACT(SECOND FROM $1)) AS INTEGER)", // 转整数是四舍五入：59.7 秒会变成 60
         .add_days => "($1 + CAST($2 AS INTEGER))",
         .add_months => "CAST($1 + ($2) * INTERVAL '1 month' AS DATE)",
         .ts_add_seconds => "($1 + ($2) * INTERVAL '1 second')",
         .ts_add_months => "($1 + ($2) * INTERVAL '1 month')",
-        .ts_seconds_between => "CAST(EXTRACT(EPOCH FROM ($2 - $1)) AS BIGINT)",
+        // 两边都只看整秒（同 DateTime.seconds_until）
+        .ts_seconds_between => "CAST(floor(EXTRACT(EPOCH FROM $2)) - floor(EXTRACT(EPOCH FROM $1)) AS BIGINT)",
         .day_of_year => "CAST(EXTRACT(DOY FROM $1) AS INTEGER)",
         .weekday => "(CAST(EXTRACT(ISODOW FROM $1) AS INTEGER) - 1)", // 星期一是 0
         .to_days => "($1 - DATE '1970-01-01')",
