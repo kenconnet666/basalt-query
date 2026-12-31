@@ -1505,7 +1505,7 @@ pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
         const rounds = s.scale != null and d.text_decimals and s.value not in .{ .param, .value };
         if (rounds) p.put("ROUND(");
         p.expr(s.value);
-        if (rounds) p.put(fmt.alloc_print(a, $", {s.scale.!})"));
+        if (rounds) p.put(fmt.alloc_print(a, $", {s.scale})"));
     }
     if (u.from) |f| {
         p.put(" FROM ");
