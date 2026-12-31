@@ -9,6 +9,7 @@
     })
 
 单位是字面量（编译期就知道）：year、quarter、month、week（星期一起）、day，DateTime 还有 hour、minute、second。
+时间类型自己的 `u.birthday.start_of(.month)`、`u.created_at.start_of(.day)` 在查询里一样翻（2026-12-30）；季度只有这里有。
 
 按格式写成文字（对照 easy-query 的 createTime().format("yyyy-MM-dd")）：`dates.format(a, u.created_at, "yyyy年MM月")`——
 内存里是 to_text，SQL 里各方言自己写（SQLite strftime、PG to_char、MySQL DATE_FORMAT）。能写在条件、分组键、排序、select 里。

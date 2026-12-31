@@ -494,6 +494,7 @@ Java 的每条语句、每个导航各写一遍）：
 翻不成 SQL 的写法，报错里会说库里哪个函数是干这个的（`o.made.format(…)` → `dates.format(…)`）。
 日期的 `-`、`+` 照内存里的意思翻（2026-12-30：以前当普通的减号写进 SQL，SQLite 上是两段文字相减，悄悄得 0）：`a.day - b.day` 是差几天、`d + 7`、`t - Duration.from_hours(1)`；
 两个时刻相减是一段时长、SQL 里没有这种值，是编译错误，写 `a.seconds_until(b)`。按日期分的组，键照样当日期用（`g.key - start`、`g.key.month`、`g.key.weekday()`）。
+按周、按月分组写 `group_by(|o| => o.at.date().start_of(.month))`（也能写 `dates.trunc_date(d, .month)`；季度只有后者）。认不出是日期的加减是编译错误，不会当数减（`translate.check_tree` 的 6 号）。
 只要日期、不要钟点：`o.at.date()`（按天分组、和日期的列比、接着 `.add_days(…)` 都行）。日期写成文字：`dates.format(a, u.created_at, "yyyy年MM月dd日")`，条件、分组键、排序、select 里都行，内存里算出来一样。
 `IN` 的子查询里也能用外面那行（2026-12-22）：`a.code in same.where(|x| => x.city_code == a.city.code).select(|x| => x.code)`、`u.id in u.cards.select(|c| => c.uid)`——翻成 `EXISTS`
 （`NOT IN` 是 `NOT EXISTS`，子查询里有 NULL 时也和内存里的一样）；没用到外面那行的照旧是独立的 `IN (SELECT …)`。嵌套投影的 `take(n)` 写在 `select` 前面、后面都行。
