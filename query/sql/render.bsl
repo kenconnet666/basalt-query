@@ -76,6 +76,7 @@ const Printer = struct {
     inlined: List(ParamRef), // 分组键里用到的参数：占位符没有编号的方言写成字面量（Dialect.group_params_inline）
     recording: bool = false, // 正在找分组键里用到哪些参数：写出来的不要
     computing: bool = false, // 正在写比较、算式的两边
+    dating: bool = false, // 正在写日期函数的参数
     written: []const u8 = "", // UPDATE / DELETE 的那张表（Dialect.wrap_subqueries 的方言）
     failed: ?[]const u8 = null,
     why: anyerror = error.unsupported, // failed 时报的错误
@@ -234,6 +235,10 @@ const Printer = struct {
         const cast = v == .dec and self.computing and self.d.text_decimals;
         if (cast) self.put("CAST(");
         defer if (cast) self.put(" AS NUMERIC)");
+        // PG 的参数不带类型：$1 + 7 会当整数认、$1 + interval '…' 会当一段时间认，日期函数里的要写明
+        const day = self.dating and self.d.placeholder == .dollar_n and (v == .date or v == .datetime);
+        if (day) self.put("CAST(");
+        defer if (day) self.put(if (v == .date) " AS DATE)" else " AS TIMESTAMPTZ)");
         switch (self.d.placeholder) {
             .question => self.put("?"),
             .dollar_n => self.put(fmt.alloc_print(self.a, $"${n}")),
@@ -636,7 +641,11 @@ const Printer = struct {
                 }
                 if (c.func == .join_text_distinct and self.d.comma_only_distinct and c.args[1].lit.text != ",")
                     return self.fail("this database joins distinct values with ',' only");
-                if (self.d.func_sql(c.func)) |tpl| return self.template(tpl, c.args, c.order);
+                if (self.d.func_sql(c.func)) |tpl| {
+                    const was = mem.replace(&self.dating, of_dates(c.func));
+                    defer self.dating = was;
+                    return self.template(tpl, c.args, c.order);
+                }
                 const name = self.d.func_name(c.func) ?? {
                     self.fail(fmt.alloc_print(self.a, $"{self.d.name} has no function {c.func}"));
                     return;
@@ -1665,4 +1674,13 @@ fn safe_json_key(s: []const u8) bool {
         if (!ok) return false;
     }
     return true;
+}
+
+// 头一个参数是日期、时刻的函数
+fn of_dates(f: Func) bool {
+    return switch (f) {
+        .add_days, .add_months, .to_days, .ts_add_seconds, .ts_add_months, .ts_seconds_between, .day_of_year, .weekday,
+        .year, .month, .day, .hour, .minute, .second => true,
+        else => false,
+    };
 }

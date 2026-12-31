@@ -22,6 +22,7 @@ import std.core.fmt;
 import std.core.math;
 import std.core.mem;
 import std.core.seq;
+import std.core.time;
 import std.heap;
 import std.io;
 import sqlite;
@@ -31,7 +32,8 @@ import query.sqlite.{session};
 
 const Row = query.table("rows").fields(.{
     .id = col.bigint().pk(), .a = col.bigint(), .b = col.bigint(), .f = col.float(), .g = col.float(), .s = col.text(),
-    .t = col.text(), .on = col.boolean(), .n = col.bigint().nullable(), .m = col.text().nullable()
+    .t = col.text(), .on = col.boolean(), .n = col.bigint().nullable(), .m = col.text().nullable(),
+    .d = col.date(), .e = col.date(), .at = col.datetime(), .to = col.datetime()
 });
 
 const rows = [_]Row{
@@ -64,7 +66,7 @@ pub fn main() !void {
     var conn = try sqlite.Db.open(":memory:");
     defer conn.close();
     const db = session(query.NoSchema, a, &conn);
-    try conn.exec("create table if not exists rows(id integer primary key, a integer, b integer, f real, g real, s text, t text, \\"on\\" integer, n integer, m text)");
+    try db.create_table(Row);
     _ = try db.insert(Row).values(rows[0..]).execute();
 '''
 
@@ -119,8 +121,61 @@ class Gen:
         if k == 9:
             return f"{self.int_v(d - 1)}.abs()"
         if k == 10:
-            return f"{self.text(d - 1)}.len as i64"
+            return f"({self.text(d - 1)}.len as i64)"
+        if r.random() < 0.6:
+            return self.from_date(d)
         return f"text.char_count({self.text(d - 1)})"
+
+    def from_date(self, d):
+        """日期、时刻里取出来的数"""
+        r = self.r
+        k = r.randrange(6)
+        if k == 0:
+            return f"({self.date(d - 1)} - {self.date(d - 1)})"
+        if k == 1:
+            return f"{self.date(d - 1)}.days_until({self.date(d - 1)})"
+        if k == 2:
+            return f"{self.moment(d - 1)}.seconds_until({self.moment(d - 1)})"
+        if k == 3:
+            return f"({self.date(d - 1)}.{r.choice(['year', 'month', 'day', 'weekday()', 'day_of_year()'])} as i64)"
+        if k == 4:
+            return f"({self.moment(d - 1)}.{r.choice(['year', 'month', 'day', 'hour', 'minute', 'second', 'weekday()', 'day_of_year()'])} as i64)"
+        return f"({self.date(d - 1)}.to_days() as i64)"
+
+    def small(self):
+        return self.r.choice(["1", "7", "30", "(-1)", "(-45)", "400", "p.a", "p.b"])
+
+    def date(self, d):
+        r = self.r
+        if d <= 0 or r.random() < 0.3:
+            return r.choice(["p.d", "p.e", "p.d", "p.e", "time.Date.of(2024, 2, 29)"])
+        k = r.randrange(5)
+        x = self.date(d - 1)
+        if k == 0:
+            return f"({x} {r.choice(['+', '-'])} {self.small()})"
+        if k == 1:
+            return f"{x}.add_days({self.small()})"
+        if k == 2:
+            return f"{x}.{r.choice(['add_months', 'add_years'])}({r.choice(['1', '(-1)', '13'])})"
+        if k == 3:
+            return f"{self.moment(d - 1)}.date()"
+        return f"(if ({self.bool(d - 1)}) {x} else {self.date(d - 1)})"
+
+    def moment(self, d):
+        r = self.r
+        if d <= 0 or r.random() < 0.3:
+            return r.choice(["p.at", "p.to"])
+        k = r.randrange(5)
+        x = self.moment(d - 1)
+        if k == 0:
+            return f"{x}.{r.choice(['add_seconds', 'add_minutes', 'add_hours', 'add_days'])}({self.small()})"
+        if k == 1:
+            return f"{x}.{r.choice(['add_months', 'add_years'])}({r.choice(['1', '(-1)', '13'])})"
+        if k == 2:
+            return f"({x} {r.choice(['+', '-'])} time.Duration.from_{r.choice(['minutes(90)', 'hours(25)', 'secs(1)'])})"
+        if k == 3:
+            return x
+        return f"(if ({self.bool(d - 1)}) {x} else {self.moment(d - 1)})"
 
     def int_v(self, d):
         """定了类型的（字面量上不能调方法、两支都是字面量定不了类型）"""
@@ -170,7 +225,7 @@ class Gen:
         r = self.r
         if d <= 0:
             return r.choice(["p.on", "p.a > p.b", "p.s == p.t", "p.n == null", "p.m != null", "p.f < p.g"])
-        k = r.randrange(16)
+        k = r.randrange(19)
         op = r.choice(["==", "!=", "<", "<=", ">", ">="])
         if k < 3:
             return f"({self.bool(d - 1)} {r.choice(['and', 'or'])} {self.bool(d - 1)})"
@@ -196,6 +251,12 @@ class Gen:
             return r.choice(["p.n == null", "p.n != null", f"(p.n != null and p.n != {self.int(d - 1)})", f"nulls.same(p.n, {self.int_v(d - 1)})"])
         if k == 14:
             return r.choice(["p.m == null", "p.m != null", f"(p.m != null and p.m == {self.text_lit()})", f"nulls.same(p.m, {self.text_lit()})"])
+        if k == 16:
+            return f"{self.date(d - 1)} {op} {self.date(d - 1)}"
+        if k == 17:
+            return f"{self.moment(d - 1)} {op} {self.moment(d - 1)}"
+        if k == 18:
+            return f"({self.date(d - 1)} - {self.date(d - 1)}) {op} {r.choice(['0', '1', '30', 'p.a'])}"
         return f"text.{r.choice(['contains_nocase', 'starts_with_nocase', 'ends_with_nocase'])}({self.text(d - 1)}, {self.text_lit()})"
 
 
@@ -206,8 +267,11 @@ def data(rng):
         f = lambda: repr(rng.randrange(-20, 20) / 4)
         n = rng.choice(["null", str(rng.randrange(-5, 6))])
         m = rng.choice(["null", t()])
+        day = lambda: f"time.Date.of({rng.choice([1999, 2023, 2024, 2026])}, {rng.randrange(1, 13)}, {rng.randrange(1, 29)})" if rng.random() < 0.7 \
+            else rng.choice(["time.Date.of(2024, 2, 29)", "time.Date.of(2024, 12, 31)", "time.Date.of(2023, 1, 31)", "time.Date.of(2000, 1, 1)"])
+        at = lambda: f"{day()}.at({rng.randrange(24)}, {rng.randrange(60)}, {rng.randrange(60)})"
         out.append(f"    .{{ .id = {i}, .a = {rng.randrange(-9, 10)}, .b = {rng.randrange(-9, 10)}, .f = {f()}, .g = {f()}, .s = {t()}, .t = {t()}, "
-                   f".on = {rng.choice(['true', 'false'])}, .n = {n}, .m = {m} }},")
+                   f".on = {rng.choice(['true', 'false'])}, .n = {n}, .m = {m}, .d = comptime {day()}, .e = comptime {day()}, .at = comptime {at()}, .to = comptime {at()} }},")
     return "\n".join(out)
 
 
@@ -232,7 +296,7 @@ def main():
         if kind < 3:
             cases[k] = (WHERE, g.bool(d))
         else:
-            cases[k] = (SELECT, rng.choice([g.int_v, g.float_v, g.text])(d))
+            cases[k] = (SELECT, rng.choice([g.int_v, g.float_v, g.text, g.date, g.moment, g.from_date])(d))
     table = data(rng)
     src = OUT / "main.bsl"
     lost = collections.defaultdict(list)

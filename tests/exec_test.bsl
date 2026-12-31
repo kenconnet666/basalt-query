@@ -3266,6 +3266,17 @@ fn case_36(D: type) !void {
     try #expect(math[0].week == time.Date.of(2026, 2, 7) and math[0].before == time.Date.of(2026, 1, 28));
     try #expect(math[0].soon == t0.add_minutes(90) and math[0].ago == t0.add_hours(-1));
     try #expect(try orm.from(DtEv).where(|e| => (e.at.date() + 1) - e.day >= 2).count() == 1);
+    // 日期在外面、天数是列；if 的结果接着算；算出来的日期取年月日（随机对拍撞到的几种，tools/fuzz_expr.py）
+    const odd = try orm.from(DtEv).order_by(|e| => e.at).select(|e| => .{
+        .plus = new_year.add_days(e.id), .minus = (new_year - e.id) - e.day,
+        .until = new_year.days_until(e.day), .secs = t0.seconds_until(e.at),
+        .either = (if (e.day > new_year) e.day else new_year) - new_year,
+        .month = e.at.add_days(1).month, .year = (new_year.add_days(e.id) - 30).year,
+        .shift = t0.add_hours(e.id * 24).date().day,
+    }).to_list();
+    try #expect(odd[0].plus == new_year + 1 and odd[0].minus == -31 and odd[0].until == 30);
+    try #expect(odd[0].secs == 0 and odd[1].secs == 20 * 3600 and odd[0].either == 30);
+    try #expect(odd[0].month == 2 and odd[0].year == 2025 and odd[0].shift == 1);
     const spread = try orm.from(DtEv).group_by(|e| => e.at.date()).order_by(|g| => g.key)
         .select(|g| => .{
             .n = g.key - new_year,
