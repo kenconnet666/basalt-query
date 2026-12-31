@@ -11,7 +11,7 @@ import std.core.time.{DatePattern};
 import .plan.{
     Scoped,
     SetOp, Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet,
-    bin, call, CteDef, like_pattern, native_call
+    bin, call, CteDef, like_pattern, native_call, Assign, Clash, col_of
 };
 import ..run.crypt.{DataKey, find_key, seal_det, seal_searchable, grams};
 import ..run.intercept.{Active, StatementKind, Toggle};
@@ -21,7 +21,7 @@ import .shard.{Prune, shard_of};
 import .tables.{TableAt, table_at, push_table, push_ident, valid_link, table_sql};
 import sql.{value_of};
 import sql.{Many};
-import ..model.attrs.{SqlFn};
+import ..model.attrs.{SqlFn, incoming_sql};
 
 pub const Rendered = struct { sql: []const u8, params: []const Value };
 
@@ -77,9 +77,13 @@ const Printer = struct {
     recording: bool = false, // 正在找分组键里用到哪些参数：写出来的不要
     computing: bool = false, // 正在写比较、算式的两边
     dating: bool = false, // 正在写日期函数的参数
+    clash: ?Sides = null, // 正在写插入的冲突子句
     written: []const u8 = "", // UPDATE / DELETE 的那张表（Dialect.wrap_subqueries 的方言）
     failed: ?[]const u8 = null,
     why: anyerror = error.unsupported, // failed 时报的错误
+
+    // 冲突子句里的两行：已有的（式子里的别名是 alias）写成表名，要插入的写成 excluded / new（incoming 是正在写它）
+    const Sides = struct { alias: []const u8, table: []const u8, incoming: bool = false };
 
     // 哪一份参数里的第几个（派生表、子查询各有自己的一份）
     const ParamRef = struct { of: [*]const Value, i: u32 };
@@ -392,6 +396,90 @@ const Printer = struct {
         if (self.failed == null) self.failed = what;
     }
 
+    // query.incoming(b.copies)：要插入的那一行里的
+    fn incoming(self: *Printer, x: Expr) void {
+        const was = self.clash ?? {
+            self.why = error.incoming_outside_on_conflict;
+            return self.fail("query.incoming is the row being inserted: it goes after insert(…).on_conflict(…)");
+        };
+        self.clash.!.incoming = true;
+        self.expr(x);
+        self.clash = was;
+    }
+
+    // 冲突子句里要插入的那一行叫什么
+    fn new_row(self: *const Printer) []const u8 {
+        return switch (self.d.conflict) { .on_conflict => "excluded", .on_duplicate_key => "new" };
+    }
+
+    // SET 的一项
+    fn assign(self: *Printer, s: Assign) void {
+        self.ident(s.column);
+        self.put(" = ");
+        self.assigned(s);
+    }
+
+    fn assigned(self: *Printer, s: Assign) void {
+        // 打九折存回两位小数的价格：PostgreSQL、MySQL 自己收成两位，SQLite 存着 0.225（2026-12-29）
+        const rounds = s.scale != null and self.d.text_decimals and s.value not in .{ .param, .value };
+        if (rounds) self.put("ROUND(");
+        self.expr(s.value);
+        if (rounds) self.put(fmt.alloc_print(self.a, $", {s.scale})"));
+    }
+
+    // 插入语句末尾的冲突子句。table：已有的那一行所在的表（冲突子句里光写表名，各家都认）
+    fn on_clash(self: *Printer, x: *const Clash, table: []const u8) void {
+        self.clash = .{ .alias = x.alias, .table };
+        self.bound = x.bound;
+        self.subs = x.subs;
+        self.slots = x.slots;
+        const where = if (x.where) |w| self.cond(w) else null;
+        switch (self.d.conflict) {
+            .on_conflict => {
+                self.put(" ON CONFLICT (");
+                for c, i in x.target, [0..) {
+                    if (i != 0) self.put(", ");
+                    self.ident(c);
+                }
+                if (x.sets.len == 0) return self.put(") DO NOTHING");
+                self.put(") DO UPDATE SET ");
+                for s, i in x.sets, [0..) {
+                    if (i != 0) self.put(", ");
+                    self.assign(s);
+                }
+                if (where) |w| {
+                    self.put(" WHERE ");
+                    self.expr(w);
+                }
+            },
+            .on_duplicate_key => {
+                self.put(" AS new ON DUPLICATE KEY UPDATE ");
+                if (x.sets.len == 0) { // 没有别的可改：主键 = 主键，等于什么也不做（带上表名：有 AS new 时光写列名是有歧义的，MySQL 报 1052）
+                    const same = col_of(x.alias, x.target[0]);
+                    self.expr(same);
+                    self.put(" = ");
+                    return self.expr(same);
+                }
+                for s, i in x.sets, [0..) {
+                    if (i != 0) self.put(", ");
+                    const w = where ?? {
+                        self.assign(s);
+                        continue;
+                    };
+                    // 没有带条件的：一列一列判。从左往右赋值，条件看到的是前面已经改过的（clash_order 把它看的那一列排在最后）
+                    self.ident(s.column);
+                    self.put(" = IF(");
+                    self.expr(w);
+                    self.put(", ");
+                    self.assigned(s);
+                    self.put(", ");
+                    self.expr(col_of(x.alias, s.column));
+                    self.put(")");
+                }
+            },
+        }
+    }
+
     // @SqlFn 的模板：这个方言自己的，没有就用通用的
     fn native(self: *Printer, f: SqlFn, args: []const Expr) void {
         const own = if (self.d.name == "sqlite") f.sqlite
@@ -540,6 +628,11 @@ const Printer = struct {
     fn expr(self: *Printer, e: Expr) void {
         switch (e) {
             .col => |c| {
+                if (self.clash) |x| if (c.table == x.alias) {
+                    if (x.incoming) self.put(self.new_row()) else self.ident(x.table);
+                    self.put(".");
+                    return self.ident(c.name);
+                };
                 if (c.table.len != 0) {
                     self.put(c.table);
                     self.put(".");
@@ -633,6 +726,7 @@ const Printer = struct {
                 }
                 if (c.func == .collate and c.native == null) return self.collate(c.args[0], c.args[1]);
                 if (c.func == .date_text and c.native == null) return self.date_text(c.args[0], c.args[1]);
+                if (c.native) |n| if (n.sql == incoming_sql) return self.incoming(c.args[0]);
                 if (c.native) |n| { // @SqlFn 的函数；外面加括号：模板里可以是算式
                     self.put("(");
                     self.native(n, c.args);
@@ -1511,13 +1605,7 @@ pub fn update(a: mem.Allocator, d: Dialect, u: Update) !Rendered {
     p.put(" SET ");
     for s, i in u.sets, [0..) {
         if (i != 0) p.put(", ");
-        p.ident(s.column);
-        p.put(" = ");
-        // 打九折存回两位小数的价格：PostgreSQL、MySQL 自己收成两位，SQLite 存着 0.225（2026-12-29）
-        const rounds = s.scale != null and d.text_decimals and s.value not in .{ .param, .value };
-        if (rounds) p.put("ROUND(");
-        p.expr(s.value);
-        if (rounds) p.put(fmt.alloc_print(a, $", {s.scale})"));
+        p.assign(s);
     }
     if (u.from) |f| {
         p.put(" FROM ");
@@ -1556,7 +1644,8 @@ pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
     if (!d.default_in_values and has_default(ins.rows)) return insert_runs(a, d, ins);
     const per_row = ins.columns.len;
     if (per_row == 0 or ins.rows.len == 0) return out.to_owned_slice();
-    var rows_per: usize = d.max_params as usize / per_row;
+    const extra = if (ins.clash) |x| clash_params(x) else 0; // 冲突子句里的参数每条语句都有一份
+    var rows_per: usize = (d.max_params as usize -| extra) / per_row;
     if (rows_per == 0) rows_per = 1;
     const packet = if (ins.max_packet != 0) ins.max_packet else d.max_packet;
     var at: usize = 0;
@@ -1598,10 +1687,17 @@ pub fn insert(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
             }
             p.put(")");
         }
+        if (ins.clash) |x| p.on_clash(x, p.place_of(.{ .name = ins.table }).name);
         out.push(try finish(&p));
         at = end;
     }
     return out.to_owned_slice();
+}
+
+fn clash_params(x: *const Clash) usize {
+    var n = x.bound.len;
+    for s in x.sets { n += if (s.value == .value) 1 else 0; }
+    return n + 8; // 条件里、式子里直接写着的值：估着留几个
 }
 
 // 一行的参数大约几个字节
@@ -1663,7 +1759,7 @@ fn insert_runs(a: mem.Allocator, d: Dialect, ins: Insert) ![]Rendered {
                 .columns = columns.to_owned_slice(),
                 .rows,
                 .ic = ins.ic,
-                .max_packet = ins.max_packet
+                .max_packet = ins.max_packet, .clash = ins.clash
             }));
         }
         at = end;

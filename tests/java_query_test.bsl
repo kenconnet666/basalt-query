@@ -1063,7 +1063,7 @@ fn inserts(db: *const $S, a: mem.Allocator) !void {
     blog.title = "other";
     _ = try db.insert(Blog).value(blog).on_conflict(.{ .ignore = true }).execute(); // MySQL 撞上的也算 1 行，不比行数
     try #expect((try db.find_or_error(Blog, "200")).content == "content200");
-    _ = try db.insert(Blog).value(blog).on_conflict(.{ .merge = &.{ "star", "content" } }).execute();
+    _ = try db.insert(Blog).value(blog).on_conflict(.{ .merge = &.{ .star, .content } }).execute();
     const two = try db.find_or_error(Blog, "200");
     try #expect(two.content == "xxx" and two.title == "title0"); // 标题不在要改的里面
     blog.content = "abc";

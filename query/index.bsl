@@ -26,6 +26,7 @@ pub import .funcs.nulls;
 pub import .funcs.nums;
 pub import .funcs.text;
 pub import .funcs.grouping;
+pub import .funcs.writes.{incoming};
 pub import .ddl.ddl.{
     create_table_stmt, create_table_stmts, create_tables_stmts, drop_tables_stmts, create_index_stmt, drop_table_stmt
 };
@@ -54,7 +55,8 @@ pub import .run.source.{
 };
 pub import sql.{value_of};
 pub import .run.write.{
-    JsonEdit, update_only_stmt, update_json_stmt, UpsertOptions, SaveOptions, Removed, Saved, LinkOptions, LinksSaved,
+    JsonEdit, update_only_stmt, update_json_stmt, UpsertOptions, UpsertSets, SaveOptions, Removed, Saved, LinkOptions,
+    LinksSaved,
     WriteCtx, insert_stmts,
     upsert_stmts, update_stmt, update_where_stmt, delete_stmt, delete_plan, hard_delete_stmt, delete_where_stmt,
     row_select, key_select

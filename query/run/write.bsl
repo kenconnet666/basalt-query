@@ -15,7 +15,6 @@ delete 先问 delete_as（内置的 softDelete 也在这里：改成 UPDATE）�
 *//
 
 import std.core.mem;
-import std.core.fmt;
 import std.core.time.{Date, DateTime};
 import std.core.collections.{List};
 import ..model.attrs.{
@@ -36,7 +35,7 @@ import ..model.meta.{MetaOf, Meta, EmbedOf, FieldType, is_embed, KeyOf, key_valu
 import ..sql.plan.{
     read_col, write_value, insert_value, Expr, Assign, Value, InList, JsonOp, JsonEditExpr, col_ref, col_of, bin,
     in_list, case_on,
-    keys_cond, is_null, reads, Join
+    keys_cond, is_null, reads, reads_col, incoming_of, Join, Clash
 };
 import ..sql.render.{Rendered, select, insert, update, delete, quote_ident};
 import ..sql.tables.{table_sql, table_at, TableAt};
@@ -518,8 +517,12 @@ pub const UpsertOptions = struct {
     only_if_newer: []const u8 = "",
 };
 
+/// 撞上时照式子改（on_conflict 后面写了 where / select）：names 是 select 的字段名（要改的字段），空的是照 UpsertOptions 改；
+/// sel 是那条查询的计划：表就是要写的表，条件不满足的不改
+pub const UpsertSets = struct { names: []const []const u8, sel: Select };
+
 /// UPSERT：INSERT 加冲突子句——主键（或 opts.conflict）已经有这一行就改成这一行的值（除主键和 `@Auto` 的字段，或者 opts.merge 的那些）。
-/// 和 insert 不同，主键由调用的人给（`@Auto` 的主键也写进去）；没有可改的列、opts.ignore 时冲突就什么也不做。
+/// 和 insert 不同，主键由调用的人给（`@Auto` 的主键也写进去；opts.conflict 是别的唯一列时照 insert，不写）；没有可改的列、opts.ignore 时冲突就什么也不做。
 /// 拦截器的 before_insert 照常；冲突时的更新不带拦截器的条件
 pub fn upsert_stmts(
     E: type,
@@ -527,123 +530,115 @@ pub fn upsert_stmts(
     d: Dialect,
     rows: []const E,
     w: WriteCtx = .{},
-    opts: UpsertOptions = .{}
+    opts: UpsertOptions = .{},
+    how: ?UpsertSets = null
 ) ![]Rendered {
     const meta = MetaOf(E).get();
     if (meta.pk.len == 0) return error.no_primary_key;
     if (rows.len == 0) return &.{};
     var vs = List(Values).init(a);
     defer vs.deinit();
-    for row in rows { vs.push(try insert_values(E, a, meta, row, w, true)); }
+    // 照主键判断撞上的，主键由调用的人给；照别的唯一列判断的，@Auto 的主键同平常的插入，交给库生成
+    var by_pk = opts.conflict.len == 0;
+    for name in meta.pk { by_pk = by_pk or opts.conflict.contains(name); }
+    for row in rows { vs.push(try insert_values(E, a, meta, row, w, by_pk)); }
     var out = List(Rendered).init(a);
-    for g in try by_table(a, meta, vs.items, w) { out.append_slice(try upsert_group(E, a, d, g.vs, g.w, opts)); }
+    for g in try by_table(a, meta, vs.items, w) { out.append_slice(try upsert_group(E, a, d, g.vs, g.w, opts, how)); }
     return out.to_owned_slice();
 }
 
 fn upsert_group(
-    E: type, a: mem.Allocator, d: Dialect, vs: []const Values, w: WriteCtx, opts: UpsertOptions
+    E: type, a: mem.Allocator, d: Dialect, vs: []const Values, w: WriteCtx, opts: UpsertOptions, how: ?UpsertSets
 ) ![]Rendered {
     const meta = MetaOf(E).get();
     const ir = try insert_rows(a, meta, vs);
-    var updates = List([]const u8).init(a); // 冲突时要改的列
-    if (!opts.ignore) {
-        if (opts.merge.len != 0) {
-            for n in opts.merge { updates.push((meta.field(n) ?? return error.no_such_field).column); }
-        } else {
-            for n, i in ir.names, [0..) { // 主键和 @Auto 以外的
-                var is_pk = false;
-                for name in meta.pk { if (name == n) is_pk = true; }
-                var auto = false;
-                for f in #fields(E) {
-                    if (f.name == n and (#attr(f, Auto) != null or #attr(f, Generated) != null)) auto = true;
-                }
-                if (!is_pk and !auto) updates.push(ir.columns[i]);
-            }
-        }
-    }
+    const alias = if (how) |h| h.sel.from.alias else "t0"; // 式子里已有的那一行
     const newer: []const u8 = if (opts.only_if_newer.len != 0) (meta.field(opts.only_if_newer)
         ?? return error.no_such_field).column
         else "";
-    if (newer.len != 0) { // 判断的那一列放到最后（MySQL 从左往右赋值：前面的列比较时它还是旧值）
-        var k: usize = 0;
-        var has = false;
-        while (k < updates.items.len) {
-            if (updates.items[k] == newer) {
-                _ = updates.remove(k);
-                has = true;
-            } else {
-                k += 1;
+    var sets = List(Assign).init(a);
+    if (how != null and how.names.len != 0) {
+        if (opts.merge.len != 0 or opts.ignore or newer.len != 0) return error.on_conflict_says_it_twice; // 改什么写在 select 里、什么时候改写在 where 里
+        if (how.names.len != how.sel.items.len) return error.update_set_columns_mismatch;
+        for n, i in how.names, [0..) {
+            const fm = meta.field(n) ?? return error.no_such_field;
+            if (fm.enc_key.len != 0) return error.update_set_encrypted;
+            sets.push(.{ .column = fm.column, .value = write_value(a, fm, how.sel.items[i].expr), .scale = fm.scale });
+        }
+        try push_own_sets(E, a, meta, &sets, how.names, how.sel, w);
+    } else if (!opts.ignore) {
+        if (opts.merge.len != 0) {
+            for n in opts.merge {
+                sets.push(as_incoming(a, alias, (meta.field(n) ?? return error.no_such_field).column));
+            }
+        } else {
+            for n, i in ir.names, [0..) { // 主键和 @Auto 以外的
+                var auto = meta.pk.contains(n);
+                for f in #fields(E) {
+                    if (f.name == n and (#attr(f, Auto) != null or #attr(f, Generated) != null)) auto = true;
+                }
+                if (!auto) sets.push(as_incoming(a, alias, ir.columns[i]));
             }
         }
-        if (has) updates.push(newer);
     }
-    const stmts = try insert(a, d, .{
+    var where: ?Expr = if (how) |h| without_hooks(a, h.sel.where) else null; // 冲突时的更新不带拦截器的条件
+    if (newer.len != 0) {
+        const now = col_of(alias, newer);
+        const later = bin(a, .lt, now, incoming_of(a, now));
+        where = if (where) |x| bin(a, .and_, x, later) else later;
+    }
+    if (how) |h| {
+        if (h.sel.joins.len != 0
+                or h.sel.order.len != 0
+                or h.sel.limit != null
+                or h.sel.offset != null
+                or h.sel.group.len != 0)
+            return error.on_conflict_sees_one_row;
+    }
+    if (d.conflict == .on_duplicate_key) if (where) |x| try judged_last(&sets, x, alias);
+    var target = List([]const u8).init(a);
+    for name in if (opts.conflict.len != 0) opts.conflict else meta.pk {
+        target.push((meta.field(name) ?? return error.no_such_field).column);
+    }
+    const none = Select{ .items = &.{}, .from = .{ .name = meta.table } };
+    const from = if (how) |*h| &h.sel else &none;
+    return insert(a, d, .{
         .table = meta.table,
         .columns = ir.columns,
         .rows = ir.rows,
         .ic = w.ic,
-        .max_packet = w.max_packet
+        .max_packet = w.max_packet,
+        .clash = &Clash{
+            .alias, .target = target.to_owned_slice(), .sets = sets.to_owned_slice(), .where,
+            .bound = from.bound, .subs = from.subs, .slots = from.slots
+        }
     });
-    const update_cols = updates.to_owned_slice();
-    const act = active_of(w);
-    const table = quote_ident(a, d, act.table(meta.table).name); // 冲突子句里指现有的行：光写表名，各家都认
-    var tail = List(u8).init(a);
-    switch (d.conflict) {
-        .on_conflict => {
-            tail.append_slice(" ON CONFLICT (");
-            const target = if (opts.conflict.len != 0) opts.conflict else meta.pk;
-            for name, i in target, [0..) {
-                if (i != 0) tail.append_slice(", ");
-                tail.append_slice(quote_ident(a, d, (meta.field(name) ?? return error.no_such_field).column));
-            }
-            if (update_cols.len == 0) {
-                tail.append_slice(") DO NOTHING");
-            } else {
-                tail.append_slice(") DO UPDATE SET ");
-                for c, i in update_cols, [0..) {
-                    if (i != 0) tail.append_slice(", ");
-                    const q = quote_ident(a, d, c);
-                    tail.append_slice(q);
-                    tail.append_slice(" = excluded.");
-                    tail.append_slice(q);
-                }
-                if (newer.len != 0) {
-                    const q = quote_ident(a, d, newer);
-                    tail.append_slice(fmt.alloc_print(a, $" WHERE {table}.{q} < excluded.{q}"));
-                }
-            }
-        },
-        .on_duplicate_key => {
-            tail.append_slice(" AS new ON DUPLICATE KEY UPDATE ");
-            if (update_cols.len == 0) {
-                // 没有别的可改：主键 = 主键，等于什么也不做（带上表名：有 AS new 时光写列名是有歧义的，MySQL 报 1052）
-                const q = quote_ident(a, d, (meta.field(meta.pk[0]) ?? return error.no_primary_key).column);
-                tail.append_slice(fmt.alloc_print(a, $"{table}.{q} = {table}.{q}"));
-            } else {
-                for c, i in update_cols, [0..) {
-                    if (i != 0) tail.append_slice(", ");
-                    const q = quote_ident(a, d, c);
-                    tail.append_slice(q);
-                    if (newer.len != 0) {
-                        const nq = quote_ident(a, d, newer);
-                        tail.append_slice(fmt.alloc_print(a, $" = IF({table}.{nq} < new.{nq}, new.{q}, {table}.{q})"));
-                    } else {
-                        tail.append_slice(" = new.");
-                        tail.append_slice(q);
-                    }
-                }
-            }
-        },
+}
+
+// 这一列改成要插入的那一行里的
+fn as_incoming(a: mem.Allocator, alias: []const u8, column: []const u8) Assign {
+    return .{ .column, .value = incoming_of(a, col_of(alias, column)) };
+}
+
+// 去掉拦截器的占位（软删除、租户的条件），别的照旧；全是占位的是 null
+fn without_hooks(a: mem.Allocator, e0: ?Expr) ?Expr {
+    const e = e0 ?? return null;
+    if (e == .hook) return null;
+    if (e != .bin or e.bin.op != .and_) return e;
+    const l = without_hooks(a, e.bin.lhs) ?? return without_hooks(a, e.bin.rhs);
+    const r = without_hooks(a, e.bin.rhs) ?? return l;
+    return bin(a, .and_, l, r);
+}
+
+// MySQL 没有带条件的 upsert，一列一列地判，从左往右赋值：条件看的那一列放在最后，判前面几列时它还是旧值。看了两列都要改的，怎么排都不对
+fn judged_last(sets: *List(Assign), where: Expr, alias: []const u8) !void {
+    var last: ?usize = null;
+    for s, i in sets.items, [0..) {
+        if (!reads_col(where, alias, s.column)) continue;
+        if (last != null) return error.on_conflict_reads_what_it_sets;
+        last = i;
     }
-    const suffix = tail.to_owned_slice();
-    const res = mem.alloc(a, Rendered, stmts.len);
-    for st, i in stmts, [0..) {
-        var sql = List(u8).init(a);
-        sql.append_slice(st.sql);
-        sql.append_slice(suffix);
-        res[i] = .{ .sql = sql.to_owned_slice(), .params = st.params };
-    }
-    return res;
+    sets.push(sets.remove(last ?? return));
 }
 
 /// 按条件批量删除：条件取一个查询的 where（选什么无所谓，只用 where）；查询里有 join 就不行

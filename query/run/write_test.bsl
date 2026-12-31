@@ -1,8 +1,11 @@
 // 实体的写入语句：按元数据和值生成 INSERT / UPDATE / DELETE
 import std.core.testing;
 import std.core.mem;
+import std.core.fmt;
 import ..model.attrs.{Auto, Default, InsertOnly, OnUpdate, Pk, SoftDelete, Version};
 import ..sql.dialect.{ansi};
+import ..funcs.writes;
+import .source.{Source};
 import sql.{Value};
 
 const Money = struct {
@@ -104,6 +107,32 @@ test "UPSERT：ON CONFLICT（ansi）；没有可改的列时 DO NOTHING；MySQL 
     my.quote_close = '`';
     const s3 = try upsert_stmts(Product, a, my, &.{p});
     try #expect(s3[0].sql == "INSERT INTO `products` (`id`, `name`, `price`, `note`) VALUES (?, ?, ?, NULL) AS new ON DUPLICATE KEY UPDATE `name` = new.`name`, `price` = new.`price`, `note` = new.`note`");
+}
+
+test "UPSERT：照原来的值算、带条件（ansi、MySQL 一列一列判，条件看的那一列排最后）" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = Product{ .id = 5, .name = "tea", .price = .{ .cents = 10 }, .note = null };
+    const least: i64 = 3;
+    const q = Source(Product){};
+    const sel = try q.where(|x| => x.id > least and x.name != writes.incoming(x.name))
+        .select(|x| => .{ .name = writes.incoming(x.name), .note = x.note ?? writes.incoming(x.note) ?? "none" })
+        .plan(a);
+    const how = UpsertSets{ .names = &.{ "name", "note" }, .sel };
+    const s1 = try upsert_stmts(Product, a, ansi, &.{p}, .{}, .{}, how);
+    try #expect(s1[0].sql.ends_with("ON CONFLICT (\"id\") DO UPDATE SET \"name\" = excluded.\"name\", \"note\" = coalesce(coalesce(\"products\".\"note\", excluded.\"note\"), ?) WHERE \"products\".\"id\" > ? AND \"products\".\"name\" <> excluded.\"name\""));
+    try #expect(s1[0].params.len == 5 and s1[0].params[4].int == 3);
+    var my = ansi;
+    my.conflict = .on_duplicate_key;
+    my.quote_open = '`';
+    my.quote_close = '`';
+    const s2 = try upsert_stmts(Product, a, my, &.{p}, .{}, .{}, how);
+    const judged = "IF(`products`.`id` > ? AND `products`.`name` <> new.`name`, ";
+    try #expect(s2[0].sql.ends_with(fmt.alloc_print(
+        a,
+        $" AS new ON DUPLICATE KEY UPDATE `note` = {judged}coalesce(coalesce(`products`.`note`, new.`note`), ?), `products`.`note`), `name` = {judged}new.`name`, `products`.`name`)"
+    )));
 }
 
 // 行为属性：@Default / @OnUpdate / @InsertOnly / @Version / @SoftDelete

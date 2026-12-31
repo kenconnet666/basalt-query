@@ -458,6 +458,10 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     const ids = try db.insert(User).values(&.{ ada, bob }).return_ids();     // 几行的新主键，照给的次序（MySQL 的自增步长要是 1）
     const row = try db.insert(User).value(ada).return_entity();              // 读回整行（库里的默认值、@Default）
     try db.insert(User).values(&.{ada}).on_conflict(.{}).execute();     // upsert：主键已经有就改成这一行的值
+    try db.insert(Book).value(row).on_conflict(.{ .conflict = &.{.isbn} })     // 按 isbn 判断；照原来的值算：b 是已有的，incoming 是这次给的
+        .select(|b| => .{ .copies = b.copies + query.incoming(b.copies) }).execute();
+    try db.insert(Reading).values(rows).on_conflict(.{})                        // 前面写 where：不满足的不动（只写 where 是整行改成这次给的）
+        .where(|r| => r.at < query.incoming(r.at)).execute();
     try db.update(User).entity(ada).execute();                           // 按主键；.only(&.{ .name })、.ignore_version()、.entities(&rows)（批量）
     try (try db.update(User).changes(before, after)).execute();          // 只写变了的列；一列没变就不发语句
     //   …….matching(&.{ .name }, before).expect_rows(1)：这几列在库里还是 before 里的值才改（对照 Java 的 whereColumns），

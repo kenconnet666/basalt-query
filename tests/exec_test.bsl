@@ -1078,6 +1078,78 @@ test "insert_returning：读回整行（自增主键、库里的默认值、@Def
     }
 }
 
+const UpStock = query.table("up_stock").fields(.{
+    .id = col.bigint().pk().auto(), .sku = col.text().unique(), .n = col.bigint(), .seen = col.bigint(),
+    .note = col.text().nullable()
+});
+
+// 撞上已有的行时照原来的值算：on_conflict 后面接 where / select，b 是已有的那一行，query.incoming 是这次给的
+fn upsert_computes(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    try D.setup(&conn, "drop table if exists up_stock");
+    try D.setup(
+        &conn,
+        "create table up_stock(id bigserial primary key, sku varchar(40) not null unique, n bigint not null, seen bigint not null, note varchar(40))"
+    );
+    const db = D.session(App, a, &conn, .{});
+    const all = db.from(UpStock).order_by(|x| => x.sku);
+    const add = |rows: []const UpStock| => db.insert(UpStock).values(rows).on_conflict(.{ .conflict = &.{.sku} })
+        .select(|x| => .{ .n = x.n + query.incoming(x.n) }).execute();
+    _ = try add(&.{ .{ .id = 0, .sku = "a", .n = 5, .seen = 1, .note = null }, .{ .id = 0, .sku = "b", .n = 1, .seen = 1, .note = null } });
+    _ = try add(&.{ .{ .id = 0, .sku = "a", .n = 3, .seen = 9, .note = null }, .{ .id = 0, .sku = "c", .n = 7, .seen = 1, .note = "x" } });
+    const one = try all.to_list();
+    try #expect(one.len == 3 and one[0].n == 8 and one[0].seen == 1 and one[1].n == 1 and one[2].n == 7 and one[2].note.! == "x");
+
+    // 程序里的值也行；没给的列（note）不动
+    const times: i64 = 10;
+    try db.insert(UpStock).value(.{ .sku = "a", .n = 1, .seen = 0, .note = "new" }).on_conflict(.{ .conflict = &.{.sku} })
+        .select(|x| => .{ .n = x.n * times + query.incoming(x.n), .note = x.note ?? "none" }).execute();
+    try #expect((try all.to_list())[0].n == 81 and (try all.to_list())[0].note.! == "none");
+
+    // where：不满足的不改（MySQL 一列一列判：条件看的那一列排在最后，不然先改了它、后面几列就判错）
+    const newer = |sku: []const u8, n: i64, seen: i64| => db.insert(UpStock).value(.{ .sku, .n, .seen }).on_conflict(.{ .conflict = &.{.sku} })
+        .where(|x| => x.seen < query.incoming(x.seen))
+        .select(|x| => .{ .seen = query.incoming(x.seen), .n = query.incoming(x.n) }).execute();
+    _ = try newer("a", 100, 1);
+    _ = try newer("b", 200, 2);
+    _ = try newer("d", 300, 0);
+    const two = try all.to_list();
+    try #expect(two.len == 4 and two[0].n == 81 and two[1].n == 200 and two[1].seen == 2 and two[3].n == 300);
+
+    // 只写 where：满足的整行改成这次给的
+    try db.insert(UpStock).value(.{ .sku = "b", .n = 1, .seen = 1 }).on_conflict(.{ .conflict = &.{.sku} })
+        .where(|x| => x.n < query.incoming(x.n)).execute();
+    try db.insert(UpStock).value(.{ .sku = "c", .n = 9, .seen = 9 }).on_conflict(.{ .conflict = &.{.sku} })
+        .where(|x| => x.n < query.incoming(x.n)).execute();
+    const three = try all.to_list();
+    try #expect(three[1].n == 200 and three[2].n == 9 and three[2].seen == 9 and three[2].note == null);
+
+    // 条件看了两列、两列都要改：MySQL 怎么排都不对，报错，不悄悄写坏
+    const both = db.insert(UpStock).value(.{ .sku = "c", .n = 10, .seen = 10 }).on_conflict(.{ .conflict = &.{.sku} })
+        .where(|x| => x.seen < query.incoming(x.seen) and x.n < 100)
+        .select(|x| => .{ .seen = query.incoming(x.seen), .n = x.n + 1 }).execute();
+    if (comptime D.kind == .mysql) (try #expect_error(error.on_conflict_reads_what_it_sets, both))
+    else {
+        _ = try both;
+        try #expect((try all.to_list())[2].n == 10);
+    }
+    // 改什么说了两遍
+    try #expect_error(error.on_conflict_says_it_twice, db.insert(UpStock).value(.{ .sku = "c", .n = 1, .seen = 1 })
+        .on_conflict(.{ .conflict = &.{.sku}, .merge = &.{.n} }).select(|x| => .{ .n = x.n }).execute());
+}
+
+test "upsert：照原来的值算（库存累加）、带条件、只写条件" for d in dbs {
+    switch (d) {
+        .sqlite => try upsert_computes(Sqlite),
+        .postgres => try upsert_computes(Postgres),
+        .mysql => try upsert_computes(Mysql),
+    }
+}
+
 const UpUser = query.table("up_users")
     .fields(.{ .id = col.bigint().pk(), .name = col.text(), .age = col.bigint() });
 
@@ -1099,7 +1171,7 @@ fn case_16(D: type) !void {
     // merge 指定的字段：只改 name，age 不动
     _ = try orm.insert(UpUser)
         .values(&.{.{ .id = 1, .name = "alice2", .age = 99 }})
-        .on_conflict(.{ .merge = &.{"name"} })
+        .on_conflict(.{ .merge = &.{ .name } })
         .execute();
     // ignore：冲突就什么也不做
     _ = try orm.insert(UpUser)
@@ -1111,11 +1183,11 @@ fn case_16(D: type) !void {
     // only_if_newer：新行的 age 不比现有的大就不改
     _ = try orm.insert(UpUser)
         .values(&.{.{ .id = 1, .name = "older", .age = 20 }})
-        .on_conflict(.{ .only_if_newer = "age" })
+        .on_conflict(.{ .only_if_newer = .age })
         .execute();
     _ = try orm.insert(UpUser)
         .values(&.{.{ .id = 2, .name = "bob2", .age = 41 }})
-        .on_conflict(.{ .only_if_newer = "age" })
+        .on_conflict(.{ .only_if_newer = .age })
         .execute();
     const last = try orm.query(users.order_by(|u| => u.id).select(|u| => .{ .name = u.name, .age = u.age })).to_list();
     try #expect(last[0].name == "alice2" and last[0].age == 30 and last[1].name == "bob2" and last[1].age == 41);

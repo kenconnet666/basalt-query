@@ -6,7 +6,7 @@
 
 import ..run.intercept.{StatementKind, Active, Toggle};
 import ..run.crypt.{DataKey, EncCol};
-import ..model.attrs.{SqlFn};
+import ..model.attrs.{SqlFn, incoming_sql};
 import .tables.{TableAt};
 import std.core.collections.{List};
 import std.core.mem;
@@ -300,8 +300,20 @@ pub const Insert = struct {
     columns: []const []const u8,
     rows: []const []const Expr,
     ic: ?*const Active = null,
-    max_packet: usize = 0
+    max_packet: usize = 0,
+    clash: ?*const Clash = null
 }; // ic：会话上换的表名；max_packet：一条语句大约最多几个字节（0 是照方言的）
+
+/// 插入撞上已有的行时怎么办：ON CONFLICT (target) DO UPDATE SET … WHERE … / ON DUPLICATE KEY UPDATE …
+pub const Clash = struct {
+    alias: []const u8, // 式子里已有的那一行的别名：写成表名
+    target: []const []const u8, // 照哪几列的唯一约束算撞上（列名）；MySQL 按所有的唯一键，不用
+    sets: []const Assign, // 空的是什么也不改
+    where: ?Expr = null, // 不满足的不改
+    bound: []const Value = &.{},
+    subs: []const Select = &.{},
+    slots: []const TableAt = &.{}
+};
 
 pub const Assign = struct {
     column: []const u8, value: Expr,
@@ -355,6 +367,11 @@ pub fn write_value(a: mem.Allocator, f: *const FieldMeta, v: Expr) Expr {
 /// 插入时写进字段 f 的值：@InsertSql 的列是那段 SQL
 pub fn insert_value(a: mem.Allocator, f: *const FieldMeta, v: Expr) Expr {
     return if (f.insert) |x| native_call(a, x, v) else write_value(a, f, v);
+}
+
+/// 要插入的那一行里的 x（query.incoming）
+pub fn incoming_of(a: mem.Allocator, x: Expr) Expr {
+    return native_call(a, .{ .sql = incoming_sql }, x);
 }
 
 /// x 套进一段 SQL 模板（$1 是它）
@@ -503,26 +520,37 @@ pub fn ends_with(a: mem.Allocator, x: Expr, s: []const u8) Expr {
 
 /// 式子（计划里的任何一块）用没用到别名是 alias 的那张表的列。按类型一层层走，加了新的 Expr 不用来这里补
 pub fn reads(x: $T, alias: []const u8) bool {
-    if (T == Col) return x.table == alias;
+    return finds(x, alias, "");
+}
+
+/// x 里用没用到 alias 那张表的 column 列（要插入的那一行里的不算：query.incoming）
+pub fn reads_col(x: Expr, alias: []const u8, column: []const u8) bool {
+    return finds(x, alias, column);
+}
+
+// column 空的是哪一列都算
+fn finds(x: $T, alias: []const u8, column: []const u8) bool {
+    if (T == Col) return x.table == alias and (column.len == 0 or x.name == column);
     if (T == Hook) return x.alias == alias;
+    if (T == Call) if (column.len != 0) if (x.native) |n| if (n.sql == incoming_sql) return false;
     if (T == Meta or T == Active or T == CteDef or T == TableAt or T == Value) return false; // 和列没关系的
     const kind = comptime #type_kind(T);
-    if (kind == .optional) return if (x) |v| reads(v, alias) else false;
+    if (kind == .optional) return if (x) |v| finds(v, alias, column) else false;
     if (kind == .slice) {
-        for *v in x { if (reads(v, alias)) return true; }
+        for *v in x { if (finds(v, alias, column)) return true; }
         return false;
     }
     if (kind == .pointer)
         return if (comptime #type_name(T).starts_with("*const fn") or #type_name(T).starts_with("*fn")) false
-            else reads(x.*, alias);
+            else finds(x.*, alias, column);
     if (kind == .struct_) {
-        for f in #fields(T) { if (reads(#field(x, f.name), alias)) return true; }
+        for f in #fields(T) { if (finds(#field(x, f.name), alias, column)) return true; }
         return false;
     }
     if (kind == .union_) {
         for f in #fields(T) {
             if (f.type == void) continue;
-            if (#tag_name(x) == f.name) return reads(#field(x, f.name), alias);
+            if (#tag_name(x) == f.name) return finds(#field(x, f.name), alias, column);
         }
     }
     return false;

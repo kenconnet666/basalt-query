@@ -28,7 +28,8 @@ import .table_request.{TableRequest, TableOptions, TablePage, columns_of, plan_t
 import ..funcs.text.{ColMethods};
 import .write.{
     split_where, next_version, insert_select_stmt, fields_by_null, delete_where_plan, update_set_stmt,
-    still_same, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, SaveOptions, Saved,
+    still_same, update_many_stmts, update_only_stmt, update_json_stmt, JsonEdit, UpsertOptions, UpsertSets, SaveOptions,
+    Saved,
     LinkOptions, LinksSaved,
     pk_field,
     unlink_stmt, entity_items, WriteCtx, insert_stmts, upsert_stmts, update_stmt, update_where_stmt, delete_plan,
@@ -806,11 +807,14 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return true;
                 }
 
-                fn upsert_rows(self: *const Session, E: type, rows: []const E, opts: UpsertOptions, t: Toggle) !u64 {
+                fn upsert_rows(
+                    self: *const Session, E: type, rows: []const E, opts: UpsertOptions, t: Toggle,
+                    how: ?UpsertSets = null
+                ) !u64 {
                     const a = self.a;
                     const w = try self.wctx(a, t);
                     var n: u64 = 0;
-                    for st in try upsert_stmts(E, a, d, rows, w, opts) { n += (try self.exec(w, st)).affected; }
+                    for st in try upsert_stmts(E, a, d, rows, w, opts, how) { n += (try self.exec(w, st)).affected; }
                     try self.event(w, .{
                         .kind = .insert,
                         .table = MetaOf(E).get().table,
@@ -1777,7 +1781,6 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                     return struct {
                         s: Session,
                         rows: []const E = &.{},
-                        conflict: ?UpsertOptions = null,
                         toggle: Toggle = .{},
                         expect: ?u64 = null,
 
@@ -1799,11 +1802,13 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                             return x;
                         }
 
-                        /// 主键（或 opts 里的唯一键）已经有就改成这一行的值（upsert：ON CONFLICT / ON DUPLICATE KEY）
-                        pub fn on_conflict(self: Insert(E), opts: UpsertOptions) Insert(E) {
-                            var x = self;
-                            x.conflict = opts;
-                            return x;
+                        /// 主键（或 opts.conflict 那几列）已经有这一行时怎么办（upsert：ON CONFLICT / ON DUPLICATE KEY）：接着 execute 是改成
+                        /// 这次给的值；要照原来的值算的写 select（见 OnConflict）
+                        @also_called(
+                            "on_conflict_do_update", "on_duplicate_key_update", "upsert", "or_update", "do_update"
+                        )
+                        pub fn on_conflict(self: Insert(E), opts: OnConflict(E)) Conflicting(E) {
+                            return .{ .ins = self, .opts, .src = .{} };
                         }
 
                         /// 这条语句关掉一个拦截器（按名字）/ 打开一个 / 按 t 开关
@@ -1835,30 +1840,153 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                         @also_called("save", "run", "exec")
                         @discardable
                         pub fn execute(self: Insert(E)) !u64 {
-                            const n = if (self.conflict) |o| try self.s.upsert_rows(E, self.rows, o, self.toggle)
-                                else try self.s.insert_rows(E, self.rows, self.toggle);
-                            return expected(self.expect, n);
+                            return expected(self.expect, try self.s.insert_rows(E, self.rows, self.toggle));
                         }
 
                         /// 写一行，返回新行的主键（RETURNING 或者自增列的新值；要求实体恰好一个主键列）
                         @also_called("returning_id", "insert_id", "last_insert_id", "execute_insert_id", "insert_one")
                         pub fn return_id(self: Insert(E)) !PkType(E) {
-                            if (self.rows.len != 1 or self.conflict != null) return error.returning_needs_one_plain_row;
+                            if (self.rows.len != 1) return error.returning_needs_one_plain_row;
                             return self.s.insert_id(E, self.rows[0], self.toggle);
                         }
 
                         /// 写几行，照行的次序返回每行的主键（对照 Java 的 executeRows(true)）；太多拆成几条语句也一样
                         @also_called("returning_ids")
                         pub fn return_ids(self: Insert(E)) ![]PkType(E) {
-                            if (self.conflict != null) return error.returning_needs_plain_rows;
                             return self.s.insert_ids(E, self.rows, self.toggle);
                         }
 
                         /// 写一行，读回整行（库里的默认值、@Default 的值、自增的主键；加密的列解密）
                         @also_called("returning", "returning_all", "return_row", "execute_insert_entity")
                         pub fn return_entity(self: Insert(E)) !E {
-                            if (self.rows.len != 1 or self.conflict != null) return error.returning_needs_one_plain_row;
+                            if (self.rows.len != 1) return error.returning_needs_one_plain_row;
                             return self.s.insert_entity(E, self.rows[0], self.toggle);
+                        }
+                    };
+                }
+
+                /// insert(E).on_conflict 给的：撞上已有的行时怎么办。直接 execute 是改成这次给的值（opts 能挑列、能不改）；
+                /// 照原来的值算的接着写 select，和按条件改一样（b 是已有的那一行，query.incoming(b.x) 是这次给的）；前面能加 where，不满足的不改
+                /// （MySQL 从左往右赋值：后面的式子用到前面改过的列，看到的是新值；条件看的列自己会排到最后）：
+                ///     try db.insert(Book).value(row).on_conflict(.{ .conflict = &.{.isbn} })
+                ///         .where(|b| => b.year <= query.incoming(b.year))
+                ///         .select(|b| => .{ .copies = b.copies + query.incoming(b.copies) }).execute();
+                pub fn Conflicting(E: type) type {
+                    return struct {
+                        ins: Insert(E),
+                        opts: OnConflict(E),
+                        src: S,
+
+                        const S = Src(Sch, E, false, &.{});
+                        pub const Entity = S.Entity;
+                        pub const Methods = ColMethods;
+                        pub const Base = S.Base;
+                        pub const Schema = S.Schema;
+                        pub const skips = S.skips;
+                        pub const optional = S.optional;
+
+                        pub fn meta() *const Meta {
+                            return S.meta();
+                        }
+
+                        pub fn own_table(self: Self) FreeAt {
+                            return self.src.own_table();
+                        }
+
+                        pub fn rel(self: Self, comptime name: []const u8) Src(
+                            Sch,
+                            RelTarget(Sch, E, name),
+                            false,
+                            &.{}
+                        ) {
+                            return self.src.rel(name);
+                        }
+
+                        pub fn shape(self: Self) Shapes(Entity) {
+                            return self.src.shape();
+                        }
+
+                        pub fn param(self: Self, v: $T) Value {
+                            return self.src.param(v);
+                        }
+
+                        pub fn run_query(
+                            self: Self,
+                            comptime tree: Tree,
+                            params: []const Value,
+                            f: Fn(Entity) $R,
+                            subs: []const SubPlan = &.{},
+                            frees: []const FreeAt = &.{}
+                        ) Merging(E, Query(Sch, R, E)) {
+                            return .{ .on = self, .q = self.src.run_query(tree, params, f, subs, frees) };
+                        }
+
+                        /// 写，返回影响的行数：没撞上的插入，撞上的改成这次给的值（opts.merge 只改这几列，.ignore 什么也不改）
+                        @also_called("save", "run", "exec", "update")
+                        @discardable
+                        pub fn execute(self: Self) !u64 {
+                            return expected(
+                                self.ins.expect,
+                                try self.ins.s.upsert_rows(
+                                    E, self.ins.rows, self.opts.named(self.ins.s.a), self.ins.toggle
+                                )
+                            );
+                        }
+
+                        pub fn expect_rows(self: Self, n: u64) Self {
+                            var x = self;
+                            x.ins.expect = n;
+                            return x;
+                        }
+                    };
+                }
+
+                /// on_conflict(…) 后面写了 where / select 的
+                pub fn Merging(E: type, Q: type) type {
+                    return struct {
+                        on: Conflicting(E),
+                        q: Q,
+
+                        /// 写，返回影响的行数：没撞上的插入，撞上的照 select 的式子改（没写 select 的改成这次给的值），where 不满足的不动
+                        @also_called("save", "run", "exec", "update")
+                        @discardable
+                        pub fn execute(self: Self) !u64 {
+                            const whole = comptime Q.Row == E;
+                            comptime {
+                                if (!whole) {
+                                    set_fields_check(E, Q.Row);
+                                    shard_key_kept(E, Q.Row);
+                                }
+                            }
+                            const ins = &self.on.ins;
+                            const how = UpsertSets{
+                                .names = comptime if (whole) &.{} else field_names_any(Q.Row),
+                                .sel = try self.q.plan(ins.s.a)
+                            };
+                            return expected(
+                                ins.expect,
+                                try ins.s.upsert_rows(
+                                    E, ins.rows, self.on.opts.named(ins.s.a), ins.toggle.then(how.sel.toggle), how
+                                )
+                            );
+                        }
+
+                        pub fn expect_rows(self: Self, n: u64) Self {
+                            var x = self;
+                            x.on.ins.expect = n;
+                            return x;
+                        }
+
+                        pub fn no_interceptor(self: Self, name: []const u8) Self {
+                            var x = self;
+                            x.on.ins.toggle.add_skip(name);
+                            return x;
+                        }
+
+                        pub fn use_interceptor(self: Self, name: []const u8) Self {
+                            var x = self;
+                            x.on.ins.toggle.add_use(name);
+                            return x;
                         }
                     };
                 }
@@ -2480,6 +2608,32 @@ fn insert_fields_check(E: type, Row: type) void {
 
 fn Bare(T: type) type {
     return if (#type_kind(T) == .optional) #elem(T) else T;
+}
+
+/// 撞上已有的行时怎么办（on_conflict 的参数；字段名编译期核对）
+pub fn OnConflict(E: type) type {
+    return struct {
+        /// 照哪几个字段判断撞上（要有唯一约束）；空是主键。MySQL 的 ON DUPLICATE KEY 按所有唯一键，这一项不用
+        conflict: []const Field(E) = &.{},
+        /// 撞上时改哪些字段；空是主键、@Auto 以外的全部。照原来的值算的写在 select 里，不用它
+        merge: []const Field(E) = &.{},
+        /// 撞上就什么也不做
+        ignore: bool = false,
+        /// 这次给的这个字段比已有的大才改（版本号、时间戳）
+        only_if_newer: ?Field(E) = null,
+
+        fn named(self: *const Self, a: mem.Allocator) UpsertOptions {
+            const names = |xs: []const Field(E)| => {
+                const out = mem.alloc(a, []const u8, xs.len);
+                for *o, x in out, xs { o.* = #tag_name(x); }
+                return out as []const []const u8;
+            };
+            return .{
+                .conflict = names(self.conflict), .merge = names(self.merge), .ignore = self.ignore,
+                .only_if_newer = if (self.only_if_newer) |x| #tag_name(x) else ""
+            };
+        }
+    };
 }
 
 fn set_fields_check(E: type, Row: type) void {

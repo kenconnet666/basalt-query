@@ -72,6 +72,10 @@ pub fn main() !void {
     try db.from(Post).where(|p| => p.id == 1).set(.{ .likes = 5 });       // 按条件改，返回改了几行（不要可以不接）
     try db.from(Post).where(|p| => p.likes < 1).delete();
 
+    // 有就改、没有就插（upsert）：照主键，或者写明哪几列；p 是已有的那一行，query.incoming 是这次给的
+    try db.insert(Post).value(.{ .id = 1, .user_id = ada, .title = "你好", .likes = 3 }).on_conflict(.{})
+        .select(|p| => .{ .likes = p.likes + query.incoming(p.likes) }).execute();
+
     // 条件一步步拼：值拷进查询，写在里层的块里也行
     var q = db.from(Post);
     const word: ?[]const u8 = "你";
