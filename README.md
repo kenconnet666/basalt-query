@@ -100,6 +100,27 @@ const Card = struct { name: []const u8, posts: query.Nested([]const u8, Post) };
 const cards = try db.from(User).select(|u| => Card{ .name = u.name, .posts = u.posts.select(|p| => p.title) }).to_list();
 ```
 
+放进网站：一个请求从池里借一条连接、结果放在 `req.arena` 里，处理完一起收回。等连接、等 SQLite 的写锁都让出协程，不卡别的请求：
+
+```zig
+const Pool = sql.Pool(sqlite.Db, []const u8);           // import sql;
+
+fn connect(_: mem.Allocator, file: []const u8) !sqlite.Db {
+    return sqlite.Db.open(file, .{ .journal_mode = .wal, .synchronous = .normal });
+}
+
+fn answer(pool: *Pool, req: *http.Request) !void {
+    var h = try pool.acquire();                          // 最多等多久：acquire_within(.from_secs(5))
+    defer h.release();
+    const db = session(App, req.arena, h.conn());
+    return req.respond_json(200, try db.from(Post).order_by_desc(|p| => p.id).take(20).to_list());
+}
+
+var pool = Pool.init(heap.gpa(), 8, "blog.db", connect);
+defer pool.deinit();
+try http.serve(.{ .port = 8080, .stop = .asked }, |req| => answer(&pool, req));
+```
+
 SQLite 上大块的列（图片、长文）写在表的最后，或者单独一张表：一行是照列的先后存的，排在它后面的列要翻过整块才读得到
 （一张 3 MB 的照片排在时间前面，按时间排序一页 37 毫秒；挪到最后 0.1 毫秒）。
 
