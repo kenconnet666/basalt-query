@@ -1188,7 +1188,8 @@ const Printer = struct {
         } else {
             for it, i in sel.items, [0..) {
                 if (i != 0) self.put(", ");
-                if (self.bare_number(it.expr)) |v| self.literal(v) else self.expr(it.expr);
+                if (self.bare_number(it.expr)) |v| self.literal(v)
+                else if (!self.null_from_header(it.expr)) self.expr(it.expr);
                 if (it.alias.len != 0) {
                     self.put(" AS ");
                     self.ident(it.alias);
@@ -1199,6 +1200,17 @@ const Printer = struct {
             }
         }
         self.from_tail(sel);
+    }
+
+    // 选出来的“这一列有没有值”（Dialect.null_by_type）：写了给 true
+    fn null_from_header(self: *Printer, e: Expr) bool {
+        if (!self.d.null_by_type) return false;
+        const x = switch (e) { .is_null => |x| x, .is_not_null => |x| x, else => return false };
+        if (x.* != .col) return false;
+        self.put("typeof(");
+        self.expr(x.*);
+        self.put(if (e == .is_null) ") = 'null'" else ") <> 'null'");
+        return true;
     }
 
     // PostgreSQL 的参数自己没有类型：单独选出来的一个数会被当成文本（递归查询的起点 `0 AS deep`，接下去 `deep + 1` 就报错）。
@@ -1378,7 +1390,7 @@ pub fn select(a: mem.Allocator, d: Dialect, sel: Select) !Rendered {
     p.select_head(sel, false);
     for it, i in sel.items, [0..) {
         if (i != 0) p.put(", ");
-        p.expr(it.expr);
+        if (!p.null_from_header(it.expr)) p.expr(it.expr);
         if (it.alias.len != 0) {
             p.put(" AS ");
             p.ident(it.alias);

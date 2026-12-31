@@ -47,6 +47,9 @@ pub const Dialect = struct {
     /// LIKE 的转义字符（反斜杠）在 SQL 里怎么写：MySQL 的字符串里反斜杠本身是转义（默认的 sql_mode），要写两个
     like_escape: []const u8 = "'\\'",
     glob: bool = false, // contains、starts_with、ends_with 用 GLOB 不用 LIKE：SQLite 的 LIKE 不分 ASCII 的大小写（和 =、内存里、别的库都不一样），也用不上普通的索引
+    /// 选出来的 `列 IS NOT NULL` 写成 `typeof(列) <> 'null'`：SQLite 为了判空会把整块照片、长文读出来（三兆的 35 毫秒），typeof 只看行头。
+    /// 条件里的照旧（能用索引、部分索引）
+    null_by_type: bool = false,
     /// 只有 OFFSET 时补的 LIMIT（SQLite 认 -1；MySQL 要一个很大的数，官方文档写的是 18446744073709551615）
     no_limit: []const u8 = "-1",
     /// GROUP BY ROLLUP / CUBE 怎么写：standard 是 ROLLUP(…) / CUBE(…)（PostgreSQL），mysql 是 … WITH ROLLUP（没有 CUBE），none 是都没有（SQLite）

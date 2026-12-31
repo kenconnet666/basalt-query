@@ -100,6 +100,9 @@ const Card = struct { name: []const u8, posts: query.Nested([]const u8, Post) };
 const cards = try db.from(User).select(|u| => Card{ .name = u.name, .posts = u.posts.select(|p| => p.title) }).to_list();
 ```
 
+SQLite 上大块的列（图片、长文）写在表的最后，或者单独一张表：一行是照列的先后存的，排在它后面的列要翻过整块才读得到
+（一张 3 MB 的照片排在时间前面，按时间排序一页 37 毫秒；挪到最后 0.1 毫秒）。
+
 违反约束分开报，三个库一样：`error.unique_violation`、`foreign_key_violation`、`not_null_violation`、`check_violation`，
 还有 `deadlock`（事务重来一遍）、`lock_timeout`；数据库自己的说明附在错误上（`std.diag.error_said`）。
 

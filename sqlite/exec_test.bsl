@@ -1556,3 +1556,27 @@ test "值对象的子字段带存法（JSON 列）：整个写、按条件只改
     const got = (try orm.find(Profile, 1)).!;
     try #expect(got.prefs.theme == "dark" and got.prefs.tags.len == 3 and got.prefs.tags[2] == "z");
 }
+
+test const Shot = query.table("shots")
+    .fields(.{ .id = col.bigint().pk().auto(), .photo = col.bytes().nullable(), .at = col.text() });
+
+test "选出来的“有没有值”只看行头，不把整块照片读出来；条件里的照旧是 IS NOT NULL" {
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const S = query.Schema(.{Shot}, .{});
+    const db = session(S, arena.allocator(), &conn);
+    try db.sync_tables();
+    try db.insert(Shot).values(&.{ .{ .photo = "\x00\xff", .at = "b" }, .{ .photo = null, .at = "a" } }).execute();
+    const q = db.from(Shot)
+        .order_by(|s| => s.at)
+        .select(|s| => .{ .at = s.at, .has = s.photo != null, .none = s.photo == null });
+    const text = (try q.to_sql()).sql;
+    try #expect(text.contains("typeof(t0.\"photo\") <> 'null' AS ")
+        and text.contains("typeof(t0.\"photo\") = 'null' AS "));
+    const rows = try q.to_list();
+    try #expect(rows.len == 2 and !rows[0].has and rows[0].none and rows[1].has and !rows[1].none);
+    const w = db.from(Shot).where(|s| => s.photo != null);
+    try #expect((try w.to_sql()).sql.contains("IS NOT NULL") and try w.count() == 1);
+}
