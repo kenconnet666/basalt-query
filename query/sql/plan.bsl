@@ -7,6 +7,7 @@
 import ..run.intercept.{StatementKind, Active, Toggle};
 import ..run.crypt.{DataKey, EncCol};
 import ..model.attrs.{SqlFn, incoming_sql};
+import .dialect.{ColType};
 import .tables.{TableAt};
 import std.core.collections.{List};
 import std.core.mem;
@@ -281,7 +282,11 @@ pub const CteDef = struct {
     sel: Select,
     names: []const []const u8,
     step: ?Select = null,
+    rows: ?GivenRows = null, // 内存里的一串行（db.values）：不看 sel
 };
+
+/// 内存里的一串行：每列的类型、一行挨一行的值
+pub const GivenRows = struct { types: []const ColType, values: []const Value };
 
 /// 分组的方式：普通的 GROUP BY，或者带小计、总计的 ROLLUP / CUBE（query.grouping）
 pub const GroupMode = enum { plain, rollup, cube };

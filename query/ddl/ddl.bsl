@@ -564,7 +564,7 @@ pub fn drop_table_stmt(E: type, a: mem.Allocator, d: Dialect, tables: []const Ta
 }
 
 // 字段的类型 → 列的类型（编译期）
-fn col_type(T: type, c: Column, encrypted: bool) ColType {
+pub fn col_type(T: type, c: Column, encrypted: bool) ColType {
     if (#type_kind(T) == .optional) return col_type(#elem(T), c, encrypted);
     if (encrypted) return .text; // 加密的列存密文
     switch (c.store) {

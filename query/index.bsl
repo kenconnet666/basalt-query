@@ -51,6 +51,7 @@ pub import .sql.render.{Rendered, Ident, raw, select, insert, update, delete, qu
 pub import .model.meta.{MetaOf, MetaIn, Meta, FieldMeta, RelMeta, PkType, KeyOf, RelTarget, RelName, rel_of};
 pub import .sql.translate.{translate, check_tree, Agg, Tree, Node, NodeKind, Var, OrderTerm, JoinTerm};
 pub import .run.source.{
+    given_rows,
     Source, SourceIn, Src, Query, Nested, Page, Cte, recursive, Opt, appended, view, View, ViewShape
 };
 pub import sql.{value_of};

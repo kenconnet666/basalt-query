@@ -436,6 +436,18 @@ lambda 的参数是真的实体类型、用原生的运算符；同一条查询�
     const cards = try db.from(Post).select(post_card).to_list();   // 视图（query.view，第 5.3.0 节）：可复用的投影
     const u = try db.find(User, 1);                           // 按主键；find_or_error 没有报 no_rows
 
+内存里的一串行当表用（2026-12-31；linq2db 的 `AsQueryable`、jOOQ 的 `values`）：补齐没有数据的月份、拿一批外部的编号来对。写成 `WITH 名字 AS (VALUES …)`，值都走参数：
+
+    @query.Row
+    const Month = struct { year: i32, month: i32 };
+    const calendar = db.values("calendar", every.items);
+    const months = try calendar.left_join(sales, |d, m| => d.year == m.year and d.month == m.month)
+        .select(|d, m| => .{ .year = d.year, .month = d.month, .total = if (m) |x| x.total else 0 })
+        .select(|m| => .{ .month = m.month, .total = m.total,
+            .last_year = win.lag(m.total, win.over().order_by(.{ m.year, m.month }), 12) }).to_list();   // 往前数第 12 行：去年同月
+    // 左连一条查询（不是表）时 m == null、if (m) |x| … 看它头一个不可空的列；列全是可空的翻译不了（编译时说）
+    // 窗口：win.over().partition_by(x).order_by(x).then_by_desc(y)，几个键一起写 order_by(.{ x, y })
+
 文字和方言函数：标准库的字符串方法照写（`p.title.replace(a, "x", "y")`、`repeat`、`index_of`、`compare`、`pad_start`、`pad_end`，各方言的写法在 `query/funcs/text.bsl` 的
 `StrMethods`）；标准库没有的在 `import query.text;`（`text.left / right / contains_nocase / starts_with_nocase / ends_with_nocase / matches / matches_nocase`，内存里也能调）。
 库里才有的函数自己声明一个，挂上 `@query.SqlFn`，条件、排序、select、set 里都能调：

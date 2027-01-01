@@ -16,7 +16,7 @@ partition_by / order_by 可以连着写几个（按写的先后）；框写 `.ro
 
 import ..model.attrs.{SqlFn, SqlWindow};
 
-/// 窗口：分区和排序（win.over() 开始，接着 partition_by / order_by / order_by_desc）
+/// 窗口：分区和排序（win.over() 开始，接着 partition_by / order_by / order_by_desc / then_by / then_by_desc，再是框 rows / range）
 @SqlWindow
 pub const Over = struct {
     pub fn partition_by(self: Over, key: $K) Over {
@@ -30,6 +30,17 @@ pub const Over = struct {
     }
 
     pub fn order_by_desc(self: Over, key: $K) Over {
+        _ = key;
+        return self;
+    }
+
+    /// 排序再加一个键（接着写 order_by 也一样）；几个键也能一次写：order_by(.{ m.year, m.month })
+    pub fn then_by(self: Over, key: $K) Over {
+        _ = key;
+        return self;
+    }
+
+    pub fn then_by_desc(self: Over, key: $K) Over {
         _ = key;
         return self;
     }
@@ -123,11 +134,13 @@ pub fn max(v: $T, o: Over) T {
     only_in_queries();
 }
 
-/// 窗口里前一行的值（第一行是 null）：win.lag(p.title, win.over().order_by(p.id))
-@SqlFn(.{ .sql = "LAG($1)" })
-pub fn lag(v: $T, o: Over) ?T {
+/// 窗口里往前数第 n 行的值（没有那一行是 null）：win.lag(p.title, win.over().order_by(p.id)) 是前一行，
+/// win.lag(m.total, win.over().order_by(m.month), 12) 是去年同月（n 是字面量；缺了月份的先补齐，不然数错位）
+@SqlFn(.{ .sql = "LAG($1, $2)" })
+pub fn lag(v: $T, o: Over, n: i64 = 1) ?T {
     _ = v;
     _ = o;
+    _ = n;
     only_in_queries();
 }
 
@@ -156,11 +169,12 @@ pub fn nth_value(v: $T, n: i64, o: Over) ?T {
     only_in_queries();
 }
 
-/// 窗口里后一行的值（最后一行是 null）
-@SqlFn(.{ .sql = "LEAD($1)" })
-pub fn lead(v: $T, o: Over) ?T {
+/// 窗口里往后数第 n 行的值（没有那一行是 null），不写 n 是后一行
+@SqlFn(.{ .sql = "LEAD($1, $2)" })
+pub fn lead(v: $T, o: Over, n: i64 = 1) ?T {
     _ = v;
     _ = o;
+    _ = n;
     only_in_queries();
 }
 

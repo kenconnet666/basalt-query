@@ -20,10 +20,12 @@ import ..sql.plan.{
     bin, col_of
 };
 import .write.{pk_columns};
+import ..ddl.ddl.{col_type};
+import ..sql.dialect.{ColType};
 import sql.{value_of};
 import ..model.meta.{Meta, MetaIn, RelTarget, KeyOf, NestedKey, key_values};
 import ..model.schema.{NoSchema};
-import ..model.attrs.{SqlView};
+import ..model.attrs.{Row as RowShape, SqlView, Table};
 import ..sql.render.{raw_args};
 import ..sql.tables.{TableAt, RawSource};
 import ..sql.translate.{
@@ -723,6 +725,41 @@ pub fn recursive(a: mem.Allocator, name: []const u8, anchor: $Q) !Cte(Q.Schema, 
     const def = mem.create(a, CteDef);
     def.* = .{ .name = name, .sel = try anchor.plan(a), .names = comptime source_columns(Q.Schema, Q.Row) };
     return .{ .def = def };
+}
+
+/// 内存里的一串行当 CTE（db.values）：列是 T 的字段
+pub fn given_rows(G: type, a: mem.Allocator, name: []const u8, items: []const $T) Cte(G, T) {
+    if (#type_kind(T) != .struct_) #compile_error("db.values takes structs, a field for each column: '.{ .id = x }'");
+    if (!#is_anon(T) and #attr(T, RowShape) == null and #attr(T, Table) == null) // 起了名字的结构体平常是一列 JSON
+        #compile_error($"db.values: say that '{#type_name(T)}' is a row, a column for each field: '@query.Row' on the line above it");
+    const width = comptime #fields(T).len;
+    const values = mem.alloc(a, Value, items.len * width);
+    for *x, i in items, [0..) {
+        for f, k in #fields(T), [0..) { values[i * width + k] = value_of(#field(x, f.name)); }
+    }
+    const def = mem.create(a, CteDef);
+    def.* = .{
+        .name = name, .sel = .{ .items = &.{}, .from = .{ .name = "" } }, .names = comptime source_columns(G, T),
+        .rows = .{ .types = comptime column_types(T), .values }
+    };
+    return .{ .def = def };
+}
+
+fn column_types(T: type) []const ColType {
+    var buf: [1]u8 = undefined;
+    var fb = mem.FixedBuffer.init(&buf);
+    const out = mem.alloc(fb.allocator(), ColType, #fields(T).len);
+    for f, i in #fields(T), [0..) { out[i] = col_type(f.type, .{}, false); }
+    return out;
+}
+
+/// 整行选出来的查询：CTE 接上会话用（db.values）
+pub fn all_of(c: $C) AllOf(C.Schema, C.Row) {
+    return c.select(|x| => x);
+}
+
+pub fn AllOf(G: type, T: type) type {
+    return Query(G, T, T);
 }
 
 /// left join 进来的查询（Query.left() 给的）：范围变量是 ?行；元数据、计划同那条查询

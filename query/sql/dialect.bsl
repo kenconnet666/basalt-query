@@ -59,6 +59,7 @@ pub const Dialect = struct {
     type_name: *const fn (ColType) []const u8 = sqlite_type_name,
     auto_pk: []const u8 = "INTEGER PRIMARY KEY AUTOINCREMENT",
     text_key: []const u8 = "TEXT",
+    row_word: []const u8 = "", // VALUES 里每一行前面写什么：MySQL 是 ROW
     /// 部分索引（CREATE INDEX … WHERE …）：MySQL 没有
     partial_index: bool = true,
     /// 表、列的注释怎么写：none（SQLite 没有）、on_column（MySQL：列上 COMMENT '…'、表后 COMMENT = '…'）、statement（PostgreSQL：另外的 COMMENT ON …）

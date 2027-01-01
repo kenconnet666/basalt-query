@@ -324,3 +324,29 @@ test "分组键带参数、文字常量：SELECT、HAVING、ORDER BY 里再用�
         .mysql => try group_case(Mysql)
     }
 }
+
+@query.Row
+const GivenRow = struct { id: i64, name: ?[]const u8 = null };
+
+test "内存里的一串行（db.values）的文本：三家的 VALUES，PostgreSQL 的参数说清类型，一行没有时列还在" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    const rows = query.given_rows(SqApp, a, "ids", &[_]GivenRow{ .{ .id = 7, .name = "x" }, .{ .id = 9 } });
+    const q = rows.where(|r| => r.id > 7).select(|r| => r.id);
+    const lite = try sql_of(a, sqlite_dialect, q);
+    try #expect(lite.sql.contains("WITH \"ids\"(\"id\", \"name\") AS (VALUES (?, ?), (?, ?)) SELECT"));
+    try #expect(lite.params.len == 4
+        and lite.params[0].int == 7
+        and lite.params[1].text == "x"
+        and lite.params[3] == .null_);
+    try #expect((try sql_of(a, mysql_dialect, q)).sql.contains("AS (VALUES ROW(?, ?), ROW(?, ?)) SELECT"));
+    try #expect((try sql_of(a, postgres_dialect, q)).sql.contains(
+        "AS (VALUES (CAST($1 AS BIGINT), CAST($2 AS TEXT)), (CAST($3 AS BIGINT), CAST($4 AS TEXT))) SELECT"
+    ));
+    const empty = query.given_rows(SqApp, a, "ids", &[_]GivenRow{});
+    const none = empty.select(|r| => r.id);
+    try #expect((try sql_of(a, postgres_dialect, none)).sql.contains(
+        "AS (SELECT CAST($1 AS BIGINT), CAST($2 AS TEXT) FROM (SELECT 1 AS one) AS eq_none WHERE 1 = 0) SELECT"
+    ));
+}

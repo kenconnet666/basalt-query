@@ -938,12 +938,16 @@ const Tr = struct {
         return .{ .window = w };
     }
 
-    // 和 null 比的那一边：关系（t.assignee == null：没指派人）、连过来的整行，看它的主键——LEFT JOIN 没连上时是空的；别的就是它的值
+    // 和 null 比的那一边：关系（t.assignee == null：没指派人）、连过来的整行，看它的主键——LEFT JOIN 没连上时是空的；
+    // 连过来的是一条查询（选出来的行没有主键）时看头一个不可空的列；别的就是它的值
     fn maybe_row(self: *Tr, n: u32) !Expr {
         if (self.tree.nodes[n].kind not in .{ .field, .var_ }) return self.expr(n);
         return switch (try self.place(n)) {
-            .entity => |e| if (e.meta.pk.len == 0) error.not_a_value
-                else col_of(e.alias, column_of(e.meta, e.meta.pk[0])),
+            .entity => |e| {
+                if (e.meta.pk.len != 0) return col_of(e.alias, column_of(e.meta, e.meta.pk[0]));
+                for f in e.meta.fields { if (!f.nullable) return col_of(e.alias, f.column); }
+                return error.not_a_value;
+            },
             else => self.expr(n),
         };
     }

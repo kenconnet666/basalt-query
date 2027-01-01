@@ -11,7 +11,7 @@ import std.core.time.{DatePattern};
 import .plan.{
     Scoped,
     SetOp, Value, Expr, Select, TableRef, BinOp, Join, Insert, Update, Delete, Hook, FrameBound, JsonEditExpr, JsonGet,
-    bin, call, CteDef, like_pattern, native_call, Assign, Clash, col_of
+    bin, call, CteDef, GivenRows, like_pattern, native_call, Assign, Clash, col_of
 };
 import ..run.crypt.{DataKey, find_key, seal_det, seal_searchable, grams};
 import ..run.intercept.{Active, StatementKind, Toggle};
@@ -1229,7 +1229,7 @@ const Printer = struct {
                 self.ident(n);
             }
             self.put(") AS (");
-            self.own_select(c.sel);
+            if (c.rows) |*r| self.given(r) else self.own_select(c.sel);
             if (c.step) |st| {
                 self.put(" UNION ALL ");
                 self.own_select(st);
@@ -1237,6 +1237,26 @@ const Printer = struct {
             self.put(")");
         }
         self.put(" ");
+    }
+
+    // 内存里的一串行：VALUES (?, ?), (?, ?)（MySQL 每行前面要写 ROW）；一行都没有时是一条没有结果的 SELECT，列还在
+    fn given(self: *Printer, r: *const GivenRows) void {
+        const typed = self.d.placeholder == .dollar_n; // PostgreSQL 的参数自己不带类型：每个都说是什么
+        const empty = r.values.len == 0;
+        const nulls = #splat([1]Value, .null_);
+        self.put(if (empty) "SELECT " else "VALUES ");
+        for i in [0..if (empty) r.types.len else r.values.len) {
+            const k = i % r.types.len;
+            if (k != 0) self.put(", ") else if (!empty) {
+                if (i != 0) self.put("), ");
+                self.put(self.d.row_word);
+                self.put("(");
+            }
+            if (typed) self.put("CAST(");
+            self.param(if (empty) nulls[0] else r.values[i]);
+            if (typed) { self.put(" AS "); self.put(self.d.type_name(r.types[k])); self.put(")"); }
+        }
+        self.put(if (empty) " FROM (SELECT 1 AS one) AS eq_none WHERE 1 = 0" else ")");
     }
 
     // SELECT [/*+ 提示 */] [DISTINCT [ON (…)]]

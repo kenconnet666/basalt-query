@@ -42,7 +42,7 @@ import ..sql.translate.{hook_of, enc_ad, Tree};
 import .tx.{TxHooks, TxOptions};
 import .source.{
     Cte, Page, Opt, field_names_any, Src, Query, Nested, GroupSrc, GroupSrcs, Levels, LeftQuery, SubPlan, FreeAt,
-    Shapes, appended, recursive
+    Shapes, AllOf, all_of, appended, given_rows, recursive
 };
 import sql.{value_of};
 import .intercept.{Interceptor, Active, Toggle, Values, WriteEvent, ExecEvent, soft_delete_name};
@@ -221,6 +221,18 @@ pub fn Adapter(C: type, comptime d: Dialect) type {
                 /// 一条已经写好的查询值（Query）接上这个会话：出口方法在返回的 Bound 上
                 pub fn query(self: *const Session, q: $Q) Bound(Q) {
                     return .{ .s = self.*, .q = q };
+                }
+
+                /// 内存里的一串行当一张表用（一行一个结构体，列就是它的字段；起了名字的结构体上面写 @query.Row）：
+                /// 补齐没有数据的月份、拿一批外部的编号来对。
+                /// 写成 WITH 名字 AS (VALUES …)，值都走参数；一条查询里用几串时名字要不一样
+                ///
+                ///     const months = db.values("months", &[_]Month{ .{ .at = 1 }, .{ .at = 2 } });
+                ///     const rows = try months.left_join(sales, |m, s| => m.at == s.month)
+                ///         .select(|m, s| => .{ .at = m.at, .total = if (s) |x| x.total else 0 }).to_list();
+                @also_called("rows", "from_rows", "from_list", "from_values", "inline_values", "unnest", "as_queryable")
+                pub fn values(self: *const Session, name: []const u8, items: []const $T) Bound(AllOf(Sch, T)) {
+                    return self.query(all_of(given_rows(Sch, self.a, name, items)));
                 }
 
                 /// 按实体建表（query/ddl/ddl.bsl：列的类型按字段的类型、可空的字段可以是 NULL、@Pk @Auto 是自增主键、索引、值对象）

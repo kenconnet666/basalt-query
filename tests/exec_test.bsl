@@ -853,6 +853,8 @@ fn case_14(D: type) !void {
         .prev = win.lag(p.title, win.over().order_by(p.id)),
         .total = win.count(win.over()),
         .any = win.lag(p.id, win.over()), // 不排序也行：次序由库定
+        .two_back = win.lag(p.id, win.over().order_by(p.user_id).then_by(p.id), 2), // 隔两行
+        .next2 = win.lead(p.id, win.over().order_by(.{ p.user_id, p.id }), 2), // 几个键一起写
     })).to_list();
     try #expect(rows.len == 4);
     try #expect(rows[0].rn == 2 and rows[1].rn == 1 and rows[2].rn == 2 and rows[3].rn == 1);
@@ -862,6 +864,10 @@ fn case_14(D: type) !void {
         and rows[3].running == 4.25);
     try #expect(rows[0].prev == null and rows[1].prev.! == "orm tips" and rows[3].prev.! == "orm_v2");
     try #expect(rows[0].total == 4 and rows[3].total == 4);
+    try #expect(rows[1].two_back == null
+        and rows[3].two_back.! == 2
+        and rows[0].next2.! == 3
+        and rows[2].next2 == null);
     // 一行一行读（游标是流式的）
     var st = try orm.query(posts.order_by(|p| => p.id).select(|p| => .{ .id = p.id, .title = p.title })).stream();
     defer st.deinit();
@@ -4445,5 +4451,57 @@ test "嵌套投影：复合主键的父行、复合外键（每一列都对上�
         .sqlite => try case_60(Sqlite),
         .postgres => try case_60(Postgres),
         .mysql => try case_60(Mysql),
+    }
+}
+
+@query.Row
+const Given = struct {
+    id: i64, name: []const u8, ok: bool, price: d64, day: time.Date, at: time.DateTime, note: ?[]const u8 = null,
+    rate: f64 = 0
+};
+
+fn case_given(D: type) !void {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = D.open(testing.allocator()) ?? return;
+    defer conn.close();
+    try D.setup(&conn, "drop table if exists given_sales");
+    try D.setup(&conn, "create table given_sales(id bigint primary key, month bigint, total bigint)");
+    try D.setup(&conn, "insert into given_sales values (1, 1, 10), (2, 1, 5), (3, 3, 7)");
+    const orm = D.session(App, a, &conn, .{});
+    // 各种类型的列来回一趟
+    const day = time.Date.of(2029, 2, 28);
+    const rows = try orm.values("given", &[_]Given{
+        .{ .id = 1, .name = "a'b", .ok = true, .price = 1.50, .day, .at = day.at(8, 30, 0), .note = "x", .rate = 0.5 },
+        .{ .id = 2, .name = "", .ok = false, .price = -3, .day = day.add_days(1), .at = day.at(0, 0, 0) }
+    }).where(|g| => g.id > 0).order_by_desc(|g| => g.id).to_list();
+    try #expect(rows.len == 2 and rows[0].id == 2 and rows[1].name == "a'b" and rows[1].ok and !rows[0].ok);
+    try #expect(rows[1].price == 1.5 and rows[0].day == time.Date.of(2029, 3, 1) and rows[1].at == day.at(8, 30, 0));
+    try #expect(rows[0].note == null and rows[1].note.! == "x" and rows[1].rate == 0.5);
+    // 补齐没有数据的月份：连过来的是一条查询，没连上的那行是 null
+    @query.Row
+    const Month = struct { n: i64 };
+    const sums = query.Source(GivenSale){}.group_by(|s| => s.month)
+        .select(|g| => .{ .month = g.key, .total = g.sum(|s| => s.total), .many = g.count() });
+    const months = orm.values("months", &[_]Month{ .{ .n = 1 }, .{ .n = 2 }, .{ .n = 3 } });
+    const filled = try months.left_join(sums, |m, s| => m.n == s.month)
+        .select(|m, s| => .{ .n = m.n, .total = if (s) |x| x.total else 0, .none = s == null })
+        .order_by(|r| => r.n).to_list();
+    try #expect(filled.len == 3 and filled[0].total == 15 and filled[1].total == 0 and filled[2].total == 7);
+    try #expect(!filled[0].none and filled[1].none);
+    // 一行都没有；参数里的值接着算
+    try #expect(try orm.values("months", &[_]Month{}).count() == 0);
+    try #expect((try orm.values("months", &[_]Month{ .{ .n = 4 }, .{ .n = 6 } }).select(|m| => m.n * 2).sum()).! == 20);
+}
+
+const GivenSale = query.table("given_sales")
+    .fields(.{ .id = col.bigint().pk(), .month = col.bigint(), .total = col.bigint() });
+
+test "内存里的一串行当表用（db.values）：各种类型来回一样、左连查询补齐缺的、一行没有也行" for d in dbs {
+    switch (d) {
+        .sqlite => try case_given(Sqlite),
+        .postgres => try case_given(Postgres),
+        .mysql => try case_given(Mysql),
     }
 }
