@@ -63,8 +63,10 @@ pub fn plan(a: mem.Allocator, files: []const Migration, applied: []const Applied
                 if (ap.kind == .versioned and ap.version == f.version) done = true;
             }
             if (done) continue;
-            if (f.version < highest and !o.out_of_order)
+            if (f.version < highest and !o.out_of_order) {
+                todo.deinit();
                 return .{ .todo = &.{}, .problem = .{ .err = .out_of_order, .version = f.version } };
+            }
             todo.push(f);
         } else {
             // 可重复的：最近一次执行的校验和不一样（或没跑过）才跑
