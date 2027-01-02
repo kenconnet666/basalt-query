@@ -2638,8 +2638,11 @@ fn case_25(D: type) !void {
         "drop table if exists lk_users; create table lk_users(id bigint primary key, age bigint); insert into lk_users values (1, 30)"
     );
     var t1 = try thread.spawn(mem.c_allocator(), .{}, BumpLocked(D).run, .{});
+    defer t1.deinit();
     var t2 = try thread.spawn(mem.c_allocator(), .{}, BumpLocked(D).run, .{});
+    defer t2.deinit();
     var t3 = try thread.spawn(mem.c_allocator(), .{}, BumpLocked(D).run, .{});
+    defer t3.deinit();
     try t1.join();
     try t2.join();
     try t3.join();
