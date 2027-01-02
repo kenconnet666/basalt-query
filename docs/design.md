@@ -81,7 +81,7 @@ pub const User = query.table("t_user").columns(.as_is).fields(.{
 - **列的入口**（`col.`）：`int`（i32）、`bigint`（i64）、`float`（f64）、`boolean`、`text`、`bytes`、`date`、`datetime`、`uuid`、`decimal(T)`、`json(T)`、`embed(T)`、`of(T)`、`stored(T, store)`。
   basalt 的类型名（`i64`、`bool`）不能当函数名，所以整数叫 `int` / `bigint`，别的一律 `of(T)`。
 - **表**：`query.table(名字)`，`.columns(规则)` 定字段名到列名的规则——`.as_is`（默认：basalt 的字段本来就是蛇形）、`.upper_snake`（`ORDER_ID`）、`.camel`（`orderId`）；
-  单列 `.named(…)` 优先。`.indexes(&.{ … })` 一起建索引（`Index` 的 columns 是字段名）。表名不写 `table(…)` 时从结构体名算（蛇形 + s），构建链总要写 `table`。
+  单列 `.named(…)` 优先。`.indexes(&.{ … })` 一起建索引（`Index` 的 columns 是字段名；名字不写自动取：`ix_表_列_列`，唯一的是 `ux_`，太长的、照表达式建的末尾是内容的 CRC32，每回一样）。表名不写 `table(…)` 时从结构体名算（蛇形 + s），构建链总要写 `table`。
 - 自己定的：列的类型做在描述的类型参数里（`ColT(T)`）——描述本身只是普通的值，才能当编译期参数；`.nullable()` 换成 `ColT(?T)`。
 
 ### 5.2 关系：写在关系图（query.Schema）里（2026-12-21，用户定：Schema 只管关系图，映射在实体上）

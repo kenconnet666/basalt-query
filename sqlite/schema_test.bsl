@@ -1743,6 +1743,41 @@ test "code-first 同步：已有的表补上索引（含建在新列上的）、
     try now.drop_tables();
 }
 
+// 索引不写名字
+const NxRow = query.table("sc_nx").indexes(&.{
+    .{ .columns = &.{ "kind", "at_no" } },
+    .{ .columns = &.{"kind"}, .unique = true },
+    .{ .expressions = &.{"lower(kind)"} },
+    .{ .columns = &.{ "kind", "at_no", "a_rather_long_column_name_here", "another_rather_long_one" } },
+    .{ .name = "mine", .columns = &.{"at_no"} },
+}).fields(.{
+    .id = col.bigint().pk().auto(), .kind = col.text(), .at_no = col.int(), .a_rather_long_column_name_here = col.int(),
+    .another_rather_long_one = col.int(),
+});
+const Nx = query.Schema(.{NxRow}, .{});
+
+test "索引不写名字：自动取一个，长的、照表达式的带上哈希；再同步认得出已经有了" {
+    var arena = mem.Arena.init(testing.allocator());
+    defer arena.deinit();
+    const a = arena.allocator();
+    var conn = try sqlite.Db.open(":memory:");
+    defer conn.close();
+    const db = session(Nx, a, &conn);
+    _ = try db.sync_tables(.{});
+    const names = try db.sql_query(
+        "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
+        .{},
+        []const u8
+    );
+    try #expect(names.len == 5
+        and names[0].starts_with("ix_sc_nx_")
+        and names[0].len == 17
+        and names[1] == "ix_sc_nx_kind_at_no");
+    try #expect(names[2].starts_with("ix_sc_nx_kind_at_no_a_rather_long_column_name_he") and names[2].len == 57);
+    try #expect(names[3] == "mine" and names[4] == "ux_sc_nx_kind");
+    try #expect((try db.plan_sync(.{})).statements.len == 0);
+}
+
 // 库里的默认值：可空的字段是 null 时不写，库里填
 const DvRow = query.table("sc_dv").fields(.{
     .id = col.bigint().pk().auto(),

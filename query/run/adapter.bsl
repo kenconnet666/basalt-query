@@ -2634,7 +2634,7 @@ pub fn OnConflict(E: type) type {
         /// 撞上时改哪些字段；空是主键、@Auto 以外的全部。照原来的值算的写在 select 里，不用它
         merge: []const Field(E) = &.{},
         /// 撞上就什么也不做
-        ignore: bool = false,
+        @also_called("do_nothing", "skip", "on_conflict_do_nothing") ignore: bool = false,
         /// 这次给的这个字段比已有的大才改（版本号、时间戳）
         only_if_newer: ?Field(E) = null,
 

@@ -16,6 +16,7 @@
 
 import std.core.mem;
 import std.core.fmt;
+import std.core.hash;
 import std.core.text.ascii;
 import std.core.time.{Date, DateTime, TimeOfDay};
 import std.core.bytes.{Uuid};
@@ -349,7 +350,19 @@ pub fn indexes_of(E: type, a: mem.Allocator) []const Index {
     if (#has_decl(E, "indexes")) {
         for ix in E.indexes { out.push(ix); }
     }
+    for *ix in out.items { if (ix.name.len == 0) ix.name = named(a, table_at(&.{}, MetaOf(E).get().table).name, ix); }
     return out.to_owned_slice();
+}
+
+/// 没写名字的索引叫什么：ix_issues_project_id_number，唯一的是 ux_ 打头；照表达式建的、太长的（PostgreSQL 最多 63 字节、MySQL 64 个字）
+/// 后面换成内容的哈希——同一个索引每回是同一个名字，同步时才认得出库里已经有了
+fn named(a: mem.Allocator, table: []const u8, ix: *const Index) []const u8 {
+    var name = fmt.alloc_print(a, $"{if (ix.unique) "ux" else "ix"}_{table}");
+    for c in ix.columns { name = fmt.alloc_print(a, $"{name}_{c}"); }
+    if (ix.expressions.len == 0 and name.len <= 60) return name;
+    var whole = name;
+    for x in ix.expressions { whole = fmt.alloc_print(a, $"{whole}|{x}"); }
+    return fmt.alloc_print(a, $"{name[0..#min(name.len, 48)]}_{hash.crc32(whole):08x}"); // 一直是同一个数：不用 #hash，它哪天换了算法名字就变了
 }
 
 /// 索引在库里的名字：SQLite、PostgreSQL 的索引名一个 schema 里不能重，表换了名字（分表）索引也跟着换——名字里的原表名换成新的，没有原表名的接在后面

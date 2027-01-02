@@ -67,7 +67,7 @@ pub const Generated = struct { sql: []const u8 };
 /// 实体上的索引（`pub const indexes = [_]query.Index{ .{ … }, … };`，建表时 CREATE INDEX）：columns 是字段名、expressions 是 SQL 表达式（二选一），
 /// unique 唯一索引，where 是部分索引的条件（MySQL 没有：报 partial_index_unsupported）
 pub const Index = struct {
-    name: []const u8,
+    name: []const u8 = "", // 不写是 ix_表_列_列（唯一的是 ux_），见 ddl.named
     columns: []const []const u8 = &.{},
     expressions: []const []const u8 = &.{},
     unique: bool = false,
